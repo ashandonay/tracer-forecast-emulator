@@ -7503,7 +7503,43 @@ swap; the pre-swap numbers were flattering us.
 
 A uniform σ offset can be documented and shipped: the emulator's accuracy target
 is the Fisher pipeline, not DESI's published values. **The cosmic-variance
-excess cannot.** It is 3–4× on four of six bins, and the CV term goes as P², so
-it moves with cosmology — which is exactly the axis the emulator is trained
-over. That makes it a label error, not a calibration offset, and it is the one
-finding in §94–§103 that has to be fixed rather than recorded.
+discrepancy cannot.** It is 3–4× on four of six bins, and the CV term goes as
+P², so it moves with cosmology — exactly the axis the emulator is trained over.
+Whatever its cause, it is a label-shaped problem rather than a calibration
+offset, and it is the one finding in §94–§103 that has to be resolved rather
+than recorded.
+
+### Which side is wrong is NOT established
+
+An earlier version of this section said "our cosmic-variance term is too large".
+That asserts a direction the evidence does not fix. What is eliminated:
+
+  - **P is not the cause.** `--check pk` on REPT gives P0 ratios of 0.885 /
+    1.049 / 0.950 / 1.165 / 0.990 / 0.791 — within ±20%, with no dense/sparse
+    pattern (QSO is the lowest and it is sparse; LRG3 the highest and dense).
+    A 3–4× CV excess needs P high by √3.3 ≈ 1.8×.
+  - **Shot noise is not the cause** (§46, confirmed to 42 ppm).
+  - **A global volume or mode-count error is not the cause**: it would scale the
+    CV and shot terms together and could not leave sparse tracers agreeing to
+    18% while dense ones differ by 3–4×.
+
+That leaves two candidates with opposite signs. Either the FKP integral
+combination is wrong in the CV-weighted term specifically (I_44 carries n⁴w⁴,
+I_24 carries n²w⁴, so an n(z)-slicing or weight error hits them unequally), or
+**DESI's EZmock covariance under-represents cosmic variance for dense tracers** —
+which is §45's original claim, withdrawn by §56. §102's regime-dependence
+argument partially rehabilitates it: a normalization artifact cannot be
+regime-dependent, and §45's V_implied/V_geom of 1.29–1.82 for the dense bins is
+unphysical on DESI's side, not ours.
+
+**And we cannot appeal to our own validation, because there isn't one.**
+`fkp_analytic_cov`'s docstring says "Calibrated against thecov at fid (see
+validate_thecov_lrg2.py)". That script does not exist, no `thecov` comparison
+appears in either changelog, and `NORM_CALIB` is still 1.0 — its untuned
+default, commented "pure literature formula; will be tuned to <5% match". The
+analytic covariance has never been checked against an independent
+implementation.
+
+So the next step is not more comparison against DESI. It is validating
+`fkp_analytic_cov` against an independent Gaussian covariance code on one dense
+tracer. That attributes the 3–4× to a side, which nothing done in §94–§103 can.
