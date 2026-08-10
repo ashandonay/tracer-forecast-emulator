@@ -369,7 +369,7 @@ def check_pk(tracers: List[str]) -> None:
 
 
 def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
-              plot: bool) -> Dict[str, np.ndarray]:
+              plot: bool, theory: str = "rept") -> Dict[str, np.ndarray]:
     label = ("rotated+thetacut" if rotated
              else ("thetacut" if thetacut else "plain"))
     print(f"\n=== 3. Covariance: our Gaussian+SSC vs DESI EZmock ({label}) ===")
@@ -382,7 +382,7 @@ def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
         if path is None:
             print(f"{tracer:>10s} {'no covariance file':>34s}")
             continue
-        ours = our_forecast(tracer)
+        ours = our_forecast(tracer, theory=theory)
         try:
             C_desi = read_desi_cov(path, ours["k_edges"])
         except ValueError as exc:
@@ -740,9 +740,16 @@ def check_compressed(tracers: List[str], theory: str = "rept") -> None:
     print("  its sigma(qap) is a prior width, not a measurement.")
 
 
-def check_sigma(tracers: List[str], rotated: bool, thetacut: bool) -> None:
-    """Swap DESI's covariance into our Fisher and report the sigma shift."""
-    print("\n=== 4. Sigmas with OUR covariance vs with DESI's covariance ===")
+def check_sigma(tracers: List[str], rotated: bool, thetacut: bool,
+                theory: str = "rept") -> None:
+    """Swap DESI's covariance into our Fisher and report the sigma shift.
+
+    `theory` MUST be threaded through: this check used to take `--theory` at the
+    CLI, never pass it, and silently forecast on Kaiser -- which §86 measured as
+    under-reporting sigma by 1.6-2.1x, so the ratios it printed could not be
+    combined with `--check compressed`'s REPT ones. See CHANGELOG §94.
+    """
+    print(f"\n=== 4. Sigmas with OUR covariance vs with DESI's covariance ({theory}) ===")
     print("    (theory, derivatives and marginalization held fixed)")
     names = fourier_space.TARGET_NAMES[:4]
     print(f"{'tracer':>10s} {'source':>8s} " + " ".join(f"{n[6:]:>11s}" for n in names))
@@ -751,13 +758,13 @@ def check_sigma(tracers: List[str], rotated: bool, thetacut: bool) -> None:
         if path is None:
             print(f"{tracer:>10s} {'--':>8s}  no covariance file")
             continue
-        ours = our_forecast(tracer)
+        ours = our_forecast(tracer, theory=theory)
         try:
             C_desi = read_desi_cov(path, ours["k_edges"])
         except ValueError as exc:
             print(f"{tracer:>10s}  grid mismatch: {exc}")
             continue
-        swapped = our_forecast(tracer, cov_override=C_desi)
+        swapped = our_forecast(tracer, cov_override=C_desi, theory=theory)
         a = [ours["targets"][n] for n in names]
         b = [swapped["targets"][n] for n in names]
         print(f"{tracer:>10s} {'ours':>8s} " + " ".join(f"{v:>11.5f}" for v in a))
@@ -802,13 +809,13 @@ def main() -> int:
     if do("pk"):
         check_pk(tracers)
     if do("cov"):
-        check_cov(tracers, args.rotated, args.thetacut, args.plot)
+        check_cov(tracers, args.rotated, args.thetacut, args.plot, args.theory)
     if do("compressed"):
         check_compressed(tracers, args.theory)
     if do("window"):
         check_window(tracers)
     if do("sigma"):
-        check_sigma(tracers, args.rotated, args.thetacut)
+        check_sigma(tracers, args.rotated, args.thetacut, args.theory)
     return 0
 
 
