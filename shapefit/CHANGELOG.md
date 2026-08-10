@@ -7231,9 +7231,16 @@ have coupling" is not, and would be false.
 
 Whether the missing coupling matters for σ is a separate question this plot
 does not answer, and there is partial evidence that it does: §94 put DESI's
-full covariance — coupling included — into our Fisher and moved σ by 12–60%.
-That test cannot separate the coupling from the level, so it does not attribute
-the shift, but it is not consistent with the difference being cosmetic.
+full covariance — coupling included — into our Fisher, and σ moved by 12–60% on
+BGS/LRG1/LRG2/LRG3 and 7–17% the *other* way on ELG2/QSO. Both halves matter.
+A one-sided "moved by 12–60%" reading, which an earlier version of this
+paragraph gave, hides that the swap is not even a uniform rescaling — which is
+if anything the stronger argument that the difference is not cosmetic.
+
+That test still cannot ATTRIBUTE the shift: substituting DESI's covariance
+changes the coupling and the level together, and §94's own point was that the
+level is the part §56 cannot verify. So it bounds the size of what is at stake
+without saying how much of it is the coupling.
 
 So the plot sharpens §94 rather than settling it. What it establishes is that
 the disagreement is concentrated near the diagonal and varies per tracer; what
