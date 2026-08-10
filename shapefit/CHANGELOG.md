@@ -2895,6 +2895,11 @@ follow from n_eff being too high. Untested.
 
 ## §44 — `W C Wᵀ` is invalid for the Fourier window (and valid for config space)
 
+> ⚠️ **The covariance ratios below are Kaiser-era and will not reproduce on
+> HEAD.** `--check cov` ran Kaiser unconditionally until the §96 fix, and
+> §85/§87 later changed n(z). Both moved these numbers. See §96 for the
+> current table and for why the two causes must not be conflated.
+
 ### The observation
 
 `--check window` on all six tracers. Engine control (analytic vs desilike, same
@@ -2992,6 +2997,13 @@ before reading §45.
 > covariance is anomalous — overstates what the evidence supports. The floor it
 > is measured against rests on two assumptions this section never tested. Read
 > §56 before acting on anything here.
+>
+> ⚠️ **And its covariance ratios are Kaiser-era, so they will not reproduce
+> on HEAD.** `--check cov` ran Kaiser unconditionally until the §96 fix, and
+> §85/§87 later changed n(z). Both moved the per-tracer numbers below
+> (2.275 / 3.410 / 3.139 / 2.867 / 1.497 / 1.166). See §96 for the current
+> table and for why the two causes must not be conflated. The k-SHAPE
+> claims here do survive.
 
 ### What was chased, and eliminated
 
@@ -3108,6 +3120,11 @@ the above is resolved: we under-predict `f_sigmar–m` (+0.01…+0.07 vs DESI's
 where a Fisher-vs-MCMC sign flip is not meaningful on its own).
 
 ### §45a — the covariance ratio is fully accounted for by ONE anomaly
+
+> ⚠️ **The covariance ratios below are Kaiser-era and will not reproduce on
+> HEAD.** `--check cov` ran Kaiser unconditionally until the §96 fix, and
+> §85/§87 later changed n(z). Both moved these numbers. See §96 for the
+> current table and for why the two causes must not be conflated.
 
 Chaining the implied-volume numbers removes the need for two separate stories.
 For LRG2 against the bundle covariance:
@@ -3737,6 +3754,11 @@ BOTH v2 training sets. Do the remaining items above before regenerating, so the
 cost is paid once.
 
 ## §55 — the FKP pivot and footprint were also uniform in the CONFIG-SPACE path
+
+> ⚠️ **The covariance ratios below are Kaiser-era and will not reproduce on
+> HEAD.** `--check cov` ran Kaiser unconditionally until the §96 fix, and
+> §85/§87 later changed n(z). Both moved these numbers. See §96 for the
+> current table and for why the two causes must not be conflated.
 
 §53/§54 fixed the z_eff and shapefit paths. The production **BAO config-space**
 path — `XiSigmaGenerator`, the emulator's σ-triplet driver — carried the same
@@ -6939,3 +6961,189 @@ settle this. §93's MCMC is the right instrument and bounds the effect at 5–15
 but it stopped at ~44τ rather than the 50τ criterion and its σ(m) is explicitly
 untrustworthy, so it does not close the question either. Converging §93, or
 rerunning it with the `DEMove` set §93 recommends, is the next test that could.
+
+
+## §96 — `--check cov` now runs REPT, so every historical covariance ratio moved
+
+§94 fixed `--theory` never reaching `check_sigma`. The same commit fixed
+`check_cov`, which was worse: it never took a `theory` argument at all, so it
+had *always* run on `our_forecast`'s `theory="kaiser"` default regardless of
+what the CLI was given. Both now default to `rept`.
+
+**Consequence: the covariance ratios recorded in §44, §45, §45a and §55 cannot
+be reproduced on HEAD.** They are not wrong for their time and nothing
+regressed; they were measured with a different theory, and in some cases a
+different n(z), from what the same command prints today. Those four entries now
+carry a pointer to this section so the mismatch is not rediscovered as a bug.
+
+### What the check prints now (REPT, plain covariance)
+
+```
+tracer   median   ell=0   ell=2  k-trend   |corr| ours   DESI
+BGS       2.709   2.536   2.820     1.21         0.039  0.072
+LRG1      4.317   3.965   4.623     1.00         0.034  0.073
+LRG2      3.858   3.610   4.240     0.95         0.027  0.070
+LRG3      3.262   2.980   3.407     0.88         0.017  0.062
+ELG2      1.184   1.139   1.223     0.93         0.007  0.042
+QSO       1.187   1.159   1.213     1.01         0.002  0.034
+```
+
+Against §45's per-tracer record of 2.275 / 3.410 / 3.139 / 2.867 / 1.497 /
+1.166, every entry has moved, and **for two reasons that must not be conflated**:
+
+  - the Kaiser → REPT change here. On LRG2 alone the median goes 3.279 → 3.858
+    and the k-trend 0.73 → 0.95;
+  - §85/§87's density rework. ELG2's n̄ moved 17%, and our covariance depends on
+    it through (P + 1/n̄)², which is almost certainly why ELG2 goes *down*
+    (1.497 → 1.184) while every other bin goes up.
+
+Attributing the whole shift to the theory would be wrong and would leave ELG2
+looking anomalous when it is not.
+
+### The k-trends are the part worth reading, and they got better
+
+§56 quarantined the ratio LEVELS (unverified normalization) but kept the
+k-trend as usable, since a constant factor cancels in hi/lo. On REPT those
+trends sit at **1.00 ± 0.10 across all six tracers** with no systematic tilt,
+while the levels span 1.18–4.32. Shape agrees everywhere; level does not, and
+level is exactly the part §56 could not verify.
+
+LRG2's Kaiser-era 0.73 was the theory, not the covariance: the Gaussian
+covariance goes as (P + 1/n̄)², so the k-tilt inherits the theory's, and Kaiser
+and REPT differ most at high k — which is where the second bin sits.
+
+**§45's k-shape claims survive intact.** It reported LRG2 flat in k
+(2.77 / 2.97 / 2.79) and BGS rising; today LRG2 is 0.95 and BGS 1.21. Same
+story. Only the levels moved, which is the §94 pattern again: shape is the
+trustworthy part of this comparison, level is the contaminated one.
+
+### `comparison_plots.py`: `sigma` folded into `forecast`
+
+`shapefit_sigma_vs_desi.png` and `shapefit_forecast_comparison_dr1.png` drew
+the same Fisher and DESI points from one `_gather` call. `forecast` also
+carries the MCMC estimator — the §94 comparison — so it absorbed `sigma`'s only
+unique content, the printed ratio-to-DESI, and `plot_sigma` is gone. Both
+estimators now get a ratio label (Fisher blue, MCMC orange), offset
+horizontally rather than stacked below: the old fixed `(0, -14)` offset had no
+collision handling, so LRG1 σ(qiso) and QSO σ(m) were overprinted or clipped —
+the interesting cases. Positional default is now `forecast`.
+
+Dropped with it: `plot_sigma` could overlay several theories at once
+(`--theory kaiser rept`). `--theory kaiser` still renders Kaiser alone. Given
+§86, a Kaiser σ overlay is not a thing to encourage.
+
+
+## §97 — DESI ships no stat-only full shape, but two products we did not have, and §95 confirmed independently
+
+§95 closed the systematic-template candidate and noted the remaining route —
+measuring DESI's full-shape systematic budget the way `--regen-syst` does for
+BAO — needs a stat-only product we do not hold. Checked against the published
+DR1 VAC listing rather than assumed.
+
+### There is no stat-only full-shape likelihood
+
+The systematic tags in
+`.../dr1/vac/dr1/full-shape-bao-clustering/v1.0/data/likelihood/` are
+`stat-only`, `syst`, `syst-hod` and `syst-rotation-hod-photo`, and **`stat-only`
+appears only on `bao-recon`**. The BAO differencing that makes
+`DESI_SYST_INFLATION` a measurement has no full-shape analogue. That blocker is
+now confirmed from the archive, not inferred from what happened to be local.
+
+Two products we did not have were fetched into
+`~/data/desi/bao_dr1/likelihoods/` (12 files, 4.8 MB, sizes verified against
+the listing; identical sizes across tracers are expected — these bundles have
+fixed shapes).
+
+### `likelihood_shapefit_*`: DESI's compressed likelihood, in our basis
+
+36 KB per tracer, and it is exactly the object our forecast produces: a **4×4
+covariance over (qiso, qap, df, dm)**, plus the measured values and `zeff` /
+`DV_over_rd_fid` as attributes. LRG2 carries qiso 0.96749, qap 1.0367,
+df 1.02327, dm 0.02232 at zeff 0.7057956, DV/rd_fid 16.4588684.
+
+It is the **`+bao-recon` joint fit**, i.e. `sf_bao`, so it is NOT a replacement
+for the `sf` numbers `desi_reference` transcribes and must not become the σ
+target for a power-only forecast. Its σ against Appendix A:
+
+```
+tracer    qiso    qap    fsr      m
+BGS       0.43   0.94   1.12   0.77
+LRG1      0.59   0.56   0.88   0.93
+LRG2      0.64   0.65   0.91   0.98
+LRG3      0.60   0.58   0.90   0.88
+ELG2      0.72   0.66   0.84   0.94
+QSO       0.93   0.99   0.96   1.01
+```
+
+Tightest on `qiso`, moderate on `qap`, barely moving `m` — which is what adding
+post-reconstruction BAO to a full-shape fit should do, and is a decent
+consistency check on the Appendix A transcription even though it cannot
+validate it directly. Its value is as a machine-readable source of DESI's exact
+4×4, especially the correlations, which are currently hand-typed.
+
+### `syst-hod` vs `syst-rotation-hod-photo`: the same systematics, two ways
+
+Not what the names suggested. The `syst-rotation-hod-photo` window is
+**(72, 1047)** — 3 × 349 with no trailing columns and no `rotation` / `photo`
+groups at all — against **(72, 1050)** with both in `syst-hod`. So DESI ship one
+variant that marginalizes rotation and photo as templates at inference time,
+and one that folds them into the covariance instead. Differencing the
+covariances gives their own value for precisely what §95 estimated.
+
+The covariance increment is large:
+
+```
+tracer   diag ratio (rot-hod-photo / hod): median     max
+BGS                                       1.0272   15.13
+LRG1                                      1.1209   11.13
+LRG2                                      2.1644  102.84
+LRG3                                      2.6696  173.34
+ELG2                                      1.4012   83.21
+QSO                                       1.9720   40.54
+```
+
+The effect on our four marginalized σ is not:
+
+```
+tracer      qiso       qap  f_sigmar         m
+BGS       1.0169    1.0058    1.0186    1.0061
+LRG1      1.0000    1.0011    1.0009    1.0005
+LRG2      1.0150    1.0097    1.0062    1.0011
+LRG3      1.0012    1.0106    1.0082    1.0047
+ELG2      1.0055    1.0184    1.0483    1.0985
+QSO       1.0013    1.0075    1.0029    1.0088
+
+median 1.0061, range 1.0000-1.0985
+```
+
+**This confirms §95 by a wholly different mechanism.** §95 built the inflation
+itself from the templates and prior variances in the `syst-hod` window; this
+uses DESI's own covariance with the systematics already in it and no templates.
+Median 1.006 against §95's ~1.00–1.03, and both isolate ELG2's `m` as the sole
+outlier (1.10 here, 1.18 there). Same answer, same exception, independent
+routes.
+
+LRG3 is the sharpest illustration: its covariance diagonal more than **doubles**
+(median 2.67, √ = 1.63) and its four σ move by 0.1–1.1%. The systematic content
+lives almost entirely in directions the compressed parameters are insensitive
+to, absorbed by nuisance marginalization the forecast was already doing.
+
+### What this does and does not settle
+
+Settled: rotation and photometric systematics cost ~1%, now measured twice by
+independent routes. The candidate is closed.
+
+NOT settled: HOD systematics are in **both** files and cannot be differenced —
+there is no no-systematic full-shape variant — so the total budget remains
+unmeasured. This is not "systematics are ruled out."
+
+But it weakens that hypothesis. Two of the three named components are bounded at
+~1% combined, and the mechanism now watched twice — large covariance inflation,
+negligible marginal impact — is exactly what would have to fail for HOD alone to
+deliver the 15–25% the residual needs.
+
+Running total on the §94 residual: covariance, model and nuisance basis, fit
+configuration, n̄, the systematic templates and now DESI's own rotation+photo
+treatment are all excluded, two of them by duplicate measurement. ~24% remains
+unexplained, with the systematic explanation looking less likely than when §95
+named it.
