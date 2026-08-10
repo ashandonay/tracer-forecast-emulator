@@ -7247,3 +7247,36 @@ the disagreement is concentrated near the diagonal and varies per tracer; what
 it does not establish is how much of the σ gap that accounts for. Adding
 mode-coupling properly would mean a covariance model that has it from the
 start, not a matrix multiplication applied to this one.
+
+
+## §99 — the §94 swap, as a plottable series
+
+§94 is the central result of this stretch and existed only as a table:
+`check_sigma` prints and does not draw, and `comparison_plots.py` never called
+`cov_override`. So the one comparison that separates the covariance from
+everything else had no figure.
+
+`comparison_plots.py forecast --desi-cov` adds a fourth series — our Fisher
+with DESI's covariance substituted, theory and Schur marginalization held fixed
+— to the three already there (DESI published, Fisher, MCMC). The whole
+decomposition is then readable off one figure: blue → green is what the
+covariance accounts for, green → black × is what survives it, and blue → orange
+is what the estimator contributes.
+
+Written to `shapefit_forecast_comparison_dr1_desicov.png`, a **separate file**,
+following the precedent `plot_mean` set for its two `--reference` modes: a
+variant does not silently overwrite the canonical plot.
+
+With the series on, the two labelled ratios become Fisher and Fisher-with-
+DESI-cov, since that pair *is* the §94 decomposition; MCMC keeps its marker and
+loses its number. Three numbers under four coincident markers is exactly what
+§96's horizontal offset was introduced to avoid.
+
+Verified against §94's table — per-tracer means of the green labels are
+0.638 / 0.753 / 0.645 / 0.568 / 0.735 / 0.815 against §94's recorded
+0.636 / 0.751 / 0.648 / 0.567 / 0.738 / 0.816.
+
+The figure makes one thing plainer than the table did: green sits BELOW blue on
+BGS/LRG1/LRG2/LRG3 and ABOVE it on ELG2/QSO — the sign flip §94 found — and the
+green points cluster visibly tighter than the blue ones, which is the 44%
+scatter reduction in visual form.
