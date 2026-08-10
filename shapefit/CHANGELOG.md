@@ -7347,3 +7347,103 @@ Verified by md5: after subset runs of `targetcov`, `rho` and `--check cov
 
 This is a process defect rather than a physics one, but it is the kind that
 wastes an afternoon when a figure in a talk turns out to be one tracer wide.
+
+
+## §102 — three things the covariance comparison actually says
+
+§94–§99 left three measurements unrecorded, all of which sharpen where the
+covariance disagreement lives.
+
+### 1. The rotated variant, and why neither is clean
+
+`check_sigma` calls `_cov_path(tracer, rotated=False, thetacut=False)`, so every
+swap number in §94, §96, §98 and §99 used the **plain** covariance. DESI's
+published `sf` constraints come from the rotated-window, theta-cut-0.05
+analysis. Run both:
+
+```
+                              median  mean|1-r|      range   per-tracer sd
+our covariance                 0.822      0.202  0.53-1.19          0.162
+DESI cov, plain (what §94 used) 0.690      0.307  0.50-0.96          0.091
+DESI cov, rotated+thetacut      0.751      0.252  0.54-1.00          0.084
+```
+
+The rotated covariance recovers about a third of the aggregate damage and
+*improves* the structural result — per-tracer scatter reduction goes from 44%
+to **48%**. But it does not change the sign: DESI's covariance, either variant,
+still makes aggregate agreement worse than ours does.
+
+**Neither pairing is self-consistent**, which is the honest statement. The plain
+covariance matches our unrotated derivatives but not DESI's fit; the rotated one
+matches DESI's fit but is substituted into a Fisher whose derivatives are not
+rotated, and rotation is a linear transform of the data vector. The residual is
+**bracketed at 0.69–0.75**, not pinned by either. Quoting one number from one
+variant, as §94 did, overstates the precision.
+
+### 2. The off-diagonal structures differ in KIND, not amount
+
+§98 says we "lack coupling". That understates it. LRG2 monopole, mean
+correlation at separation |i−j|:
+
+```
+|i-j|      ours     DESI   ours-DESI
+    0    1.0000   1.0000      0.0000   <- 1 by construction, no information
+    1    0.0699   0.5098     -0.4400   <- the blue band in the §98 plot
+    2    0.0696   0.1771     -0.1075
+    3    0.0694   0.1123     -0.0430
+    4    0.0690   0.1030     -0.0339
+    5    0.0687   0.0955     -0.0269
+```
+
+Ours is **flat** — 0.0699, 0.0696, 0.0694, 0.0690, 0.0687, barely decaying. That
+is the SSC term; `fkp_analytic_cov` alone is exactly zero off-diagonal. DESI's
+**decays**, 0.51 → 0.18 → 0.11 → 0.10, which is the signature of window
+convolution making neighbouring bins share modes.
+
+So it is not that we have less of the same structure. We have a broad flat
+correlation from super-sample covariance, and DESI additionally have a sharply
+peaked one from the window that we do not model at all. Two different objects,
+not one object at two amplitudes.
+
+### 3. The variance excess is confined to the cosmic-variance regime
+
+The diagonal ratio ours/DESI is not a smooth spread but a split:
+
+```
+BGS 2.709 | LRG1 4.317 | LRG2 3.858 | LRG3 3.262 || ELG2 1.184 | QSO 1.187
+```
+
+Four bins at 2.7–4.3×, two at ~1.19×. §45 found this and attributed it: the
+excess is confined to the **cosmic-variance-dominated** tracers, and in the
+shot-noise-dominated limit it nearly vanishes. Variance goes as (P + 1/n̄)²; for
+ELG2/QSO the 1/n̄ term dominates and we take n̄ straight from DESI's own n(z)
+tables, so agreement there is close to a null test. For BGS/LRG the P² term
+dominates, and P and V_eff are things we MODEL. The disagreement is localised to
+the modelled part. §45 saw it from the other side too: DESI's bundle covariance
+implies V_eff/V_geom of 0.99 / 1.06 for ELG2/QSO against 1.29–1.82 for BGS/LRG.
+
+**Update to §45's version.** Its numbers are Kaiser-era and pre-§85/§87 (§96).
+On REPT, ELG2 sits at 1.184 and QSO at 1.187 — indistinguishable, despite n̄P
+differing by ~3× (0.63 vs 0.21). §45's "scales with n̄P" ordering is gone; it now
+reads as a binary dense/sparse split. Two points cannot settle a trend, so this
+is recorded as the ordering not reproducing, not as a new law.
+
+**And it argues against §56's normalization worry being the whole story.** A
+wrong normalization in DESI's files is a single factor applied uniformly. It
+cannot produce a regime-dependent split where sparse tracers agree to 18% and
+dense ones disagree by 3–4×. So the level difference is at least partly
+physical.
+
+### What this changes
+
+The covariance problem is now the most localised it has been: not "our
+covariance is wrong", but **our cosmic-variance term is ~3–4× too large where
+cosmic variance dominates, our shot-noise term is right, and we have no window
+mode-coupling at all**. That also explains §94's sign flip mechanically — ELG2
+and QSO are the two bins where swapping DESI's covariance *loosened* us, and
+they are exactly the two whose diagonal was not inflated to begin with.
+
+It does not close the σ residual. With DESI's covariance in either variant our
+Fisher is still 25–31% tighter than their posterior, which remains on the
+derivative/estimator side, where §19 reports no model differences and §93 bounds
+the Fisher-vs-posterior share at 5–15%. Those two statements still do not add up.
