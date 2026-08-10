@@ -726,7 +726,7 @@ def plots_dir() -> Path:
     Because the directory is shared across analyses, a figure name that names a
     concept more than one analysis has (covariance, forecast, scaling, training
     data, emulator-vs-DESI, ...) must carry its analysis as a prefix:
-    `bao_forecast_comparison_*.png` vs `shapefit_sigma_vs_desi.png`. Names that
+    `bao_forecast_comparison_*.png` vs `shapefit_rho_vs_desi.png`. Names that
     are already unambiguous (`alpha_sn_cov_compare`, the `normalized_nz_*`
     catalogue parses) are left alone.
     """
