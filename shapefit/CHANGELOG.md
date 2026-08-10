@@ -7147,3 +7147,74 @@ configuration, n̄, the systematic templates and now DESI's own rotation+photo
 treatment are all excluded, two of them by duplicate measurement. ~24% remains
 unexplained, with the systematic explanation looking less likely than when §95
 named it.
+
+
+## §98 — the data covariance, finally looked at as a matrix
+
+§94 concluded that the covariance carries the per-tracer σ structure, but every
+statement about it rested on summary scalars: the `--check cov` table's median
+diagonal ratio, its k-trend, and two mean |off-diagonal| numbers. The full
+72×72 object had never been drawn. `bao/comparison_plots.py` has had that plot
+since the BAO work (`bao_cov_comparison_{cov,corr}_dr1.png`); shapefit's
+nearest things were `_plot_cov`, which draws only the DIAGONAL as σ vs k plus a
+diagonal ratio, and `comparison_plots.py covmat`, which is the 4×4 **target**
+covariance over (qiso, qap, f_sigmar, m) and not the data covariance at all —
+a confusion this session hit twice.
+
+`--check cov --matrix` now writes `shapefit_cov_comparison_corr_dr1.png`:
+three rows (ours, DESI, difference) × six tracers, on the same layout as bao so
+the two analyses read side by side, with a rule at nk marking the ℓ=0 | ℓ=2
+block boundary.
+
+### What it shows
+
+Ours is very close to diagonal, carrying only a faint smooth positive
+background in the ℓ=0 block — the SSC term. DESI's carries a strong
+near-diagonal band **plus** broad positive correlation across both blocks, and
+is visibly noisy, as an EZmock covariance should be. The difference is a blue
+band hugging the diagonal in every tracer, strongest in BGS/LRG1/LRG2/LRG3 and
+weakest in ELG2/QSO.
+
+That is the picture behind the scalars: our mean |off-diagonal| runs 0.002–0.039
+against DESI's 0.034–0.073. Nothing new is measured here; what changes is that
+the *shape* of the disagreement is now visible, and it is concentrated near the
+diagonal rather than spread over the matrix.
+
+**This is the one element-wise covariance comparison in this project that §56
+does not quarantine.** §56's objection is that the files carry no normalization
+metadata and the level was only ever verified for the data vector. A
+correlation matrix divides the diagonal out, so an unknown normalization
+cancels by construction.
+
+### The panel that was dropped, and why it will not come back
+
+A raw-covariance panel matching `bao_cov_comparison_cov_dr1.png` was written,
+drawn, and removed. It was blank. Var(P) goes as (P + 1/n̄)² / N_modes with
+N_modes ∝ k², so the diagonal falls several **decades** across [0.02, 0.2], and
+one linear max|C| scale per tracer renders everything except the lowest-k
+quadrupole bins white. bao gets away with the identical layout because ξ's
+covariance is far flatter in separation — the layout does not port from config
+space to Fourier space.
+
+A symlog norm would make it legible, and it still would not earn its place: the
+k-dependence of the level is already in `--plot` (log-y σ vs k) and in the
+`--check cov` table, and the level itself is what §56 quarantined. So shapefit
+deliberately has **no** counterpart to `bao_cov_comparison_cov_dr1.png`.
+Recorded so the absence reads as a decision rather than an omission.
+
+### What this does NOT establish
+
+The blue band is **not** demonstrated to be a defect in our covariance. §44
+argued that `fkp_analytic_cov` reduces to 2(P + 1/n̄)² / N_modes, which is
+already the covariance of the window-convolved FKP estimator P-hat — so
+applying `W C Wᵀ` on top double-counts, and the window redistributes modes
+rather than creating independent ones. If that argument holds, DESI's broad
+mode coupling is a property of a *mock-measured* covariance that our analytic
+one is not supposed to reproduce element-wise, and the difference row is what
+the plot **should** look like.
+
+So this sharpens the §94 question rather than answering it: the missing
+near-diagonal correlation is either a real deficiency or the expected signature
+of comparing an unwindowed analytic covariance against a windowed mock one, and
+this plot cannot distinguish the two. It should not be cited as evidence that
+our covariance is wrong.
