@@ -7202,19 +7202,41 @@ k-dependence of the level is already in `--plot` (log-y σ vs k) and in the
 deliberately has **no** counterpart to `bao_cov_comparison_cov_dr1.png`.
 Recorded so the absence reads as a decision rather than an omission.
 
-### What this does NOT establish
+### The missing coupling is real; `W C Wᵀ` is still not the fix
 
-The blue band is **not** demonstrated to be a defect in our covariance. §44
-argued that `fkp_analytic_cov` reduces to 2(P + 1/n̄)² / N_modes, which is
-already the covariance of the window-convolved FKP estimator P-hat — so
-applying `W C Wᵀ` on top double-counts, and the window redistributes modes
-rather than creating independent ones. If that argument holds, DESI's broad
-mode coupling is a property of a *mock-measured* covariance that our analytic
-one is not supposed to reproduce element-wise, and the difference row is what
-the plot **should** look like.
+The blue band is a genuine approximation in our covariance, and it should not
+be explained away by §44. `fkp_analytic_cov` states its own limits in its
+docstring: *"Periodic-box / Padmanabhan limit: diagonal in k ... **No window
+mode-coupling**"*, and *"each value an (Nk, Nk) matrix that is **diagonal**
+(off-diagonal = 0 in this approximation)"*. We apply no window matrix anywhere.
+The broad background visible in row 1 is the SSC term; `fkp_analytic_cov` alone
+is a pure diagonal.
 
-So this sharpens the §94 question rather than answering it: the missing
-near-diagonal correlation is either a real deficiency or the expected signature
-of comparing an unwindowed analytic covariance against a windowed mock one, and
-this plot cannot distinguish the two. It should not be cited as evidence that
-our covariance is wrong.
+§44's phrase "already the covariance of the window-convolved estimator" is a
+statement about **normalization, not coupling**, and reading it more broadly is
+a mistake this entry made in its first draft. The survey geometry enters
+through the FKP integrals over n(z) slices — `I_22 = Σ V_i n_i² w_i²`, with the
+whole expression carrying `1 / I_22²` — and that `I_22` is the same
+normalization DESI divide their measured P-hat by. So the AMPLITUDE is already
+that of the observed estimator, for this survey's effective volume. Nothing in
+it produces correlations between k bins.
+
+§44's conclusion survives on those narrower grounds: `W C Wᵀ` attacks a
+*coupling* deficit by re-applying a *normalization* the matrix already carries,
+which is precisely why §44 measured it suppressing the variance by ~5/M_eff.
+"We already have the geometry in the amplitude" is the argument; "we already
+have coupling" is not, and would be false.
+
+### What is still open
+
+Whether the missing coupling matters for σ is a separate question this plot
+does not answer, and there is partial evidence that it does: §94 put DESI's
+full covariance — coupling included — into our Fisher and moved σ by 12–60%.
+That test cannot separate the coupling from the level, so it does not attribute
+the shift, but it is not consistent with the difference being cosmetic.
+
+So the plot sharpens §94 rather than settling it. What it establishes is that
+the disagreement is concentrated near the diagonal and varies per tracer; what
+it does not establish is how much of the σ gap that accounts for. Adding
+mode-coupling properly would mean a covariance model that has it from the
+start, not a matrix multiplication applied to this one.
