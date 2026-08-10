@@ -7447,3 +7447,63 @@ It does not close the σ residual. With DESI's covariance in either variant our
 Fisher is still 25–31% tighter than their posterior, which remains on the
 derivative/estimator side, where §19 reports no model differences and §93 bounds
 the Fisher-vs-posterior share at 5–15%. Those two statements still do not add up.
+
+
+## §103 — the covariance error was MASKING a uniform problem, not creating structure
+
+§94 said the covariance carries the per-tracer σ structure. True, and it
+understates what is happening. Put the data-covariance excess next to the target
+σ ratio:
+
+```
+tracer   datacov ours/DESI   target P/D (our C)   target P/D (DESI C, rot)
+BGS               2.709              0.765                    0.705
+LRG1              4.317              1.103                    0.815
+LRG2              3.858              0.931                    0.712
+LRG3              3.262              0.764                    0.617
+ELG2              1.184              0.639                    0.807
+QSO               1.187              0.791                    0.832
+```
+
+**The tracers with the worst covariance have the best-looking σ.** LRG1's
+covariance is 4.3× too large and its σ agrees to 10%; ELG2's covariance is right
+to 18% and its σ is off by 36%. Spearman between the covariance excess and the
+target agreement is **+0.77** with our covariance and **−0.14 (p = 0.79)** once
+DESI's is substituted — the correlation exists only while our covariance error
+is present.
+
+So the dense bins are two errors cancelling. Our Fisher is systematically too
+tight, and an inflated cosmic-variance term pushes σ back up toward DESI's
+published values; where the inflation is largest the cancellation is most
+complete and the agreement looks best. Remove it and LRG1 falls 1.103 → 0.815,
+LRG2 0.931 → 0.712.
+
+**ELG2 and QSO are not the anomaly, they are the clean measurement.** Their
+covariance is nearly right, so nothing masks the underlying over-tightness. They
+looked like the worst two bins in §86 and every scorecard since; they are the
+only ones not being flattered.
+
+On a common covariance the structure collapses: spread ×1.73 → ×1.35, sd
+0.162 → 0.084, all six at 0.62–0.83.
+
+### Consequence for how the residual is described
+
+There is no real per-tracer structure in the physics. There is **one roughly
+uniform 20–35% over-tightness, plus a covariance artifact laid over it that is
+largest where cosmic variance dominates**. §86's "the spread is per-TARGET, not
+per-tracer" and §94's "the covariance carries the structure" were both reading
+the artifact.
+
+This also disposes of the thing that looked paradoxical for most of §94–§102 —
+why substituting DESI's own covariance made aggregate agreement *worse*. It
+removes the compensation and exposes the real gap. Nothing was wrong with the
+swap; the pre-swap numbers were flattering us.
+
+### And it raises the stakes on the covariance bug
+
+A uniform σ offset can be documented and shipped: the emulator's accuracy target
+is the Fisher pipeline, not DESI's published values. **The cosmic-variance
+excess cannot.** It is 3–4× on four of six bins, and the CV term goes as P², so
+it moves with cosmology — which is exactly the axis the emulator is trained
+over. That makes it a label error, not a calibration offset, and it is the one
+finding in §94–§103 that has to be fixed rather than recorded.
