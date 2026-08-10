@@ -470,7 +470,7 @@ def _plot_cov(results: Dict, label: str) -> None:
     # landed wherever the caller happened to be. `shapefit_` prefix per the
     # naming rule in util.plots_dir -- "covariance vs DESI" is a concept bao
     # has too (bao_cov_comparison_*).
-    out = plots_dir() / f"shapefit_cov_vs_desi_{label.replace('+', '_')}.png"
+    out = plots_dir() / f"shapefit_datacov_diag_vs_desi_{label.replace('+', '_')}.png"
     fig.savefig(out, dpi=140)
     print(f"  wrote {out}")
 
@@ -537,7 +537,7 @@ def _plot_cov_matrix(results: Dict, label: str) -> None:
     fig.colorbar(im, ax=axes, shrink=0.5, label="correlation")
     fig.suptitle(f"ShapeFit P(k)-correlation: analytic Gaussian+SSC vs "
                  f"DESI EZmock ({label}).  Blocks: ℓ=0 | ℓ=2", fontsize=13)
-    out = plots_dir() / "shapefit_cov_comparison_corr_dr1.png"
+    out = plots_dir() / "shapefit_datacov_corr_vs_desi.png"
     fig.savefig(out, dpi=140)
     plt.close(fig)
     print(f"  wrote {out}")

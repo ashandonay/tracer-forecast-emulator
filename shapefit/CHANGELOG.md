@@ -7161,7 +7161,8 @@ diagonal ratio, and `comparison_plots.py covmat`, which is the 4×4 **target**
 covariance over (qiso, qap, f_sigmar, m) and not the data covariance at all —
 a confusion this session hit twice.
 
-`--check cov --matrix` now writes `shapefit_cov_comparison_corr_dr1.png`:
+`--check cov --matrix` now writes `shapefit_datacov_corr_vs_desi.png` (§100
+renamed it from `shapefit_cov_comparison_corr_dr1.png`):
 three rows (ours, DESI, difference) × six tracers, on the same layout as bao so
 the two analyses read side by side, with a rule at nk marking the ℓ=0 | ℓ=2
 block boundary.
@@ -7280,3 +7281,39 @@ The figure makes one thing plainer than the table did: green sits BELOW blue on
 BGS/LRG1/LRG2/LRG3 and ABOVE it on ELG2/QSO — the sign flip §94 found — and the
 green points cluster visibly tighter than the blue ones, which is the 44%
 scatter reduction in visual form.
+
+
+## §100 — plot names now say TARGET or DATA, because four of them did not
+
+Four shapefit figures were named out of "cov", "corr" and "matrix" for two
+completely different objects, and the ambiguity cost real time twice in one
+session — `comparison_plots.py covmat` was reached for as the data covariance
+when it is the 4×4 target one, and `shapefit_cov_comparison_corr_dr1.png` reads
+as a covariance when it plots a correlation.
+
+```
+shapefit_covar_matrix_vs_desi.png       -> shapefit_targetcov_matrix_vs_desi.png
+shapefit_corr_matrix_vs_desi.png        -> shapefit_targetcov_corr_vs_desi.png
+shapefit_cov_vs_desi_{label}.png        -> shapefit_datacov_diag_vs_desi_{label}.png
+shapefit_cov_comparison_corr_dr1.png    -> shapefit_datacov_corr_vs_desi.png
+```
+
+The distinction that matters is **target (4×4, over qiso/qap/f_sigmar/m) vs
+data (72×72, over ℓ and k)**, not cov vs corr, so the prefix now carries it and
+the suffix says how it is rendered. §98's reference was updated; older sections
+(§18, §66, §78) keep the names they were written with, and this entry is the
+map — the files are gitignored and regenerable, so nothing is lost by the old
+names simply not existing any more.
+
+This drops filename parity with `bao_cov_comparison_{cov,corr}_dr1.png`, which
+was a weak reason to keep them: the parity worth having is the LAYOUT, so the
+two analyses' figures read the same, and renaming does not touch that. The
+`_dr1` suffix went too — every shapefit figure is DR1 and only the mean plot
+ever needed a release tag.
+
+### Still wrong, and deliberately not changed here
+
+The `comparison_plots.py` SUBCOMMANDS are still `covmat` and `corrmat` for what
+are now the `targetcov` files. That is the same ambiguity one level up, and
+renaming a CLI is a different kind of change from renaming an output file. Left
+as a known wart rather than bundled in.

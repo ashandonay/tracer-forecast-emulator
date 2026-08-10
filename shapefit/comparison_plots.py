@@ -768,12 +768,12 @@ def main() -> int:
     if args.plot in ("covmat", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
-                          plots_dir() / "shapefit_covar_matrix_vs_desi.png",
+                          plots_dir() / "shapefit_targetcov_matrix_vs_desi.png",
                           kind="cov", theory=th)
     if args.plot in ("corrmat", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
-                          plots_dir() / "shapefit_corr_matrix_vs_desi.png",
+                          plots_dir() / "shapefit_targetcov_corr_vs_desi.png",
                           kind="corr", theory=th)
     if args.plot in ("forecast", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
