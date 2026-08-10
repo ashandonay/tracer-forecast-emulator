@@ -6742,3 +6742,200 @@ The cheaper fix if this recurs is a move-set change (adding `DEMove` to the
 default stretch move), which is the standard remedy for poor acceptance in 10+
 dimensions. Not done here: it is a code change plus a restart, and the run is
 already usable for the question it was launched to answer.
+
+
+## §94 — the σ gap splits: the covariance carries the STRUCTURE, not the offset
+
+The scorecard against DESI's published ShapeFit σ sits at median 0.822, mean
+|1−r| 0.202, range 0.53–1.19 (REPT, six bins, four targets). The §93 MCMC
+harvest moved that 5–15% uniformly and left the tracer-to-tracer pattern
+untouched — LRG1 >1 in every panel, ELG2 ~0.6, BGS ~0.7 under both estimators.
+An estimator swap that does not move the structure says the structure is not in
+the estimator, so this entry goes after the likelihood.
+
+Two candidates were raised and both were already closed in the record:
+
+  - **the element-wise covariance comparison** (`--check cov`, `comparison_plots
+    covmat/corrmat`) is §56's quarantine, and `comparison_plots covmat` is the
+    4×4 *target* covariance anyway, not the data covariance;
+  - **an ℓ=4 configuration mismatch** does not exist: §19's line-by-line audit
+    against 2411.12021 §4.7/Table 4 has DESI *dropping* the hexadecapole ("it
+    causes stronger prior weight effects") on the identical 0.02 < k < 0.20,
+    Δk = 0.005 grid. The 240×240 covariance files ship ℓ=(0,2,4) because that
+    is the file's grid, not the fit's. **And the sign runs the wrong way**: ℓ=4
+    in *their* fit tightens *them*, pushing ours/DESI above 1, so it could only
+    ever deepen a deficit, never explain one. Same argument is why
+    `desi_reference` compares against `sf` and not the tighter `sf_bao`.
+
+What had never been made current is `--check sigma` — DESI's covariance
+substituted into our Fisher with theory, derivatives and marginalization held
+fixed. §56 quotes 0.56–0.86 for it, but that is §45-era and on the Kaiser path,
+which §86 showed under-reports by 1.6–2.1×.
+
+### First: `--check sigma` silently ignored `--theory`
+
+`main` called `check_sigma(tracers, args.rotated, args.thetacut)`, the function
+had no `theory` parameter, and `our_forecast` defaults to `theory="kaiser"`. So
+`--check sigma --theory rept` **ran Kaiser**, and its ratios could not legally
+be combined with `--check compressed`'s REPT ones — precisely the mistake §86
+recorded and corrected for §85. The first draft of this entry did exactly that,
+mixing a Kaiser swap ratio into a REPT scorecard; it was caught because the
+template numbers below refused to reconcile with it.
+
+Fixed: `theory` threaded through `check_sigma`, defaulted to `rept`, echoed in
+the header line, with the trap documented at the function. **Every number in
+this entry is REPT throughout.** The Kaiser-era swap ratios (1.08–1.43) should
+not be quoted; the REPT ones are 1.12–1.60.
+
+### Our covariance is not uniformly too small
+
+Ratio = ours / ours-with-DESI's-covariance; >1 means our covariance is looser.
+
+```
+tracer    qiso     qap     fsr       m
+BGS      1.209   1.268   1.199   1.122
+LRG1     1.502   1.551   1.430   1.402
+LRG2     1.429   1.604   1.404   1.336
+LRG3     1.361   1.440   1.285   1.321
+ELG2     0.826   0.856   0.830   0.927
+QSO      0.986   0.961   0.940   0.983
+```
+
+Looser by 12–60% on four bins, tighter by 7–17% on two. **There is no scalar
+here**, so the BAO-side prior — analytic Gaussian ξ-covariance at 0.66–0.88 of
+DESI's (`project_gaussian_xi_cov_findings`) — does not carry over to full shape.
+That interval maps to 0.81–0.94 in σ (σ ∝ √C) and appeared to bracket the 0.854
+centre; on this evidence that was a one-number coincidence and should not be
+cited for shapefit again.
+
+### But it carries the per-tracer structure
+
+Per-tracer means of ours/DESI-published, before and after the swap:
+
+```
+tracer   our cov   DESI cov
+BGS        0.765      0.636
+LRG1       1.103      0.751
+LRG2       0.931      0.648
+LRG3       0.764      0.567
+ELG2       0.639      0.738
+QSO        0.791      0.816
+```
+
+Per-tracer scatter falls 44% (sd 0.162 → 0.091) and the range collapses from
+×1.73 to ×1.44. **LRG1's over-prediction disappears** — the anomaly §86 flagged
+and could not attribute is gone the moment the covariance is held common.
+Spearman between the swap ratio and the published-σ ratio is +0.83 on qiso and
++0.94 on f_sigmar (n=6: p = 0.042 and 0.005); qap and m give +0.60 and +0.54 and
+are not individually significant.
+
+So §86's "the spread is per-TARGET, not per-tracer, which no single scalar
+inflation can produce" stands as written, and this identifies what does produce
+it: not a scalar, but the per-tracer, per-target difference between our analytic
+covariance and DESI's EZmock one.
+
+### And the offset gets WORSE, which is the useful part
+
+Median 0.822 → 0.691, mean |1−r| 0.202 → 0.307, sd 0.180 → 0.122. The two
+effects were partially cancelling. What remains is a near-uniform ~31%
+optimism that the covariance does not touch, and §93's MCMC bounds the
+Fisher-at-truth-vs-posterior share of it at 5–15%.
+
+### §56's quarantine, partially lifted
+
+§56 said the element-level comparison is unusable until the covariance files'
+normalization is settled, and that settling it needs "an independent handle on
+the mock covariance's units". This is one. The published-σ ratios never touch
+DESI's covariance file — they are our covariance against Appendix A — and the
+swap ratios are built entirely from it. A per-tracer normalization error would
+make the two uncorrelated; they correlate at +0.83/+0.94.
+
+**This lifts assumption (1) in its per-tracer form only.** A single global factor
+common to all six files shifts every swap ratio together and leaves the
+correlation intact, so the absolute level remains unverified and §56's ban on
+using the element-wise ratio as a target still holds.
+
+
+## §95 — the 3 zeroed systematic templates cost ~1%, not 15%: candidate closed
+
+§19 and `compare_to_desi.py:483` flag that the window extraction drops the three
+systematic-template columns DESI marginalizes over, "which makes the result
+mildly optimistic". After §94 put the residual on the theory/derivative side —
+uniform across tracers, covariance controlled — this was the leading named
+candidate. It is now measured, and it is not the answer.
+
+### Method: analytic marginalization, no Fisher surgery
+
+The bundle's window is (72, 1050) = ℓ(0,2,4)×349 **+ 3**. Those three are
+`window/theory/rotation` (2) and `window/theory/photo` (1), each centred at zero
+with an explicit Gaussian `prior_variance` in the HDF5 attrs — e.g. LRG2 carries
+`[722888.7, 2222.3]` and `[0.04]`. Rotation column 0 acts on the monopole only,
+column 1 on the quadrupole only; the photo column is identically zero for all
+four LRG/BGS bins and live only for ELG2 and QSO.
+
+A Gaussian prior N(0, s²) on an amplitude entering the model linearly as a·E is
+exactly equivalent to inflating the data covariance by s²·EEᵀ. So the cost goes
+straight through the existing `cov_override` path:
+
+```
+C_eff = C + Σ_i prior_var_i · E_i E_iᵀ
+```
+
+No derivatives, no desilike fork, and directly comparable to §94's swap. Rows
+are matched on k **edges** via the same `_select_rows` the covariance path uses.
+
+### It is negligible everywhere except ELG2
+
+σ inflation from adding the templates, on top of DESI's covariance:
+
+```
+tracer    qiso     qap     fsr       m
+BGS      1.034   1.008   1.034   1.004
+LRG1     1.000   1.001   1.001   1.001
+LRG2     1.020   1.019   1.007   1.002
+LRG3     1.001   1.015   1.011   1.005
+ELG2     1.006   1.027   1.082   1.183
+QSO      1.001   1.009   1.005   1.013
+```
+
+Aggregate against DESI published: median 0.691 → 0.699, mean |1−r| 0.307 →
+0.302. **~1% of a ~31% gap.** The candidate is closed.
+
+**Why it is small despite a large covariance inflation.** The added variance is
+not small — `diag(inflation)/diag(C)` has a median of 0.03–1.23 depending on
+tracer and a max of 139. But it lives in two or three directions out of 72, and
+those directions are smooth broadband shapes acting on P0 and P2 separately —
+which is very close to the subspace `alpha0p`, `alpha2p`, `sn0p`, `sn2p`
+already span. Those four are *already* Schur-marginalized (§19), so the
+templates are nearly redundant with freedom the forecast has had all along.
+This is a case where a big number in the covariance buys almost nothing in the
+marginal.
+
+**ELG2 is the exception and overshoots.** Its `m` goes 0.955 → 1.129 and its
+`f_sigmar` 0.634 → 0.686. ELG2 and QSO are the two bins with all three
+templates live, but only ELG2 responds at this level, so "the photo template is
+live" is not on its own the explanation. Not chased here; flagged because it is
+the one place these columns change a conclusion, and because an overshoot past
+1 is worth understanding before the templates are adopted anywhere.
+
+### What is left
+
+Covariance (§94), model and nuisance basis (§19), fit configuration (§19),
+n̄ (§86) and now the systematic templates are all excluded as the source of the
+residual ~30% optimism. The post-hoc σ_sys route the BAO side uses is not
+available: `~/data/desi/bao_dr1/likelihoods/` ships `bao-recon_stat-only` *and*
+`bao-recon_syst`, which is what makes `--regen-syst` a measurement, but full
+shape ships only `spectrum-poles-rotated_syst-hod`. There is nothing local to
+difference, so quantifying DESI's full-shape systematic budget needs either a
+stat-only product from CFS or the published decomposition.
+
+The leading remaining candidate is **prior-volume / projection effects in
+DESI's published 1D marginals**. Their σ come from MCMC posteriors in 11
+dimensions with informative priors on b2, bs, α0, α2, SN0, SN2; ours come from a
+Fisher at the truth, which by construction sees none of that broadening. §57 and
+§63 tested projection effects on the `m` *correlation* deficit and found they do
+not explain it — that is a different quantity from the 1D widths and does not
+settle this. §93's MCMC is the right instrument and bounds the effect at 5–15%,
+but it stopped at ~44τ rather than the 50τ criterion and its σ(m) is explicitly
+untrustworthy, so it does not close the question either. Converging §93, or
+rerunning it with the `DEMove` set §93 recommends, is the next test that could.
