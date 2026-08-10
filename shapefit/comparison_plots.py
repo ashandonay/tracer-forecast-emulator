@@ -1,11 +1,12 @@
 """ShapeFit comparison plots — forecast sigma, correlations, and mean values
 against DESI DR1's published compressed constraints.
 
-Three plots, selected by a positional subcommand (default: sigma):
+Plots, selected by a positional subcommand (default: forecast):
 
-  comparison_plots.py [sigma]   our sigma(qiso, qap, f_sigmar/f_sigmar, m) vs
-                                DESI, 4 stacked panels. REPT only by default;
-                                --theory kaiser rept to overlay Kaiser.
+  comparison_plots.py [forecast]  our sigma(qiso, qap, f_sigmar/f_sigmar, m) vs
+                                DESI, 4 stacked panels, with the MCMC estimator
+                                alongside the Fisher one and both ratios to
+                                DESI printed per point.
   comparison_plots.py covmat    4x4 covariance matrices per tracer, upper
                                 triangular: generator / DESI / % residual.
   comparison_plots.py corrmat   the same as correlation matrices.
@@ -98,12 +99,6 @@ _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _DISPLAY = {}
 _HERE = Path(__file__).resolve().parent
 
-_SIGMA_PANELS = [
-    ("sigma_qiso", "sigma_qiso", r"$\sigma(q_{\rm iso})$"),
-    ("sigma_qap", "sigma_qap", r"$\sigma(q_{\rm ap})$"),
-    ("fsr_frac", "sigma_f_sigmar_frac", r"$\sigma(f\sigma_r)/f\sigma_r$"),
-    ("sigma_m", "sigma_m", r"$\sigma(m)$"),
-]
 _RHO_NAMES = [n for n in sf_core.TARGET_NAMES if n.startswith("rho_")]
 
 _THEORY_STYLE = {
@@ -172,36 +167,6 @@ def _mean_targets(tracer, sample=None):
 def _xticks(ax, tracers):
     ax.set_xticks(range(len(tracers)))
     ax.set_xticklabels([_DISPLAY.get(t, t) for t in tracers], rotation=20)
-
-
-def plot_sigma(data, tracers, out_path):
-    fig, axes = plt.subplots(len(_SIGMA_PANELS), 1, figsize=(9, 12), sharex=True)
-    x = np.arange(len(tracers))
-    for ax, (ours_key, desi_key, ylabel) in zip(axes, _SIGMA_PANELS):
-        d = [data[t]["desi"][desi_key] for t in tracers]
-        ax.plot(x, d, "s", ms=10, mfc="none", color="k", label="DESI DR1")
-        for th, st in _THEORY_STYLE.items():
-            if th not in data[tracers[0]]["theories"]:
-                continue
-            y = [data[t]["theories"][th]["targets"][ours_key] for t in tracers]
-            ax.plot(x, y, ls="none", ms=7, **st)
-        ax.set_ylabel(ylabel)
-        ax.grid(alpha=0.3)
-        # ratio annotation for the reference theory
-        th = "rept" if "rept" in data[tracers[0]]["theories"] else "kaiser"
-        for i, t in enumerate(tracers):
-            r = data[t]["theories"][th]["targets"][ours_key] / data[t]["desi"][desi_key]
-            ax.annotate(f"{r:.2f}", (i, data[t]["theories"][th]["targets"][ours_key]),
-                        textcoords="offset points", xytext=(0, -14),
-                        ha="center", fontsize=7, color="tab:blue")
-    axes[0].legend(fontsize=8, ncol=3)
-    _xticks(axes[-1], tracers)
-    axes[0].set_title("ShapeFit forecast $\\sigma$ vs DESI DR1 (2411.12021 App. A, "
-                      "ShapeFit-alone)\nnumbers = generator/DESI",
-                      fontsize=10)
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=150, bbox_inches="tight")
-    print(f"  wrote {out_path}")
 
 
 _RHO_PAIRS = [("qiso", "qap"), ("qiso", "f_sigmar"), ("qiso", "m"),
@@ -675,6 +640,30 @@ def plot_forecast(data, tracers, out_path, theory="rept"):
                             elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
             ax.scatter(xm, ym, marker="D", s=34, color=c_mcmc, linewidth=0,
                        zorder=4, label="MCMC")
+
+        # Ratio-to-DESI labels, inherited from the retired `sigma` plot. Both
+        # estimators get one: the Fisher/DESI vs MCMC/DESI comparison is the
+        # whole point of the plot (CHANGELOG S94), so printing only Fisher
+        # would hide half of it.
+        #
+        # They are offset HORIZONTALLY -- Fisher left, MCMC right -- rather
+        # than stacked below the point as `plot_sigma` did. That version used a
+        # fixed (0, -14) offset with no collision handling, so any label whose
+        # point sat near DESI's or near the axis floor was overprinted or
+        # clipped, which is exactly the cases worth reading (LRG1 sigma(qiso),
+        # QSO sigma(m)). Fisher, MCMC and DESI all share an x, so separating in
+        # x is what actually keeps them apart.
+        desi_at = dict(zip(xd, yd))
+        for xs, ys, dx, ha, colour in ((xf, yf, -7, "right", c_fisher),
+                                       (xm, ym, 7, "left", c_mcmc)):
+            for xi, yi in zip(xs, ys):
+                ref = desi_at.get(xi)
+                if ref is None or not np.isfinite(ref) or ref == 0:
+                    continue
+                ax.annotate(f"{yi / ref:.2f}", (xi, yi),
+                            textcoords="offset points", xytext=(dx, -12),
+                            ha=ha, fontsize=7, color=colour, zorder=6,
+                            annotation_clip=False)
         ax.set_ylabel(ylabel)
         ax.set_ylim(0.0, None)
         ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
@@ -699,8 +688,8 @@ def plot_forecast(data, tracers, out_path, theory="rept"):
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("plot", nargs="?", default="sigma",
-                   choices=["sigma", "rho", "covmat", "corrmat", "mean", "forecast", "all"])
+    p.add_argument("plot", nargs="?", default="forecast",
+                   choices=["rho", "covmat", "corrmat", "mean", "forecast", "all"])
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
                    choices=["kaiser", "rept"])
@@ -715,8 +704,6 @@ def main() -> int:
     data = _gather(args.tracers, args.theory)
     tracers = [t for t in args.tracers if t in data]
 
-    if args.plot in ("sigma", "all"):
-        plot_sigma(data, tracers, plots_dir() / "shapefit_sigma_vs_desi.png")
     if args.plot in ("rho", "all"):
         plot_rho(data, tracers, plots_dir() / "shapefit_rho_vs_desi.png")
     if args.plot in ("covmat", "all"):
