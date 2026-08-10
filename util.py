@@ -715,6 +715,25 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         raise ValueError(f"Unknown analysis: {analysis}")
 
 
+def subset_tag(tracers, all_tracers) -> str:
+    """`""` for a full-tracer run, else a filename tag naming the subset.
+
+    Every plotting entry point writes to a FIXED filename regardless of how many
+    tracers it was handed, so `--tracers LRG2` -- the cheapest way to exercise a
+    code path -- silently overwrote the canonical six-tracer figure. That
+    happened three times in one session before it was fixed (shapefit CHANGELOG
+    §101). A subset run is nearly always a smoke test, and a smoke test must not
+    be able to destroy a deliverable, so it gets its own file instead.
+    """
+    keep = set(tracers)
+    sel = [t for t in all_tracers if t in keep]
+    if len(sel) >= len(all_tracers):
+        return ""
+    if len(sel) <= 3:
+        return "_subset-" + "-".join(sel)
+    return f"_subset-{len(sel)}tracers"
+
+
 def plots_dir() -> Path:
     """Repo-level `plots/` directory, created on demand.
 

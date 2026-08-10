@@ -7315,10 +7315,35 @@ ever needed a release tag.
 
 `covmat` and `corrmat` carried the same ambiguity one level up — they name the
 4×4 TARGET covariance as though it were the data covariance, which is exactly
-the mistake that got made twice. They are now `targetcov` and `targetcorr`.
+the mistake that got made twice. They are now `targetcov` and `targetcorr`, and
+the old spellings are **gone**, not aliased: nothing outside
+`comparison_plots.py` ever referenced them, and these are plotting scripts whose
+output is regenerable, so there is nothing to stay compatible with. §18 and §66
+say `covmat`; this entry is the map.
 
-**The old spellings still work**, mapped through an alias with a printed note.
-Not for external compatibility — nothing outside this file ever referenced them
-— but because §18, §66 and this file's own older text instruct the reader to
-type `covmat`, and a changelog that tells you to run a command which errors out
-is worse than an alias. Drop them whenever those sections stop mattering.
+
+## §101 — a smoke test could destroy a deliverable, three times
+
+Every plotting entry point wrote to a FIXED filename regardless of how many
+tracers it was handed. `--tracers LRG2` is the cheapest way to exercise a code
+path, so the natural way to check a plotting change silently overwrote the
+canonical six-tracer figure with a one-tracer version. It happened three times
+in one session — twice while verifying §96's consolidation and the §100 rename,
+once while testing the subcommand aliases — and each time it was caught only by
+noticing the file size.
+
+`util.subset_tag(tracers, all_tracers)` returns `""` for a full run and a tag
+otherwise (`_subset-LRG2`, `_subset-LRG2-QSO`, `_subset-4tracers`), applied at
+every call site in `comparison_plots.py` and `compare_to_desi.py`. A subset run
+now writes its own file and cannot touch the canonical one.
+
+The alternative was to refuse the write. A tag is better: the smoke test still
+produces something to look at, which is the point of running it, and the
+guarantee — *a partial run cannot overwrite a full one* — is the same.
+
+Verified by md5: after subset runs of `targetcov`, `rho` and `--check cov
+--matrix`, all three canonical figures are byte-identical, and three
+`*_subset-*.png` files appeared alongside them.
+
+This is a process defect rather than a physics one, but it is the kind that
+wastes an afternoon when a figure in a talk turns out to be one tracer wide.

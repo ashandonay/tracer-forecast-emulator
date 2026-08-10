@@ -12,7 +12,6 @@ Plots, selected by a positional subcommand (default: forecast):
                                 covariance -- upper triangular:
                                 generator / DESI / % residual.
   comparison_plots.py targetcorr  the same as correlation matrices.
-                                (`covmat` / `corrmat` still work; S100.)
   comparison_plots.py rho       the 6 pairwise correlations vs DESI, 6 panels.
                                 These are 6 of the 10 emulator targets and had
                                 no external check at all before desi_reference.
@@ -97,7 +96,7 @@ import fourier_space
 from compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
                              read_desi_cov)
 from fourier_space import sf_core
-from util import ntracers, plots_dir, tracer_area
+from util import ntracers, plots_dir, subset_tag, tracer_area
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _DISPLAY = {}
@@ -747,7 +746,7 @@ def main() -> int:
                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("plot", nargs="?", default="forecast",
                    choices=["rho", "targetcov", "targetcorr", "mean",
-                            "forecast", "all", "covmat", "corrmat"])
+                            "forecast", "all"])
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
                    choices=["kaiser", "rept"])
@@ -762,39 +761,31 @@ def main() -> int:
                         "against DESI's measured compressed values.")
     args = p.parse_args()
 
-    # S100: `covmat`/`corrmat` named the 4x4 TARGET covariance as though it were
-    # the data covariance, which was reached for by mistake more than once. The
-    # old spellings stay valid because older CHANGELOG sections instruct you to
-    # type them, and a changelog that tells you to run a command that errors is
-    # worse than an alias.
-    _ALIAS = {"covmat": "targetcov", "corrmat": "targetcorr"}
-    if args.plot in _ALIAS:
-        print(f"note: `{args.plot}` is now `{_ALIAS[args.plot]}` (S100); "
-              f"the old name still works.")
-        args.plot = _ALIAS[args.plot]
-
     print(f"Gathering {len(args.tracers)} tracers x {len(args.theory)} theories "
           f"(REPT ~12 s/tracer) ...")
     data = _gather(args.tracers, args.theory)
     tracers = [t for t in args.tracers if t in data]
+    # S101: a subset run writes to its own file so a smoke test cannot destroy
+    # the canonical six-tracer figure.
+    tag = subset_tag(tracers, _TRACERS)
 
     if args.plot in ("rho", "all"):
-        plot_rho(data, tracers, plots_dir() / "shapefit_rho_vs_desi.png")
+        plot_rho(data, tracers, plots_dir() / f"shapefit_rho_vs_desi{tag}.png")
     if args.plot in ("targetcov", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
-                          plots_dir() / "shapefit_targetcov_matrix_vs_desi.png",
+                          plots_dir() / f"shapefit_targetcov_matrix_vs_desi{tag}.png",
                           kind="cov", theory=th)
     if args.plot in ("targetcorr", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
-                          plots_dir() / "shapefit_targetcov_corr_vs_desi.png",
+                          plots_dir() / f"shapefit_targetcov_corr_vs_desi{tag}.png",
                           kind="corr", theory=th)
     if args.plot in ("forecast", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
                 else "shapefit_forecast_comparison_dr1")
-        plot_forecast(data, tracers, plots_dir() / f"{stem}.png", theory=th,
+        plot_forecast(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
                       desi_cov=args.desi_cov)
     if args.plot in ("mean", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
@@ -802,7 +793,7 @@ def main() -> int:
         # has no versioning and a rerun overwrites in place.
         stem = {"fiducial": "shapefit_mean_vs_fiducial",
                 "dr1": "shapefit_mean_vs_dr1"}[args.reference]
-        plot_mean(data, tracers, plots_dir() / f"{stem}.png", theory=th,
+        plot_mean(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
                   reference=args.reference)
     return 0
 
