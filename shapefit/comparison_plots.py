@@ -7,9 +7,12 @@ Plots, selected by a positional subcommand (default: forecast):
                                 DESI, 4 stacked panels, with the MCMC estimator
                                 alongside the Fisher one and both ratios to
                                 DESI printed per point.
-  comparison_plots.py covmat    4x4 covariance matrices per tracer, upper
-                                triangular: generator / DESI / % residual.
-  comparison_plots.py corrmat   the same as correlation matrices.
+  comparison_plots.py targetcov   the 4x4 TARGET covariance per tracer -- over
+                                (qiso, qap, f_sigmar, m), NOT the data
+                                covariance -- upper triangular:
+                                generator / DESI / % residual.
+  comparison_plots.py targetcorr  the same as correlation matrices.
+                                (`covmat` / `corrmat` still work; S100.)
   comparison_plots.py rho       the 6 pairwise correlations vs DESI, 6 panels.
                                 These are 6 of the 10 emulator targets and had
                                 no external check at all before desi_reference.
@@ -743,7 +746,8 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("plot", nargs="?", default="forecast",
-                   choices=["rho", "covmat", "corrmat", "mean", "forecast", "all"])
+                   choices=["rho", "targetcov", "targetcorr", "mean",
+                            "forecast", "all", "covmat", "corrmat"])
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
                    choices=["kaiser", "rept"])
@@ -758,6 +762,17 @@ def main() -> int:
                         "against DESI's measured compressed values.")
     args = p.parse_args()
 
+    # S100: `covmat`/`corrmat` named the 4x4 TARGET covariance as though it were
+    # the data covariance, which was reached for by mistake more than once. The
+    # old spellings stay valid because older CHANGELOG sections instruct you to
+    # type them, and a changelog that tells you to run a command that errors is
+    # worse than an alias.
+    _ALIAS = {"covmat": "targetcov", "corrmat": "targetcorr"}
+    if args.plot in _ALIAS:
+        print(f"note: `{args.plot}` is now `{_ALIAS[args.plot]}` (S100); "
+              f"the old name still works.")
+        args.plot = _ALIAS[args.plot]
+
     print(f"Gathering {len(args.tracers)} tracers x {len(args.theory)} theories "
           f"(REPT ~12 s/tracer) ...")
     data = _gather(args.tracers, args.theory)
@@ -765,12 +780,12 @@ def main() -> int:
 
     if args.plot in ("rho", "all"):
         plot_rho(data, tracers, plots_dir() / "shapefit_rho_vs_desi.png")
-    if args.plot in ("covmat", "all"):
+    if args.plot in ("targetcov", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
                           plots_dir() / "shapefit_targetcov_matrix_vs_desi.png",
                           kind="cov", theory=th)
-    if args.plot in ("corrmat", "all"):
+    if args.plot in ("targetcorr", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
                           plots_dir() / "shapefit_targetcov_corr_vs_desi.png",

@@ -7311,9 +7311,14 @@ two analyses' figures read the same, and renaming does not touch that. The
 `_dr1` suffix went too — every shapefit figure is DR1 and only the mean plot
 ever needed a release tag.
 
-### Still wrong, and deliberately not changed here
+### The subcommands too
 
-The `comparison_plots.py` SUBCOMMANDS are still `covmat` and `corrmat` for what
-are now the `targetcov` files. That is the same ambiguity one level up, and
-renaming a CLI is a different kind of change from renaming an output file. Left
-as a known wart rather than bundled in.
+`covmat` and `corrmat` carried the same ambiguity one level up — they name the
+4×4 TARGET covariance as though it were the data covariance, which is exactly
+the mistake that got made twice. They are now `targetcov` and `targetcorr`.
+
+**The old spellings still work**, mapped through an alias with a printed note.
+Not for external compatibility — nothing outside this file ever referenced them
+— but because §18, §66 and this file's own older text instruct the reader to
+type `covmat`, and a changelog that tells you to run a command which errors out
+is worse than an alias. Drop them whenever those sections stop mattering.
