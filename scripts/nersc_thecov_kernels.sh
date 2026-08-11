@@ -35,8 +35,17 @@
 #   so PULL them from entropy rather than pushing, and note MFA needs a real
 #   terminal (see `project_shapefit_bundle_blocker`).
 #
-# Submit:
+# Submit (from the repo root -- --output is relative to the submit directory,
+# and SLURM needs logs/ to EXIST at submission time; the mkdir inside the script
+# runs far too late and every task fails instantly with no output written):
+#   mkdir -p logs
 #   sbatch scripts/nersc_thecov_kernels.sh
+#
+# Watch:      squeue -u $USER
+# Post-mortem: sacct -X --format=JobID,State,Elapsed,MaxRSS,ExitCode -j <jobid>
+# Outputs:    $SCRATCH/thecov_cache/kernels/kernels_<TRACER>_n<N>.npz
+#             NB $SCRATCH is PURGED on a rolling window -- pull these back
+#             rather than leaving them there.
 # Fewer jobs (e.g. one N per tracer):
 #   python scripts/make_nersc_joblist.py --n-factors 1.0
 #   sbatch --array=0-4 scripts/nersc_thecov_kernels.sh
