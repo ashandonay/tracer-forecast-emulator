@@ -69,10 +69,28 @@ case "${THECOV_ENV:-desi}" in
   *)     echo "unknown THECOV_ENV=$THECOV_ENV (desi|conda|none)" >&2; exit 1 ;;
 esac
 
-python -c "import numpy, fitsio, mockfactory, pypower, cosmoprimo, thecov" || {
-    echo "missing dependencies in this environment -- see the header" >&2
-    exit 1
-}
+# Report EVERY missing module, not just the first. A one-at-a-time preflight
+# turns a wrong-env diagnosis into several round trips, and on NERSC each one
+# costs a login hop.
+python - <<'PYCHECK' || exit 1
+import importlib, sys
+need = ["numpy", "fitsio", "mockfactory", "pypower", "cosmoprimo", "thecov"]
+missing = []
+for m in need:
+    try:
+        importlib.import_module(m)
+        print(f"  OK   {m}")
+    except Exception as exc:
+        missing.append(m)
+        print(f"  MISS {m}  ({type(exc).__name__})")
+if missing:
+    print("\nmissing: " + " ".join(missing), file=sys.stderr)
+    print("thecov is not in the DESI stack: pip install --user thecov",
+          file=sys.stderr)
+    print("try THECOV_ENV=desi (DESI stack) or THECOV_ENV=conda "
+          "(~/.conda/envs/emulator)", file=sys.stderr)
+    sys.exit(1)
+PYCHECK
 
 mkdir -p "$OUTDIR" logs
 
