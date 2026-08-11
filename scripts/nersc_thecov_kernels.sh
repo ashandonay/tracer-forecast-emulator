@@ -118,8 +118,25 @@ fi
 read -r LABEL PARENT ZMIN ZMAX P0 NF <<< "$ROW"
 
 OUT="$OUTDIR/kernels_${LABEL}_n${NF}.npz"
-if [[ -s "$OUT" ]] && [[ $(stat -c %s "$OUT") -gt 1000000 ]]; then
-    echo "$OUT already present and non-stub; nothing to do."
+# Skip only if the kernels are COMPLETE. Size is not enough: set_resume_file
+# writes a 387-byte stub at startup, and a job killed midway leaves a partial
+# checkpoint that is comfortably over any size threshold. Resuming is the whole
+# point of --resume-file, so a check that cannot tell partial from finished
+# would silently carry truncated kernels into the covariance.
+if [[ -s "$OUT" ]] && python - "$OUT" <<'PYDONE'
+import pickle, sys
+import numpy as np
+try:
+    g = pickle.load(open(sys.argv[1], "rb"))
+    W = g.WinKernel
+except Exception:
+    sys.exit(1)                       # stub or unreadable -> recompute
+frac = (W != 0).reshape(W.shape[0], -1).mean(axis=1)
+# A killed run leaves trailing k-bins untouched, i.e. exactly zero.
+sys.exit(0 if np.isfinite(W).all() and (frac > 0).all() else 1)
+PYDONE
+then
+    echo "$OUT has complete kernels; nothing to do."
     exit 0
 fi
 
