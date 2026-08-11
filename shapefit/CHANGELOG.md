@@ -7781,3 +7781,168 @@ Cost per tracer is ~2h of window kernels at `kmodes_sampled=5000`, checkpointed
 via `--resume-file` (the LRG2 kernels are cached at
 `~/scratch/thecov_cache/lrg2_kernels_k5000.npz`, 90 MB). Six tracers is a day of
 wall clock, once.
+
+
+## §107 — the window factor is nearly N-independent, and the grid moves to NERSC
+
+§106 measured the window factor for LRG2 at fiducial density. Two questions
+followed: does it hold across the N_tracers design box the emulator trains over,
+and what does any of it cost in the final σ rather than in the covariance
+diagonal. Both are now measured.
+
+### The N sweep: LRG2, six points, ~9% total variation
+
+`validate_thecov_survey_lrg2.py --n-factor` scales n(z) as N_tracers does and
+**recomputes** w_FKP = 1/(1 + n P0) from the scaled density rather than reusing
+the catalogue column. That matters: holding the weights fixed makes the window
+kernels N-independent by construction, and the test would have assumed its own
+answer.
+
+```
+N       ours/thecov (ell=0)   vs fiducial
+0.35          3.503              -6.9%
+0.50          3.595              -4.5%
+0.75          3.694              -1.8%
+1.00          3.763                --
+1.25          3.839              +2.0%
+1.50          3.854              +2.4%
+```
+
+Smooth, monotonic, flattening at high N. **Our covariance carries no window
+kernels at all** — its N-dependence is purely the FKP integrals — so any
+N-dependence in thecov's kernels has to appear as N-dependence in this ratio. It
+barely does: ~9% across a 4.3× range in N. One kernel set per tracer, computed
+at fiducial, therefore serves the whole design box.
+
+The `thecov/EZmock` column is NOT interpretable away from N=1: EZmock is a fixed
+mock at DR1 density and does not scale when we scale N. Only the N=1.00 value,
+0.721, is a real comparison.
+
+### What it costs in σ: 2.96%, measured rather than propagated
+
+`nsweep_sigma_impact.py` re-derives covariances from the cached kernels — the 2h
+per point is the kernels, not the assembly — and pushes them through the SAME
+Fisher, so every σ difference comes from C alone. Three variants: the truth at
+each N, and `ff` = fiducial geometry with only the shot noise substituted, i.e.
+what caching kernels at fiducial actually gives.
+
+```
+                 qiso      qap  f_sigmar        m
+true(1.00)    0.01051  0.03396   0.03455  0.04614
+true(0.35)    0.01425  0.04370   0.04264  0.05169
+ff(0.35)      0.01385  0.04241   0.04137  0.05052
+
+ff/true@0.35   0.9721   0.9706    0.9704   0.9773
+```
+
+**Frame-fixing costs 2.96% at the design-box edge**, biasing low, and nearly
+identically across all four targets — so a single scalar function of N corrects
+it, not a per-target one. §107's own propagations had bracketed this at 1.9%
+(from §94's empirical σ ~ C^0.26) and 3.5% (from σ ~ √C); the measurement lands
+nearer the naive √C end. Against the emulator's ~0.1% precision, 2.96% is a
+systematic worth correcting, and the six points are the grid to correct it from.
+
+Corroboration in passing: the shot-noise ratio comes out 2.782 against the naive
+1/0.35 = 2.857. The 2.6% gap is the FKP weighting responding to density
+(<w_fkp> 0.222 → 0.446), which is the same effect that makes the kernels
+N-dependent at all.
+
+### The number that actually matters is ~100× larger
+
+Two comparisons in that script are easy to conflate:
+
+```
+ours vs true   no window at all vs windowed       1.42-1.47 in σ at N=1.00
+ff   vs true   fiducial kernels vs per-N kernels  2.96%
+```
+
+The first is §106's bug. The second is only the cost of *caching*, and only
+matters once the window is adopted. **Windowing shrinks our σ by ~30%.**
+
+Against DESI's published values for LRG2:
+
+```
+                          qiso     qap    f_sr       m    mean
+  ours (no window) /DESI  0.887   0.944   0.936   0.969   0.934
+ windowed (thecov) /DESI  0.626   0.642   0.651   0.669   0.647
+```
+
+**Fixing the window takes LRG2 from 0.93 of DESI to 0.65** — agreement gets
+substantially worse, exactly as §103 predicted and §106 confirmed. Of what
+remains, the ~28% covariance deficit that §106 attributed to the non-Gaussian
+term is already an accepted design limitation
+(`feedback_no_analytic_nongaussian`); the rest is §103's uniform over-tightness,
+still unexplained.
+
+### A theory mismatch in the measurement, found and fixed
+
+`_fiducial_multipoles` was copied from `compare_to_desi._analytic_cov_on_obs_grid`,
+which uses Kaiser as a cheap control. So a **Kaiser** P was going into the
+covariance (Var ~ (P + 1/n̄)²) while the Fisher consuming that covariance ran
+**REPT** derivatives. Ratios between covariance variants were unaffected — they
+share the P, so it cancels — but the absolute σ came out ~9% low against
+production (σ(qiso) 0.01363 vs 0.01494), which quietly depressed every ratio
+quoted against DESI. On REPT it reproduces production to 0.4%, and the
+DESI-comparison numbers above are the corrected ones. The first draft of this
+entry quoted 0.61 where the answer is 0.647.
+
+### The grid moves to NERSC
+
+The per-tracer window factor is entirely unmeasured and is now the open
+question — LRG2 gives ~3.8, and the six tracers differ far more in footprint and
+density than the N axis varies. The full grid is 6 N × 6 tracers; at ~2h per
+point that is ~60h on the 64-core box and ~2h as a SLURM array across Perlmutter
+CPU nodes, one separately scheduled single-node job per (tracer, N).
+
+`scripts/` now holds the offload. The split is **kernels remote, everything else
+local**, drawn where it is because `SurveyGeometry` needs randoms, thecov,
+mockfactory/pypower and cosmoprimo but **not desilike** — only the cheap
+downstream half touches it, and NERSC's desilike lags this box
+(`reference_bedcosmo_env`). Kernels are geometry, so they are portable, and
+computing them remotely buys the parallelism without importing the version skew.
+
+  - `bao/thecov_kernels.py` — remote entry point, imports nothing from this repo
+  - `scripts/make_nersc_joblist.py` — local; resolves parent catalogue, z range
+    and FKP pivot into literals. The pivot especially must not be re-derived
+    remotely: §49/§53 make it a per-tracer measured quantity and §77 killed the
+    last uniform 1e4, so a hardcoded Eq-8.4 value would silently reintroduce a
+    fixed bug.
+  - `scripts/nersc_thecov_kernels.sh` — SLURM array
+  - `scripts/submit_nersc_kernels.sh` — launcher; `#SBATCH --output=` cannot
+    expand `$SCRATCH`, so `--output` is passed on the command line where the
+    shell can, with the mkdir in the same place.
+
+N factors are **per tracer**, spanning each one's own design box — BGS 0.45–1.60,
+QSO 0.28–1.25, ELG2 0.45–1.35 against 0.35–1.50 for the LRG bins. A single
+hardcoded list sampled outside some boxes while missing the edges of others.
+
+Checkpointing is genuine and per-row: thecov initialises `WinKernel` to NaN,
+fills one k-bin row at a time, saves after each, and on reload skips rows that
+are no longer NaN. A task killed at bin 20 of 36 resumes at bin 20, so a
+`TIMEOUT` can simply be resubmitted.
+
+### What the smoke test caught, and the argument for running one
+
+A single interactive job before the array found four things, every one of which
+would have hit all 30 tasks:
+
+  - `compute_window_kernels` crashed on `kmin=None`: the kernels-only path never
+    called `set_kbins`, which the combined script had done implicitly via
+    `GaussianCovariance`. It failed AFTER loading the randoms, so each task
+    would have burned an allocation to reach it.
+  - the CFS path was a guess and wrong twice over — missing `public/dr1` and
+    capitalising `DR1` where the catalogs path is lowercase. §50 had the real
+    one recorded.
+  - the environment was guessed wrong twice: the DESI stack has numpy and fitsio
+    only, `~/.conda/envs/emulator` has numpy and cosmoprimo only. The cosmodesi
+    environment has all six **including thecov**, with nothing to install.
+  - the completeness guard tested for all-zero rows when thecov's sentinel is
+    NaN. `isfinite` caught the real case so behaviour was correct, but the test
+    was premised on a misreading of code that was never read.
+
+Three of those were only discoverable by running it somewhere real. The
+verification that mattered most was free: the smoke run's per-file random counts
+(13,248,857 / 13,251,505 / 5,432,939 / 5,435,725) matched the local copy
+**exactly**, so CFS and `~/data/desi/lss_dr1` are the same data and the local
+LRG2 line is comparable with the remote tracers. `alpha`'s numerator, 300,168,
+independently matches `ntracers('BGS','dr1')` = 3.0e5.
