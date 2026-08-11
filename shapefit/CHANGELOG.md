@@ -7601,3 +7601,87 @@ regime-dependent) and this entry weakens the second (the box mode count is now
 verified against an independent implementation). Neither is a proof, and §45
 should not be reinstated on this — but it is no longer the weaker of the two
 candidates, which is how §56 left it.
+
+
+## §105 — every ingredient on our side is now verified, and the discrepancy survives
+
+§104 ruled out the core Gaussian formula. Two things finish the elimination.
+
+### thecov's box mode cannot test the slicing, so the heavy build was dropped
+
+`BoxGeometry.set_nz` collapses an n(z) to a single volume-weighted scalar —
+
+```python
+bin_volume = fsky * np.diff(comoving_radial_distance(zedges)**3)
+self.nbar   = np.average(self.nz, weights=bin_volume)
+```
+
+— with no I_22/I_44 integrals and no per-slice w_i. So it reduces to exactly the
+single-n̄ case §104 already validated. thecov's multi-slice FKP treatment lives
+only in `SurveyGeometry`, which is inherently windowed, so that comparison could
+not have separated a slicing error from a window difference. The `SurveyGeometry`
+build was abandoned before it started, on those grounds rather than on cost.
+
+(The DR1 randoms are local — §88, 22 GB in `~/data/desi/lss_dr1`, NGC+SGC × nran=2
+for all five parents — so the obstacle was never the data.)
+
+### V_eff, the last untested quantity, is right
+
+§46 verified the shot noise to 42 ppm, and shot noise is the I_24/I_22²
+combination, so I_22 is right. The CV term is I_44/I_22², leaving
+**I_44 = Σ V_i n_i⁴ w_i⁴** as the only untested piece — and that is essentially
+V_eff = ∫[n̄P/(1+n̄P)]²dV, which DESI publish in Table 1.
+
+```
+tracer   our V_eff   DESI V_eff   ours/DESI   datacov excess
+BGS          0.448         0.52       0.862            2.709
+LRG1         0.847         0.79       1.072            4.317
+LRG2         1.311         1.22       1.075            3.858
+LRG3         1.721         1.53       1.125            3.262
+ELG2         1.265         0.83       1.524            1.184
+QSO          0.620         0.46       1.347            1.187
+```
+
+Agreement is **7–13% on the four bins whose covariance is 3–4× off**, and the
+residual anti-correlates with the excess again: LRG1 has the largest excess and
+the best V_eff agreement. The sign is wrong as well — ours is slightly LARGER
+than DESI's for the LRG bins, which makes our variance slightly smaller, not
+3–4× bigger. I_44 cannot be the cause.
+
+### The elimination is now complete on our side
+
+  - the Gaussian formula and its normalization — §104, 0.02% against thecov
+  - P(k) — §103, within ±20%, where 3–4× needs 1.8×
+  - the shot noise and I_22 — §46, 42 ppm
+  - I_44 / V_eff — this entry, 7–13% on the affected bins
+
+Every ingredient of our covariance diagonal has been checked against something
+external, and the 2.7–4.3× survives all of it. Propagating the residual
+uncertainties (P enters squared) bounds what they can jointly explain at well
+under 2×.
+
+### So the weight of evidence has moved to DESI's side, with caveats
+
+§45 claimed DESI's covariance sits below the cosmic-variance floor. §56 withdrew
+it on two grounds, and both have since weakened: the unverified normalization
+(§102 — a uniform normalization error cannot be regime-dependent) and the
+periodic-box mode count (§104 — now verified against an independent code).
+Note also that §56's window argument runs the WRONG WAY here: a window
+redistributing modes reduces the count of independent ones, which raises
+variance. It cannot explain DESI's being lower.
+
+**This is not a reinstatement of §45.** What is established is negative — the
+discrepancy is not in any ingredient of ours that can be checked — and "not ours"
+is not the same as "theirs". EZmocks are approximate by construction and their
+large-scale amplitude is the natural suspect, but nothing here measures that.
+The honest statement is that the burden has shifted, not that it has been
+discharged.
+
+### Consequence for the emulator
+
+§103 flagged the CV discrepancy as label-shaped rather than a calibration offset,
+because it moves with cosmology. That still holds, but the reading changes: if
+our covariance is right, the labels are right, and what is wrong is the DESI
+comparison rather than the training data. That would make the σ residual a
+documentation problem after all — which is the first time this stretch has
+pointed that way.
