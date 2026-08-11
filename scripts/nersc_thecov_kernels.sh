@@ -55,6 +55,10 @@ KMODES="${KMODES:-5000}"
 # One node per task, so give thecov the whole node. The generation ops note a
 # 128-worker ceiling (256 stalls), and 128 is exactly --cpus-per-task here.
 export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-128}"
+# CPU nodes have no GPU, and nothing on this path uses jax or cupy. Without
+# this, jax's CUDA plugin probe prints a full RuntimeError traceback that reads
+# as a crash while the job is running perfectly.
+export JAX_PLATFORMS=cpu
 
 # Environment. The remote entry point imports NO desilike and NO torch, so it
 # does not need the emulator env -- only numpy, fitsio, mockfactory, pypower,

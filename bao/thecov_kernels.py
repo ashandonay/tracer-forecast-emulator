@@ -57,12 +57,18 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
         p = Path(lss_dir) / fn
         if not p.exists():
             raise FileNotFoundError(p)
+        # Announced before the read, not after: on CFS this is minutes per
+        # file and silence during the slowest step looks like a hang.
+        print(f"  reading {fn} ({p.stat().st_size / 1e9:.1f} GB) ...",
+              flush=True)
+        t = time.time()
         d = fitsio.read(str(p), columns=cols)
         m = (d["Z"] > zmin) & (d["Z"] < zmax)
         n_tot += int(m.sum())
         for c in cols:
             chunks[c].append(d[c][m])
-        print(f"  {fn}: {m.sum():,}", flush=True)
+        print(f"    {m.sum():,} in ({zmin}, {zmax})  [{time.time() - t:.0f}s]",
+              flush=True)
     r = {c: np.concatenate(v) for c, v in chunks.items()}
     print(f"  total randoms: {n_tot:,}", flush=True)
 
