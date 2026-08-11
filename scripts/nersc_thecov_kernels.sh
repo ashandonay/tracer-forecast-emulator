@@ -43,7 +43,7 @@
 #
 # Watch:      squeue -u $USER
 # Post-mortem: sacct -X --format=JobID,State,Elapsed,MaxRSS,ExitCode -j <jobid>
-# Outputs:    $SCRATCH/thecov_cache/kernels/kernels_<TRACER>_n<N>.npz
+# Outputs:    $SCRATCH/emulator/shapefit/thecov_kernels/kernels_<TRACER>_n<N>.npz
 #             NB $SCRATCH is PURGED on a rolling window -- pull these back
 #             rather than leaving them there.
 # Fewer jobs (e.g. one N per tracer):
@@ -58,7 +58,11 @@ JOBLIST="${JOBLIST:-scripts/nersc_joblist.tsv}"
 # and the LOWERCASE `dr1` in the catalogs path -- an earlier guess of
 # `survey/catalogs/DR1/...` does not exist.
 LSS_DIR="${LSS_DIR:-/global/cfs/cdirs/desi/public/dr1/survey/catalogs/dr1/LSS/iron/LSScats/v1.5}"
-OUTDIR="${OUTDIR:-$SCRATCH/thecov_cache/kernels}"
+# Follows the analysis-first scratch layout (emulator/{bao,shapefit}/<kind>).
+# These are shapefit work -- CHANGELOG S94-S107 -- even though the entry point
+# lives in bao/ alongside the covariance engine it validates. The script
+# mkdir -p's this, so no directories need creating by hand.
+OUTDIR="${OUTDIR:-$SCRATCH/emulator/shapefit/thecov_kernels}"
 KMODES="${KMODES:-5000}"
 
 # One node per task, so give thecov the whole node. The generation ops note a
