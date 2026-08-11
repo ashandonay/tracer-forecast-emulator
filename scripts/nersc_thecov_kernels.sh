@@ -26,9 +26,9 @@
 #   2. Point LSS_DIR at the DR1 clustering catalogues on CFS. THIS PATH IS NOT
 #      VERIFIED -- confirm it before submitting, and note the files needed are
 #      {parent}_{NGC,SGC}_{0,1}_clustering.ran.fits plus the matching .dat.fits.
-#   3. thecov is NOT part of the DESI stack. Install it into whichever env you
-#      select below:
-#        pip install --user thecov
+#   3. No installs needed: the cosmodesi environment (the default below)
+#      already carries all six imports INCLUDING thecov. Verified on
+#      login14, 2026-08-11.
 #
 # AFTERWARDS
 #   Kernels are ~90 MB each; 30 of them is ~2.7 GB. NERSC blocks OUTBOUND ssh,
@@ -55,14 +55,23 @@ export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-128}"
 # Environment. The remote entry point imports NO desilike and NO torch, so it
 # does not need the emulator env -- only numpy, fitsio, mockfactory, pypower,
 # cosmoprimo and thecov. The DESI stack has all but thecov, which is why it is
-# the default. Override if you would rather use the emulator env that the rest
-# of the NERSC work uses:
-#     THECOV_ENV=conda sbatch scripts/nersc_thecov_kernels.sh
+# the default. Measured on login14 (2026-08-11):
+#   cosmodesi  all six present, nothing to install          <- default
+#   desi       numpy, fitsio only
+#   conda      ~/.conda/envs/emulator: numpy, cosmoprimo only
+# Override with:
+#     THECOV_ENV=desi|conda|none sbatch scripts/nersc_thecov_kernels.sh
 # Check what a candidate env actually has before committing 30 jobs:
 #     python -c "import numpy,fitsio,mockfactory,pypower,cosmoprimo,thecov" \
 #         && echo ALL PRESENT
-case "${THECOV_ENV:-desi}" in
-  desi)  source /global/common/software/desi/desi_environment.sh main ;;
+case "${THECOV_ENV:-cosmodesi}" in
+  cosmodesi)
+         # The clustering/cosmology stack -- pypower, mockfactory, cosmoprimo,
+         # AND thecov, all present with no installs. This is the one that works.
+         source /global/common/software/desi/users/adematti/cosmodesi_environment.sh main ;;
+  desi)  # The base DESI stack has numpy and fitsio but NOT mockfactory,
+         # pypower or cosmoprimo. Kept for reference; it will fail preflight.
+         source /global/common/software/desi/desi_environment.sh main ;;
   conda) source "$(conda info --base)/etc/profile.d/conda.sh"
          conda activate "${THECOV_CONDA_ENV:-$HOME/.conda/envs/emulator}" ;;
   none)  echo "THECOV_ENV=none: using the ambient environment" ;;
@@ -85,10 +94,8 @@ for m in need:
         print(f"  MISS {m}  ({type(exc).__name__})")
 if missing:
     print("\nmissing: " + " ".join(missing), file=sys.stderr)
-    print("thecov is not in the DESI stack: pip install --user thecov",
+    print("THECOV_ENV=cosmodesi (the default) has all six with no installs",
           file=sys.stderr)
-    print("try THECOV_ENV=desi (DESI stack) or THECOV_ENV=conda "
-          "(~/.conda/envs/emulator)", file=sys.stderr)
     sys.exit(1)
 PYCHECK
 
