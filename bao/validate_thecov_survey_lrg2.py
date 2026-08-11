@@ -72,30 +72,44 @@ _KLIM = (0.02, 0.2, 0.005)
 _TRACER = "LRG2"
 
 
-def _fiducial_multipoles(k):
+def _fiducial_multipoles(k, theory_name="rept"):
     """Our fiducial P0/P2/P4 for LRG2, and the n(z) slices the pipeline uses.
 
-    Same construction as `compare_to_desi._analytic_cov_on_obs_grid`: ells
-    (0,2,4) as MODEL input even though the observable is (0,2), because the
-    Grieb formula needs the hexadecapole to build the (0,2) block.
+    ells (0,2,4) as MODEL input even though the observable is (0,2), because the
+    Grieb formula needs the hexadecapole to build the (0,2) block -- the same
+    construction as `compare_to_desi._analytic_cov_on_obs_grid`.
+
+    REPT by default, NOT Kaiser. That function uses Kaiser as a cheap control,
+    and copying it here put a Kaiser P into the covariance (Var ~ (P + 1/n)^2)
+    while the Fisher that consumes the covariance runs REPT derivatives. Ratios
+    between covariance variants were unaffected -- they all share this P, so it
+    cancels -- but the ABSOLUTE sigmas came out ~9% low against production
+    (sigma(qiso) 0.01363 vs 0.01494), which quietly depressed every ratio quoted
+    against DESI's published values. See §107.
     """
     import compare_to_desi as ctd
     from desilike.theories.galaxy_clustering import (
-        ShapeFitPowerSpectrumTemplate, KaiserTracerPowerSpectrumMultipoles)
+        ShapeFitPowerSpectrumTemplate,
+        KaiserTracerPowerSpectrumMultipoles,
+        REPTVelocileptorsTracerPowerSpectrumMultipoles)
     from desilike.theories.primordial_cosmology import get_cosmo
     import config_space as _cs
     from util import ntracers, tracer_area
 
-    ours = ctd.our_forecast(_TRACER, theory="kaiser")
+    ours = ctd.our_forecast(_TRACER, theory=theory_name)
     theta = ctd.sf_core._to_shapefit_cosmo_params(
         {**ctd.FID_SAMPLE, "N_tracers": ntracers(_TRACER, "dr1")})
     template = ShapeFitPowerSpectrumTemplate(
         z=ours["info"]["z_eff"], fiducial=("DESI", dict(theta)),
         apmode="qisoqap", with_now="peakaverage")
-    theory = KaiserTracerPowerSpectrumMultipoles(
-        template=template, k=k, ells=(0, 2, 4))
-    theory(**{kk: v for kk, v in ours["info"]["params"].items()
-              if kk in ("b1", "sn0", "sigmapar", "sigmaper")})
+    _cls = {"kaiser": KaiserTracerPowerSpectrumMultipoles,
+            "rept": REPTVelocileptorsTracerPowerSpectrumMultipoles}[theory_name]
+    kw = dict(ctd.sf_core.default_theory_kwargs(_cls, _TRACER))
+    theory = _cls(template=template, k=k, ells=(0, 2, 4), **kw)
+    # Only the params the chosen theory actually varies; REPT's physical basis
+    # is b1p/b2p/bsp/alpha*/sn*, Kaiser's is b1/sn0/sigma*.
+    varied = {str(pp) for pp in theory.all_params}
+    theory(**{kk: v for kk, v in ours["info"]["params"].items() if kk in varied})
     cosmo = get_cosmo(("DESI", dict(theta)))
     slices, _ = _cs._nz_slices_nx(
         _TRACER, cosmo, tracer_area(_TRACER, "dr1"),
@@ -103,8 +117,15 @@ def _fiducial_multipoles(k):
     return np.asarray(theory.power), slices, ours, cosmo
 
 
-def _load_randoms(cosmo, zrange):
-    """DESI LRG randoms in the bin, as a mockfactory Catalog thecov accepts."""
+def _load_randoms(cosmo, zrange, n_factor=1.0):
+    """DESI LRG randoms in the bin, as a mockfactory Catalog thecov accepts.
+
+    `n_factor` scales n(z) the way N_tracers does, and RECOMPUTES
+    w_FKP = 1/(1 + n P0) from the scaled density rather than reusing the
+    catalogue column. That is the whole point of the S107 sweep: if the weights
+    were held fixed the window kernels would be N-independent by construction
+    and the test would assume its own answer.
+    """
     import fitsio
     from mockfactory import Catalog
 
@@ -125,9 +146,15 @@ def _load_randoms(cosmo, zrange):
     pos = np.column_stack([dist * np.cos(dec) * np.cos(ra),
                            dist * np.cos(dec) * np.sin(ra),
                            dist * np.sin(dec)])
+    nz = r["NX"].astype("f8") * n_factor
+    P0_fkp = fac.fkp_p0_for(_TRACER)
+    wfkp = 1.0 / (1.0 + nz * P0_fkp)
+    if n_factor != 1.0:
+        ref = r["WEIGHT_FKP"].astype("f8")
+        print(f"    n_factor={n_factor}: <nP0> {np.mean(nz)*P0_fkp:.3f}, "
+              f"<w_fkp> {wfkp.mean():.4f} (catalogue {ref.mean():.4f})", flush=True)
     cat = Catalog(data={"POSITION": pos, "WEIGHT": r["WEIGHT"].astype("f8"),
-                        "WEIGHT_FKP": r["WEIGHT_FKP"].astype("f8"),
-                        "NZ": r["NX"].astype("f8")})
+                        "WEIGHT_FKP": wfkp, "NZ": nz})
     print(f"    total randoms in bin: {n_tot:,}", flush=True)
     return cat, r
 
@@ -157,6 +184,11 @@ def main() -> int:
                         "40-min step and depend only on the geometry)")
     p.add_argument("--nthreads", type=int, default=None,
                    help="cap thecov's worker count (default: every core)")
+    p.add_argument("--n-factor", type=float, default=1.0,
+                   help="scale n(z) as N_tracers does; recomputes the FKP "
+                        "weights, so the window kernels must be recomputed too")
+    p.add_argument("--save-npz", default=None,
+                   help="write the three diagonals here for the S107 sweep")
     args = p.parse_args()
 
     t0 = time.time()
@@ -170,12 +202,14 @@ def main() -> int:
     print("[2/5] our analytic covariance (unwindowed) ...", flush=True)
     blocks = fac.fkp_analytic_cov(
         k=k, P_ells_in=P_ells, ells_in=(0, 2, 4), ells_obs=(0, 2),
-        slices=slices, P_FKP=fac.fkp_p0_for(_TRACER))
+        slices=fac.NZSlices(z_mid=slices.z_mid,
+                            nbar=slices.nbar * args.n_factor, V=slices.V),
+        P_FKP=fac.fkp_p0_for(_TRACER))
     O00 = np.diag(np.asarray(blocks[(0, 0)]))
     O22 = np.diag(np.asarray(blocks[(2, 2)]))
 
     print("[3/5] randoms -> SurveyGeometry ...", flush=True)
-    cat, raw = _load_randoms(cosmo, _ZRANGE)
+    cat, raw = _load_randoms(cosmo, _ZRANGE, n_factor=args.n_factor)
     alpha = _alpha(_ZRANGE, float(raw["WEIGHT"].sum()))
 
     import thecov.covariance as tc
@@ -223,6 +257,10 @@ def main() -> int:
               f"   thecov/EZmock median {np.median(t/e):.3f}"
               f"   ours/EZmock median {np.median(o/e):.3f}")
 
+    if args.save_npz:
+        np.savez(args.save_npz, k=k, ours00=O00, ours22=O22, thecov00=T00,
+                 thecov22=T22, ez00=E00, ez22=E22, n_factor=args.n_factor)
+        print(f"  wrote {args.save_npz}")
     ot, te = np.median(O00 / T00), np.median(T00 / E00)
     print("\n  reading (thresholds fixed in the docstring, before running):")
     if 0.8 < ot < 1.25 and te > 2.5:
