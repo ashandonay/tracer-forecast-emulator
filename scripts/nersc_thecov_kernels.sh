@@ -23,8 +23,8 @@
 # BEFORE FIRST RUN
 #   1. Generate the job list locally and copy it here with the repo:
 #        python scripts/make_nersc_joblist.py
-#   2. Point LSS_DIR at the DR1 clustering catalogues on CFS. THIS PATH IS NOT
-#      VERIFIED -- confirm it before submitting, and note the files needed are
+#   2. LSS_DIR defaults to the DR1 public catalogues on CFS (CHANGELOG S50).
+#      Override only if that moves. Files used per tracer are
 #      {parent}_{NGC,SGC}_{0,1}_clustering.ran.fits plus the matching .dat.fits.
 #   3. No installs needed: the cosmodesi environment (the default below)
 #      already carries all six imports INCLUDING thecov. Verified on
@@ -44,7 +44,11 @@
 set -euo pipefail
 
 JOBLIST="${JOBLIST:-scripts/nersc_joblist.tsv}"
-LSS_DIR="${LSS_DIR:-/global/cfs/cdirs/desi/survey/catalogs/DR1/LSS/iron/LSScats/v1.5}"
+# The DR1 public LSS catalogues, the path CHANGELOG S50 established by reading
+# them directly on CFS (galaxy counts matched N_dr1 exactly). Note `public/dr1`
+# and the LOWERCASE `dr1` in the catalogs path -- an earlier guess of
+# `survey/catalogs/DR1/...` does not exist.
+LSS_DIR="${LSS_DIR:-/global/cfs/cdirs/desi/public/dr1/survey/catalogs/dr1/LSS/iron/LSScats/v1.5}"
 OUTDIR="${OUTDIR:-$SCRATCH/thecov_cache/kernels}"
 KMODES="${KMODES:-5000}"
 
