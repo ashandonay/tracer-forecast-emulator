@@ -7543,3 +7543,61 @@ implementation.
 So the next step is not more comparison against DESI. It is validating
 `fkp_analytic_cov` against an independent Gaussian covariance code on one dense
 tracer. That attributes the 3–4× to a side, which nothing done in §94–§103 can.
+
+
+## §104 — our Gaussian covariance is correct to 0.02%, so the discrepancy is not in the formula
+
+§103 left two candidates with opposite signs for the 2.7–4.3× covariance excess
+on the dense bins, and no way to choose: our CV-weighted integrals, or DESI's
+EZmocks under-representing cosmic variance. Comparisons against DESI cannot
+attribute it — two independent implementations of the same formula can.
+
+`thecov` was installed the whole time. `bao/validate_thecov_lrg2.py` — the file
+`fkp_analytic_cov`'s docstring has always cited and which did not exist — now
+runs the comparison in the periodic-box limit our formula explicitly reduces to,
+so no window, randoms or cutsky machinery can masquerade as a bug in either
+code. Ours gets a single uniform slice, which also removes the FKP weight as a
+confound: with one slice the w⁴ in I_44/I_34/I_24 and the w² in I_22 cancel
+identically.
+
+```
+nP(k=0.1)   regime              ell=0 ours/thecov    ell=2
+     0.038  shot-noise                     1.0002   1.0002
+     0.190  shot-noise                     1.0002   1.0002
+     1.479  cosmic-variance                1.0002   1.0002
+     7.587  cosmic-variance                1.0002   1.0002
+```
+
+**0.02% on the diagonal, worst case 0.41%, across a 200× range in n̄P and both
+multipoles.** Both codes also sit ~1% above the textbook
+2(2π)³(P + 1/n̄)²/(V·V_k) — the same 1%, for the same reason: finite-bin
+effective mode counting, which the closed form ignores and both codes handle.
+
+`NORM_CALIB` stays at 1.0. The docstring's "will be tuned to <5% match" was
+never needed; the pure literature formula was already right. Its claim to have
+been "calibrated against thecov" is now true rather than aspirational.
+
+### What this attributes, and what it does not
+
+**Ruled out: the core Gaussian formula and its normalization.** Combined with
+§103 (P is within ±20%, and 3–4× needs 1.8×) and §46 (shot noise to 42 ppm),
+every ingredient of the box-limit covariance is now independently verified. The
+3–4× is not in any of them.
+
+**Not tested, and now the only thing left on our side: the n(z) slicing and the
+multi-slice FKP weighting.** The box test uses one uniform slice by design.
+Where the real pipeline differs is `load_nz_slices` and the w_i = 1/(1+n_i
+P_FKP) weighting across slices, which enter I_44 as n⁴w⁴ against I_24's n²w⁴ —
+unequal powers, so a slicing or weight error hits the CV term harder. That is
+exactly the regime dependence §102 measured, and it is the remaining candidate.
+Testing it needs `thecov.geometry.SurveyGeometry` and randoms, which is a much
+heavier build than this was.
+
+**The other side is still live.** §45's claim that DESI's covariance sits below
+the cosmic-variance floor was withdrawn by §56 on two grounds: an unverified
+normalization, and a periodic-box mode count applied to a cutsky estimator.
+§102 weakened the first (a uniform normalization error cannot be
+regime-dependent) and this entry weakens the second (the box mode count is now
+verified against an independent implementation). Neither is a proof, and §45
+should not be reinstated on this — but it is no longer the weaker of the two
+candidates, which is how §56 left it.

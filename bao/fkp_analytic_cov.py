@@ -34,8 +34,13 @@ sum over the input multipoles (typically ell in {0, 2, 4}).
 The output is a dict keyed by (la, lb) pairs with each value an (Nk, Nk)
 matrix that is diagonal (off-diagonal = 0 in this approximation).
 
-Validation against thecov sets the overall normalization NORM_CALIB.
-Initial value 1.0 = pure literature formula; will be tuned to <5% match.
+Validated against thecov (validate_thecov_lrg2.py, shapefit CHANGELOG S104):
+0.02% on the diagonal across nP = 0.04 to 7.6, ell = 0 and 2. NORM_CALIB
+stays 1.0 -- the pure literature formula needed no tuning. Both codes sit
+~1% above the textbook 2(2pi)^3(P+1/n)^2/(V V_k) for the same reason:
+finite-bin effective mode counting, which the closed form ignores.
+NB this validates the FORMULA in the box limit. The n(z) slicing and the
+multi-slice FKP weighting are NOT covered and remain untested.
 """
 from __future__ import annotations
 
