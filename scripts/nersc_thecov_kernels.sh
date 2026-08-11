@@ -26,30 +26,9 @@
 #   2. Point LSS_DIR at the DR1 clustering catalogues on CFS. THIS PATH IS NOT
 #      VERIFIED -- confirm it before submitting, and note the files needed are
 #      {parent}_{NGC,SGC}_{0,1}_clustering.ran.fits plus the matching .dat.fits.
-#   3. thecov is NOT part of the DESI stack. Install it into a writable env:
-#        # Environment. The remote entry point imports NO desilike and NO torch, so it
-# does not need the emulator env -- only numpy, fitsio, mockfactory, pypower,
-# cosmoprimo and thecov. The DESI stack has all but thecov, which is why it is
-# the default. Override if you would rather use the emulator env that the rest
-# of the NERSC work uses:
-#     THECOV_ENV=conda sbatch scripts/nersc_thecov_kernels.sh
-# Check what a candidate env actually has before committing 30 jobs:
-#     python -c "import numpy,fitsio,mockfactory,pypower,cosmoprimo,thecov" \
-#         && echo ALL PRESENT
-case "${THECOV_ENV:-desi}" in
-  desi)  source /global/common/software/desi/desi_environment.sh main ;;
-  conda) source "$(conda info --base)/etc/profile.d/conda.sh"
-         conda activate "${THECOV_CONDA_ENV:-$HOME/.conda/envs/emulator}" ;;
-  none)  echo "THECOV_ENV=none: using the ambient environment" ;;
-  *)     echo "unknown THECOV_ENV=$THECOV_ENV (desi|conda|none)" >&2; exit 1 ;;
-esac
-
-python -c "import numpy, fitsio, mockfactory, pypower, cosmoprimo, thecov" || {
-    echo "missing dependencies in this environment -- see the header" >&2
-    exit 1
-}
+#   3. thecov is NOT part of the DESI stack. Install it into whichever env you
+#      select below:
 #        pip install --user thecov
-#      (mockfactory, pypower, fitsio and cosmoprimo come with the DESI env.)
 #
 # AFTERWARDS
 #   Kernels are ~90 MB each; 30 of them is ~2.7 GB. NERSC blocks OUTBOUND ssh,
