@@ -7685,3 +7685,99 @@ our covariance is right, the labels are right, and what is wrong is the DESI
 comparison rather than the training data. That would make the σ residual a
 documentation problem after all — which is the first time this stretch has
 pointed that way.
+
+
+## §106 — the window is the missing factor: §105 is inverted
+
+§105 concluded, by eliminating every checkable ingredient of our covariance,
+that the weight of evidence had moved to DESI's mocks. It named the one thing
+the box limit could not see: the survey window. `thecov`'s `SurveyGeometry`
+computes the windowed Gaussian covariance from the randoms directly, so it can
+arbitrate — and it does. **The conclusion reverses.**
+
+`bao/validate_thecov_survey_lrg2.py` builds `SurveyGeometry` from the DR1 LRG
+randoms (10,358,103 in 0.6 < z < 0.8, NGC+SGC × nran=2, α = 0.0772) and hands
+BOTH analytic codes the identical P0/P2/P4, so `ours/thecov` isolates the window
+treatment with P cancelling, and `thecov/EZmock` tests DESI's mock against an
+independent windowed calculation with our code out of the loop.
+
+```
+             ell=0   ell=2      (kmodes=1500 run)
+ours/thecov  3.773   4.329       3.771 / 4.374
+thecov/EZ    0.721   0.770       0.719 / 0.775
+ours/EZmock  2.834   3.465
+```
+
+**Our unwindowed covariance is ~3.8–4.3× too large.** An independent windowed
+Gaussian covariance, from our own randoms, in a different formalism (Wadekar &
+Scoccimarro 2019, which thecov implements), lands near DESI's EZmock.
+
+### The first run's numerical warning was real, and did not matter
+
+At `kmodes_sampled=1500` thecov returned a matrix with two negative eigenvalues,
+complex, and asymmetric. That is what under-sampled window kernels look like and
+the ratios were not trustworthy on it. At 5000 the health line reads
+`max|Im(eig)|=0.000e+00  min Re(eig)=5.916e+02` — real, positive definite — and
+the ratios moved by **less than 1%**. The first numbers were right; there was no
+way to know that without the 2h16m rerun, and the script now prints the check
+rather than leaving it to a stderr warning nobody reads.
+
+Remaining: the matrix is still 7.5% asymmetric (thecov's estimator is not exactly
+symmetric; symmetrizing is standard and was not done), and the lowest-k bin sits
+at 7.25 rather than ~3.8, where window effects are largest.
+
+### The k-trend is non-Gaussian covariance, not noise
+
+`thecov/EZmock` runs 0.955 at k = 0.048 down to 0.544 at k = 0.198, in BOTH runs,
+so it is structure. That is the signature of the trispectrum: thecov is
+Gaussian-only, EZmock is a mock and carries the non-Gaussian terms, and NG
+contributions grow with k. Gaussian matches the mock where Gaussian dominates and
+falls short where it does not.
+
+The whole picture is coherent for the first time since §94: ours ≫ both because
+we have no window; thecov ≈ EZmock at low k; thecov < EZmock at high k by the NG
+amount. Nothing is left unexplained.
+
+### Consequences
+
+**§105 is wrong and this entry supersedes it.** Its elimination chain was sound
+— formula (§104, 0.02%), P (§103), shot noise (§46), I_44/V_eff (§105) — and its
+conclusion did not follow, because "every ingredient I can check is fine" is only
+as strong as the list of ingredients. The window was not on it.
+
+**§45 stays withdrawn, and §56 was right for the right reason.** §56's second
+objection was that a periodic-box mode count does not govern a weighted, windowed
+cutsky estimator. §104 verified the box formula and §105 read that as weakening
+the objection. It did not: the formula being right in the box is exactly
+compatible with the box being the wrong limit, which is what §56 said.
+
+**Fixing this makes the σ agreement worse, which was predicted.** §103 found the
+inflated covariance was masking a too-tight Fisher, and quantified the
+compensation; this identifies the inflation as the window and puts it at ~4×.
+Correcting it moves LRG2 from P/D 0.93 to ~0.71, as §94's swap already measured.
+Two errors of comparable size pointing opposite ways, one of which is now
+localized and fixable.
+
+**And it is a label problem, not a documentation one.** §103 argued that a
+uniform σ offset could be shipped because the emulator's target is the Fisher
+pipeline rather than DESI's published values. That no longer applies: the
+covariance is wrong by a factor that depends on the survey geometry, and — via
+the FKP weights w = 1/(1 + n̄P₀) — on N_tracers, which is the emulator's design
+axis. The training labels are affected.
+
+### What the fix costs
+
+`SurveyGeometry` kernels depend only on the geometry, so they are computed once
+and reused across cosmology, consistent with the pipeline's existing frame-fixing
+of the window and FKP volume at `_FID`. They are NOT free in N_tracers: the FKP
+weights move with n̄, and for LRG2 n̄P₀ ≈ 3.9 sits where w responds strongly, with
+the training box spanning N factors 0.5–1.5 (n̄P₀ ≈ 2–6). Either frame-fix the
+weights at fiducial and accept an approximation that grows away from it, or
+precompute on an N grid and interpolate. Which is acceptable is measurable: run
+thecov at N = 0.5/1.0/1.5 and see how much moves beyond the trivial shot-noise
+scaling.
+
+Cost per tracer is ~2h of window kernels at `kmodes_sampled=5000`, checkpointed
+via `--resume-file` (the LRG2 kernels are cached at
+`~/scratch/thecov_cache/lrg2_kernels_k5000.npz`, 90 MB). Six tracers is a day of
+wall clock, once.
