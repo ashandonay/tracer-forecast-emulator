@@ -147,9 +147,14 @@ try:
     W = g.WinKernel
 except Exception:
     sys.exit(1)                       # stub or unreadable -> recompute
-frac = (W != 0).reshape(W.shape[0], -1).mean(axis=1)
-# A killed run leaves trailing k-bins untouched, i.e. exactly zero.
-sys.exit(0 if np.isfinite(W).all() and (frac > 0).all() else 1)
+# thecov initialises WinKernel to NaN and fills it one k-bin row at a time,
+# skipping rows where WinKernel[i,0,0,0] is not NaN on resume. So NaN is the
+# "not computed yet" sentinel and a complete file has none. An earlier version
+# of this check tested for all-zero rows instead, which was the wrong sentinel
+# -- harmless, since isfinite caught it, but it could have rejected a complete
+# file whose boundary row happened to be entirely zeroed.
+done = np.isfinite(W[:, 0, 0, 0]).all()
+sys.exit(0 if done and np.isfinite(W).all() else 1)
 PYDONE
 then
     echo "$OUT has complete kernels; nothing to do."
