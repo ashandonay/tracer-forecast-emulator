@@ -88,6 +88,12 @@ export JAX_PLATFORMS=cpu
 # Check what a candidate env actually has before committing 30 jobs:
 #     python -c "import numpy,fitsio,mockfactory,pypower,cosmoprimo,thecov" \
 #         && echo ALL PRESENT
+# `set -u` is fatal here: these are third-party environment scripts and they
+# reference variables that are unset in a clean batch environment -- cosmodesi's
+# line 11 uses DESI_ROOT, which a login shell happens to have and a batch job
+# does not. `set -e` is disabled for the same reason (module systems return
+# non-zero on benign paths). Both are restored immediately after.
+set +eu
 case "${THECOV_ENV:-cosmodesi}" in
   cosmodesi)
          # The clustering/cosmology stack -- pypower, mockfactory, cosmoprimo,
@@ -101,6 +107,7 @@ case "${THECOV_ENV:-cosmodesi}" in
   none)  echo "THECOV_ENV=none: using the ambient environment" ;;
   *)     echo "unknown THECOV_ENV=$THECOV_ENV (desi|conda|none)" >&2; exit 1 ;;
 esac
+set -eu
 
 # Report EVERY missing module, not just the first. A one-at-a-time preflight
 # turns a wrong-env diagnosis into several round trips, and on NERSC each one
