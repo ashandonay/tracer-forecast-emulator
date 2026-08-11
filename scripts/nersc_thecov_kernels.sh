@@ -146,7 +146,7 @@ OUT="$OUTDIR/kernels_${LABEL}_n${NF}.npz"
 # checkpoint that is comfortably over any size threshold. Resuming is the whole
 # point of --resume-file, so a check that cannot tell partial from finished
 # would silently carry truncated kernels into the covariance.
-if [[ -s "$OUT" ]] && python - "$OUT" <<'PYDONE'
+if [[ -s "$OUT" ]] && python - "$OUT" "$KMODES" <<'PYDONE'
 import pickle, sys
 import numpy as np
 try:
@@ -161,6 +161,17 @@ except Exception:
 # -- harmless, since isfinite caught it, but it could have rejected a complete
 # file whose boundary row happened to be entirely zeroed.
 done = np.isfinite(W[:, 0, 0, 0]).all()
+# Also require the SAMPLING to match. A smoke run at --kmodes 25 produces a
+# file that is complete by every other measure -- finite, no NaN rows -- and
+# would be skipped as production work. S106 measured that even 1500 kmodes
+# returns a non-positive-definite matrix, so under-sampled kernels are not a
+# degraded result but a wrong one, and nothing downstream would notice.
+want = int(sys.argv[2])
+got = int(getattr(g, "kmodes_sampled", -1))
+if got != want:
+    print(f"  {sys.argv[1]}: kmodes_sampled={got}, want {want} -- recomputing",
+          file=sys.stderr)
+    sys.exit(1)
 sys.exit(0 if done and np.isfinite(W).all() else 1)
 PYDONE
 then
