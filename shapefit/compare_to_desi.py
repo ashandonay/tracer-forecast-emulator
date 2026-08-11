@@ -100,7 +100,7 @@ import h5py
 
 import fourier_space
 from fourier_space import sf_core
-from util import ntracers, plots_dir, tracer_area
+from util import ntracers, plots_dir, subset_tag, tracer_area
 
 _LIK_DIR = Path.home() / "data" / "desi" / "bao_dr1" / "likelihoods"
 _COV_DIR = _LIK_DIR / "covariance"
@@ -369,7 +369,8 @@ def check_pk(tracers: List[str]) -> None:
 
 
 def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
-              plot: bool, theory: str = "rept") -> Dict[str, np.ndarray]:
+              plot: bool, theory: str = "rept",
+              matrix: bool = False) -> Dict[str, np.ndarray]:
     label = ("rotated+thetacut" if rotated
              else ("thetacut" if thetacut else "plain"))
     print(f"\n=== 3. Covariance: our Gaussian+SSC vs DESI EZmock ({label}) ===")
@@ -428,6 +429,8 @@ def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
 
     if plot and results:
         _plot_cov(results, label)
+    if matrix and results:
+        _plot_cov_matrix(results, label)
     return results
 
 
@@ -467,8 +470,78 @@ def _plot_cov(results: Dict, label: str) -> None:
     # landed wherever the caller happened to be. `shapefit_` prefix per the
     # naming rule in util.plots_dir -- "covariance vs DESI" is a concept bao
     # has too (bao_cov_comparison_*).
-    out = plots_dir() / f"shapefit_cov_vs_desi_{label.replace('+', '_')}.png"
+    tag = subset_tag(list(results), TRACERS_ALL)
+    out = plots_dir() / f"shapefit_datacov_diag_vs_desi_{label.replace('+', '_')}{tag}.png"
     fig.savefig(out, dpi=140)
+    print(f"  wrote {out}")
+
+
+def _corr_from_cov(C: np.ndarray) -> np.ndarray:
+    d = np.sqrt(np.clip(np.diag(C), 1e-300, None))
+    return C / np.outer(d, d)
+
+
+def _plot_cov_matrix(results: Dict, label: str) -> None:
+    """Full 72x72 data covariance, ours vs DESI vs the difference.
+
+    The shapefit counterpart of `bao/comparison_plots.py cov`, which this is
+    modelled on -- same 3-row layout, same seismic +/-1 scaling -- so the two
+    analyses' covariance comparisons can be read side by side.
+
+    `_plot_cov` only ever drew the DIAGONAL (sigma vs k, plus a diag ratio), so
+    the off-diagonal structure had never been looked at directly despite §94
+    identifying the covariance as what carries the per-tracer sigma structure.
+    The `--check cov` table reduces it to two scalars (|corr| ours vs DESI).
+
+    CORRELATION only, unlike bao's `cov`/`corr` pair, for two reasons:
+
+      - §56 quarantined the element-wise covariance LEVEL (the files carry no
+        normalization metadata, and it was only verified for the data vector).
+        Dividing by the diagonal cancels that contamination by construction;
+      - a raw-covariance panel does not survive the move from config to Fourier
+        space. Var(P) goes as (P + 1/nbar)^2 / N_modes with N_modes ~ k^2, so
+        the diagonal falls several DECADES across [0.02, 0.2] and one linear
+        max|C| scale renders every bin but the lowest-k quadrupole ones white.
+        bao gets away with it because xi's covariance is far flatter in
+        separation. That panel was written, drawn, and dropped -- it showed
+        nothing. The k-dependence of the level is already in `--plot` (log-y
+        sigma vs k) and in the `--check cov` table.
+    """
+    import matplotlib.pyplot as plt
+
+    tracers = list(results.keys())
+    ncol = len(tracers)
+    fig, axes = plt.subplots(3, ncol, figsize=(2.6 * ncol, 8.2),
+                             squeeze=False, constrained_layout=True)
+    rows = ["analytic Gaussian+SSC", "DESI EZmock", "ours − DESI"]
+
+    im = None
+    for j, t in enumerate(tracers):
+        r = results[t]
+        Co = 0.5 * (r["ours"] + r["ours"].T)
+        Cd = 0.5 * (r["desi"] + r["desi"].T)
+        A, B = _corr_from_cov(Co), _corr_from_cov(Cd)
+        nk = int(np.asarray(r["k"]).size)
+        for i, M in enumerate([A, B, A - B]):
+            ax = axes[i, j]
+            im = ax.imshow(M, cmap="seismic", vmin=-1, vmax=1, origin="upper")
+            # ell=0 | ell=2 block boundary -- the matrix is (n_ells x nk)^2 and
+            # the block structure is the first thing to read off it.
+            ax.axhline(nk - 0.5, color="k", lw=0.6, alpha=0.5)
+            ax.axvline(nk - 0.5, color="k", lw=0.6, alpha=0.5)
+            ax.set_xticks([]); ax.set_yticks([])
+            if i == 0:
+                ax.set_title(t, fontsize=10)
+            if j == 0:
+                ax.set_ylabel(rows[i], fontsize=10)
+
+    fig.colorbar(im, ax=axes, shrink=0.5, label="correlation")
+    fig.suptitle(f"ShapeFit P(k)-correlation: analytic Gaussian+SSC vs "
+                 f"DESI EZmock ({label}).  Blocks: ℓ=0 | ℓ=2", fontsize=13)
+    tag = subset_tag(list(results), TRACERS_ALL)
+    out = plots_dir() / f"shapefit_datacov_corr_vs_desi{tag}.png"
+    fig.savefig(out, dpi=140)
+    plt.close(fig)
     print(f"  wrote {out}")
 
 
@@ -789,7 +862,14 @@ def main() -> int:
                         "instead of the plain one")
     p.add_argument("--thetacut", action="store_true",
                    help="use the theta-cut variant of the plain covariance")
-    p.add_argument("--plot", action="store_true", help="write the covariance plot")
+    p.add_argument("--plot", action="store_true",
+                   help="write the covariance DIAGONAL plot (sigma vs k)")
+    p.add_argument("--matrix", action="store_true",
+                   help="write the full 72x72 CORRELATION matrix comparison "
+                        "(ours / DESI / difference), the shapefit counterpart "
+                        "of `bao/comparison_plots.py corr`. Correlation only -- "
+                        "see _plot_cov_matrix for why a raw-covariance panel "
+                        "does not work in Fourier space.")
     p.add_argument("--theory", choices=["kaiser", "rept"], default="rept",
                    help="theory for --check compressed (default rept)")
     args = p.parse_args()
@@ -809,7 +889,8 @@ def main() -> int:
     if do("pk"):
         check_pk(tracers)
     if do("cov"):
-        check_cov(tracers, args.rotated, args.thetacut, args.plot, args.theory)
+        check_cov(tracers, args.rotated, args.thetacut, args.plot, args.theory,
+                  args.matrix)
     if do("compressed"):
         check_compressed(tracers, args.theory)
     if do("window"):

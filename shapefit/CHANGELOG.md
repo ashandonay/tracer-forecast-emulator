@@ -7147,3 +7147,203 @@ configuration, n̄, the systematic templates and now DESI's own rotation+photo
 treatment are all excluded, two of them by duplicate measurement. ~24% remains
 unexplained, with the systematic explanation looking less likely than when §95
 named it.
+
+
+## §98 — the data covariance, finally looked at as a matrix
+
+§94 concluded that the covariance carries the per-tracer σ structure, but every
+statement about it rested on summary scalars: the `--check cov` table's median
+diagonal ratio, its k-trend, and two mean |off-diagonal| numbers. The full
+72×72 object had never been drawn. `bao/comparison_plots.py` has had that plot
+since the BAO work (`bao_cov_comparison_{cov,corr}_dr1.png`); shapefit's
+nearest things were `_plot_cov`, which draws only the DIAGONAL as σ vs k plus a
+diagonal ratio, and `comparison_plots.py covmat`, which is the 4×4 **target**
+covariance over (qiso, qap, f_sigmar, m) and not the data covariance at all —
+a confusion this session hit twice.
+
+`--check cov --matrix` now writes `shapefit_datacov_corr_vs_desi.png` (§100
+renamed it from `shapefit_cov_comparison_corr_dr1.png`):
+three rows (ours, DESI, difference) × six tracers, on the same layout as bao so
+the two analyses read side by side, with a rule at nk marking the ℓ=0 | ℓ=2
+block boundary.
+
+### What it shows
+
+Ours is very close to diagonal, carrying only a faint smooth positive
+background in the ℓ=0 block — the SSC term. DESI's carries a strong
+near-diagonal band **plus** broad positive correlation across both blocks, and
+is visibly noisy, as an EZmock covariance should be. The difference is a blue
+band hugging the diagonal in every tracer, strongest in BGS/LRG1/LRG2/LRG3 and
+weakest in ELG2/QSO.
+
+That is the picture behind the scalars: our mean |off-diagonal| runs 0.002–0.039
+against DESI's 0.034–0.073. Nothing new is measured here; what changes is that
+the *shape* of the disagreement is now visible, and it is concentrated near the
+diagonal rather than spread over the matrix.
+
+**This is the one element-wise covariance comparison in this project that §56
+does not quarantine.** §56's objection is that the files carry no normalization
+metadata and the level was only ever verified for the data vector. A
+correlation matrix divides the diagonal out, so an unknown normalization
+cancels by construction.
+
+### The panel that was dropped, and why it will not come back
+
+A raw-covariance panel matching `bao_cov_comparison_cov_dr1.png` was written,
+drawn, and removed. It was blank. Var(P) goes as (P + 1/n̄)² / N_modes with
+N_modes ∝ k², so the diagonal falls several **decades** across [0.02, 0.2], and
+one linear max|C| scale per tracer renders everything except the lowest-k
+quadrupole bins white. bao gets away with the identical layout because ξ's
+covariance is far flatter in separation — the layout does not port from config
+space to Fourier space.
+
+A symlog norm would make it legible, and it still would not earn its place: the
+k-dependence of the level is already in `--plot` (log-y σ vs k) and in the
+`--check cov` table, and the level itself is what §56 quarantined. So shapefit
+deliberately has **no** counterpart to `bao_cov_comparison_cov_dr1.png`.
+Recorded so the absence reads as a decision rather than an omission.
+
+### The missing coupling is real; `W C Wᵀ` is still not the fix
+
+The blue band is a genuine approximation in our covariance, and it should not
+be explained away by §44. `fkp_analytic_cov` states its own limits in its
+docstring: *"Periodic-box / Padmanabhan limit: diagonal in k ... **No window
+mode-coupling**"*, and *"each value an (Nk, Nk) matrix that is **diagonal**
+(off-diagonal = 0 in this approximation)"*. We apply no window matrix anywhere.
+The broad background visible in row 1 is the SSC term; `fkp_analytic_cov` alone
+is a pure diagonal.
+
+§44's phrase "already the covariance of the window-convolved estimator" is a
+statement about **normalization, not coupling**, and reading it more broadly is
+a mistake this entry made in its first draft. The survey geometry enters
+through the FKP integrals over n(z) slices — `I_22 = Σ V_i n_i² w_i²`, with the
+whole expression carrying `1 / I_22²` — and that `I_22` is the same
+normalization DESI divide their measured P-hat by. So the AMPLITUDE is already
+that of the observed estimator, for this survey's effective volume. Nothing in
+it produces correlations between k bins.
+
+§44's conclusion survives on those narrower grounds: `W C Wᵀ` attacks a
+*coupling* deficit by re-applying a *normalization* the matrix already carries,
+which is precisely why §44 measured it suppressing the variance by ~5/M_eff.
+"We already have the geometry in the amplitude" is the argument; "we already
+have coupling" is not, and would be false.
+
+### What is still open
+
+Whether the missing coupling matters for σ is a separate question this plot
+does not answer, and there is partial evidence that it does: §94 put DESI's
+full covariance — coupling included — into our Fisher, and σ moved by 12–60% on
+BGS/LRG1/LRG2/LRG3 and 7–17% the *other* way on ELG2/QSO. Both halves matter.
+A one-sided "moved by 12–60%" reading, which an earlier version of this
+paragraph gave, hides that the swap is not even a uniform rescaling — which is
+if anything the stronger argument that the difference is not cosmetic.
+
+That test still cannot ATTRIBUTE the shift: substituting DESI's covariance
+changes the coupling and the level together, and §94's own point was that the
+level is the part §56 cannot verify. So it bounds the size of what is at stake
+without saying how much of it is the coupling.
+
+So the plot sharpens §94 rather than settling it. What it establishes is that
+the disagreement is concentrated near the diagonal and varies per tracer; what
+it does not establish is how much of the σ gap that accounts for. Adding
+mode-coupling properly would mean a covariance model that has it from the
+start, not a matrix multiplication applied to this one.
+
+
+## §99 — the §94 swap, as a plottable series
+
+§94 is the central result of this stretch and existed only as a table:
+`check_sigma` prints and does not draw, and `comparison_plots.py` never called
+`cov_override`. So the one comparison that separates the covariance from
+everything else had no figure.
+
+`comparison_plots.py forecast --desi-cov` adds a fourth series — our Fisher
+with DESI's covariance substituted, theory and Schur marginalization held fixed
+— to the three already there (DESI published, Fisher, MCMC). The whole
+decomposition is then readable off one figure: blue → green is what the
+covariance accounts for, green → black × is what survives it, and blue → orange
+is what the estimator contributes.
+
+Written to `shapefit_forecast_comparison_dr1_desicov.png`, a **separate file**,
+following the precedent `plot_mean` set for its two `--reference` modes: a
+variant does not silently overwrite the canonical plot.
+
+With the series on, the two labelled ratios become Fisher and Fisher-with-
+DESI-cov, since that pair *is* the §94 decomposition; MCMC keeps its marker and
+loses its number. Three numbers under four coincident markers is exactly what
+§96's horizontal offset was introduced to avoid.
+
+Verified against §94's table — per-tracer means of the green labels are
+0.638 / 0.753 / 0.645 / 0.568 / 0.735 / 0.815 against §94's recorded
+0.636 / 0.751 / 0.648 / 0.567 / 0.738 / 0.816.
+
+The figure makes one thing plainer than the table did: green sits BELOW blue on
+BGS/LRG1/LRG2/LRG3 and ABOVE it on ELG2/QSO — the sign flip §94 found — and the
+green points cluster visibly tighter than the blue ones, which is the 44%
+scatter reduction in visual form.
+
+
+## §100 — plot names now say TARGET or DATA, because four of them did not
+
+Four shapefit figures were named out of "cov", "corr" and "matrix" for two
+completely different objects, and the ambiguity cost real time twice in one
+session — `comparison_plots.py covmat` was reached for as the data covariance
+when it is the 4×4 target one, and `shapefit_cov_comparison_corr_dr1.png` reads
+as a covariance when it plots a correlation.
+
+```
+shapefit_covar_matrix_vs_desi.png       -> shapefit_targetcov_matrix_vs_desi.png
+shapefit_corr_matrix_vs_desi.png        -> shapefit_targetcov_corr_vs_desi.png
+shapefit_cov_vs_desi_{label}.png        -> shapefit_datacov_diag_vs_desi_{label}.png
+shapefit_cov_comparison_corr_dr1.png    -> shapefit_datacov_corr_vs_desi.png
+```
+
+The distinction that matters is **target (4×4, over qiso/qap/f_sigmar/m) vs
+data (72×72, over ℓ and k)**, not cov vs corr, so the prefix now carries it and
+the suffix says how it is rendered. §98's reference was updated; older sections
+(§18, §66, §78) keep the names they were written with, and this entry is the
+map — the files are gitignored and regenerable, so nothing is lost by the old
+names simply not existing any more.
+
+This drops filename parity with `bao_cov_comparison_{cov,corr}_dr1.png`, which
+was a weak reason to keep them: the parity worth having is the LAYOUT, so the
+two analyses' figures read the same, and renaming does not touch that. The
+`_dr1` suffix went too — every shapefit figure is DR1 and only the mean plot
+ever needed a release tag.
+
+### The subcommands too
+
+`covmat` and `corrmat` carried the same ambiguity one level up — they name the
+4×4 TARGET covariance as though it were the data covariance, which is exactly
+the mistake that got made twice. They are now `targetcov` and `targetcorr`, and
+the old spellings are **gone**, not aliased: nothing outside
+`comparison_plots.py` ever referenced them, and these are plotting scripts whose
+output is regenerable, so there is nothing to stay compatible with. §18 and §66
+say `covmat`; this entry is the map.
+
+
+## §101 — a smoke test could destroy a deliverable, three times
+
+Every plotting entry point wrote to a FIXED filename regardless of how many
+tracers it was handed. `--tracers LRG2` is the cheapest way to exercise a code
+path, so the natural way to check a plotting change silently overwrote the
+canonical six-tracer figure with a one-tracer version. It happened three times
+in one session — twice while verifying §96's consolidation and the §100 rename,
+once while testing the subcommand aliases — and each time it was caught only by
+noticing the file size.
+
+`util.subset_tag(tracers, all_tracers)` returns `""` for a full run and a tag
+otherwise (`_subset-LRG2`, `_subset-LRG2-QSO`, `_subset-4tracers`), applied at
+every call site in `comparison_plots.py` and `compare_to_desi.py`. A subset run
+now writes its own file and cannot touch the canonical one.
+
+The alternative was to refuse the write. A tag is better: the smoke test still
+produces something to look at, which is the point of running it, and the
+guarantee — *a partial run cannot overwrite a full one* — is the same.
+
+Verified by md5: after subset runs of `targetcov`, `rho` and `--check cov
+--matrix`, all three canonical figures are byte-identical, and three
+`*_subset-*.png` files appeared alongside them.
+
+This is a process defect rather than a physics one, but it is the kind that
+wastes an afternoon when a figure in a talk turns out to be one tracer wide.

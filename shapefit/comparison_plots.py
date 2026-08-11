@@ -7,9 +7,11 @@ Plots, selected by a positional subcommand (default: forecast):
                                 DESI, 4 stacked panels, with the MCMC estimator
                                 alongside the Fisher one and both ratios to
                                 DESI printed per point.
-  comparison_plots.py covmat    4x4 covariance matrices per tracer, upper
-                                triangular: generator / DESI / % residual.
-  comparison_plots.py corrmat   the same as correlation matrices.
+  comparison_plots.py targetcov   the 4x4 TARGET covariance per tracer -- over
+                                (qiso, qap, f_sigmar, m), NOT the data
+                                covariance -- upper triangular:
+                                generator / DESI / % residual.
+  comparison_plots.py targetcorr  the same as correlation matrices.
   comparison_plots.py rho       the 6 pairwise correlations vs DESI, 6 panels.
                                 These are 6 of the 10 emulator targets and had
                                 no external check at all before desi_reference.
@@ -91,9 +93,10 @@ warnings.filterwarnings("ignore")
 
 import desi_reference as desi_ref
 import fourier_space
-from compare_to_desi import FID_SAMPLE, our_forecast
+from compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
+                             read_desi_cov)
 from fourier_space import sf_core
-from util import ntracers, plots_dir, tracer_area
+from util import ntracers, plots_dir, subset_tag, tracer_area
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _DISPLAY = {}
@@ -114,6 +117,36 @@ def _ours(tracer: str, theory: str) -> dict:
     if key not in _CACHE:
         _CACHE[key] = our_forecast(tracer, theory=theory)
     return _CACHE[key]
+
+
+_DESICOV_CACHE: dict = {}
+
+
+def _ours_desi_cov(tracer: str, theory: str) -> dict | None:
+    """Our forecast with DESI's covariance substituted, or None if unavailable.
+
+    The S94 swap, as a plottable series. Theory, derivatives and the Schur
+    marginalization are held fixed, so the only thing that changes is C.
+    """
+    key = (tracer, theory)
+    if key not in _DESICOV_CACHE:
+        path = _cov_path(tracer, False, False)
+        if path is None:
+            _DESICOV_CACHE[key] = None
+        else:
+            base = _ours(tracer, theory)
+            try:
+                C = read_desi_cov(path, base["k_edges"])
+            except ValueError as exc:
+                print(f"  [desi-cov] {tracer}: grid mismatch, skipping ({exc})")
+                _DESICOV_CACHE[key] = None
+                return _DESICOV_CACHE[key]
+            o = our_forecast(tracer, cov_override=C, theory=theory)
+            tg = dict(o["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+            _DESICOV_CACHE[key] = tg
+            print(f"  [desi-cov] {tracer}: ok")
+    return _DESICOV_CACHE[key]
 
 
 def _gather(tracers, theories):
@@ -600,7 +633,7 @@ def _load_mcmc(tracers):
     return out
 
 
-def plot_forecast(data, tracers, out_path, theory="rept"):
+def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
     """sigma per compressed parameter: DESI published vs Fisher vs MCMC.
 
     Modelled on bao/comparison_plots.py `_plot_forecast`, minus the bundle
@@ -610,8 +643,10 @@ def plot_forecast(data, tracers, out_path, theory="rept"):
     overlap (LRG2/QSO sit within a marker width of each other).
     """
     mcmc = _load_mcmc(tracers)
+    swap = {t: _ours_desi_cov(t, theory) for t in tracers} if desi_cov else {}
     x = np.arange(len(tracers), dtype=float)
     c_fisher, c_mcmc, c_desi = "tab:blue", "tab:orange", "black"
+    c_swap = "tab:green"
 
     fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True,
                              constrained_layout=True)
@@ -619,6 +654,7 @@ def plot_forecast(data, tracers, out_path, theory="rept"):
         for xi in x:
             ax.axvline(xi, color="gray", alpha=0.25, linewidth=0.6)
         xd, yd, xf, yf, xm, ym, em = [], [], [], [], [], [], []
+        xs_, ys_ = [], []
         for i, t in enumerate(tracers):
             d = data[t]["desi"].get(key, np.nan)
             if np.isfinite(d):
@@ -630,6 +666,11 @@ def plot_forecast(data, tracers, out_path, theory="rept"):
             if t in mcmc and key in mcmc[t]:
                 mu, sd = mcmc[t][key]
                 xm.append(i); ym.append(mu); em.append(sd)
+            sw = swap.get(t)
+            if sw is not None:
+                v = sw["fsr_frac"] if key == "sigma_f_sigmar_frac" else sw.get(key, np.nan)
+                if np.isfinite(v):
+                    xs_.append(i); ys_.append(v)
         ax.scatter(xd, yd, marker="x", s=55, color=c_desi, linewidths=1.6,
                    zorder=5, label="DESI published")
         ax.scatter(xf, yf, marker="o", s=34, color=c_fisher, linewidth=0,
@@ -640,6 +681,9 @@ def plot_forecast(data, tracers, out_path, theory="rept"):
                             elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
             ax.scatter(xm, ym, marker="D", s=34, color=c_mcmc, linewidth=0,
                        zorder=4, label="MCMC")
+        if xs_:
+            ax.scatter(xs_, ys_, marker="^", s=38, color=c_swap, linewidth=0,
+                       zorder=4, label="Fisher, DESI cov")
 
         # Ratio-to-DESI labels, inherited from the retired `sigma` plot. Both
         # estimators get one: the Fisher/DESI vs MCMC/DESI comparison is the
@@ -653,9 +697,15 @@ def plot_forecast(data, tracers, out_path, theory="rept"):
         # clipped, which is exactly the cases worth reading (LRG1 sigma(qiso),
         # QSO sigma(m)). Fisher, MCMC and DESI all share an x, so separating in
         # x is what actually keeps them apart.
+        # With the swap series on, the labelled pair becomes Fisher-vs-
+        # Fisher-with-DESI-cov -- that pair IS the S94 decomposition. MCMC keeps
+        # its marker but loses its number: three labels under four coincident
+        # markers is what the horizontal offset was introduced to avoid.
         desi_at = dict(zip(xd, yd))
-        for xs, ys, dx, ha, colour in ((xf, yf, -7, "right", c_fisher),
-                                       (xm, ym, 7, "left", c_mcmc)):
+        pairs = (((xf, yf, -7, "right", c_fisher), (xs_, ys_, 7, "left", c_swap))
+                 if desi_cov else
+                 ((xf, yf, -7, "right", c_fisher), (xm, ym, 7, "left", c_mcmc)))
+        for xs, ys, dx, ha, colour in pairs:
             for xi, yi in zip(xs, ys):
                 ref = desi_at.get(xi)
                 if ref is None or not np.isfinite(ref) or ref == 0:
@@ -677,8 +727,14 @@ def plot_forecast(data, tracers, out_path, theory="rept"):
                markerfacecolor=c_mcmc, markeredgecolor="none",
                label="MCMC, error bar = seed rms"),
     ]
+    if desi_cov:
+        handles.append(
+            Line2D([0], [0], marker="^", linestyle="", markersize=7,
+                   markerfacecolor=c_swap, markeredgecolor="none",
+                   label="Fisher, DESI covariance (S94 swap)"))
     axes[0].legend(handles=handles, loc="best", frameon=True, fontsize=9)
-    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published  {theory.upper()}")
+    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published  {theory.upper()}"
+                      + ("   (numbers: Fisher / DESI-cov)" if desi_cov else ""))
     _xticks(axes[-1], tracers)
     fig.savefig(out_path, dpi=140)
     plt.close(fig)
@@ -689,10 +745,16 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("plot", nargs="?", default="forecast",
-                   choices=["rho", "covmat", "corrmat", "mean", "forecast", "all"])
+                   choices=["rho", "targetcov", "targetcorr", "mean",
+                            "forecast", "all"])
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
                    choices=["kaiser", "rept"])
+    p.add_argument("--desi-cov", action="store_true",
+                   help="forecast plot only: add the CHANGELOG S94 swap series "
+                        "(our Fisher with DESI's covariance substituted, theory "
+                        "and marginalization held fixed). Writes a separate "
+                        "file so the canonical plot is not overwritten.")
     p.add_argument("--reference", default="fiducial", choices=_REFERENCE_CHOICES,
                    help="`mean` plot only. fiducial: null test against Table 11 "
                         "(default). dr1: generator at DR1's own best-fit LCDM "
@@ -703,30 +765,35 @@ def main() -> int:
           f"(REPT ~12 s/tracer) ...")
     data = _gather(args.tracers, args.theory)
     tracers = [t for t in args.tracers if t in data]
+    # S101: a subset run writes to its own file so a smoke test cannot destroy
+    # the canonical six-tracer figure.
+    tag = subset_tag(tracers, _TRACERS)
 
     if args.plot in ("rho", "all"):
-        plot_rho(data, tracers, plots_dir() / "shapefit_rho_vs_desi.png")
-    if args.plot in ("covmat", "all"):
+        plot_rho(data, tracers, plots_dir() / f"shapefit_rho_vs_desi{tag}.png")
+    if args.plot in ("targetcov", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
-                          plots_dir() / "shapefit_covar_matrix_vs_desi.png",
+                          plots_dir() / f"shapefit_targetcov_matrix_vs_desi{tag}.png",
                           kind="cov", theory=th)
-    if args.plot in ("corrmat", "all"):
+    if args.plot in ("targetcorr", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
-                          plots_dir() / "shapefit_corr_matrix_vs_desi.png",
+                          plots_dir() / f"shapefit_targetcov_corr_vs_desi{tag}.png",
                           kind="corr", theory=th)
     if args.plot in ("forecast", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
-        plot_forecast(data, tracers,
-                      plots_dir() / "shapefit_forecast_comparison_dr1.png", theory=th)
+        stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
+                else "shapefit_forecast_comparison_dr1")
+        plot_forecast(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
+                      desi_cov=args.desi_cov)
     if args.plot in ("mean", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         # Distinct filenames so the two references can coexist on disk; plots/
         # has no versioning and a rerun overwrites in place.
         stem = {"fiducial": "shapefit_mean_vs_fiducial",
                 "dr1": "shapefit_mean_vs_dr1"}[args.reference]
-        plot_mean(data, tracers, plots_dir() / f"{stem}.png", theory=th,
+        plot_mean(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
                   reference=args.reference)
     return 0
 
