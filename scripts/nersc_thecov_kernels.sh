@@ -35,11 +35,14 @@
 #   so PULL them from entropy rather than pushing, and note MFA needs a real
 #   terminal (see `project_shapefit_bundle_blocker`).
 #
-# Submit (from the repo root -- --output is relative to the submit directory,
-# and SLURM needs logs/ to EXIST at submission time; the mkdir inside the script
-# runs far too late and every task fails instantly with no output written):
-#   mkdir -p logs
-#   sbatch scripts/nersc_thecov_kernels.sh
+# Submit via the wrapper, which puts logs in $SCRATCH next to the kernels and
+# creates the directory first -- SLURM opens --output at SUBMIT time, and the
+# mkdir inside this script runs far too late:
+#   ./scripts/submit_nersc_kernels.sh
+#   ./scripts/submit_nersc_kernels.sh --array=2      # single task
+#
+# Submitting this script directly still works but falls back to the relative
+# `logs/` below, which must already exist.
 #
 # Watch:      squeue -u $USER
 # Post-mortem: sacct -X --format=JobID,State,Elapsed,MaxRSS,ExitCode -j <jobid>
