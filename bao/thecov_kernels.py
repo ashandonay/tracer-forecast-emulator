@@ -109,6 +109,16 @@ def main() -> int:
     p.add_argument("--out", required=True)
     p.add_argument("--kmodes", type=int, default=5000)
     p.add_argument("--kmax-window", type=float, default=0.02)
+    # The kernels are sampled against the OBSERVABLE k-grid, so it must be set
+    # on the geometry before compute_window_kernels. In the combined script that
+    # happened implicitly via GaussianCovariance.set_kbins; omitting it here left
+    # kmin/kmax/dk as None and crashed inside sample_kmodes -- after loading the
+    # randoms, so every array task would have burned its allocation first.
+    # Defaults are the pipeline's _KLIM. Kernels are only valid for the grid they
+    # were built on, so changing these invalidates the cache.
+    p.add_argument("--kmin", type=float, default=0.02)
+    p.add_argument("--kmax", type=float, default=0.2)
+    p.add_argument("--dk", type=float, default=0.005)
     p.add_argument("--nthreads", type=int, default=None)
     args = p.parse_args()
 
@@ -125,6 +135,7 @@ def main() -> int:
                              kmax_window=args.kmax_window,
                              kmodes_sampled=args.kmodes,
                              nthreads=args.nthreads)
+    geom.set_kbins(args.kmin, args.kmax, args.dk)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     geom.set_resume_file(args.out)
     geom.compute_window_kernels()
