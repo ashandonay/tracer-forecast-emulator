@@ -24,11 +24,11 @@ if [[ -z "${SCRATCH:-}" ]]; then
     exit 1
 fi
 
-LOGDIR="${LOGDIR:-$SCRATCH/emulator/shapefit/logs}"
+LOGDIR="${LOGDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/shapefit/logs}"
 mkdir -p "$LOGDIR"
 
 echo "logs    -> $LOGDIR/thecov_kernels_%A_%a.out"
-echo "kernels -> ${OUTDIR:-$SCRATCH/emulator/shapefit/thecov_kernels}"
+echo "kernels -> ${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/shapefit/thecov_kernels}"
 
 exec sbatch \
     --output="$LOGDIR/thecov_kernels_%A_%a.out" \
