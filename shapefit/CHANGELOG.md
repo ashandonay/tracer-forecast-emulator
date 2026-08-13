@@ -7708,6 +7708,13 @@ thecov/EZ    0.721   0.770       0.719 / 0.775
 ours/EZmock  2.834   3.465
 ```
 
+> **SUPERSEDED (§109).** The `thecov/EZ` row was measured with a **Kaiser** P,
+> which §107 later found and fixed in this same file. That row does not cancel
+> the P — EZmock is fixed and does not move when ours does — so unlike
+> `ours/thecov` it was NOT immune. Re-run on REPT: **0.865 / 0.974**, confirmed
+> independently by `shapefit/cov_three_way.py`. Everything below that reasons
+> from 0.721 understates how well thecov matches DESI.
+
 **Our unwindowed covariance is ~3.8–4.3× too large.** An independent windowed
 Gaussian covariance, from our own randoms, in a different formalism (Wadekar &
 Scoccimarro 2019, which thecov implements), lands near DESI's EZmock.
@@ -7728,6 +7735,15 @@ at 7.25 rather than ~3.8, where window effects are largest.
 
 ### The k-trend is non-Gaussian covariance, not noise
 
+> **WRONG TWICE, see §109.** (1) The steepness was mostly the Kaiser P: Kaiser
+> has no EFT corrections, so it underestimates P increasingly with k, dragging
+> thecov's covariance down increasingly with k and manufacturing the trend. On
+> REPT it is 0.949 → 0.823, a factor 1.15 rather than 1.76. (2) What remains is
+> **SSC, not the trispectrum** — it is monopole-specific (ℓ=2 sits at 0.974) and
+> our own `C_SSC` has both the right multipole ratio (27:1) and the right
+> k-shape. Adding it flattens ℓ=0 to 0.964 across the whole range. The real
+> trispectrum residual is ~4%, not the ~45% claimed here.
+
 `thecov/EZmock` runs 0.955 at k = 0.048 down to 0.544 at k = 0.198, in BOTH runs,
 so it is structure. That is the signature of the trispectrum: thecov is
 Gaussian-only, EZmock is a mock and carries the non-Gaussian terms, and NG
@@ -7737,6 +7753,12 @@ falls short where it does not.
 The whole picture is coherent for the first time since §94: ours ≫ both because
 we have no window; thecov ≈ EZmock at low k; thecov < EZmock at high k by the NG
 amount. Nothing is left unexplained.
+
+> "Nothing is left unexplained" was the tell. It was reached by finding one
+> mechanism that had the right sign for one curve, on a measurement carrying an
+> uncorrected theory bug, without checking the other multipole — which was
+> already sitting at 0.974 and would have falsified the trispectrum reading
+> immediately.
 
 ### Consequences
 
@@ -8195,3 +8217,197 @@ any NaN row rather than contracting a partial checkpoint into a finite, wrong
 ratio; LRG3 and ELG2 were sitting at 12/36 and 26/36 when it was added. Prefer
 `rsync -aP` over a DTN to tar-over-SFTP: partial transfers resume, and a failure
 costs one file rather than the whole archive.
+
+
+## §109 — the covariance gap is identified: window + SSC, and it was never the σ gap
+
+§108 attributed the discrepancy to the window and left three things unexplained.
+All three are now resolved or localised, and the conclusion is stronger than §108
+allowed: **for the dense bins the covariance question is closed.**
+
+### The like-for-like comparison that never existed
+
+`--check cov` has printed, since §56, that its ratios are not interpretable —
+ours is unwindowed and nearly diagonal (off/diag ~ 0.005) while DESI's is the
+covariance of a window-convolved estimator (nearest-neighbour ~ 0.6), so dividing
+them element-wise divides two different objects. That was correct, and the fix
+was never a correction to the ratio; it was a **third series**.
+`shapefit/cov_three_way.py` adds it, on the identical 72×72 grid.
+
+```
+ tracer  ours/DESI  win/DESI   nn ours     win    DESI   |corr| ours    win   DESI
+    BGS      2.536     0.703     0.054   0.442   0.514         0.039  0.027  0.072
+   LRG1      3.965     0.931     0.047   0.529   0.550         0.034  0.030  0.073
+   LRG2      3.610     0.865     0.037   0.533   0.548         0.027  0.031  0.070
+   LRG3      2.980     1.018     0.021   0.461   0.480         0.017  0.024  0.062
+   ELG2      1.139     0.685     0.004   0.361   0.379         0.007  0.019  0.042
+    QSO      1.159     0.675     0.000   0.173   0.199         0.002  0.008  0.034
+```
+
+The diagonal goes from ×3.48 spread to ×1.51. But the **nearest-neighbour column
+is the load-bearing result**: our covariance has essentially no adjacent-bin
+correlation (0.000–0.054), DESI's runs 0.199–0.550, and the windowed version
+reproduces DESI's to **3–14% on every tracer**, including the ordering across
+tracers. That is shape, not scale. A normalisation error cannot produce it and
+neither can a tuned factor, which is what makes it qualitatively better evidence
+than any diagonal ratio in §94–§108.
+
+### §106's 0.721 was the Kaiser number
+
+§107 found that `validate_thecov_survey_lrg2._fiducial_multipoles` ran **Kaiser**
+P into the covariance and fixed it, arguing the ratios were unaffected "because
+they share the P, so it cancels". True of `ours/thecov`. **False of
+`thecov/EZmock`**, because EZmock is a fixed mock that does not move when our P
+does — and §106's headline comparison was exactly that one.
+
+Propagating §107's own number: σ low by 1.096 → covariance low by 1.096² = 1.20.
+Re-running the script on REPT:
+
+```
+  ell=0  ours/thecov 3.789   thecov/EZmock 0.865   ours/EZmock 3.307
+  ell=2  ours/thecov 4.399   thecov/EZmock 0.974   ours/EZmock 4.298
+```
+
+0.865/0.721 = **1.1997** against 1.20 predicted, and 0.865 matches
+`cov_three_way`'s independent value to three digits while `ours/thecov` = 3.789
+reproduces `window_factor_per_tracer` exactly. The 1.4× "bookkeeping gap" §108
+flagged was this, and it is closed — as an error in §106's number, not today's.
+
+### The residual deficit is SSC, not the trispectrum
+
+§106 read the `thecov/EZmock` k-trend as the trispectrum. On REPT the trend is
+0.949 → 0.823 (factor 1.15, not 1.76), and the quadrupole sits at **0.974** — a
+deficit that is monopole-specific and nearly flat is the wrong shape for the
+trispectrum, which grows with k and does not single out ℓ=0.
+
+It is the right shape for super-sample covariance, which is a mean-density
+modulation and therefore predominantly monopole. thecov's `GaussianCovariance`
+excludes SSC; EZmock contains it; **our own pipeline already computes it.** Our
+`C_SSC/C_gauss` for LRG2 is 0.0703 at ℓ=0 against 0.0026 at ℓ=2 — a 27:1
+multipole ratio — and rises from 0.004 to 0.15 across the k range. Folding it in:
+
+```
+   k     thecov/EZ   1+SSC/G    +SSC
+ 0.022      0.563     1.004     0.565
+ 0.048      0.949     1.016     0.964
+ 0.073      0.946     1.036     0.980
+ 0.098      0.909     1.064     0.967
+ 0.123      0.831     1.082     0.899
+ 0.148      0.871     1.123     0.978
+ 0.173      0.773     1.140     0.881
+ 0.198      0.823     1.170     0.963
+```
+
+**Gaussian + window + SSC reproduces DESI's LRG2 covariance to ~4%, flat in k,
+in both multipoles** (ℓ=0 → 0.964, ℓ=2 → 0.974). The genuine trispectrum
+residual is ~4%, not the ~45% §106 claimed.
+
+This is a consistency argument, not an independent calculation: the SSC folded in
+is OURS, not thecov's. thecov ships `SuperSampleCovariance` and the cached
+geometries should carry the window power it needs, so closing that is one run.
+
+### The per-tracer spread is our P, not the covariance
+
+§108 read the LRG bins running high (0.865–1.018) against BGS/ELG2/QSO
+(0.675–0.703) as a split by tracer type, with no mechanism. It is not a split by
+type. It is our theory error, which `--check pk` has been reporting all along:
+
+```
+tracer   P0 ours/DESI   f_CV   g = (r·f + 1−f)²   win/DESI   w/g
+  BGS          0.885   0.693              0.847      0.703  0.830
+ LRG1          1.049   0.788              1.079      0.931  0.863
+ LRG2          0.950   0.788              0.923      0.865  0.937
+ LRG3          1.165   0.666              1.232      1.018  0.827
+ ELG2          0.990   0.405              0.992      0.685  0.691
+  QSO          0.791   0.145              0.940      0.675  0.718
+
+  spearman(P0 ratio, win/DESI)           = +0.829
+  excluding ELG2 (known I-integral bug)  = +1.000
+```
+
+**Rank correlation is perfect once ELG2 is set aside**, and ELG2 is precisely the
+tracer §108 found has a 29–35% n(z)-slice error. LRG3 is not an anomalous
+covariance: our P is 16.5% high there, which inflates the CV term ~23% and pushes
+the ratio above 1. Nothing about the LRG bins is special.
+
+What survives is smaller and different in kind: dividing out the P effect tightens
+×1.51 to ×1.36, and the residual splits by **density** — LRG bins 0.83–0.94,
+ELG2/QSO 0.69–0.72. SSC cannot rescue the sparse end (QSO's SSC is 0.08% of its
+Gaussian against a 28% deficit), so that is the shot-noise-dominated regime where
+α_SN lives, and `feedback_no_analytic_nongaussian`'s reasoning still applies there.
+
+### A bookkeeping distinction that has to be stated
+
+`window_factor_per_tracer` compares the **bare Gaussian** (`fkp_analytic_cov`)
+against thecov. `cov_three_way` compares the production **`C_total`**, which is
+Gaussian + SSC:
+
+```
+C_gauss  8.8706e+04
+C_SSC    6.2246e+03    +7.0%
+C_total  9.4930e+04
+```
+
+So §108's 3.789 and today's implied 4.17 (= 3.610/0.865) are not the same
+quantity. Neither is wrong; quoting one for the other is.
+
+The other small offset §108 flagged — `cov_three_way`'s ours/DESI of 3.610
+against §103's 3.858 for LRG2 — is the same species and now resolved: `--check
+cov` reports **median over both multipoles** (3.858) while `cov_three_way`
+reports **ℓ=0** (3.610, against 4.240 at ℓ=2). Both correct, differently defined.
+
+### And §44's claim, which made the window unaskable
+
+`check_cov` printed, from §44 until this entry, that "the FKP covariance on the
+observable grid already IS the covariance of the window-convolved estimator
+P-hat". §108 refutes it outright: ours carries no window, is 1.7–3.8× high, and
+has nearest-neighbour correlation 0.005 where a window-convolved estimator has
+0.5. That claim is the reason the omission survived §44–§105 — it did not merely
+fail to find the window, it asserted the window was already there, which makes
+the question unaskable rather than merely unanswered. §105 could then eliminate
+"every ingredient" without the window ever appearing on the list.
+
+§44's *operational* warning does survive, and both are now printed: `--check
+window` post-multiplies W onto a covariance already built on the observable grid,
+convolving twice and suppressing the variance by ~5/M_eff. The correct route is
+building the windowed covariance from survey kernels, not post-multiplying.
+
+### Status: what is closed and what is not
+
+Closed:
+
+  - the discrepancy is the missing window (§108), size 1.7–3.8× and monotonic in
+    n̄P₀, with our FKP integrals clean to ≤3%
+  - the windowed covariance reproduces DESI's correlation structure to 3–14%
+  - Gaussian + window + SSC = 0.96 of DESI for LRG2, flat in k, both multipoles
+  - the per-tracer spread is our P (ρ = +1.000 excluding ELG2)
+
+Open, in priority order:
+
+  1. **the sparse-tracer deficit** — ELG2/QSO ~0.70 after the P correction, SSC
+     negligible; α_SN regime
+  2. **the lowest-k bin**, 0.563 against ~0.96 elsewhere. NOT SSC (0.4% there).
+     Leading candidate is the local-average / integral-constraint term: thecov's
+     SSC carries a `sigma10x10` piece our `C_SSC` appears to lack, and ours grows
+     with k where that term is largest at k → 0
+  3. **thecov's own SSC never run** — one job settles both 2 and the caveat above
+  4. **ELG2's n(z) slices**, 29–35% off its randoms
+
+### And the covariance was never the σ gap
+
+The audit's real product is a separation. Adopting the windowed covariance moves
+the σ scorecard from median ~0.78 to ~0.63 and collapses the spread ×1.73 → ×1.40.
+What is left is a roughly **uniform ~35% over-tightness in the Fisher**, which no
+covariance change touches — §103 said this and it survives every measurement
+since.
+
+That distinction is the whole point. A uniform offset is shippable: the emulator's
+accuracy target is the Fisher pipeline, not DESI's published values. A structured,
+n̄-dependent covariance error was not, because n̄ is the emulator's design axis and
+the error would have propagated into the training labels. **The audit converted an
+un-shippable problem into a shippable one, and the remaining σ question is a
+likelihood problem, not a covariance problem.**
+
+Ready for an integration branch. The kernels exist for all 36 (tracer, N);
+frame-fix at fiducial costs 2.96% at the design-box edge and interpolation was
+measured worse (§107); the assembly from cached kernels takes minutes.
