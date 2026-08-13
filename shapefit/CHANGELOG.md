@@ -7347,3 +7347,1067 @@ Verified by md5: after subset runs of `targetcov`, `rho` and `--check cov
 
 This is a process defect rather than a physics one, but it is the kind that
 wastes an afternoon when a figure in a talk turns out to be one tracer wide.
+
+
+## §102 — three things the covariance comparison actually says
+
+§94–§99 left three measurements unrecorded, all of which sharpen where the
+covariance disagreement lives.
+
+### 1. The rotated variant, and why neither is clean
+
+`check_sigma` calls `_cov_path(tracer, rotated=False, thetacut=False)`, so every
+swap number in §94, §96, §98 and §99 used the **plain** covariance. DESI's
+published `sf` constraints come from the rotated-window, theta-cut-0.05
+analysis. Run both:
+
+```
+                              median  mean|1-r|      range   per-tracer sd
+our covariance                 0.822      0.202  0.53-1.19          0.162
+DESI cov, plain (what §94 used) 0.690      0.307  0.50-0.96          0.091
+DESI cov, rotated+thetacut      0.751      0.252  0.54-1.00          0.084
+```
+
+The rotated covariance recovers about a third of the aggregate damage and
+*improves* the structural result — per-tracer scatter reduction goes from 44%
+to **48%**. But it does not change the sign: DESI's covariance, either variant,
+still makes aggregate agreement worse than ours does.
+
+**Neither pairing is self-consistent**, which is the honest statement. The plain
+covariance matches our unrotated derivatives but not DESI's fit; the rotated one
+matches DESI's fit but is substituted into a Fisher whose derivatives are not
+rotated, and rotation is a linear transform of the data vector. The residual is
+**bracketed at 0.69–0.75**, not pinned by either. Quoting one number from one
+variant, as §94 did, overstates the precision.
+
+### 2. The off-diagonal structures differ in KIND, not amount
+
+§98 says we "lack coupling". That understates it. LRG2 monopole, mean
+correlation at separation |i−j|:
+
+```
+|i-j|      ours     DESI   ours-DESI
+    0    1.0000   1.0000      0.0000   <- 1 by construction, no information
+    1    0.0699   0.5098     -0.4400   <- the blue band in the §98 plot
+    2    0.0696   0.1771     -0.1075
+    3    0.0694   0.1123     -0.0430
+    4    0.0690   0.1030     -0.0339
+    5    0.0687   0.0955     -0.0269
+```
+
+Ours is **flat** — 0.0699, 0.0696, 0.0694, 0.0690, 0.0687, barely decaying. That
+is the SSC term; `fkp_analytic_cov` alone is exactly zero off-diagonal. DESI's
+**decays**, 0.51 → 0.18 → 0.11 → 0.10, which is the signature of window
+convolution making neighbouring bins share modes.
+
+So it is not that we have less of the same structure. We have a broad flat
+correlation from super-sample covariance, and DESI additionally have a sharply
+peaked one from the window that we do not model at all. Two different objects,
+not one object at two amplitudes.
+
+### 3. The variance excess is confined to the cosmic-variance regime
+
+The diagonal ratio ours/DESI is not a smooth spread but a split:
+
+```
+BGS 2.709 | LRG1 4.317 | LRG2 3.858 | LRG3 3.262 || ELG2 1.184 | QSO 1.187
+```
+
+Four bins at 2.7–4.3×, two at ~1.19×. §45 found this and attributed it: the
+excess is confined to the **cosmic-variance-dominated** tracers, and in the
+shot-noise-dominated limit it nearly vanishes. Variance goes as (P + 1/n̄)²; for
+ELG2/QSO the 1/n̄ term dominates and we take n̄ straight from DESI's own n(z)
+tables, so agreement there is close to a null test. For BGS/LRG the P² term
+dominates, and P and V_eff are things we MODEL. The disagreement is localised to
+the modelled part. §45 saw it from the other side too: DESI's bundle covariance
+implies V_eff/V_geom of 0.99 / 1.06 for ELG2/QSO against 1.29–1.82 for BGS/LRG.
+
+**Update to §45's version.** Its numbers are Kaiser-era and pre-§85/§87 (§96).
+On REPT, ELG2 sits at 1.184 and QSO at 1.187 — indistinguishable, despite n̄P
+differing by ~3× (0.63 vs 0.21). §45's "scales with n̄P" ordering is gone; it now
+reads as a binary dense/sparse split. Two points cannot settle a trend, so this
+is recorded as the ordering not reproducing, not as a new law.
+
+**And it argues against §56's normalization worry being the whole story.** A
+wrong normalization in DESI's files is a single factor applied uniformly. It
+cannot produce a regime-dependent split where sparse tracers agree to 18% and
+dense ones disagree by 3–4×. So the level difference is at least partly
+physical.
+
+### What this changes
+
+The covariance problem is now the most localised it has been: not "our
+covariance is wrong", but **our cosmic-variance term is ~3–4× too large where
+cosmic variance dominates, our shot-noise term is right, and we have no window
+mode-coupling at all**. That also explains §94's sign flip mechanically — ELG2
+and QSO are the two bins where swapping DESI's covariance *loosened* us, and
+they are exactly the two whose diagonal was not inflated to begin with.
+
+It does not close the σ residual. With DESI's covariance in either variant our
+Fisher is still 25–31% tighter than their posterior, which remains on the
+derivative/estimator side, where §19 reports no model differences and §93 bounds
+the Fisher-vs-posterior share at 5–15%. Those two statements still do not add up.
+
+
+## §103 — the covariance error was MASKING a uniform problem, not creating structure
+
+§94 said the covariance carries the per-tracer σ structure. True, and it
+understates what is happening. Put the data-covariance excess next to the target
+σ ratio:
+
+```
+tracer   datacov ours/DESI   target P/D (our C)   target P/D (DESI C, rot)
+BGS               2.709              0.765                    0.705
+LRG1              4.317              1.103                    0.815
+LRG2              3.858              0.931                    0.712
+LRG3              3.262              0.764                    0.617
+ELG2              1.184              0.639                    0.807
+QSO               1.187              0.791                    0.832
+```
+
+**The tracers with the worst covariance have the best-looking σ.** LRG1's
+covariance is 4.3× too large and its σ agrees to 10%; ELG2's covariance is right
+to 18% and its σ is off by 36%. Spearman between the covariance excess and the
+target agreement is **+0.77** with our covariance and **−0.14 (p = 0.79)** once
+DESI's is substituted — the correlation exists only while our covariance error
+is present.
+
+So the dense bins are two errors cancelling. Our Fisher is systematically too
+tight, and an inflated cosmic-variance term pushes σ back up toward DESI's
+published values; where the inflation is largest the cancellation is most
+complete and the agreement looks best. Remove it and LRG1 falls 1.103 → 0.815,
+LRG2 0.931 → 0.712.
+
+**ELG2 and QSO are not the anomaly, they are the clean measurement.** Their
+covariance is nearly right, so nothing masks the underlying over-tightness. They
+looked like the worst two bins in §86 and every scorecard since; they are the
+only ones not being flattered.
+
+On a common covariance the structure collapses: spread ×1.73 → ×1.35, sd
+0.162 → 0.084, all six at 0.62–0.83.
+
+### Consequence for how the residual is described
+
+There is no real per-tracer structure in the physics. There is **one roughly
+uniform 20–35% over-tightness, plus a covariance artifact laid over it that is
+largest where cosmic variance dominates**. §86's "the spread is per-TARGET, not
+per-tracer" and §94's "the covariance carries the structure" were both reading
+the artifact.
+
+This also disposes of the thing that looked paradoxical for most of §94–§102 —
+why substituting DESI's own covariance made aggregate agreement *worse*. It
+removes the compensation and exposes the real gap. Nothing was wrong with the
+swap; the pre-swap numbers were flattering us.
+
+### And it raises the stakes on the covariance bug
+
+A uniform σ offset can be documented and shipped: the emulator's accuracy target
+is the Fisher pipeline, not DESI's published values. **The cosmic-variance
+discrepancy cannot.** It is 3–4× on four of six bins, and the CV term goes as
+P², so it moves with cosmology — exactly the axis the emulator is trained over.
+Whatever its cause, it is a label-shaped problem rather than a calibration
+offset, and it is the one finding in §94–§103 that has to be resolved rather
+than recorded.
+
+### Which side is wrong is NOT established
+
+An earlier version of this section said "our cosmic-variance term is too large".
+That asserts a direction the evidence does not fix. What is eliminated:
+
+  - **P is not the cause.** `--check pk` on REPT gives P0 ratios of 0.885 /
+    1.049 / 0.950 / 1.165 / 0.990 / 0.791 — within ±20%, with no dense/sparse
+    pattern (QSO is the lowest and it is sparse; LRG3 the highest and dense).
+    A 3–4× CV excess needs P high by √3.3 ≈ 1.8×.
+  - **Shot noise is not the cause** (§46, confirmed to 42 ppm).
+  - **A global volume or mode-count error is not the cause**: it would scale the
+    CV and shot terms together and could not leave sparse tracers agreeing to
+    18% while dense ones differ by 3–4×.
+
+That leaves two candidates with opposite signs. Either the FKP integral
+combination is wrong in the CV-weighted term specifically (I_44 carries n⁴w⁴,
+I_24 carries n²w⁴, so an n(z)-slicing or weight error hits them unequally), or
+**DESI's EZmock covariance under-represents cosmic variance for dense tracers** —
+which is §45's original claim, withdrawn by §56. §102's regime-dependence
+argument partially rehabilitates it: a normalization artifact cannot be
+regime-dependent, and §45's V_implied/V_geom of 1.29–1.82 for the dense bins is
+unphysical on DESI's side, not ours.
+
+**And we cannot appeal to our own validation, because there isn't one.**
+`fkp_analytic_cov`'s docstring says "Calibrated against thecov at fid (see
+validate_thecov_lrg2.py)". That script does not exist, no `thecov` comparison
+appears in either changelog, and `NORM_CALIB` is still 1.0 — its untuned
+default, commented "pure literature formula; will be tuned to <5% match". The
+analytic covariance has never been checked against an independent
+implementation.
+
+So the next step is not more comparison against DESI. It is validating
+`fkp_analytic_cov` against an independent Gaussian covariance code on one dense
+tracer. That attributes the 3–4× to a side, which nothing done in §94–§103 can.
+
+
+## §104 — our Gaussian covariance is correct to 0.02%, so the discrepancy is not in the formula
+
+§103 left two candidates with opposite signs for the 2.7–4.3× covariance excess
+on the dense bins, and no way to choose: our CV-weighted integrals, or DESI's
+EZmocks under-representing cosmic variance. Comparisons against DESI cannot
+attribute it — two independent implementations of the same formula can.
+
+`thecov` was installed the whole time. `bao/validate_thecov_lrg2.py` — the file
+`fkp_analytic_cov`'s docstring has always cited and which did not exist — now
+runs the comparison in the periodic-box limit our formula explicitly reduces to,
+so no window, randoms or cutsky machinery can masquerade as a bug in either
+code. Ours gets a single uniform slice, which also removes the FKP weight as a
+confound: with one slice the w⁴ in I_44/I_34/I_24 and the w² in I_22 cancel
+identically.
+
+```
+nP(k=0.1)   regime              ell=0 ours/thecov    ell=2
+     0.038  shot-noise                     1.0002   1.0002
+     0.190  shot-noise                     1.0002   1.0002
+     1.479  cosmic-variance                1.0002   1.0002
+     7.587  cosmic-variance                1.0002   1.0002
+```
+
+**0.02% on the diagonal, worst case 0.41%, across a 200× range in n̄P and both
+multipoles.** Both codes also sit ~1% above the textbook
+2(2π)³(P + 1/n̄)²/(V·V_k) — the same 1%, for the same reason: finite-bin
+effective mode counting, which the closed form ignores and both codes handle.
+
+`NORM_CALIB` stays at 1.0. The docstring's "will be tuned to <5% match" was
+never needed; the pure literature formula was already right. Its claim to have
+been "calibrated against thecov" is now true rather than aspirational.
+
+### What this attributes, and what it does not
+
+**Ruled out: the core Gaussian formula and its normalization.** Combined with
+§103 (P is within ±20%, and 3–4× needs 1.8×) and §46 (shot noise to 42 ppm),
+every ingredient of the box-limit covariance is now independently verified. The
+3–4× is not in any of them.
+
+**Not tested, and now the only thing left on our side: the n(z) slicing and the
+multi-slice FKP weighting.** The box test uses one uniform slice by design.
+Where the real pipeline differs is `load_nz_slices` and the w_i = 1/(1+n_i
+P_FKP) weighting across slices, which enter I_44 as n⁴w⁴ against I_24's n²w⁴ —
+unequal powers, so a slicing or weight error hits the CV term harder. That is
+exactly the regime dependence §102 measured, and it is the remaining candidate.
+Testing it needs `thecov.geometry.SurveyGeometry` and randoms, which is a much
+heavier build than this was.
+
+**The other side is still live.** §45's claim that DESI's covariance sits below
+the cosmic-variance floor was withdrawn by §56 on two grounds: an unverified
+normalization, and a periodic-box mode count applied to a cutsky estimator.
+§102 weakened the first (a uniform normalization error cannot be
+regime-dependent) and this entry weakens the second (the box mode count is now
+verified against an independent implementation). Neither is a proof, and §45
+should not be reinstated on this — but it is no longer the weaker of the two
+candidates, which is how §56 left it.
+
+
+## §105 — every ingredient on our side is now verified, and the discrepancy survives
+
+§104 ruled out the core Gaussian formula. Two things finish the elimination.
+
+### thecov's box mode cannot test the slicing, so the heavy build was dropped
+
+`BoxGeometry.set_nz` collapses an n(z) to a single volume-weighted scalar —
+
+```python
+bin_volume = fsky * np.diff(comoving_radial_distance(zedges)**3)
+self.nbar   = np.average(self.nz, weights=bin_volume)
+```
+
+— with no I_22/I_44 integrals and no per-slice w_i. So it reduces to exactly the
+single-n̄ case §104 already validated. thecov's multi-slice FKP treatment lives
+only in `SurveyGeometry`, which is inherently windowed, so that comparison could
+not have separated a slicing error from a window difference. The `SurveyGeometry`
+build was abandoned before it started, on those grounds rather than on cost.
+
+(The DR1 randoms are local — §88, 22 GB in `~/data/desi/lss_dr1`, NGC+SGC × nran=2
+for all five parents — so the obstacle was never the data.)
+
+### V_eff, the last untested quantity, is right
+
+§46 verified the shot noise to 42 ppm, and shot noise is the I_24/I_22²
+combination, so I_22 is right. The CV term is I_44/I_22², leaving
+**I_44 = Σ V_i n_i⁴ w_i⁴** as the only untested piece — and that is essentially
+V_eff = ∫[n̄P/(1+n̄P)]²dV, which DESI publish in Table 1.
+
+```
+tracer   our V_eff   DESI V_eff   ours/DESI   datacov excess
+BGS          0.448         0.52       0.862            2.709
+LRG1         0.847         0.79       1.072            4.317
+LRG2         1.311         1.22       1.075            3.858
+LRG3         1.721         1.53       1.125            3.262
+ELG2         1.265         0.83       1.524            1.184
+QSO          0.620         0.46       1.347            1.187
+```
+
+Agreement is **7–13% on the four bins whose covariance is 3–4× off**, and the
+residual anti-correlates with the excess again: LRG1 has the largest excess and
+the best V_eff agreement. The sign is wrong as well — ours is slightly LARGER
+than DESI's for the LRG bins, which makes our variance slightly smaller, not
+3–4× bigger. I_44 cannot be the cause.
+
+### The elimination is now complete on our side
+
+  - the Gaussian formula and its normalization — §104, 0.02% against thecov
+  - P(k) — §103, within ±20%, where 3–4× needs 1.8×
+  - the shot noise and I_22 — §46, 42 ppm
+  - I_44 / V_eff — this entry, 7–13% on the affected bins
+
+Every ingredient of our covariance diagonal has been checked against something
+external, and the 2.7–4.3× survives all of it. Propagating the residual
+uncertainties (P enters squared) bounds what they can jointly explain at well
+under 2×.
+
+### So the weight of evidence has moved to DESI's side, with caveats
+
+§45 claimed DESI's covariance sits below the cosmic-variance floor. §56 withdrew
+it on two grounds, and both have since weakened: the unverified normalization
+(§102 — a uniform normalization error cannot be regime-dependent) and the
+periodic-box mode count (§104 — now verified against an independent code).
+Note also that §56's window argument runs the WRONG WAY here: a window
+redistributing modes reduces the count of independent ones, which raises
+variance. It cannot explain DESI's being lower.
+
+**This is not a reinstatement of §45.** What is established is negative — the
+discrepancy is not in any ingredient of ours that can be checked — and "not ours"
+is not the same as "theirs". EZmocks are approximate by construction and their
+large-scale amplitude is the natural suspect, but nothing here measures that.
+The honest statement is that the burden has shifted, not that it has been
+discharged.
+
+### Consequence for the emulator
+
+§103 flagged the CV discrepancy as label-shaped rather than a calibration offset,
+because it moves with cosmology. That still holds, but the reading changes: if
+our covariance is right, the labels are right, and what is wrong is the DESI
+comparison rather than the training data. That would make the σ residual a
+documentation problem after all — which is the first time this stretch has
+pointed that way.
+
+
+## §106 — the window is the missing factor: §105 is inverted
+
+§105 concluded, by eliminating every checkable ingredient of our covariance,
+that the weight of evidence had moved to DESI's mocks. It named the one thing
+the box limit could not see: the survey window. `thecov`'s `SurveyGeometry`
+computes the windowed Gaussian covariance from the randoms directly, so it can
+arbitrate — and it does. **The conclusion reverses.**
+
+`bao/validate_thecov_survey_lrg2.py` builds `SurveyGeometry` from the DR1 LRG
+randoms (10,358,103 in 0.6 < z < 0.8, NGC+SGC × nran=2, α = 0.0772) and hands
+BOTH analytic codes the identical P0/P2/P4, so `ours/thecov` isolates the window
+treatment with P cancelling, and `thecov/EZmock` tests DESI's mock against an
+independent windowed calculation with our code out of the loop.
+
+```
+             ell=0   ell=2      (kmodes=1500 run)
+ours/thecov  3.773   4.329       3.771 / 4.374
+thecov/EZ    0.721   0.770       0.719 / 0.775
+ours/EZmock  2.834   3.465
+```
+
+> **SUPERSEDED (§109).** The `thecov/EZ` row was measured with a **Kaiser** P,
+> which §107 later found and fixed in this same file. That row does not cancel
+> the P — EZmock is fixed and does not move when ours does — so unlike
+> `ours/thecov` it was NOT immune. Re-run on REPT: **0.865 / 0.974**, confirmed
+> independently by `shapefit/cov_three_way.py`. Everything below that reasons
+> from 0.721 understates how well thecov matches DESI.
+
+**Our unwindowed covariance is ~3.8–4.3× too large.** An independent windowed
+Gaussian covariance, from our own randoms, in a different formalism (Wadekar &
+Scoccimarro 2019, which thecov implements), lands near DESI's EZmock.
+
+### The first run's numerical warning was real, and did not matter
+
+At `kmodes_sampled=1500` thecov returned a matrix with two negative eigenvalues,
+complex, and asymmetric. That is what under-sampled window kernels look like and
+the ratios were not trustworthy on it. At 5000 the health line reads
+`max|Im(eig)|=0.000e+00  min Re(eig)=5.916e+02` — real, positive definite — and
+the ratios moved by **less than 1%**. The first numbers were right; there was no
+way to know that without the 2h16m rerun, and the script now prints the check
+rather than leaving it to a stderr warning nobody reads.
+
+Remaining: the matrix is still 7.5% asymmetric (thecov's estimator is not exactly
+symmetric; symmetrizing is standard and was not done), and the lowest-k bin sits
+at 7.25 rather than ~3.8, where window effects are largest.
+
+### The k-trend is non-Gaussian covariance, not noise
+
+> **WRONG TWICE, see §109.** (1) The steepness was mostly the Kaiser P: Kaiser
+> has no EFT corrections, so it underestimates P increasingly with k, dragging
+> thecov's covariance down increasingly with k and manufacturing the trend. On
+> REPT it is 0.949 → 0.823, a factor 1.15 rather than 1.76. (2) What remains is
+> **SSC, not the trispectrum** — it is monopole-specific (ℓ=2 sits at 0.974) and
+> our own `C_SSC` has both the right multipole ratio (27:1) and the right
+> k-shape. Adding it flattens ℓ=0 to 0.964 across the whole range. The real
+> trispectrum residual is ~4%, not the ~45% claimed here.
+
+`thecov/EZmock` runs 0.955 at k = 0.048 down to 0.544 at k = 0.198, in BOTH runs,
+so it is structure. That is the signature of the trispectrum: thecov is
+Gaussian-only, EZmock is a mock and carries the non-Gaussian terms, and NG
+contributions grow with k. Gaussian matches the mock where Gaussian dominates and
+falls short where it does not.
+
+The whole picture is coherent for the first time since §94: ours ≫ both because
+we have no window; thecov ≈ EZmock at low k; thecov < EZmock at high k by the NG
+amount. Nothing is left unexplained.
+
+> "Nothing is left unexplained" was the tell. It was reached by finding one
+> mechanism that had the right sign for one curve, on a measurement carrying an
+> uncorrected theory bug, without checking the other multipole — which was
+> already sitting at 0.974 and would have falsified the trispectrum reading
+> immediately.
+
+### Consequences
+
+**§105 is wrong and this entry supersedes it.** Its elimination chain was sound
+— formula (§104, 0.02%), P (§103), shot noise (§46), I_44/V_eff (§105) — and its
+conclusion did not follow, because "every ingredient I can check is fine" is only
+as strong as the list of ingredients. The window was not on it.
+
+**§45 stays withdrawn, and §56 was right for the right reason.** §56's second
+objection was that a periodic-box mode count does not govern a weighted, windowed
+cutsky estimator. §104 verified the box formula and §105 read that as weakening
+the objection. It did not: the formula being right in the box is exactly
+compatible with the box being the wrong limit, which is what §56 said.
+
+**Fixing this makes the σ agreement worse, which was predicted.** §103 found the
+inflated covariance was masking a too-tight Fisher, and quantified the
+compensation; this identifies the inflation as the window and puts it at ~4×.
+Correcting it moves LRG2 from P/D 0.93 to ~0.71, as §94's swap already measured.
+Two errors of comparable size pointing opposite ways, one of which is now
+localized and fixable.
+
+**And it is a label problem, not a documentation one.** §103 argued that a
+uniform σ offset could be shipped because the emulator's target is the Fisher
+pipeline rather than DESI's published values. That no longer applies: the
+covariance is wrong by a factor that depends on the survey geometry, and — via
+the FKP weights w = 1/(1 + n̄P₀) — on N_tracers, which is the emulator's design
+axis. The training labels are affected.
+
+### What the fix costs
+
+`SurveyGeometry` kernels depend only on the geometry, so they are computed once
+and reused across cosmology, consistent with the pipeline's existing frame-fixing
+of the window and FKP volume at `_FID`. They are NOT free in N_tracers: the FKP
+weights move with n̄, and for LRG2 n̄P₀ ≈ 3.9 sits where w responds strongly, with
+the training box spanning N factors 0.5–1.5 (n̄P₀ ≈ 2–6). Either frame-fix the
+weights at fiducial and accept an approximation that grows away from it, or
+precompute on an N grid and interpolate. Which is acceptable is measurable: run
+thecov at N = 0.5/1.0/1.5 and see how much moves beyond the trivial shot-noise
+scaling.
+
+Cost per tracer is ~2h of window kernels at `kmodes_sampled=5000`, checkpointed
+via `--resume-file` (the LRG2 kernels are cached at
+`~/scratch/thecov_cache/lrg2_kernels_k5000.npz`, 90 MB). Six tracers is a day of
+wall clock, once.
+
+
+## §107 — the window factor is nearly N-independent, and the grid moves to NERSC
+
+§106 measured the window factor for LRG2 at fiducial density. Two questions
+followed: does it hold across the N_tracers design box the emulator trains over,
+and what does any of it cost in the final σ rather than in the covariance
+diagonal. Both are now measured.
+
+### The N sweep: LRG2, six points, ~9% total variation
+
+`validate_thecov_survey_lrg2.py --n-factor` scales n(z) as N_tracers does and
+**recomputes** w_FKP = 1/(1 + n P0) from the scaled density rather than reusing
+the catalogue column. That matters: holding the weights fixed makes the window
+kernels N-independent by construction, and the test would have assumed its own
+answer.
+
+```
+N       ours/thecov (ell=0)   vs fiducial
+0.35          3.503              -6.9%
+0.50          3.595              -4.5%
+0.75          3.694              -1.8%
+1.00          3.763                --
+1.25          3.839              +2.0%
+1.50          3.854              +2.4%
+```
+
+Smooth, monotonic, flattening at high N. **Our covariance carries no window
+kernels at all** — its N-dependence is purely the FKP integrals — so any
+N-dependence in thecov's kernels has to appear as N-dependence in this ratio. It
+barely does: ~9% across a 4.3× range in N. One kernel set per tracer, computed
+at fiducial, therefore serves the whole design box.
+
+The `thecov/EZmock` column is NOT interpretable away from N=1: EZmock is a fixed
+mock at DR1 density and does not scale when we scale N. Only the N=1.00 value,
+0.721, is a real comparison.
+
+### What it costs in σ: 2.96%, measured rather than propagated
+
+`nsweep_sigma_impact.py` re-derives covariances from the cached kernels — the 2h
+per point is the kernels, not the assembly — and pushes them through the SAME
+Fisher, so every σ difference comes from C alone. Three variants: the truth at
+each N, and `ff` = fiducial geometry with only the shot noise substituted, i.e.
+what caching kernels at fiducial actually gives.
+
+```
+                 qiso      qap  f_sigmar        m
+true(1.00)    0.01051  0.03396   0.03455  0.04614
+true(0.35)    0.01425  0.04370   0.04264  0.05169
+ff(0.35)      0.01385  0.04241   0.04137  0.05052
+
+ff/true@0.35   0.9721   0.9706    0.9704   0.9773
+```
+
+**Frame-fixing costs 2.96% at the design-box edge**, biasing low, and nearly
+identically across all four targets — so a single scalar function of N corrects
+it, not a per-target one. §107's own propagations had bracketed this at 1.9%
+(from §94's empirical σ ~ C^0.26) and 3.5% (from σ ~ √C); the measurement lands
+nearer the naive √C end. Against the emulator's ~0.1% precision, 2.96% is a
+systematic worth correcting, and the six points are the grid to correct it from.
+
+Corroboration in passing: the shot-noise ratio comes out 2.782 against the naive
+1/0.35 = 2.857. The 2.6% gap is the FKP weighting responding to density
+(<w_fkp> 0.222 → 0.446), which is the same effect that makes the kernels
+N-dependent at all.
+
+### The number that actually matters is ~100× larger
+
+Two comparisons in that script are easy to conflate:
+
+```
+ours vs true   no window at all vs windowed       1.42-1.47 in σ at N=1.00
+ff   vs true   fiducial kernels vs per-N kernels  2.96%
+```
+
+The first is §106's bug. The second is only the cost of *caching*, and only
+matters once the window is adopted. **Windowing shrinks our σ by ~30%.**
+
+Against DESI's published values for LRG2:
+
+```
+                          qiso     qap    f_sr       m    mean
+  ours (no window) /DESI  0.887   0.944   0.936   0.969   0.934
+ windowed (thecov) /DESI  0.626   0.642   0.651   0.669   0.647
+```
+
+**Fixing the window takes LRG2 from 0.93 of DESI to 0.65** — agreement gets
+substantially worse, exactly as §103 predicted and §106 confirmed. Of what
+remains, the ~28% covariance deficit that §106 attributed to the non-Gaussian
+term is already an accepted design limitation
+(`feedback_no_analytic_nongaussian`); the rest is §103's uniform over-tightness,
+still unexplained.
+
+### A theory mismatch in the measurement, found and fixed
+
+`_fiducial_multipoles` was copied from `compare_to_desi._analytic_cov_on_obs_grid`,
+which uses Kaiser as a cheap control. So a **Kaiser** P was going into the
+covariance (Var ~ (P + 1/n̄)²) while the Fisher consuming that covariance ran
+**REPT** derivatives. Ratios between covariance variants were unaffected — they
+share the P, so it cancels — but the absolute σ came out ~9% low against
+production (σ(qiso) 0.01363 vs 0.01494), which quietly depressed every ratio
+quoted against DESI. On REPT it reproduces production to 0.4%, and the
+DESI-comparison numbers above are the corrected ones. The first draft of this
+entry quoted 0.61 where the answer is 0.647.
+
+### The grid moves to NERSC
+
+The per-tracer window factor is entirely unmeasured and is now the open
+question — LRG2 gives ~3.8, and the six tracers differ far more in footprint and
+density than the N axis varies. The full grid is 6 N × 6 tracers; at ~2h per
+point that is ~60h on the 64-core box and ~2h as a SLURM array across Perlmutter
+CPU nodes, one separately scheduled single-node job per (tracer, N).
+
+`scripts/` now holds the offload. The split is **kernels remote, everything else
+local**, drawn where it is because `SurveyGeometry` needs randoms, thecov,
+mockfactory/pypower and cosmoprimo but **not desilike** — only the cheap
+downstream half touches it, and NERSC's desilike lags this box
+(`reference_bedcosmo_env`). Kernels are geometry, so they are portable, and
+computing them remotely buys the parallelism without importing the version skew.
+
+  - `bao/thecov_kernels.py` — remote entry point, imports nothing from this repo
+  - `scripts/make_nersc_joblist.py` — local; resolves parent catalogue, z range
+    and FKP pivot into literals. The pivot especially must not be re-derived
+    remotely: §49/§53 make it a per-tracer measured quantity and §77 killed the
+    last uniform 1e4, so a hardcoded Eq-8.4 value would silently reintroduce a
+    fixed bug.
+  - `scripts/nersc_thecov_kernels.sh` — SLURM array
+  - `scripts/submit_nersc_kernels.sh` — launcher; `#SBATCH --output=` cannot
+    expand `$SCRATCH`, so `--output` is passed on the command line where the
+    shell can, with the mkdir in the same place.
+
+N factors are **per tracer**, spanning each one's own design box — BGS 0.45–1.60,
+QSO 0.28–1.25, ELG2 0.45–1.35 against 0.35–1.50 for the LRG bins. A single
+hardcoded list sampled outside some boxes while missing the edges of others.
+
+Checkpointing is genuine and per-row: thecov initialises `WinKernel` to NaN,
+fills one k-bin row at a time, saves after each, and on reload skips rows that
+are no longer NaN. A task killed at bin 20 of 36 resumes at bin 20, so a
+`TIMEOUT` can simply be resubmitted.
+
+### What the smoke test caught, and the argument for running one
+
+A single interactive job before the array found four things, every one of which
+would have hit all 30 tasks:
+
+  - `compute_window_kernels` crashed on `kmin=None`: the kernels-only path never
+    called `set_kbins`, which the combined script had done implicitly via
+    `GaussianCovariance`. It failed AFTER loading the randoms, so each task
+    would have burned an allocation to reach it.
+  - the CFS path was a guess and wrong twice over — missing `public/dr1` and
+    capitalising `DR1` where the catalogs path is lowercase. §50 had the real
+    one recorded.
+  - the environment was guessed wrong twice: the DESI stack has numpy and fitsio
+    only, `~/.conda/envs/emulator` has numpy and cosmoprimo only. The cosmodesi
+    environment has all six **including thecov**, with nothing to install.
+  - the completeness guard tested for all-zero rows when thecov's sentinel is
+    NaN. `isfinite` caught the real case so behaviour was correct, but the test
+    was premised on a misreading of code that was never read.
+
+Three of those were only discoverable by running it somewhere real. The
+verification that mattered most was free: the smoke run's per-file random counts
+(13,248,857 / 13,251,505 / 5,432,939 / 5,435,725) matched the local copy
+**exactly**, so CFS and `~/data/desi/lss_dr1` are the same data and the local
+LRG2 line is comparable with the remote tracers. `alpha`'s numerator, 300,168,
+independently matches `ntracers('BGS','dr1')` = 3.0e5.
+
+
+## §108 — the factor tracks DENSITY, not geometry: §106 found half of it
+
+§107 left the per-tracer window factor as the open question and moved the grid
+to NERSC. All 36 (tracer, N) kernel sets are now computed and local, and the six
+tracers at N=1.0 answer it. **The answer is not the one §106 implies.**
+
+`bao/window_factor_per_tracer.py` hands both codes the identical REPT P0/P2/P4
+for each tracer, so the theory cancels and `ours/thecov` isolates the treatment.
+
+```
+tracer       V  nbarP0  w_fkp  cov l=0  cov l=2   sigma
+   BGS    0.94    2.26   0.32    3.363    3.600   1.403
+  LRG1    1.79    3.71   0.22    3.811    4.324   1.450
+  LRG2    2.77    3.71   0.22    3.789    4.399   1.443
+  LRG3    5.73    1.99   0.32    3.114    3.535   1.364
+  ELG2   12.39    0.68   0.66    1.701    1.837   1.051
+   QSO   32.29    0.17   0.86    1.787    1.809   1.216
+
+  spearman(factor, volume) = -0.771
+  spearman(factor, nbarP0) = +0.886
+```
+
+Sorted by n̄P₀ the factor is monotonic apart from a 5% inversion between the two
+sparsest bins: 0.17→1.79, 0.68→1.70, 1.99→3.11, 2.26→3.36, 3.71→3.79, 3.71→3.81.
+Sorted by volume it is not monotonic at all — LRG3 is the third-largest volume
+and the *fourth*-largest factor, and it was LRG3 that first broke the pattern.
+The volume correlation is largely induced, because in DR1 the sparse tracers are
+also the big-volume ones.
+
+§105 named exactly this ambiguity and it went untested: `SurveyGeometry` supplies
+the survey window AND its own multi-slice FKP weighting, while
+`fkp_analytic_cov` does the weighting from n(z) slices and omits the window. §106
+measured the combined ratio on ONE tracer and attributed all of it to the window.
+Density is the axis that separates them, and it says the weighting dominates.
+
+### The factor does not extrapolate to 1
+
+Plot it against `w_fkp` rather than n̄P₀ and one thing stands out. As w → 1 — the
+regime where FKP weighting is barely doing anything — the factor does not
+approach 1. It flattens at **~1.7–1.8**: QSO sits at w = 0.86 and still shows
+1.79.
+
+```
+  w_fkp -> 1      factor -> ~1.8
+  w_fkp = 0.22    factor  = 3.8
+```
+
+Read at the time as a ~1.8× window floor multiplied by a separable
+density-dependent FKP/slicing term, with §105 and §106 each owning one. The
+I-integral audit below kills the separable reading: our FKP integrals are right
+to ≤3%, so there is no independent slicing term. The floor and the rise are both
+inside the window treatment. The measurement stands, the decomposition does not.
+
+### The DESI cross-check closes, and this is the strong evidence
+
+Dividing §103's measured data-covariance excess by today's factor:
+
+```
+tracer   ours/DESI   ours/thecov   thecov/DESI
+BGS          2.709         3.363          0.81
+LRG1         4.317         3.811          1.13
+LRG2         3.858         3.789          1.02
+LRG3         3.262         3.114          1.05
+ELG2         1.184         1.701          0.70
+QSO          1.187         1.787          0.66
+```
+
+**Per-tracer spread collapses from ×3.65 to ×1.71.** §103 called the structured
+covariance error "the one finding in §94–§103 that has to be resolved rather than
+recorded", precisely because it depends on n̄ and therefore on N_tracers, the
+emulator's own design axis. Computing the covariance thecov's way removes most of
+it. Two independent codes converging on DESI's covariance across a 34× volume
+and 22× density range, from a starting spread of 3.65×, is about as direct as
+attribution gets: `fkp_analytic_cov` is wrong, and wrong in a density-dependent
+way.
+
+### One bookkeeping gap, still open
+
+§106 measured `thecov/EZmock` = 0.721 for LRG2 directly. The table above implies
+1.02 for the same tracer — a 1.4× disagreement between two routes to the same
+quantity, most likely k-range or binning between
+`validate_thecov_survey_lrg2.py` and `compare_to_desi`'s data-covariance path.
+**Until that is reconciled the absolute level of the `thecov/DESI` column is not
+quotable, only its much-reduced spread.** The spread is the load-bearing result
+and is insensitive to a common scale factor.
+
+### What it costs in σ, propagated
+
+Folding the σ column into §103's target ratios (propagated from two scripts, not
+directly measured):
+
+```
+tracer   P/D, our C   P/D, corrected
+BGS           0.765            0.545
+LRG1          1.103            0.761
+LRG2          0.931            0.645
+LRG3          0.764            0.560
+ELG2          0.639            0.608
+QSO           0.791            0.651
+
+median        0.778            0.627
+spread        x1.73            x1.40
+```
+
+Agreement gets worse and more uniform — §103's prediction exactly. The
+compensation between an inflated covariance and a too-tight Fisher is removed,
+leaving one roughly uniform over-tightness. That is the shippable failure mode:
+the emulator's target is the Fisher pipeline, not DESI's published values, and a
+uniform offset can be documented where an n̄-dependent one cannot.
+
+### The FKP integrals were the obvious suspect and they are CLEAN
+
+The factor is density-dependent, so the first suspects were the FKP integrals
+carrying the highest powers of n and w: I_44 (n⁴w⁴), I_34, I_24 (w⁴), all built
+from n(z) slices. §104's 0.02% agreement cannot exonerate them — that test used a
+single uniform slice, which cancels w entirely — and §105's I_44/V_eff check was
+against our own n(z), not an independent implementation. So the one thing the box
+validation structurally could not see looked like the one thing implicated.
+
+`bao/i_integral_audit.py` tests it directly. The two codes build the same
+quantity from different objects:
+
+```
+ours     I_ij = sum_slices V_i n_i^i w_i^j            n(z) only
+thecov   I_ij = alpha * sum_randoms NZ^(i-1) WEIGHT_FKP^j WEIGHT
+```
+
+which agree in the continuum limit only if the selection function is uniform
+across the footprint at fixed z — and it is not, since completeness, tiling and
+imaging weights vary on the sky while our slices use the sky-AVERAGED n at each
+z. The prediction was that I_44 and I_34, being high moments of n, would feel
+that variance and ours would come out low.
+
+```
+tracer     I22     I44     I34     I24   cov(I)  measured  residual
+   BGS   1.028   1.037   1.032   0.964    0.973     3.363     3.456
+  LRG1   1.020   1.032   1.011   0.936    0.980     3.811     3.888
+  LRG2   1.020   1.032   1.011   0.936    0.980     3.789     3.866
+  LRG3   1.029   1.033   1.033   0.999    0.972     3.114     3.204
+  ELG2   1.291   1.124   1.355   1.303    0.775     1.701     2.195
+   QSO   1.011   0.989   1.007   1.014    0.989     1.787     1.808
+```
+
+`cov(I)` is the covariance ratio the integrals alone predict, via the combination
+the covariance actually consumes, (I_44 P² + 2 I_34 P + I_24)/I_22², at the FKP
+pivot. **Substituting thecov's integrals into our formula moves our covariance by
+≤3% on five of six tracers.** None of the 3.8× is there. The hypothesis was
+clean, specific, and wrong.
+
+### So it is the window after all, and §106 is rehabilitated in kind
+
+The residual — measured factor divided by the I-integral prediction, i.e. what
+the windowed kernel contraction contributes — is **monotonic in n̄P₀ with no
+exceptions**:
+
+```
+n̄P0    0.17   0.68   1.99   2.26   3.71   3.71
+resid   1.81   2.20   3.20   3.46   3.87   3.89
+        QSO    ELG2   LRG3   BGS    LRG2   LRG1
+```
+
+Removing the I-integral part *cleaned up* the ordering, eliminating the 5%
+ELG2/QSO inversion in the raw factor. So the discrepancy lives entirely in the
+windowed kernel machinery, and it is density-dependent because the FKP weights
+enter the kernels themselves — which §107 measured independently as the kernels'
+~9% N-dependence.
+
+**This restores §106's attribution in kind while keeping §108's correction in
+degree.** It is the window. What §106 got wrong was treating one dense tracer's
+3.8 as the window factor, when the effect runs 1.8–3.9 across the sample and the
+dense bins sit at the top of that range. The earlier framing in this entry — a
+1.8× window floor times a separable ~2.1× FKP/slicing factor — does not survive:
+the density dependence is not separable from the window, it is inside it.
+
+### ELG2's n(z) slices disagree with its randoms, separately
+
+One real bug did fall out. ELG2's I_22 is high by 29%, I_34 by 35%, I_24 by 30%,
+where every other tracer agrees to 1–3%. The errors partially cancel in the
+covariance combination (`cov(I)` = 0.775) but do not vanish. This is our n(z)
+slices disagreeing with the randoms for one tracer, it is independent of the
+window question, and ELG2 is already the bin §103 flagged as one of the two
+"clean" measurements — which it is not, if its normalisation is off by a quarter.
+
+### A recorded near-miss on the three-tracer reading
+
+With only BGS, LRG1 and LRG2 in hand the factor looked flat (3.36–3.81, ×1.13)
+and was read as evidence for a normalisation or convention mismatch. All three
+sit in the same regime — n̄P₀ of 2.3–3.7, and ours/DESI of 2.7–4.3 — so a flat
+factor there is consistent with every hypothesis and discriminates none. LRG3
+inverted the volume correlation and ELG2/QSO settled it. The lesson is the same
+one §106 records about elimination chains: three points inside one regime are not
+a test, however clean they look.
+
+A power law fitted to the first four points, factor ∝ (1+n̄P₀)^0.45, reproduced
+them to 4% and predicted ELG2 ≈ 2.4 and QSO ≈ 2.1. Measured: 1.70 and 1.79. The
+ordering held, the functional form did not — the factor saturates rather than
+continuing to fall.
+
+### LRG1's non-positive-definite warning is thecov's asymmetry, not bad kernels
+
+thecov reported "worst of 4 negative eigenvalues is -1.30e+04" for LRG1 and not
+for BGS or LRG2. Its kernels are clean (5000 kmodes, zero NaN, 36/36 rows), and
+after the symmetrisation every measurement here already applies:
+
+```
+tracer    lmin/lmax  n<0     asym   cond(sym)   d(sigma) on clipping
+   BGS    3.457e-05    0   0.0288   2.893e+04                 0.00%
+  LRG1    5.072e-06    0   0.0165   1.972e+05                 0.00%
+  LRG2    3.528e-06    0   0.0335   2.835e+05                 0.00%
+```
+
+Zero negative eigenvalues, and LRG1 is *better* conditioned than LRG2 and the
+*least* asymmetric of the three. The warning is thecov's own check running on
+its raw estimator, which §106 already noted is ~7.5% asymmetric. Symmetrising is
+standard; the reported ratios are unaffected.
+
+### Operational notes for the next grid
+
+Per-row kernel cost on Perlmutter, measured:
+
+```
+tracer   kernel width   randoms   min/row
+LRG3               63     11.5M       9.0
+ELG2               81     ~21M       ~21
+QSO                93     25.4M      29.2
+```
+
+Cost goes as **kernel width × randoms count** — 29.2/9.0 = 3.24 against
+(93/63)×(25.4/11.5) = 3.26. Use it to size wall times: a full 36-row QSO run is
+~17.5h, which **exceeds Perlmutter's 12h regular-QOS ceiling**, so QSO can only
+ever complete across two submissions. Per-row checkpointing makes that fine, but
+it must not be assumed away.
+
+`nersc_thecov_kernels.sh` exported `OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK` while
+`SurveyGeometry(nthreads=N)` forks an N-process pool — so 128 workers each
+inherited a 128-thread BLAS entitlement on a 128-core node. NERSC came out ~3.3×
+less efficient per core than the 64-core local box, consistent across the LRG3
+and QSO comparisons independently. Now pinned to 1, with the worker count passed
+separately via `--nthreads`.
+
+Transfers truncated silently twice, and neither file size nor an
+apparently-successful GUI SFTP session caught it — `tar -tvf` did, and the local
+health check did. `window_factor_per_tracer._geometry` now refuses a kernel with
+any NaN row rather than contracting a partial checkpoint into a finite, wrong
+ratio; LRG3 and ELG2 were sitting at 12/36 and 26/36 when it was added. Prefer
+`rsync -aP` over a DTN to tar-over-SFTP: partial transfers resume, and a failure
+costs one file rather than the whole archive.
+
+
+## §109 — the covariance gap is identified: window + SSC, and it was never the σ gap
+
+§108 attributed the discrepancy to the window and left three things unexplained.
+All three are now resolved or localised, and the conclusion is stronger than §108
+allowed: **for the dense bins the covariance question is closed.**
+
+### The like-for-like comparison that never existed
+
+`--check cov` has printed, since §56, that its ratios are not interpretable —
+ours is unwindowed and nearly diagonal (off/diag ~ 0.005) while DESI's is the
+covariance of a window-convolved estimator (nearest-neighbour ~ 0.6), so dividing
+them element-wise divides two different objects. That was correct, and the fix
+was never a correction to the ratio; it was a **third series**.
+`shapefit/cov_three_way.py` adds it, on the identical 72×72 grid.
+
+```
+ tracer  ours/DESI  win/DESI   nn ours     win    DESI   |corr| ours    win   DESI
+    BGS      2.536     0.703     0.054   0.442   0.514         0.039  0.027  0.072
+   LRG1      3.965     0.931     0.047   0.529   0.550         0.034  0.030  0.073
+   LRG2      3.610     0.865     0.037   0.533   0.548         0.027  0.031  0.070
+   LRG3      2.980     1.018     0.021   0.461   0.480         0.017  0.024  0.062
+   ELG2      1.139     0.685     0.004   0.361   0.379         0.007  0.019  0.042
+    QSO      1.159     0.675     0.000   0.173   0.199         0.002  0.008  0.034
+```
+
+The diagonal goes from ×3.48 spread to ×1.51. But the **nearest-neighbour column
+is the load-bearing result**: our covariance has essentially no adjacent-bin
+correlation (0.000–0.054), DESI's runs 0.199–0.550, and the windowed version
+reproduces DESI's to **3–14% on every tracer**, including the ordering across
+tracers. That is shape, not scale. A normalisation error cannot produce it and
+neither can a tuned factor, which is what makes it qualitatively better evidence
+than any diagonal ratio in §94–§108.
+
+### §106's 0.721 was the Kaiser number
+
+§107 found that `validate_thecov_survey_lrg2._fiducial_multipoles` ran **Kaiser**
+P into the covariance and fixed it, arguing the ratios were unaffected "because
+they share the P, so it cancels". True of `ours/thecov`. **False of
+`thecov/EZmock`**, because EZmock is a fixed mock that does not move when our P
+does — and §106's headline comparison was exactly that one.
+
+Propagating §107's own number: σ low by 1.096 → covariance low by 1.096² = 1.20.
+Re-running the script on REPT:
+
+```
+  ell=0  ours/thecov 3.789   thecov/EZmock 0.865   ours/EZmock 3.307
+  ell=2  ours/thecov 4.399   thecov/EZmock 0.974   ours/EZmock 4.298
+```
+
+0.865/0.721 = **1.1997** against 1.20 predicted, and 0.865 matches
+`cov_three_way`'s independent value to three digits while `ours/thecov` = 3.789
+reproduces `window_factor_per_tracer` exactly. The 1.4× "bookkeeping gap" §108
+flagged was this, and it is closed — as an error in §106's number, not today's.
+
+### The residual deficit is SSC, not the trispectrum
+
+§106 read the `thecov/EZmock` k-trend as the trispectrum. On REPT the trend is
+0.949 → 0.823 (factor 1.15, not 1.76), and the quadrupole sits at **0.974** — a
+deficit that is monopole-specific and nearly flat is the wrong shape for the
+trispectrum, which grows with k and does not single out ℓ=0.
+
+It is the right shape for super-sample covariance, which is a mean-density
+modulation and therefore predominantly monopole. thecov's `GaussianCovariance`
+excludes SSC; EZmock contains it; **our own pipeline already computes it.** Our
+`C_SSC/C_gauss` for LRG2 is 0.0703 at ℓ=0 against 0.0026 at ℓ=2 — a 27:1
+multipole ratio — and rises from 0.004 to 0.15 across the k range. Folding it in:
+
+```
+   k     thecov/EZ   1+SSC/G    +SSC
+ 0.022      0.563     1.004     0.565
+ 0.048      0.949     1.016     0.964
+ 0.073      0.946     1.036     0.980
+ 0.098      0.909     1.064     0.967
+ 0.123      0.831     1.082     0.899
+ 0.148      0.871     1.123     0.978
+ 0.173      0.773     1.140     0.881
+ 0.198      0.823     1.170     0.963
+```
+
+**Gaussian + window + SSC reproduces DESI's LRG2 covariance to ~4%, flat in k,
+in both multipoles** (ℓ=0 → 0.964, ℓ=2 → 0.974). The genuine trispectrum
+residual is ~4%, not the ~45% §106 claimed.
+
+This is a consistency argument, not an independent calculation: the SSC folded in
+is OURS, not thecov's. thecov ships `SuperSampleCovariance` and the cached
+geometries should carry the window power it needs, so closing that is one run.
+
+### The per-tracer spread is our P, not the covariance
+
+§108 read the LRG bins running high (0.865–1.018) against BGS/ELG2/QSO
+(0.675–0.703) as a split by tracer type, with no mechanism. It is not a split by
+type. It is our theory error, which `--check pk` has been reporting all along:
+
+```
+tracer   P0 ours/DESI   f_CV   g = (r·f + 1−f)²   win/DESI   w/g
+  BGS          0.885   0.693              0.847      0.703  0.830
+ LRG1          1.049   0.788              1.079      0.931  0.863
+ LRG2          0.950   0.788              0.923      0.865  0.937
+ LRG3          1.165   0.666              1.232      1.018  0.827
+ ELG2          0.990   0.405              0.992      0.685  0.691
+  QSO          0.791   0.145              0.940      0.675  0.718
+
+  spearman(P0 ratio, win/DESI)           = +0.829
+  excluding ELG2 (known I-integral bug)  = +1.000
+```
+
+**Rank correlation is perfect once ELG2 is set aside**, and ELG2 is precisely the
+tracer §108 found has a 29–35% n(z)-slice error. LRG3 is not an anomalous
+covariance: our P is 16.5% high there, which inflates the CV term ~23% and pushes
+the ratio above 1. Nothing about the LRG bins is special.
+
+What survives is smaller and different in kind: dividing out the P effect tightens
+×1.51 to ×1.36, and the residual splits by **density** — LRG bins 0.83–0.94,
+ELG2/QSO 0.69–0.72. SSC cannot rescue the sparse end (QSO's SSC is 0.08% of its
+Gaussian against a 28% deficit), so that is the shot-noise-dominated regime where
+α_SN lives, and `feedback_no_analytic_nongaussian`'s reasoning still applies there.
+
+### A bookkeeping distinction that has to be stated
+
+`window_factor_per_tracer` compares the **bare Gaussian** (`fkp_analytic_cov`)
+against thecov. `cov_three_way` compares the production **`C_total`**, which is
+Gaussian + SSC:
+
+```
+C_gauss  8.8706e+04
+C_SSC    6.2246e+03    +7.0%
+C_total  9.4930e+04
+```
+
+So §108's 3.789 and today's implied 4.17 (= 3.610/0.865) are not the same
+quantity. Neither is wrong; quoting one for the other is.
+
+The other small offset §108 flagged — `cov_three_way`'s ours/DESI of 3.610
+against §103's 3.858 for LRG2 — is the same species and now resolved: `--check
+cov` reports **median over both multipoles** (3.858) while `cov_three_way`
+reports **ℓ=0** (3.610, against 4.240 at ℓ=2). Both correct, differently defined.
+
+### And §44's claim, which made the window unaskable
+
+`check_cov` printed, from §44 until this entry, that "the FKP covariance on the
+observable grid already IS the covariance of the window-convolved estimator
+P-hat". §108 refutes it outright: ours carries no window, is 1.7–3.8× high, and
+has nearest-neighbour correlation 0.005 where a window-convolved estimator has
+0.5. That claim is the reason the omission survived §44–§105 — it did not merely
+fail to find the window, it asserted the window was already there, which makes
+the question unaskable rather than merely unanswered. §105 could then eliminate
+"every ingredient" without the window ever appearing on the list.
+
+§44's *operational* warning does survive, and both are now printed: `--check
+window` post-multiplies W onto a covariance already built on the observable grid,
+convolving twice and suppressing the variance by ~5/M_eff. The correct route is
+building the windowed covariance from survey kernels, not post-multiplying.
+
+### Status: what is closed and what is not
+
+Closed:
+
+  - the discrepancy is the missing window (§108), size 1.7–3.8× and monotonic in
+    n̄P₀, with our FKP integrals clean to ≤3%
+  - the windowed covariance reproduces DESI's correlation structure to 3–14%
+  - Gaussian + window + SSC = 0.96 of DESI for LRG2, flat in k, both multipoles
+  - the per-tracer spread is our P (ρ = +1.000 excluding ELG2)
+
+Open, in priority order:
+
+  1. **the sparse-tracer deficit** — ELG2/QSO ~0.70 after the P correction, SSC
+     negligible; α_SN regime
+  2. **the lowest-k bin**, 0.563 against ~0.96 elsewhere. NOT SSC (0.4% there).
+     Leading candidate is the local-average / integral-constraint term: thecov's
+     SSC carries a `sigma10x10` piece our `C_SSC` appears to lack, and ours grows
+     with k where that term is largest at k → 0
+  3. **thecov's own SSC never run** — one job settles both 2 and the caveat above
+  4. **ELG2's n(z) slices**, 29–35% off its randoms
+
+### And the covariance was never the σ gap
+
+The audit's real product is a separation. Adopting the windowed covariance moves
+the σ scorecard from median ~0.78 to ~0.63 and collapses the spread ×1.73 → ×1.40.
+What is left is a roughly **uniform ~35% over-tightness in the Fisher**, which no
+covariance change touches — §103 said this and it survives every measurement
+since.
+
+That distinction is the whole point. A uniform offset is shippable: the emulator's
+accuracy target is the Fisher pipeline, not DESI's published values. A structured,
+n̄-dependent covariance error was not, because n̄ is the emulator's design axis and
+the error would have propagated into the training labels. **The audit converted an
+un-shippable problem into a shippable one, and the remaining σ question is a
+likelihood problem, not a covariance problem.**
+
+Ready for an integration branch. The kernels exist for all 36 (tracer, N);
+frame-fix at fiducial costs 2.96% at the design-box edge and interpolation was
+measured worse (§107); the assembly from cached kernels takes minutes.

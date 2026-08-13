@@ -89,9 +89,17 @@ def cosmology(which: str) -> Dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
-def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map"):
+def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
+          cov_override=None):
     """Likelihood at the chosen cosmology (see `cosmology`) and this tracer's
-    DR1 N."""
+    DR1 N.
+
+    `cov_override` substitutes a covariance, holding theory, derivatives and
+    marginalization fixed -- the same lever `compare_to_desi --check sigma`
+    pulls. Added for S108: measuring whether the Fisher-vs-MCMC uplift changes
+    when the covariance is WINDOWED, which cannot be answered by importing the
+    uplift measured on the unwindowed one.
+    """
     from desilike.theories.galaxy_clustering import (
         KaiserTracerPowerSpectrumMultipoles as _Kaiser)
     from desilike.theories.galaxy_clustering import (
@@ -104,6 +112,7 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map"):
         tracer_bin=tracer,
         theory_cls=cls,
         theory_kwargs=sf_core.default_theory_kwargs(cls, tracer),
+        cov_override=cov_override,
     )
 
 
@@ -144,8 +153,20 @@ def make_log_prob(likelihood):
     return log_prob, names, fid
 
 
+# emcee's pool pickles the FUNCTION it maps, and `make_log_prob` returns a
+# closure over the likelihood, which will not pickle. On Linux (fork) a
+# module-level wrapper over a module-level global works: fork copies the
+# already-built likelihood into each worker, and this function pickles by name.
+# Nothing is rebuilt per worker, which matters -- REPT setup is minutes.
+_POOL_LOG_PROB = None
+
+
+def _pool_log_prob(x):
+    return _POOL_LOG_PROB(x)
+
+
 def run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
-              checkpoint=None):
+              checkpoint=None, pool_size=None):
     """Returns (chain, acceptance, tau_max).
 
     `tau_max` is the worst integrated autocorrelation time over the varied
@@ -162,7 +183,15 @@ def run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
     for i, nm in enumerate(names):
         s = scale.get(nm, 0.1)
         p0[:, i] = fid[nm] + s * rng.standard_normal(nwalkers)
-    sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob)
+    pool = None
+    if pool_size and pool_size > 1:
+        import multiprocessing as _mp
+        global _POOL_LOG_PROB
+        _POOL_LOG_PROB = log_prob
+        pool = _mp.Pool(processes=pool_size)
+        print(f"    emcee pool: {pool_size} workers", flush=True)
+    sampler = emcee.EnsembleSampler(
+        nwalkers, ndim, _pool_log_prob if pool else log_prob, pool=pool)
 
     # Heartbeat: a multi-hour run with no output is indistinguishable from a
     # hung one. Every 5% is cheap and makes the log auditable after the fact.
@@ -229,6 +258,9 @@ def run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
     return (chain, float(np.mean(sampler.acceptance_fraction)), tau,
             n_done, converged_at)
 
+    if pool is not None:
+        pool.close()
+        pool.join()
 
 def compress(chain, names, info):
     """Chain -> the four physical targets, matching _sf_fisher_reduction:
@@ -258,8 +290,9 @@ def summarize(samples, fsr_fid):
 
 # ---------------------------------------------------------------------------
 def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
+          cov_override=None, pool_size=None,
           cosmo="dr1_map"):
-    info = build(tracer, theory, cosmo=cosmo)
+    info = build(tracer, theory, cosmo=cosmo, cov_override=cov_override)
     fsr = float(info["f_sigmar_fid"])
 
     cov_f = fs._sf_fisher_reduction(info)
@@ -284,7 +317,8 @@ def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
             _p = Path(save)
             ckpt = _p.with_name(f"{_p.stem}_seed{seed}_partial{_p.suffix}")
         chain, acc, tau, n_ran, conv = run_emcee(
-            log_prob, names, fid, seed, nw, niter, burn, checkpoint=ckpt)
+            log_prob, names, fid, seed, nw, niter, burn, checkpoint=ckpt,
+            pool_size=pool_size)
         samp = compress(chain, names, info)
         runs[seed] = summarize(samp, fsr)
         diag[seed] = {"acceptance": acc, "tau_max": tau,
@@ -334,6 +368,12 @@ def main():
     ap.add_argument("--burnin-frac", type=float, default=0.4)
     ap.add_argument("--save-chain", type=Path, default=None)
     ap.add_argument("--json", type=Path, default=None)
+    ap.add_argument("--cov-file", type=Path, default=None,
+                    help="npz with a 'cov' array to substitute for the "
+                         "pipeline covariance (S108: the windowed one)")
+    ap.add_argument("--pool", type=int, default=None,
+                    help="emcee worker processes. The sampler is otherwise "
+                         "SERIAL -- 32 walkers on one core while the rest idle")
     ap.add_argument("--cosmology", choices=["dr1_map", "fiducial"],
                     default="dr1_map",
                     help="Input cosmology. dr1_map (default) is DESI's "
@@ -343,8 +383,14 @@ def main():
 
     out = {}
     for t in a.tracers:
+        cov = None
+        if a.cov_file is not None:
+            import numpy as _np
+            cov = _np.load(a.cov_file)["cov"]
+            print(f"  cov override from {a.cov_file}: {cov.shape}", flush=True)
         out[t] = sweep(t, a.seeds, a.nwalkers, a.max_iterations,
                        a.burnin_frac, a.theory, a.save_chain,
+                       cov_override=cov, pool_size=a.pool,
                        cosmo=a.cosmology)
     if a.json:
         import json
