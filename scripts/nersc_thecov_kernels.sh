@@ -71,7 +71,18 @@ KMODES="${KMODES:-5000}"
 
 # One node per task, so give thecov the whole node. The generation ops note a
 # 128-worker ceiling (256 stalls), and 128 is exactly --cpus-per-task here.
-export OMP_NUM_THREADS="${SLURM_CPUS_PER_TASK:-128}"
+#
+# The parallelism is a FORKED PROCESS POOL -- SurveyGeometry(nthreads=N) builds
+# a multiprocessing pool, and each child inherits this process's environment.
+# So OMP_NUM_THREADS must be 1, not N: setting it to 128 alongside 128 workers
+# entitles every child to a full 128-thread BLAS pool and oversubscribes the
+# node ~128x. That is the likely reason the first round of ELG2/LRG3/QSO jobs
+# hit the 5h wall while LRG2 finished in 2h16m LOCALLY on half the cores.
+# The worker count is passed separately via --nthreads below.
+export OMP_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export NUMEXPR_NUM_THREADS=1
 # CPU nodes have no GPU, and nothing on this path uses jax or cupy. Without
 # this, jax's CUDA plugin probe prints a full RuntimeError traceback that reads
 # as a crash while the job is running perfectly.

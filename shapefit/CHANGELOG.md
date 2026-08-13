@@ -7946,3 +7946,252 @@ verification that mattered most was free: the smoke run's per-file random counts
 **exactly**, so CFS and `~/data/desi/lss_dr1` are the same data and the local
 LRG2 line is comparable with the remote tracers. `alpha`'s numerator, 300,168,
 independently matches `ntracers('BGS','dr1')` = 3.0e5.
+
+
+## §108 — the factor tracks DENSITY, not geometry: §106 found half of it
+
+§107 left the per-tracer window factor as the open question and moved the grid
+to NERSC. All 36 (tracer, N) kernel sets are now computed and local, and the six
+tracers at N=1.0 answer it. **The answer is not the one §106 implies.**
+
+`bao/window_factor_per_tracer.py` hands both codes the identical REPT P0/P2/P4
+for each tracer, so the theory cancels and `ours/thecov` isolates the treatment.
+
+```
+tracer       V  nbarP0  w_fkp  cov l=0  cov l=2   sigma
+   BGS    0.94    2.26   0.32    3.363    3.600   1.403
+  LRG1    1.79    3.71   0.22    3.811    4.324   1.450
+  LRG2    2.77    3.71   0.22    3.789    4.399   1.443
+  LRG3    5.73    1.99   0.32    3.114    3.535   1.364
+  ELG2   12.39    0.68   0.66    1.701    1.837   1.051
+   QSO   32.29    0.17   0.86    1.787    1.809   1.216
+
+  spearman(factor, volume) = -0.771
+  spearman(factor, nbarP0) = +0.886
+```
+
+Sorted by n̄P₀ the factor is monotonic apart from a 5% inversion between the two
+sparsest bins: 0.17→1.79, 0.68→1.70, 1.99→3.11, 2.26→3.36, 3.71→3.79, 3.71→3.81.
+Sorted by volume it is not monotonic at all — LRG3 is the third-largest volume
+and the *fourth*-largest factor, and it was LRG3 that first broke the pattern.
+The volume correlation is largely induced, because in DR1 the sparse tracers are
+also the big-volume ones.
+
+§105 named exactly this ambiguity and it went untested: `SurveyGeometry` supplies
+the survey window AND its own multi-slice FKP weighting, while
+`fkp_analytic_cov` does the weighting from n(z) slices and omits the window. §106
+measured the combined ratio on ONE tracer and attributed all of it to the window.
+Density is the axis that separates them, and it says the weighting dominates.
+
+### The factor does not extrapolate to 1
+
+Plot it against `w_fkp` rather than n̄P₀ and one thing stands out. As w → 1 — the
+regime where FKP weighting is barely doing anything — the factor does not
+approach 1. It flattens at **~1.7–1.8**: QSO sits at w = 0.86 and still shows
+1.79.
+
+```
+  w_fkp -> 1      factor -> ~1.8
+  w_fkp = 0.22    factor  = 3.8
+```
+
+Read at the time as a ~1.8× window floor multiplied by a separable
+density-dependent FKP/slicing term, with §105 and §106 each owning one. The
+I-integral audit below kills the separable reading: our FKP integrals are right
+to ≤3%, so there is no independent slicing term. The floor and the rise are both
+inside the window treatment. The measurement stands, the decomposition does not.
+
+### The DESI cross-check closes, and this is the strong evidence
+
+Dividing §103's measured data-covariance excess by today's factor:
+
+```
+tracer   ours/DESI   ours/thecov   thecov/DESI
+BGS          2.709         3.363          0.81
+LRG1         4.317         3.811          1.13
+LRG2         3.858         3.789          1.02
+LRG3         3.262         3.114          1.05
+ELG2         1.184         1.701          0.70
+QSO          1.187         1.787          0.66
+```
+
+**Per-tracer spread collapses from ×3.65 to ×1.71.** §103 called the structured
+covariance error "the one finding in §94–§103 that has to be resolved rather than
+recorded", precisely because it depends on n̄ and therefore on N_tracers, the
+emulator's own design axis. Computing the covariance thecov's way removes most of
+it. Two independent codes converging on DESI's covariance across a 34× volume
+and 22× density range, from a starting spread of 3.65×, is about as direct as
+attribution gets: `fkp_analytic_cov` is wrong, and wrong in a density-dependent
+way.
+
+### One bookkeeping gap, still open
+
+§106 measured `thecov/EZmock` = 0.721 for LRG2 directly. The table above implies
+1.02 for the same tracer — a 1.4× disagreement between two routes to the same
+quantity, most likely k-range or binning between
+`validate_thecov_survey_lrg2.py` and `compare_to_desi`'s data-covariance path.
+**Until that is reconciled the absolute level of the `thecov/DESI` column is not
+quotable, only its much-reduced spread.** The spread is the load-bearing result
+and is insensitive to a common scale factor.
+
+### What it costs in σ, propagated
+
+Folding the σ column into §103's target ratios (propagated from two scripts, not
+directly measured):
+
+```
+tracer   P/D, our C   P/D, corrected
+BGS           0.765            0.545
+LRG1          1.103            0.761
+LRG2          0.931            0.645
+LRG3          0.764            0.560
+ELG2          0.639            0.608
+QSO           0.791            0.651
+
+median        0.778            0.627
+spread        x1.73            x1.40
+```
+
+Agreement gets worse and more uniform — §103's prediction exactly. The
+compensation between an inflated covariance and a too-tight Fisher is removed,
+leaving one roughly uniform over-tightness. That is the shippable failure mode:
+the emulator's target is the Fisher pipeline, not DESI's published values, and a
+uniform offset can be documented where an n̄-dependent one cannot.
+
+### The FKP integrals were the obvious suspect and they are CLEAN
+
+The factor is density-dependent, so the first suspects were the FKP integrals
+carrying the highest powers of n and w: I_44 (n⁴w⁴), I_34, I_24 (w⁴), all built
+from n(z) slices. §104's 0.02% agreement cannot exonerate them — that test used a
+single uniform slice, which cancels w entirely — and §105's I_44/V_eff check was
+against our own n(z), not an independent implementation. So the one thing the box
+validation structurally could not see looked like the one thing implicated.
+
+`bao/i_integral_audit.py` tests it directly. The two codes build the same
+quantity from different objects:
+
+```
+ours     I_ij = sum_slices V_i n_i^i w_i^j            n(z) only
+thecov   I_ij = alpha * sum_randoms NZ^(i-1) WEIGHT_FKP^j WEIGHT
+```
+
+which agree in the continuum limit only if the selection function is uniform
+across the footprint at fixed z — and it is not, since completeness, tiling and
+imaging weights vary on the sky while our slices use the sky-AVERAGED n at each
+z. The prediction was that I_44 and I_34, being high moments of n, would feel
+that variance and ours would come out low.
+
+```
+tracer     I22     I44     I34     I24   cov(I)  measured  residual
+   BGS   1.028   1.037   1.032   0.964    0.973     3.363     3.456
+  LRG1   1.020   1.032   1.011   0.936    0.980     3.811     3.888
+  LRG2   1.020   1.032   1.011   0.936    0.980     3.789     3.866
+  LRG3   1.029   1.033   1.033   0.999    0.972     3.114     3.204
+  ELG2   1.291   1.124   1.355   1.303    0.775     1.701     2.195
+   QSO   1.011   0.989   1.007   1.014    0.989     1.787     1.808
+```
+
+`cov(I)` is the covariance ratio the integrals alone predict, via the combination
+the covariance actually consumes, (I_44 P² + 2 I_34 P + I_24)/I_22², at the FKP
+pivot. **Substituting thecov's integrals into our formula moves our covariance by
+≤3% on five of six tracers.** None of the 3.8× is there. The hypothesis was
+clean, specific, and wrong.
+
+### So it is the window after all, and §106 is rehabilitated in kind
+
+The residual — measured factor divided by the I-integral prediction, i.e. what
+the windowed kernel contraction contributes — is **monotonic in n̄P₀ with no
+exceptions**:
+
+```
+n̄P0    0.17   0.68   1.99   2.26   3.71   3.71
+resid   1.81   2.20   3.20   3.46   3.87   3.89
+        QSO    ELG2   LRG3   BGS    LRG2   LRG1
+```
+
+Removing the I-integral part *cleaned up* the ordering, eliminating the 5%
+ELG2/QSO inversion in the raw factor. So the discrepancy lives entirely in the
+windowed kernel machinery, and it is density-dependent because the FKP weights
+enter the kernels themselves — which §107 measured independently as the kernels'
+~9% N-dependence.
+
+**This restores §106's attribution in kind while keeping §108's correction in
+degree.** It is the window. What §106 got wrong was treating one dense tracer's
+3.8 as the window factor, when the effect runs 1.8–3.9 across the sample and the
+dense bins sit at the top of that range. The earlier framing in this entry — a
+1.8× window floor times a separable ~2.1× FKP/slicing factor — does not survive:
+the density dependence is not separable from the window, it is inside it.
+
+### ELG2's n(z) slices disagree with its randoms, separately
+
+One real bug did fall out. ELG2's I_22 is high by 29%, I_34 by 35%, I_24 by 30%,
+where every other tracer agrees to 1–3%. The errors partially cancel in the
+covariance combination (`cov(I)` = 0.775) but do not vanish. This is our n(z)
+slices disagreeing with the randoms for one tracer, it is independent of the
+window question, and ELG2 is already the bin §103 flagged as one of the two
+"clean" measurements — which it is not, if its normalisation is off by a quarter.
+
+### A recorded near-miss on the three-tracer reading
+
+With only BGS, LRG1 and LRG2 in hand the factor looked flat (3.36–3.81, ×1.13)
+and was read as evidence for a normalisation or convention mismatch. All three
+sit in the same regime — n̄P₀ of 2.3–3.7, and ours/DESI of 2.7–4.3 — so a flat
+factor there is consistent with every hypothesis and discriminates none. LRG3
+inverted the volume correlation and ELG2/QSO settled it. The lesson is the same
+one §106 records about elimination chains: three points inside one regime are not
+a test, however clean they look.
+
+A power law fitted to the first four points, factor ∝ (1+n̄P₀)^0.45, reproduced
+them to 4% and predicted ELG2 ≈ 2.4 and QSO ≈ 2.1. Measured: 1.70 and 1.79. The
+ordering held, the functional form did not — the factor saturates rather than
+continuing to fall.
+
+### LRG1's non-positive-definite warning is thecov's asymmetry, not bad kernels
+
+thecov reported "worst of 4 negative eigenvalues is -1.30e+04" for LRG1 and not
+for BGS or LRG2. Its kernels are clean (5000 kmodes, zero NaN, 36/36 rows), and
+after the symmetrisation every measurement here already applies:
+
+```
+tracer    lmin/lmax  n<0     asym   cond(sym)   d(sigma) on clipping
+   BGS    3.457e-05    0   0.0288   2.893e+04                 0.00%
+  LRG1    5.072e-06    0   0.0165   1.972e+05                 0.00%
+  LRG2    3.528e-06    0   0.0335   2.835e+05                 0.00%
+```
+
+Zero negative eigenvalues, and LRG1 is *better* conditioned than LRG2 and the
+*least* asymmetric of the three. The warning is thecov's own check running on
+its raw estimator, which §106 already noted is ~7.5% asymmetric. Symmetrising is
+standard; the reported ratios are unaffected.
+
+### Operational notes for the next grid
+
+Per-row kernel cost on Perlmutter, measured:
+
+```
+tracer   kernel width   randoms   min/row
+LRG3               63     11.5M       9.0
+ELG2               81     ~21M       ~21
+QSO                93     25.4M      29.2
+```
+
+Cost goes as **kernel width × randoms count** — 29.2/9.0 = 3.24 against
+(93/63)×(25.4/11.5) = 3.26. Use it to size wall times: a full 36-row QSO run is
+~17.5h, which **exceeds Perlmutter's 12h regular-QOS ceiling**, so QSO can only
+ever complete across two submissions. Per-row checkpointing makes that fine, but
+it must not be assumed away.
+
+`nersc_thecov_kernels.sh` exported `OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK` while
+`SurveyGeometry(nthreads=N)` forks an N-process pool — so 128 workers each
+inherited a 128-thread BLAS entitlement on a 128-core node. NERSC came out ~3.3×
+less efficient per core than the 64-core local box, consistent across the LRG3
+and QSO comparisons independently. Now pinned to 1, with the worker count passed
+separately via `--nthreads`.
+
+Transfers truncated silently twice, and neither file size nor an
+apparently-successful GUI SFTP session caught it — `tar -tvf` did, and the local
+health check did. `window_factor_per_tracer._geometry` now refuses a kernel with
+any NaN row rather than contracting a partial checkpoint into a finite, wrong
+ratio; LRG3 and ELG2 were sitting at 12/36 and 26/36 when it was added. Prefer
+`rsync -aP` over a DTN to tar-over-SFTP: partial transfers resume, and a failure
+costs one file rather than the whole archive.
