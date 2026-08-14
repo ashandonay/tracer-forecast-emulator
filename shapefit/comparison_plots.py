@@ -647,7 +647,8 @@ def _load_mcmc(tracers):
     return out
 
 
-def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
+def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
+                  windowed=False):
     """sigma per compressed parameter: DESI published vs Fisher vs MCMC.
 
     Modelled on bao/comparison_plots.py `_plot_forecast`, minus the bundle
@@ -658,9 +659,19 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
     """
     mcmc = _load_mcmc(tracers)
     swap = {t: _ours_desi_cov(t, theory) for t in tracers} if desi_cov else {}
+    # The windowed Fisher as a fourth series (S108-S113), added the same way as
+    # the S94 swap rather than as a separate figure -- the point is to see the
+    # unwindowed and windowed forecasts against DESI on ONE axis.
+    win = {}
+    if windowed:
+        for t in tracers:
+            tg = dict(_ours(t, f"{theory}+windowed")["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(
+                _ours(t, f"{theory}+windowed")["info"]["f_sigmar_fid"])
+            win[t] = tg
     x = np.arange(len(tracers), dtype=float)
     c_fisher, c_mcmc, c_desi = "tab:blue", "tab:orange", "black"
-    c_swap = "tab:green"
+    c_swap, c_win = "tab:green", "tab:red"
 
     fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True,
                              constrained_layout=True)
@@ -669,6 +680,7 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
             ax.axvline(xi, color="gray", alpha=0.25, linewidth=0.6)
         xd, yd, xf, yf, xm, ym, em = [], [], [], [], [], [], []
         xs_, ys_ = [], []
+        xw_, yw_ = [], []
         for i, t in enumerate(tracers):
             d = data[t]["desi"].get(key, np.nan)
             if np.isfinite(d):
@@ -680,6 +692,12 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
             if t in mcmc and key in mcmc[t]:
                 mu, sd = mcmc[t][key]
                 xm.append(i); ym.append(mu); em.append(sd)
+            wv = win.get(t)
+            if wv is not None:
+                v = (wv["fsr_frac"] if key == "sigma_f_sigmar_frac"
+                     else wv.get(key, np.nan))
+                if np.isfinite(v):
+                    xw_.append(i); yw_.append(v)
             sw = swap.get(t)
             if sw is not None:
                 v = sw["fsr_frac"] if key == "sigma_f_sigmar_frac" else sw.get(key, np.nan)
@@ -698,6 +716,9 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
         if xs_:
             ax.scatter(xs_, ys_, marker="^", s=38, color=c_swap, linewidth=0,
                        zorder=4, label="Fisher, DESI cov")
+        if xw_:
+            ax.scatter(xw_, yw_, marker="s", s=34, color=c_win, linewidth=0,
+                       zorder=4, label="Fisher, windowed cov")
 
         # Ratio-to-DESI labels, inherited from the retired `sigma` plot. Both
         # estimators get one: the Fisher/DESI vs MCMC/DESI comparison is the
@@ -716,7 +737,9 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
         # its marker but loses its number: three labels under four coincident
         # markers is what the horizontal offset was introduced to avoid.
         desi_at = dict(zip(xd, yd))
-        pairs = (((xf, yf, -7, "right", c_fisher), (xs_, ys_, 7, "left", c_swap))
+        pairs = (((xf, yf, -7, "right", c_fisher), (xw_, yw_, 7, "left", c_win))
+                 if windowed else
+                 ((xf, yf, -7, "right", c_fisher), (xs_, ys_, 7, "left", c_swap))
                  if desi_cov else
                  ((xf, yf, -7, "right", c_fisher), (xm, ym, 7, "left", c_mcmc)))
         for xs, ys, dx, ha, colour in pairs:
@@ -746,9 +769,15 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
             Line2D([0], [0], marker="^", linestyle="", markersize=7,
                    markerfacecolor=c_swap, markeredgecolor="none",
                    label="Fisher, DESI covariance (S94 swap)"))
+    if windowed:
+        handles.append(
+            Line2D([0], [0], marker="s", linestyle="", markersize=7,
+                   markerfacecolor=c_win, markeredgecolor="none",
+                   label="Fisher, thecov windowed covariance"))
     axes[0].legend(handles=handles, loc="best", frameon=True, fontsize=9)
     axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published  {theory.upper()}"
-                      + ("   (numbers: Fisher / DESI-cov)" if desi_cov else ""))
+                      + ("   (numbers: unwindowed / windowed)" if windowed else
+                         "   (numbers: Fisher / DESI-cov)" if desi_cov else ""))
     _xticks(axes[-1], tracers)
     fig.savefig(out_path, dpi=140)
     plt.close(fig)
@@ -767,6 +796,9 @@ def main() -> int:
                    help="'+windowed' uses the thecov windowed covariance "
                         "(S108-S113) with the same theory; pass both to put "
                         "them side by side in one figure")
+    p.add_argument("--windowed", action="store_true",
+                   help="forecast plot: add the thecov windowed-covariance "
+                        "Fisher as a fourth series (S108-S113)")
     p.add_argument("--desi-cov", action="store_true",
                    help="forecast plot only: add the CHANGELOG S94 swap series "
                         "(our Fisher with DESI's covariance substituted, theory "
@@ -810,8 +842,9 @@ def main() -> int:
         th = "rept" if "rept" in args.theory else args.theory[0]
         stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
                 else "shapefit_forecast_comparison_dr1")
+        stem += "_windowed" if args.windowed else ""
         plot_forecast(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
-                      desi_cov=args.desi_cov)
+                      desi_cov=args.desi_cov, windowed=args.windowed)
     if args.plot in ("mean", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         # Distinct filenames so the two references can coexist on disk; plots/
