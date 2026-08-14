@@ -8766,6 +8766,18 @@ compute, and `get_window_power_interpolators` short-circuits on reload).
 
 ### The OMP fix was worth ~45x, not the ~3.3x inferred
 
+> **WRONG — see below.** This compared BGS against LRG3/QSO, not before against
+> after. LRG3 on the SAME post-fix array runs ~600 s/row against 540 s/row
+> pre-fix: no improvement, possibly marginally worse. There is no evidence the
+> `OMP_NUM_THREADS=1` change helped. BGS is cheap because its mesh is small
+> (nmesh 28 against LRG3's 64 — it is the smallest-VOLUME tracer despite having
+> the most randoms), not because of threading. The corrected cost law is that
+> the moment passes scale with the RANDOMS count (13.2/43.3 s/it against
+> 11.5M/37.4M = 0.31, exact) while the kernels scale with the MESH, so the two
+> must be estimated separately. Wall times: LRG3 6.3h, ELG2 ~13.3h, QSO ~18.5h
+> — the last two exceed the 12h QOS cap and need a resume each. The original 12h
+> requests were right and the advice to size them down was wrong.
+
 BGS on Perlmutter with `OMP_NUM_THREADS=1`:
 
 ```
