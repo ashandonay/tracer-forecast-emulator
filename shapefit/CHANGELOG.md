@@ -8760,3 +8760,84 @@ the wrong one. Use `compare_to_desi.sf_core`.
 
 Window power is cached to `ssc_windowpower_<TRACER>.npz` (~5 min per tracer to
 compute, and `get_window_power_interpolators` short-circuits on reload).
+
+
+## §113 — the Monte Carlo noise floor, BGS as a second tracer, and the OMP fix measured
+
+### The OMP fix was worth ~45x, not the ~3.3x inferred
+
+BGS on Perlmutter with `OMP_NUM_THREADS=1`:
+
+```
+Computing moments of W12/W22   43 s/it     (unchanged -- FFT work)
+Computing window kernels     16.68 s/it    (was ~550-750 s/row)
+total                           2651 s     (44 min, 32 of it moments)
+```
+
+§107 inferred the oversubscription from timing and estimated ~3.3x. Measured, the
+kernel loop is **~45x faster**; 128 forked workers each claiming 128 BLAS threads
+on a 128-core node was thrashing far worse than the arithmetic suggested. The
+moment passes are unaffected, which fits -- they are not in the forked pool.
+
+Consequence: the 12h wall-time requests were ~16x too generous, and a full
+six-tracer kernel set is about an hour, not a day. Size future requests from the
+BGS number (moments dominate, and they scale with the randoms count).
+
+### The MC noise floor: <=0.22% on the targets
+
+LRG1 computed twice with identical settings -- locally and on NERSC -- so the
+only difference is the 5000-kmode Monte Carlo draw:
+
+```
+diagonal ratio local/NERSC   median 1.00034   range 0.970-1.020   rms 0.76%
+sigmas                       agree to 0.08% - 0.22%
+```
+
+0.76% per covariance element, damping to <=0.22% in the four sigmas. This is the
+first quantification of run-to-run scatter in these labels; §110 measured
+convergence in PADDING DEPTH but never at fixed settings.
+
+**It is a per-tracer OFFSET, not per-sample scatter.** The kernels are
+frame-fixed -- one set per tracer serves every cosmology -- so the emulator sees
+a consistently shifted label rather than added noise across the training set.
+That is much more benign than 0.22% next to a ~0.1% precision target would
+otherwise suggest.
+
+### BGS does not look like LRG1
+
+The second complete tracer:
+
+```
+data cov      windowed/DESI  nn(win)  nn(DESI)   unwindowed/DESI
+BGS                   0.706    0.442     0.514             2.536
+LRG1                  0.936    0.531     0.550             3.965
+
+targets/DESI        qiso    qap  f_sigmar      m
+BGS  unwindowed    1.209  1.268     1.198  1.122
+BGS  windowed      0.878  0.935     0.893  0.887
+LRG1 windowed      1.056  1.085     1.033  1.090
+```
+
+Both improve substantially -- BGS +21% -> -12%, LRG1 +40% -> +6% -- but **BGS
+lands BELOW DESI where LRG1 lands above.** The data-covariance values reproduce
+§109's table (BGS 0.703, LRG1 0.931) to three digits, so this is the documented
+per-tracer spread rather than something new, and §109 traced most of the ordering
+to our P accuracy. But it means the windowed construction does not uniformly
+reproduce DESI, and §111's "validated on LRG1" was a single favourable point.
+
+A residual per-tracer spread of roughly ±12% survives into the labels. Whether
+that is acceptable is a judgement about what the emulator is for, and it should
+be made with all six in hand.
+
+### The canonical LRG1 kernel is now the NERSC one
+
+Once all six come from the same job array, having one tracer from a local run is
+an inhomogeneity in the label set. So `kernels_LRG1_n1.0_kmin0.01.npz` is now
+NERSC's, and the local run is kept as `..._localrun.npz` -- not a duplicate, but
+half of the MC-noise measurement above, which cannot be reproduced without it.
+
+**§110-§112 were measured on the local run.** On the canonical file LRG1 reads
+0.01391 / 0.04574 / 0.04720 / 0.06470 against 0.01390 / 0.04564 / 0.04724 /
+0.06464, and the ratios to DESI 1.057 / 1.087 / 1.032 / 1.091 against 1.056 /
+1.085 / 1.033 / 1.090. Fourth-digit shifts, i.e. exactly the noise floor. No
+conclusion moves; the digits do.
