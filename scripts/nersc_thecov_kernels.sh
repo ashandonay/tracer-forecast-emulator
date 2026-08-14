@@ -159,7 +159,13 @@ if [[ -z "$ROW" ]]; then
 fi
 read -r LABEL PARENT ZMIN ZMAX P0 NF <<< "$ROW"
 
-OUT="$OUTDIR/kernels_${LABEL}_n${NF}.npz"
+# The GRID goes in the filename. Without it, a re-run on a corrected kmin
+# points set_resume_file at the OLD file, whose load "might override your
+# settings" (thecov's own warning) -- it restores kmin/kbins from the
+# pickle, finds every row complete, skips them all and rewrites the same
+# wrong file. The job then "succeeds" having done nothing, and the guard
+# flags it again on the next run, forever.
+OUT="$OUTDIR/kernels_${LABEL}_n${NF}_kmin${KMIN}.npz"
 # Skip only if the kernels are COMPLETE. Size is not enough: set_resume_file
 # writes a 387-byte stub at startup, and a job killed midway leaves a partial
 # checkpoint that is comfortably over any size threshold. Resuming is the whole
