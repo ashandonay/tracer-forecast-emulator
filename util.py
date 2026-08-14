@@ -788,6 +788,43 @@ def logs_dir(analysis: str) -> str:
     return d
 
 
+def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
+    """Directory holding the cached thecov survey-window kernels.
+
+    Sibling of training_data/, models/, mlruns/ and logs/ under
+    emulator/{analysis}/, so the kernels live in the analysis tree rather than
+    beside the code that computes them.
+
+    These are a REAL data dependency, not a cache: ~1.4 GB for the six
+    production sets, and regenerating them is ~7h of Perlmutter wall clock
+    across six parallel jobs (CHANGELOG S110). NERSC's $SCRATCH is purged on a
+    rolling window, so the copies under this path are the only ones.
+    """
+    scratch = os.environ.get("SCRATCH", os.path.expanduser("~"))
+    return Path(scratch) / "bedcosmo" / "num_tracers" / "emulator" / analysis \
+        / "thecov_kernels"
+
+
+def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
+                       kernel_kmin: float = 0.01,
+                       analysis: str = "shapefit") -> Path:
+    """Path of one cached kernel set.
+
+    The kernel-grid kmin is IN THE FILENAME and is correctness-critical, not
+    decoration. thecov miscounts the first bin of its own k enumeration, so
+    kernels built on the fit range's own kmin are wrong in a bin that is inside
+    the fit -- ~1.9x low in the covariance and 12% in sigma(m), while passing
+    every structural check (CHANGELOG S110). Encoding the grid keeps corrected
+    and old sets from colliding, and stops a re-run resuming off the wrong one.
+
+    `n_factor` is formatted the way the joblist writes it (1.0, not 1), so the
+    names round-trip between the SLURM script and here.
+    """
+    name = (f"kernels_{tracer_bin}_n{float(n_factor)!s}"
+            f"_kmin{kernel_kmin:g}.npz")
+    return thecov_kernels_dir(analysis) / name
+
+
 def get_default_save_path(analysis: str = "shapefit", quantity: str = "mean",
                           cosmo_model: str | None = None,
                           data_release: str | None = None) -> str:
