@@ -1,0 +1,7 @@
+# label	parent	zmin	zmax	fkp_p0	n_factor
+BGS	BGS_BRIGHT-21.5	0.1	0.4	7000	1.0
+LRG1	LRG	0.4	0.6	10000	1.0
+LRG2	LRG	0.6	0.8	10000	1.0
+LRG3	LRG	0.8	1.1	10000	1.0
+ELG2	ELG_LOPnotqso	1.1	1.6	4000	1.0
+QSO	QSO	0.8	2.1	6000	1.0
