@@ -112,10 +112,24 @@ _THEORY_STYLE = {
 _CACHE: dict = {}
 
 
+# A theory name may carry a "+windowed" suffix, which selects the thecov
+# windowed covariance (S108-S113) rather than a different theory. Done this way
+# so every plot keyed on `theories` -- targetcov, targetcorr, rho, forecast --
+# gets the windowed series for free, in the SAME layout as the unwindowed one,
+# instead of growing a parallel set of figures. `--theory rept rept+windowed`
+# then puts the two side by side.
+def _split_theory(theory: str):
+    """('rept+windowed') -> ('rept', True)."""
+    if theory.endswith("+windowed"):
+        return theory[: -len("+windowed")], True
+    return theory, False
+
+
 def _ours(tracer: str, theory: str) -> dict:
     key = (tracer, theory)
     if key not in _CACHE:
-        _CACHE[key] = our_forecast(tracer, theory=theory)
+        base, windowed = _split_theory(theory)
+        _CACHE[key] = our_forecast(tracer, theory=base, windowed=windowed)
     return _CACHE[key]
 
 
@@ -749,7 +763,10 @@ def main() -> int:
                             "forecast", "all"])
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
-                   choices=["kaiser", "rept"])
+                   choices=["kaiser", "rept", "kaiser+windowed", "rept+windowed"],
+                   help="'+windowed' uses the thecov windowed covariance "
+                        "(S108-S113) with the same theory; pass both to put "
+                        "them side by side in one figure")
     p.add_argument("--desi-cov", action="store_true",
                    help="forecast plot only: add the CHANGELOG S94 swap series "
                         "(our Fisher with DESI's covariance substituted, theory "
@@ -776,11 +793,19 @@ def main() -> int:
         plot_covar_matrix(data, tracers,
                           plots_dir() / f"shapefit_targetcov_matrix_vs_desi{tag}.png",
                           kind="cov", theory=th)
+        if "rept+windowed" in args.theory:
+            plot_covar_matrix(data, tracers,
+                              plots_dir() / f"shapefit_targetcov_matrix_vs_desi_windowed{tag}.png",
+                              kind="cov", theory="rept+windowed")
     if args.plot in ("targetcorr", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         plot_covar_matrix(data, tracers,
                           plots_dir() / f"shapefit_targetcov_corr_vs_desi{tag}.png",
                           kind="corr", theory=th)
+        if "rept+windowed" in args.theory:
+            plot_covar_matrix(data, tracers,
+                              plots_dir() / f"shapefit_targetcov_corr_vs_desi_windowed{tag}.png",
+                              kind="corr", theory="rept+windowed")
     if args.plot in ("forecast", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
