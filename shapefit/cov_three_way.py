@@ -107,23 +107,26 @@ def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
     geom = wcov._load_geometry(tracer, 1.0, kern_kmin, wf._KLIM[0],
                                wf._KLIM[1], dk)
 
-    # BOTH SERIES OR NEITHER. This originally compared `ours` = C_total
-    # (Gaussian + SSC) against `win` = the bare windowed Gaussian, which is not
-    # a like-for-like ratio -- exactly the error this script exists to fix on
-    # the window axis. It matters more than it looks: SSC is 9.3% of the
-    # UNWINDOWED Gaussian for LRG1 but 35.7% of the windowed one, because the
-    # windowed Gaussian is 3.8x smaller and `_ssc_cov` does not know about the
-    # window at all. §109's "+SSC lands at 0.964" used the unwindowed fraction
-    # and is wrong; measured, C_total windowed sits at 1.289 of DESI.
+    # EACH SERIES AS PRODUCTION SHIPS IT, which is deliberately asymmetric:
+    #   windowed_cov=False  ->  Gaussian + SSC   (legacy path, C_total)
+    #   windowed_cov=True   ->  windowed Gaussian, NO SSC
+    # §112: `_ssc_cov` is unwindowed, and against the 3.8x smaller windowed
+    # Gaussian the same term is 35.7% where DESI implies at most ~6.8%. It is
+    # dropped there and kept here.
+    #
+    # This is NOT the §111 bug, which compared C_total against a bare windowed
+    # Gaussian while claiming they were like-for-like. They are not like-for-
+    # like; they are what the two code paths actually produce, and that is the
+    # honest thing to plot. --with-ssc adds it to the windowed series anyway,
+    # which is the §112 diagnostic (it moves the data covariance 38% and the
+    # targets 0.2%).
     C_ssc = ours["info"]["cov_components"].get("C_SSC")
     if with_ssc:
         if C_ssc is None or C_ssc.shape != C_win.shape:
             raise SystemExit(f"{tracer}: no usable C_SSC to add to the windowed "
-                             f"covariance; rerun with --no-ssc")
+                             f"covariance")
         C_win = C_win + C_ssc
-        C_ours = ours["cov"]                       # already C_total
-    else:
-        C_ours = ours["info"]["cov_components"]["C_gauss"]
+    C_ours = ours["cov"]                        # C_total, as the legacy path ships
     return {"k": k, "ours": C_ours, "win": C_win, "desi": C_desi,
             "kernel_kmin": getattr(geom, "kmin", None), "with_ssc": with_ssc}
 
@@ -171,26 +174,80 @@ def _plot_diag(res, label, tag):
     print(f"  wrote {out}")
 
 
-def _plot_matrix(r, tracer, label):
+def _plot_matrix(res, label, tag):
+    """Correlation matrices, one ROW per tracer, three series across."""
     import matplotlib.pyplot as plt
     from util import plots_dir
 
-    fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.6))
-    for ax, key, ttl in zip(axes, ("ours", "win", "desi"),
-                            ("ours (no window)", "ours + thecov window",
-                             "DESI DR1")):
-        im = ax.imshow(_corr(r[key]), cmap="seismic", vmin=-1, vmax=1,
-                       origin="lower")
+    n = len(res)
+    fig, axes = plt.subplots(n, 3, figsize=(12.5, 4.1 * n), squeeze=False)
+    for row, (tracer, r) in enumerate(res.items()):
         nk = r["k"].size
-        ax.axhline(nk - 0.5, color="k", lw=0.6)
-        ax.axvline(nk - 0.5, color="k", lw=0.6)
-        ax.set_title(f"{ttl}\nmean |corr| {_offdiag(r[key]):.3f}, "
-                     f"nearest-nbr {_nn_corr(r[key], nk):+.3f}", fontsize=9)
-        ax.set_xlabel(r"row ($\ell=0$ then $\ell=2$)")
-    fig.colorbar(im, ax=axes, fraction=0.02, label="correlation")
-    fig.suptitle(f"{tracer}: correlation matrix, three ways")
-    out = plots_dir() / f"shapefit_cov_three_way_corr_{tracer}_{label}.png"
-    fig.savefig(out, dpi=140)
+        for ax, key, ttl in zip(axes[row], ("ours", "win", "desi"),
+                                ("ours (no window)", "ours + thecov window",
+                                 "DESI DR1")):
+            im = ax.imshow(_corr(r[key]), cmap="seismic", vmin=-1, vmax=1,
+                           origin="lower")
+            ax.axhline(nk - 0.5, color="k", lw=0.6)
+            ax.axvline(nk - 0.5, color="k", lw=0.6)
+            ax.set_title(f"{tracer} — {ttl}\nmean|corr| {_offdiag(r[key]):.3f}, "
+                         f"nn {_nn_corr(r[key], nk):+.3f}", fontsize=9)
+            if row == n - 1:
+                ax.set_xlabel(r"row ($\ell=0$ then $\ell=2$)")
+    fig.colorbar(im, ax=axes, fraction=0.015, label="correlation")
+    fig.suptitle("Data covariance correlation structure")
+    out = plots_dir() / f"shapefit_cov_three_way_corr_{label}{tag}.png"
+    fig.savefig(out, dpi=140, bbox_inches="tight")
+    print(f"  wrote {out}")
+
+
+def _plot_targets(res, label, tag, theory="rept"):
+    """The 4x4 TARGET covariance the emulator learns, same three series.
+
+    The reference here is DESI's COVARIANCE pushed through our Fisher, not
+    DESI's published posterior (which is what comparison_plots.plot_covar_matrix
+    shows). For judging a covariance change the published posterior is the wrong
+    control -- it carries their theory, their nuisances and an MCMC rather than a
+    Fisher -- so the two plots answer different questions and both are wanted.
+    """
+    import matplotlib.pyplot as plt
+    import compare_to_desi as ctd
+    from util import plots_dir
+
+    names = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar", "sigma_m"]
+    lab = [r"$q_{\rm iso}$", r"$q_{\rm ap}$", r"$f\sigma_r$", r"$m$"]
+    n = len(res)
+    fig, axes = plt.subplots(n, 3, figsize=(11.5, 3.7 * n), squeeze=False)
+    for row, (tracer, r) in enumerate(res.items()):
+        import fourier_space as fs
+        cols = {}
+        for key in ("ours", "win", "desi"):
+            info = ctd.our_forecast(tracer, cov_override=r[key], theory=theory)
+            C4 = fs._sf_fisher_reduction(info["info"])
+            s = info["targets"]
+            cols[key] = (C4, [s[nm] for nm in names])
+        for ax, key, ttl in zip(axes[row], ("ours", "win", "desi"),
+                                ("ours (no window)", "ours + thecov window",
+                                 "DESI covariance")):
+            C4, sig = cols[key]
+            d = np.sqrt(np.clip(np.diag(C4), 1e-300, None))
+            R = C4 / np.outer(d, d)
+            im = ax.imshow(R, cmap="seismic", vmin=-1, vmax=1, origin="lower")
+            for i in range(4):
+                for j in range(4):
+                    ax.text(j, i, f"{R[i, j]:+.2f}", ha="center", va="center",
+                            fontsize=8,
+                            color="white" if abs(R[i, j]) > 0.55 else "black")
+            ax.set_xticks(range(4)); ax.set_xticklabels(lab, fontsize=9)
+            ax.set_yticks(range(4)); ax.set_yticklabels(lab, fontsize=9)
+            rel = "" if key == "desi" else "  (/DESI " + " ".join(
+                f"{a/b:.2f}" for a, b in zip(sig, cols["desi"][1])) + ")"
+            ax.set_title(f"{tracer} — {ttl}\n" +
+                         "  ".join(f"{v:.4f}" for v in sig) + rel, fontsize=8)
+    fig.colorbar(im, ax=axes, fraction=0.015, label="correlation")
+    fig.suptitle("Target covariance (qiso, qap, f_sigmar, m) after marginalisation")
+    out = plots_dir() / f"shapefit_targetcov_three_way_{label}{tag}.png"
+    fig.savefig(out, dpi=140, bbox_inches="tight")
     print(f"  wrote {out}")
 
 
@@ -205,8 +262,10 @@ def main() -> int:
     p.add_argument("--theory", default="rept")
     # Default ON: C_total is what enters the likelihood, so that is the
     # honest comparison. --no-ssc isolates the Gaussian/window piece.
-    p.add_argument("--no-ssc", dest="with_ssc", action="store_false",
-                   help="compare bare Gaussians instead of C_total")
+    p.add_argument("--with-ssc", action="store_true",
+                   help="also add our (unwindowed) SSC to the WINDOWED series. "
+                        "Off by default because production does not -- §112. "
+                        "The diagnostic, not the shipped configuration.")
     args = p.parse_args()
 
     import compare_to_desi as ctd
@@ -214,7 +273,7 @@ def main() -> int:
 
     label = ("rotated+thetacut" if args.rotated
              else ("thetacut" if args.thetacut else "plain")).replace("+", "_")
-    label += "" if args.with_ssc else "_gaussonly"
+    label += "_winssc" if args.with_ssc else ""
 
     res = {}
     print(f"{'tracer':>7s} {'ours/DESI':>10s} {'win/DESI':>9s} "
@@ -239,8 +298,8 @@ def main() -> int:
     if res:
         tag = subset_tag(list(res), ctd.TRACERS_ALL)
         _plot_diag(res, label, tag)
-        mt = args.matrix_tracer if args.matrix_tracer in res else list(res)[0]
-        _plot_matrix(res[mt], mt, label)
+        _plot_matrix(res, label, tag)
+        _plot_targets(res, label, tag, theory=args.theory)
     return 0
 
 
