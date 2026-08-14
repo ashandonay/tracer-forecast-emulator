@@ -263,9 +263,19 @@ def read_desi_bundle(path: Path, target_edges: np.ndarray) -> Dict:
 # Our side
 # ---------------------------------------------------------------------------
 def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
-                 theory: str = "kaiser") -> Dict:
+                 theory: str = "kaiser", windowed: bool = False) -> Dict:
     """build_shapefit_likelihood at the DESI fiducial cosmology and the DR1
-    passed count, plus the marginalized sigmas."""
+    passed count, plus the marginalized sigmas.
+
+    `windowed` swaps the unwindowed ObservablesCovarianceMatrix Gaussian for the
+    thecov-kernel construction and drops the SSC term (S108-S112). It threads
+    through every --check and every plot rather than living in a separate
+    script, so the windowed and unwindowed answers come from the SAME code path
+    and differ only in the covariance. Needs kernels on disk for the tracer at
+    N=1.0 on the kmin=0.01 grid, and raises if they are missing.
+
+    Ignored when `cov_override` is given -- the override IS the covariance.
+    """
     theta = sf_core._to_shapefit_cosmo_params(
         {**FID_SAMPLE, "N_tracers": ntracers(tracer, "dr1")}
     )
@@ -289,6 +299,7 @@ def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
         theta_cosmo=theta,
         tracer_bin=tracer,
         cov_override=cov_override,
+        windowed_cov=bool(windowed) and cov_override is None,
         **kw,
     )
     cov_phys = fourier_space._sf_fisher_reduction(info)
@@ -370,9 +381,12 @@ def check_pk(tracers: List[str]) -> None:
 
 def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
               plot: bool, theory: str = "rept",
-              matrix: bool = False) -> Dict[str, np.ndarray]:
+              matrix: bool = False, windowed: bool = False) -> Dict[str, np.ndarray]:
     label = ("rotated+thetacut" if rotated
              else ("thetacut" if thetacut else "plain"))
+    # Windowed figures get their own name. S101: a run that quietly
+    # overwrote a deliverable cost three regenerations.
+    label += "_windowed" if windowed else ""
     print(f"\n=== 3. Covariance: our Gaussian+SSC vs DESI EZmock ({label}) ===")
     print(f"{'tracer':>10s} {'diag ratio ours/DESI':>34s}  {'offdiag':>18s}")
     print(f"{'':>10s} {'median':>9s} {'ell=0':>8s} {'ell=2':>8s} {'k-trend':>7s}"
@@ -383,7 +397,7 @@ def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
         if path is None:
             print(f"{tracer:>10s} {'no covariance file':>34s}")
             continue
-        ours = our_forecast(tracer, theory=theory)
+        ours = our_forecast(tracer, theory=theory, windowed=windowed)
         try:
             C_desi = read_desi_cov(path, ours["k_edges"])
         except ValueError as exc:
@@ -768,7 +782,8 @@ def check_window(tracers: List[str]) -> None:
 
 
 
-def check_compressed(tracers: List[str], theory: str = "rept") -> None:
+def check_compressed(tracers: List[str], theory: str = "rept",
+                     windowed: bool = False) -> None:
     """Our forecast targets against DESI's PUBLISHED ShapeFit constraints.
 
     The end-to-end test: DESI 2024 V Appendix A gives per-tracer compressed
@@ -792,7 +807,7 @@ def check_compressed(tracers: List[str], theory: str = "rept") -> None:
         except KeyError as exc:
             print(f"{tracer:>10s}  {exc}")
             continue
-        ours = our_forecast(tracer, theory=theory)
+        ours = our_forecast(tracer, theory=theory, windowed=windowed)
         t = ours["targets"]
         fsr_frac = t["sigma_f_sigmar"] / float(ours["info"]["f_sigmar_fid"])
         pairs = [
@@ -821,7 +836,7 @@ def check_compressed(tracers: List[str], theory: str = "rept") -> None:
 
 
 def check_sigma(tracers: List[str], rotated: bool, thetacut: bool,
-                theory: str = "rept") -> None:
+                theory: str = "rept", windowed: bool = False) -> None:
     """Swap DESI's covariance into our Fisher and report the sigma shift.
 
     `theory` MUST be threaded through: this check used to take `--theory` at the
@@ -838,7 +853,7 @@ def check_sigma(tracers: List[str], rotated: bool, thetacut: bool,
         if path is None:
             print(f"{tracer:>10s} {'--':>8s}  no covariance file")
             continue
-        ours = our_forecast(tracer, theory=theory)
+        ours = our_forecast(tracer, theory=theory, windowed=windowed)
         try:
             C_desi = read_desi_cov(path, ours["k_edges"])
         except ValueError as exc:
@@ -862,6 +877,11 @@ def main() -> int:
     p.add_argument("--check", nargs="*",
                    choices=["shot", "pk", "cov", "sigma", "window", "compressed", "all"],
                    default=["all"])
+    # S108-S112. Off by default so every historical number stays
+    # reproducible; needs kernels on disk for the tracers requested.
+    p.add_argument("--windowed", action="store_true",
+                   help="use the thecov windowed covariance (no SSC) "
+                        "instead of the unwindowed Gaussian+SSC")
     p.add_argument("--tracers", nargs="*", default=None,
                    help=f"subset of {list(TRACERS_ALL)}; default all")
     p.add_argument("--rotated", action="store_true",
@@ -897,13 +917,14 @@ def main() -> int:
         check_pk(tracers)
     if do("cov"):
         check_cov(tracers, args.rotated, args.thetacut, args.plot, args.theory,
-                  args.matrix)
+                  args.matrix, windowed=args.windowed)
     if do("compressed"):
-        check_compressed(tracers, args.theory)
+        check_compressed(tracers, args.theory, windowed=args.windowed)
     if do("window"):
         check_window(tracers)
     if do("sigma"):
-        check_sigma(tracers, args.rotated, args.thetacut, args.theory)
+        check_sigma(tracers, args.rotated, args.thetacut, args.theory,
+                    windowed=args.windowed)
     return 0
 
 
