@@ -106,6 +106,25 @@ except (ImportError, ModuleNotFoundError):
     sys.modules["bao_core"] = bao_core
     _spec.loader.exec_module(bao_core)
 
+def _load_bao_module(name: str):
+    """Import a module from bao/ by path, cached in sys.modules.
+
+    Same mechanism as bao_core above and for the same reason: bao/ is
+    deliberately kept off sys.path, because both analyses have a
+    `fourier_space` and whichever directory came first would win.
+    """
+    if name in sys.modules:
+        return sys.modules[name]
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        name, str(Path(__file__).resolve().parent.parent / "bao" / f"{name}.py"))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 warnings.filterwarnings("default")
 warnings.filterwarnings("ignore", message=".*EisensteinHu.*")
 
@@ -474,6 +493,8 @@ def build_shapefit_likelihood(
     cov_override: np.ndarray | None = None,
     wmatrix=None,
     skip_kmin_guard: bool = False,
+    windowed_cov: bool = False,
+    kernel_kmin: float = 0.01,
 ) -> Dict:
     """Build the pre-recon full-shape Gaussian likelihood for one tracer bin.
 
@@ -490,6 +511,14 @@ def build_shapefit_likelihood(
         f_sigmar_fid : float (template fiducial f·sigma_r; f_sigmar = df * this)
         m_fid        : float (template fiducial slope; m = m_fid + dm)
         cov_components : {"C_gauss", "C_SSC", "C_total"}
+
+    `windowed_cov` replaces the unwindowed `ObservablesCovarianceMatrix`
+    Gaussian with the windowed one built from thecov's cached survey kernels
+    (S108-S110). It needs kernels on disk for this tracer at N=1.0 and the
+    `kernel_kmin` grid -- they are a data dependency, ~7h of Perlmutter to
+    regenerate, so this raises rather than silently falling back. Default False
+    until the six production sets land; the numbers it changes are large
+    (sigma drops ~30%, and sigma(m) is 12% higher than on the miscounted grid).
     """
     cfg = get_tracer_config(tracer_bin, data_release=data_release)
     if tracer_config is not None:
@@ -877,6 +906,42 @@ def build_shapefit_likelihood(
         resolution=resolution,
     )
     C_gauss_arr = bao_core._cov_to_array(covariance(**params))
+
+    # ------------------------------------------------------------------
+    # Survey window. ObservablesCovarianceMatrix has none (see the note above),
+    # and S108 measured that omission at 1.7-3.8x on the diagonal, monotonic in
+    # n̄P₀. Substituting the windowed construction built from thecov's survey
+    # kernels takes the per-tracer spread against DESI from x3.48 to x1.51 and
+    # reproduces DESI's nearest-neighbour correlation to 3-14% where ours has
+    # essentially none.
+    #
+    # The theory is evaluated on the KERNEL grid, which extends two bins below
+    # the fit range (S110: thecov miscounts the first bin of its own
+    # enumeration, so the kernels are built lower and the fit bins sliced out).
+    # A second theory instance is used rather than reusing the observable's,
+    # because the observable is defined on the fit grid and must stay there --
+    # it is DESI's data vector. The extra evaluation is cheap next to the
+    # covariance assembly, which is itself 0.14 s once the geometry is cached.
+    if windowed_cov:
+        # Loaded by PATH, exactly as bao_core is above, and for the same reason:
+        # bao/ is deliberately not on sys.path, and putting it there would
+        # shadow shapefit's own fourier_space with bao's.
+        _wc = _load_bao_module("windowed_cov")
+        _dk = float(klim_spec[2])
+        _k_ext = np.arange(kernel_kmin + _dk / 2.0, float(klim_spec[1]), _dk)
+        # ells=(0,2,4): the Gaussian covariance of P0 and P2 couples to P4, so
+        # the MODEL always supplies three multipoles regardless of how many are
+        # observed.
+        _theory_ext = theory_cls(
+            template=template, k=_k_ext, ells=(0, 2, 4),
+            **(theory_kwargs if theory_kwargs is not None
+               else default_theory_kwargs(theory_cls, tracer_bin)))
+        _theory_ext(**{k: v for k, v in params.items()
+                       if k in {str(p) for p in _theory_ext.all_params}})
+        C_gauss_arr = _wc.windowed_gaussian_cov(
+            tracer_bin, np.asarray(_theory_ext.power), tuple(int(e) for e in ells),
+            fit_kmin=kmin_eff, kmax=float(klim_spec[1]), dk=_dk,
+            kernel_kmin=kernel_kmin, n_factor=1.0)
 
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}
