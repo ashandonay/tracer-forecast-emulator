@@ -58,6 +58,10 @@ _KERNELS = (Path.home() / "scratch" / "bedcosmo" / "num_tracers" / "emulator"
             / "shapefit" / "thecov_kernels")
 _LSS = Path.home() / "data" / "desi" / "lss_dr1"
 _KLIM = (0.02, 0.2, 0.005)
+# Kernel-grid kmin, a bin below the FIT kmin in _KLIM. thecov miscounts the
+# first bin of its own enumeration (§110), so the kernels are built lower and
+# the fit range is sliced out of them.
+_KERNEL_KMIN = 0.01
 # Geometric shell volumes, shapefit CHANGELOG §45 Table (h^3 corrected).
 _VGEOM = {"BGS": 0.944, "LRG1": 1.791, "LRG2": 2.775,
           "LRG3": 5.733, "ELG2": 12.392, "QSO": 32.294}
@@ -98,11 +102,19 @@ def _multipoles_and_slices(tracer, k):
     return np.asarray(theory.power), slices, cosmo
 
 
-def _geometry(tracer, n_factor, cosmo):
+def _geometry(tracer, n_factor, cosmo, kernel_kmin=_KERNEL_KMIN):
     """Cached kernels, with the randoms reattached (the pickle drops them, and
-    the I integrals are sums over the catalogue)."""
+    the I integrals are sums over the catalogue).
+
+    Corrected kernels carry the grid in the filename (`..._kmin0.01.npz`), which
+    is what keeps a re-run from resuming off an old-grid file (§110). Falls back
+    to the un-suffixed name so the pre-fix numbers stay reproducible; the grid
+    check below then warns.
+    """
     from thecov_kernels import _load_randoms
-    f = _KERNELS / f"kernels_{tracer}_n{n_factor}.npz"
+    f = _KERNELS / f"kernels_{tracer}_n{n_factor}_kmin{kernel_kmin:g}.npz"
+    if not f.exists():
+        f = _KERNELS / f"kernels_{tracer}_n{n_factor}.npz"
     g = pickle.load(open(f, "rb"))
     # A time-limited job leaves a RESUMABLE checkpoint, not a broken file: the
     # uncomputed k-bin rows are still at their NaN sentinel. thecov contracts it
@@ -116,6 +128,13 @@ def _geometry(tracer, n_factor, cosmo):
             f"{f.name}: {todo}/{W.shape[0]} k-bin rows uncomputed -- this is a "
             f"partial checkpoint, not finished kernels. Resume the NERSC job "
             f"and re-pull.")
+    # WARN, do not raise: §108's factors were measured on kmin=0.02 kernels,
+    # whose first bin thecov miscounts (§110). Those numbers are medians over 36
+    # bins and one bin does not move them, so this script stays reproducible --
+    # but anything reading its FIRST BIN is reading a corrupted value.
+    from thecov_kernels import validate_kernel_grid
+    validate_kernel_grid(g, _KLIM[0], _KLIM[1], _KLIM[2], kmodes=5000,
+                         label=f.name, strict=False)
     if not hasattr(g, "logger"):
         g.logger = logging.getLogger("SurveyGeometry")
     if not hasattr(g, "_randoms"):

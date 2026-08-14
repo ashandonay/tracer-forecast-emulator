@@ -89,8 +89,13 @@ def _gather(tracer, rotated, thetacut, theory):
     C_desi = ctd.read_desi_cov(path, ours["k_edges"])
 
     P_ells, _, cosmo = wf._multipoles_and_slices(tracer, k)
-    C_win = wf._thecov_cov(wf._geometry(tracer, "1.0", cosmo), P_ells)
-    return {"k": k, "ours": ours["cov"], "win": C_win, "desi": C_desi}
+    geom = wf._geometry(tracer, "1.0", cosmo)
+    # §110: kernels built with the fit's own kmin have a corrupted first bin.
+    # `_geometry` already warns; the reminder here is that THIS script's first-bin
+    # numbers are the ones §109 quoted, and they move by ~1.9x once fixed.
+    C_win = wf._thecov_cov(geom, P_ells)
+    return {"k": k, "ours": ours["cov"], "win": C_win, "desi": C_desi,
+            "kernel_kmin": getattr(geom, "kmin", None)}
 
 
 def _plot_diag(res, label, tag):

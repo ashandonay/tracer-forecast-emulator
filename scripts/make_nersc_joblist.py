@@ -66,8 +66,15 @@ def main() -> int:
                         "per-tracer, spanning each one's own design box.")
     p.add_argument("--n-points", type=int, default=6,
                    help="sample points per tracer when --n-factors is not given")
-    p.add_argument("--skip", nargs="*", default=["LRG2"],
-                   help="tracers already computed locally (default: LRG2)")
+    # Defaulted to ["LRG2"] while LRG2's kernels existed locally. §110 invalidated
+    # every kernel built on the fit's own kmin, LRG2's included, so that default
+    # silently produced a FIVE-tracer joblist when six were needed -- and the
+    # array indices shift with it, so the omission shows up as a missing tracer
+    # rather than an error. Skip explicitly if you mean to.
+    p.add_argument("--skip", nargs="*", default=[],
+                   help="tracers to omit (e.g. --skip LRG2 if you already have "
+                        "its kernels ON THE CURRENT GRID -- check the kmin in "
+                        "the filename before assuming you do)")
     p.add_argument("--out", default="scripts/nersc_joblist.tsv")
     args = p.parse_args()
 

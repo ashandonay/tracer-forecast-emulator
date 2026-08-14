@@ -8411,3 +8411,145 @@ likelihood problem, not a covariance problem.**
 Ready for an integration branch. The kernels exist for all 36 (tracer, N);
 frame-fix at fiducial costs 2.96% at the design-box edge and interpolation was
 measured worse (§107); the assembly from cached kernels takes minutes.
+
+
+## §110 — thecov miscounts the first bin's modes, and it costs 12% on σ(m)
+
+§109 left the lowest-k bin as the one unexplained feature: windowed/DESI = 0.563
+there against ~0.96 across the rest, in both multipoles, on all six tracers,
+with the high-k edge clean. It is a bug in `thecov`, it is in the inputs rather
+than the analysis, and it was found only because the bin turned out to matter.
+
+### First, it matters: that bin carries 25% of σ(m)
+
+Before chasing it, the weight was measured — drive the bin's variance to
+infinity, which is the correct way to drop a correlated data point (as C_ii → ∞
+every (C⁻¹)_ij involving i → 0 and the rest tends to the inverse of the
+sub-covariance):
+
+```
+tracer   cov      qiso       qap  f_sigmar         m
+   BGS   win   +0.13%   +3.64%   +6.35%  +24.58%
+  LRG2   win   +0.10%   +2.68%   +5.22%  +25.42%
+   QSO   win   +0.51%   +5.03%  +10.26%  +28.13%
+```
+
+`m` is a broadband tilt, so it is measured on the k lever arm and the longest
+lever needs the lowest bin. **qiso barely notices it (≤0.5%); m is 25%.** The
+expectation going in was the opposite — that bin carries the largest variance in
+the matrix and is correspondingly down-weighted — which is why it was measured
+rather than assumed.
+
+### The bug
+
+`thecov.math.sample_kmodes` splits its k range into a cube-enumerated region and
+a shell-approximated one at `k_shell = max((k_shell_approx - kmin)//dk*dk + kmin,
+kmin)`, and the cube enumeration is anchored on `kmin`. When `kmin` is not that
+enumeration's natural start, the FIRST bin's mode count is wrong:
+
+```
+      k   kmin=.02   kmin=.01   ratio   analytic  .02/ana
+ 0.0225      51120      31746   1.610      31809    1.607
+ 0.0275      47814      47814   1.000      47517    1.006
+ 0.0325      66378      66378   1.000      66366    1.000
+ 0.0425     113674     113674   1.000     113490    1.002
+```
+
+The analytic count `V k² dk / 2π²` arbitrates without reference to DESI: at
+~3×10⁴ modes the discreteness fluctuation is far below a percent, and every bin
+above the first reproduces it to ≤0.6%. **51120 is wrong; 31746 is right.**
+
+`compute_window_kernels` then does
+`WinKernel[i, k2] /= Nmodes[i + k2 - delta_k_max]`, so the row is divided by the
+inflated count — and the modes sampled for that bin differ too, which is why the
+kernel moves by 1.90× rather than the 1.61× of Nmodes alone. Because the
+division is by the **partner** bin's count, the contamination is not confined to
+one row:
+
+```
+      k   wtd|rel| .02 vs .01
+ 0.0225                 0.61
+ 0.0275                 0.18
+ 0.0325                 0.06
+ 0.0425                 0.018      <- noise floor
+```
+
+Every off-diagonal element coupling *to* bin 0 is corrupted, in whichever row it
+sits.
+
+### The fix, and why it is not "padding"
+
+Build the kernels from `kmin = 0.01` and slice the fit range from 0.02, so the
+miscounted bin falls outside the fit. Its diagonal error and its off-diagonal
+couplings then leave together — **dropping only the corrupted diagonal would not
+have been enough.**
+
+Converged, verified rather than assumed:
+
+```
+  diag ratio kmin0.01 / kmin0.005:  median 0.9995   range 0.976-1.030
+  first bin:                        0.9999
+  sigma_qiso +0.10%  qap +0.21%  f_sigmar -0.18%  m +0.11%
+```
+
+All four σ agree to ≤0.21% between two and three bins of padding, and the term-0
+kernel ratios scatter ±0.4% in BOTH directions across six bins — Monte Carlo
+noise between independent 5000-kmode draws, not residual drift. Two bins is
+enough.
+
+### What it costs, measured
+
+```
+                              sigma_m   vs DESI covariance
+windowed, miscounted bin      0.05764        -2.8%
+windowed, corrected           0.06464        +9.0%
+DESI covariance               0.05929           --
+```
+
+**+12.14% on σ(m)**, and essentially nothing on the other three — the same
+signature as the weight test.
+
+### It makes DESI agreement WORSE, and that is not an argument against it
+
+σ(m) goes from 2.8% below DESI's covariance to 9.0% above. Two errors were
+cancelling: the miscount suppressed the bin, the low-k overshoot inflated it.
+
+Keeping a known-wrong mode count because it happens to land near DESI is exactly
+what `feedback_no_fudge_factors` exists to prevent — tuning to DESI's answer via
+a broken intermediate. The analytic count settles this without reference to DESI
+at all. What the worsening does tell us is that **the +27% overshoot at k=0.0225
+is real, converged, and now unmasked**, and it is the remaining blocker on v4.
+
+### A correction to how this was diagnosed
+
+The first explanation offered was that the window convolution at the first bin
+needs modes below kmin which thecov zero-pads (`geometry.py:849` does set
+out-of-range partners to zero). It was wrong, and the user's scepticism — that
+extending the range was ad hoc if nothing in thecov or DESI documents it — is
+what forced the check. `_get_cosmic_variance_term` shows
+`Cov(ik,jk) = WinKernel[ik, jk-ik+delta_k_max] · P[ik] · P[jk]`, so the diagonal
+uses only `WinKernel[ik, delta_k_max]` and the zeroing can only touch
+off-diagonal elements that are not in the matrix. **It cannot change the
+diagonal, which is what moved.** The empirical fix was right for the wrong
+reason for several steps.
+
+### Guards, because nothing downstream can see this
+
+A kernel set on the wrong grid has the right shape, no NaN, the requested
+`kmodes_sampled`, and is positive definite. It is silently wrong in one row.
+
+  - `thecov_kernels.validate_kernel_grid` — shared checker: kmax/dk exact,
+    kernel kmin at least one bin below the fit's. `strict=False` warns, for
+    diagnostics that deliberately reproduce §108/§109 (whose factors are medians
+    over 36 bins and do not move on one bin).
+  - `thecov_kernels.py` — `--kmin` now defaults to **0.01**, with `--fit-kmin`
+    asserted against it **before the randoms are read**, not after 1–8h of
+    compute (the §107 `set_kbins` lesson).
+  - `nersc_thecov_kernels.sh` — the completeness guard now checks
+    `(kmin, kmax, dk)` as well as `kmodes_sampled`, so a cached file on the old
+    grid is recomputed rather than reused.
+  - `window_factor_per_tracer`, `cov_three_way` — warn with the consequence
+    named ("σ(m) comes out ~12% low with no other symptom").
+
+Worth reporting upstream: it fires whenever a user's kernel `kmin` equals their
+fit range's lower edge, which is the natural way to use the code.
