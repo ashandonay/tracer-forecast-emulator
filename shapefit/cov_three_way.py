@@ -46,6 +46,9 @@ sys.path.insert(0, str(_HERE.parent / "bao"))
 warnings.filterwarnings("ignore")
 
 _ELLS = (0, 2)
+# Kernel-grid kmin. Two bins below the fit range so thecov's miscounted
+# first bin falls outside it (S110).
+_KERNEL_KMIN = 0.01
 
 
 def _corr(C):
@@ -69,7 +72,7 @@ def _nn_corr(C, nk):
     return float(np.mean(vals))
 
 
-def _gather(tracer, rotated, thetacut, theory):
+def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
     import compare_to_desi as ctd
     import window_factor_per_tracer as wf
 
@@ -88,14 +91,41 @@ def _gather(tracer, rotated, thetacut, theory):
         return None
     C_desi = ctd.read_desi_cov(path, ours["k_edges"])
 
-    P_ells, _, cosmo = wf._multipoles_and_slices(tracer, k)
-    geom = wf._geometry(tracer, "1.0", cosmo)
-    # §110: kernels built with the fit's own kmin have a corrupted first bin.
-    # `_geometry` already warns; the reminder here is that THIS script's first-bin
-    # numbers are the ones §109 quoted, and they move by ~1.9x once fixed.
-    C_win = wf._thecov_cov(geom, P_ells)
-    return {"k": k, "ours": ours["cov"], "win": C_win, "desi": C_desi,
-            "kernel_kmin": getattr(geom, "kmin", None)}
+    # Assemble through windowed_cov, NOT wf._thecov_cov. The latter calls
+    # set_kbins on the FIT grid, which was right while the kernels were 36 bins
+    # and is silently wrong now that they are 38: thecov would pair fit bin i
+    # with kernel row i, i.e. k=0.0225 against the row for k=0.0125, offset by
+    # the padding. Nothing errors -- the shapes still work.
+    import windowed_cov as wcov
+    kern_kmin = _KERNEL_KMIN
+    dk = wf._KLIM[2]
+    k_ext = np.arange(kern_kmin + dk / 2, wf._KLIM[1], dk)
+    P_ext, _, _ = wf._multipoles_and_slices(tracer, k_ext)
+    C_win = wcov.windowed_gaussian_cov(
+        tracer, P_ext, _ELLS, fit_kmin=wf._KLIM[0], kmax=wf._KLIM[1], dk=dk,
+        kernel_kmin=kern_kmin)
+    geom = wcov._load_geometry(tracer, 1.0, kern_kmin, wf._KLIM[0],
+                               wf._KLIM[1], dk)
+
+    # BOTH SERIES OR NEITHER. This originally compared `ours` = C_total
+    # (Gaussian + SSC) against `win` = the bare windowed Gaussian, which is not
+    # a like-for-like ratio -- exactly the error this script exists to fix on
+    # the window axis. It matters more than it looks: SSC is 9.3% of the
+    # UNWINDOWED Gaussian for LRG1 but 35.7% of the windowed one, because the
+    # windowed Gaussian is 3.8x smaller and `_ssc_cov` does not know about the
+    # window at all. §109's "+SSC lands at 0.964" used the unwindowed fraction
+    # and is wrong; measured, C_total windowed sits at 1.289 of DESI.
+    C_ssc = ours["info"]["cov_components"].get("C_SSC")
+    if with_ssc:
+        if C_ssc is None or C_ssc.shape != C_win.shape:
+            raise SystemExit(f"{tracer}: no usable C_SSC to add to the windowed "
+                             f"covariance; rerun with --no-ssc")
+        C_win = C_win + C_ssc
+        C_ours = ours["cov"]                       # already C_total
+    else:
+        C_ours = ours["info"]["cov_components"]["C_gauss"]
+    return {"k": k, "ours": C_ours, "win": C_win, "desi": C_desi,
+            "kernel_kmin": getattr(geom, "kmin", None), "with_ssc": with_ssc}
 
 
 def _plot_diag(res, label, tag):
@@ -173,6 +203,10 @@ def main() -> int:
     p.add_argument("--rotated", action="store_true")
     p.add_argument("--thetacut", action="store_true")
     p.add_argument("--theory", default="rept")
+    # Default ON: C_total is what enters the likelihood, so that is the
+    # honest comparison. --no-ssc isolates the Gaussian/window piece.
+    p.add_argument("--no-ssc", dest="with_ssc", action="store_false",
+                   help="compare bare Gaussians instead of C_total")
     args = p.parse_args()
 
     import compare_to_desi as ctd
@@ -180,13 +214,15 @@ def main() -> int:
 
     label = ("rotated+thetacut" if args.rotated
              else ("thetacut" if args.thetacut else "plain")).replace("+", "_")
+    label += "" if args.with_ssc else "_gaussonly"
 
     res = {}
     print(f"{'tracer':>7s} {'ours/DESI':>10s} {'win/DESI':>9s} "
           f"{'|corr| ours':>12s} {'win':>7s} {'DESI':>7s} "
           f"{'nn ours':>8s} {'win':>7s} {'DESI':>7s}")
     for t in args.tracers:
-        r = _gather(t, args.rotated, args.thetacut, args.theory)
+        r = _gather(t, args.rotated, args.thetacut, args.theory,
+                    with_ssc=args.with_ssc)
         if r is None:
             print(f"{t:>7s}   no DESI covariance file")
             continue

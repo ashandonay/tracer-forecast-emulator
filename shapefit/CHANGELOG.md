@@ -8302,6 +8302,19 @@ multipole ratio — and rises from 0.004 to 0.15 across the k range. Folding it 
 in both multipoles** (ℓ=0 → 0.964, ℓ=2 → 0.974). The genuine trispectrum
 residual is ~4%, not the ~45% §106 claimed.
 
+> **WRONG NORMALISATION — see §111.** The `1 + SSC/G` factor above used the
+> **unwindowed** G. Once the Gaussian is windowed it is 3.8x smaller, so the
+> SAME `C_SSC` goes from 9.3% of it to 35.7% (measured on LRG1). The corrected
+> statement is that adding our SSC to the windowed Gaussian **overshoots**:
+> C_total windowed sits at 1.289 of DESI where the bare windowed Gaussian sits
+> at 0.936, and the nearest-neighbour correlation goes 0.531 -> 0.601 against
+> DESI's 0.550. `_ssc_cov` is an unwindowed construction (sigma_b^2 R R^T with R
+> from the unconvolved theory) and pairing it with a windowed Gaussian is the
+> same inconsistency §19 describes for derivatives. The ~4% trispectrum residual
+> claimed here is not established; what is established is that the bare windowed
+> Gaussian matches DESI to 0.936 on the diagonal and 0.531 vs 0.550 on the
+> nearest-neighbour.
+
 This is a consistency argument, not an independent calculation: the SSC folded in
 is OURS, not thecov's. thecov ships `SuperSampleCovariance` and the cached
 geometries should carry the window power it needs, so closing that is one run.
@@ -8553,3 +8566,85 @@ A kernel set on the wrong grid has the right shape, no NaN, the requested
 
 Worth reporting upstream: it fires whenever a user's kernel `kmin` equals their
 fit range's lower edge, which is the natural way to use the code.
+
+
+## §111 — the SSC term does not survive windowing, and two plotting bugs
+
+Integration on `shapefit-windowed-covariance`: `bao/windowed_cov.py` assembles
+the windowed covariance from cached kernels, `build_shapefit_likelihood` gains a
+`windowed_cov` flag (default False, nothing calls it True yet). Validated on
+LRG1, the only tracer with kernels on the corrected kmin=0.01 grid.
+
+### It works, and against DESI's covariance it is a large improvement
+
+```
+                   qiso      qap  f_sigmar        m
+  ours, unwindowed  1.502    1.550     1.431    1.402
+  ours, windowed    1.058    1.085     1.034    1.090
+```
+
+40-55% above DESI's covariance down to 3-9%, holding theory, derivatives and
+marginalisation fixed. Windowing shrinks our sigmas by 0.70-0.78 — the ~30%
+§107/§108 predicted. The unwindowed column reproduces `--check sigma` exactly and
+the windowed one reproduces §110 to 0.1%, so the wiring is faithful.
+
+### But the SSC term is the wrong size once the Gaussian is windowed
+
+`C_SSC` is identical in both builds — it is built from the theory and sigma_b^2,
+independent of the Gaussian — so its RELATIVE weight jumps when the Gaussian
+shrinks:
+
+```
+C_SSC / C_gauss   unwindowed   0.093
+C_SSC / C_gauss   WINDOWED     0.357
+C_gauss unwindowed / windowed  3.827
+```
+
+Consequences on the LRG1 data covariance, all three series like-for-like:
+
+```
+              ours/DESI  win/DESI   nn ours    win   DESI
+with SSC          3.965     1.289     0.047  0.601  0.550
+Gaussian only     3.593     0.936     0.000  0.531  0.550
+```
+
+**The bare windowed Gaussian matches DESI on both axes — 0.936 on the diagonal,
+0.531 against 0.550 on the nearest-neighbour. Adding our SSC overshoots both.**
+A rank-1 outer product is maximally correlated, so an SSC that is too heavy
+inflates the correlation as well as the variance, and it does: 0.601 past 0.550.
+
+`_ssc_cov` is an unwindowed construction — `sigma_b^2 R R^T` with R built from
+the unconvolved theory. The estimator's SSC should be window-convolved like
+everything else. Pairing a windowed Gaussian with an unwindowed SSC is the same
+inconsistency §19 documents for derivatives, in the other term.
+
+**This invalidates §109's headline.** That entry folded SSC in as `1 + SSC/G`
+using the unwindowed G (1.07-1.17 instead of ~1.36) and concluded "Gaussian +
+window + SSC = 0.964, flat in k, ~4% trispectrum residual". The flatness followed
+from the same error. §109 is annotated in place.
+
+It also **promotes thecov's `SuperSampleCovariance` from optional to blocking**.
+The open question is whether the windowed SSC is ~9% or ~36% of the windowed
+Gaussian, and our term cannot answer it because it does not know about the
+window. The b2/g2 input problem (`feedback_no_analytic_nongaussian` reason 1)
+is now the price of an answer rather than a reason to defer.
+
+### Two plotting bugs, both silent
+
+`cov_three_way` compared `ours` = C_total against `win` = the bare windowed
+Gaussian — with-SSC against without-SSC. Small next to 3.8x, but it is the same
+class of error the script exists to fix on the window axis, and §109's table came
+from it. Now `--no-ssc` applies to both series or neither.
+
+Worse: after §110 made `_geometry` prefer the corrected 38-bin kernels,
+`wf._thecov_cov` still called `set_kbins` on the 36-bin FIT grid. thecov then
+paired fit bin i with kernel row i — k=0.0225 against the row for k=0.0125,
+offset by exactly the padding. **Nothing errors; the shapes still work.** It read
+win/DESI = 1.130 where the correct value is 0.936. `cov_three_way` now assembles
+through `windowed_cov.windowed_gaussian_cov`, which owns the slicing, so there is
+one implementation of the grid offset rather than two.
+
+A standalone `windowed_lrg1_compare.py` was written and deleted before commit: it
+reimplemented `cov_three_way._plot_matrix` and `comparison_plots.plot_covar_matrix`
+badly (no residual row, no subset_tag). §100/§101 were both about plot
+proliferation; a fourth path is the wrong direction.
