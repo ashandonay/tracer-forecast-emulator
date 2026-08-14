@@ -148,14 +148,19 @@ def _ours_desi_cov(tracer: str, theory: str) -> dict | None:
         if path is None:
             _DESICOV_CACHE[key] = None
         else:
-            base = _ours(tracer, theory)
+            # Split any "+windowed" suffix: the reference is DESI's covariance,
+            # so our own covariance choice is irrelevant here -- cov_override
+            # wins either way. Passing the suffix through reaches our_forecast's
+            # theory validator and raises.
+            base_th, _ = _split_theory(theory)
+            base = _ours(tracer, base_th)
             try:
                 C = read_desi_cov(path, base["k_edges"])
             except ValueError as exc:
                 print(f"  [desi-cov] {tracer}: grid mismatch, skipping ({exc})")
                 _DESICOV_CACHE[key] = None
                 return _DESICOV_CACHE[key]
-            o = our_forecast(tracer, cov_override=C, theory=theory)
+            o = our_forecast(tracer, cov_override=C, theory=base_th)
             tg = dict(o["targets"])
             tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
             _DESICOV_CACHE[key] = tg
@@ -311,7 +316,8 @@ _MATRIX_KINDS = {
 }
 
 
-def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
+def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
+                      reference="published"):
     """One 4x4 per tracer -- generator / DESI / percentage residual -- upper
     triangular.
 
@@ -319,6 +325,23 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
                     (sigma^2) rather than a 1 by definition.
     ``kind='corr'`` correlation, when the sign/strength structure matters more
                     than the absolute scale.
+
+    ``reference`` selects what the middle row and the residual are AGAINST, and
+    the two answer different questions:
+
+      'published'  DESI 2411.12021 App. A -- their theory, nuisances, systematic
+                   templates and MCMC. An end-to-end pipeline comparison. This
+                   is the historical behaviour and stays the default.
+      'desicov'    our Fisher with DESI's COVARIANCE substituted (the S94 swap).
+                   Theory, derivatives and marginalisation held fixed, so the
+                   only thing differing is C -- a controlled test of the
+                   covariance alone.
+
+    They differ a lot, and conflating them is easy: on LRG2 the windowed
+    forecast is 1.006 of DESI's covariance and 0.63 of their published sigma.
+    The first says our covariance is right; the second says our forecast is
+    tighter than their analysis, for reasons that are not the covariance
+    (S103's uniform over-tightness, projection effects, systematic templates).
 
     Values are identical either way (C = D R D); only the presentation differs.
     The bottom row is a percentage of DESI rather than an absolute difference,
@@ -344,8 +367,18 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
     for col, t in enumerate(tracers):
         th = theory if theory in data[t]["theories"] else next(iter(data[t]["theories"]))
         Mo = K["build"](data[t]["theories"][th]["targets"])
-        Md = K["build"](data[t]["desi"], desi=True)
-        Mp = _pct_matrix(Mo, Md, _corr_matrix(data[t]["desi"]))
+        if reference == "desicov":
+            # `_ours_desi_cov` already sets `fsr_frac`, so desi=False is the
+            # right key convention here -- the desi=True branch is only for
+            # desi_reference's published dicts.
+            ref_t = _ours_desi_cov(t, th)
+            if ref_t is None:
+                continue
+        else:
+            ref_t = data[t]["desi"]
+        _dk = reference != "desicov"
+        Md = K["build"](ref_t, desi=_dk)
+        Mp = _pct_matrix(Mo, Md, _corr_matrix(ref_t))
         for row, (M, cm, nm) in enumerate(((Mo, cmap, nm_c), (Md, cmap, nm_c),
                                            (Mp, dcmap, nm_p))):
             ax = axes[row][col]
@@ -375,8 +408,10 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
             ax.set_yticklabels(_RHO_LABELS, fontsize=8)
             ax.set_xlim(-0.5, 3.5); ax.set_ylim(3.5, -0.5)
             if col == 0:
-                ax.set_ylabel(("generator", "DESI DR1",
-                               "(generator - DESI) / |DESI|")[row], fontsize=10)
+                _mid = ("DESI covariance\n(our Fisher)" if reference == "desicov"
+                        else "DESI DR1")
+                ax.set_ylabel(("generator", _mid,
+                               "(generator - ref) / |ref|")[row], fontsize=10)
             else:
                 ax.set_yticklabels([])
             if row == 0:
@@ -384,8 +419,11 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
             if row < 2:
                 ax.set_xticklabels([])
 
-    fig.suptitle(f"ShapeFit compressed-parameter {K['title']} vs DESI DR1 "
-                 "(2411.12021 App. A, ShapeFit-alone)\n"
+    _refstr = ("DESI's COVARIANCE through our Fisher (S94 swap; only C differs)"
+               if reference == "desicov"
+               else "DESI DR1 (2411.12021 App. A, ShapeFit-alone)")
+    fig.suptitle(f"ShapeFit compressed-parameter {K['title']} vs "
+                 f"{_refstr}\n"
                  "basis $(q_{\\rm iso},\\, q_{\\rm ap},\\, f\\sigma_r/f\\sigma_r,\\, m)$ "
                  f"-- first three fractional, $m$ absolute; {K['note']}; "
                  "upper triangle\nbottom row is a percentage of DESI; "
@@ -796,6 +834,14 @@ def main() -> int:
                    help="'+windowed' uses the thecov windowed covariance "
                         "(S108-S113) with the same theory; pass both to put "
                         "them side by side in one figure")
+    # NOT --reference: that name is already taken by the `mean` plot, which
+    # uses it for a different axis entirely (fiducial vs dr1 best-fit).
+    p.add_argument("--matrix-reference", choices=["published", "desicov"],
+                   default="published",
+                   help="targetcov/targetcorr: what the middle row and residual "
+                        "compare against. 'published' = DESI's result "
+                        "(end-to-end); 'desicov' = DESI's COVARIANCE through our "
+                        "Fisher, which isolates C (S94 swap)")
     p.add_argument("--windowed", action="store_true",
                    help="forecast plot: add the thecov windowed-covariance "
                         "Fisher as a fourth series (S108-S113)")
@@ -822,22 +868,26 @@ def main() -> int:
         plot_rho(data, tracers, plots_dir() / f"shapefit_rho_vs_desi{tag}.png")
     if args.plot in ("targetcov", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
+        _rtag = "" if args.matrix_reference == "published" else "_vsdesicov"
         plot_covar_matrix(data, tracers,
-                          plots_dir() / f"shapefit_targetcov_matrix_vs_desi{tag}.png",
-                          kind="cov", theory=th)
+                          plots_dir() / f"shapefit_targetcov_matrix_vs_desi{_rtag}{tag}.png",
+                          kind="cov", theory=th, reference=args.matrix_reference)
         if "rept+windowed" in args.theory:
             plot_covar_matrix(data, tracers,
-                              plots_dir() / f"shapefit_targetcov_matrix_vs_desi_windowed{tag}.png",
-                              kind="cov", theory="rept+windowed")
+                              plots_dir() / f"shapefit_targetcov_matrix_vs_desi_windowed{_rtag}{tag}.png",
+                              kind="cov", theory="rept+windowed",
+                              reference=args.matrix_reference)
     if args.plot in ("targetcorr", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
+        _rtag = "" if args.matrix_reference == "published" else "_vsdesicov"
         plot_covar_matrix(data, tracers,
-                          plots_dir() / f"shapefit_targetcov_corr_vs_desi{tag}.png",
-                          kind="corr", theory=th)
+                          plots_dir() / f"shapefit_targetcov_corr_vs_desi{_rtag}{tag}.png",
+                          kind="corr", theory=th, reference=args.matrix_reference)
         if "rept+windowed" in args.theory:
             plot_covar_matrix(data, tracers,
-                              plots_dir() / f"shapefit_targetcov_corr_vs_desi_windowed{tag}.png",
-                              kind="corr", theory="rept+windowed")
+                              plots_dir() / f"shapefit_targetcov_corr_vs_desi_windowed{_rtag}{tag}.png",
+                              kind="corr", theory="rept+windowed",
+                              reference=args.matrix_reference)
     if args.plot in ("forecast", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
@@ -852,7 +902,7 @@ def main() -> int:
         stem = {"fiducial": "shapefit_mean_vs_fiducial",
                 "dr1": "shapefit_mean_vs_dr1"}[args.reference]
         plot_mean(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
-                  reference=args.reference)
+                  reference=args.matrix_reference)
     return 0
 
 
