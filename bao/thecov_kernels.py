@@ -99,6 +99,54 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     return cat, alpha
 
 
+def validate_kernel_grid(geom, fit_kmin, kmax, dk, kmodes=None, label="",
+                         strict=True):
+    """Refuse kernels whose miscounted first bin lands inside the fit range.
+
+    thecov's `math.sample_kmodes` returns a wrong Nmodes for the FIRST bin of
+    its enumeration (1.607x high for LRG1 at kmin=0.02, against an analytic
+    count every other bin reproduces to <=0.6%). The kernel is divided by it, so
+    that bin's covariance is ~1.9x too small and bins 1-2 are contaminated
+    through the partner-index division. Nothing else notices: such a file has
+    the right shape, no NaN, the requested kmodes, and is positive definite.
+    For LRG1 it moves sigma(m) by 12%.
+
+    So the check is not "does the grid match" but "is the corrupted bin OUTSIDE
+    the fit range" -- i.e. kernel kmin strictly below fit_kmin, by at least one
+    bin. kmax and dk must match exactly, since the kernels are only valid on the
+    grid they were built for.
+
+    `strict=False` warns instead of raising, for diagnostics that deliberately
+    reproduce the pre-fix numbers (CHANGELOG S108/S109 were measured on
+    kmin=0.02 kernels; their medians over 36 bins are insensitive to one bin).
+    """
+    import warnings as _w
+
+    def _fail(msg):
+        if strict:
+            raise ValueError(f"{label or 'kernels'}: {msg}")
+        _w.warn(f"{label or 'kernels'}: {msg}", stacklevel=2)
+
+    g_kmin, g_kmax, g_dk = (getattr(geom, a, None) for a in ("kmin", "kmax", "dk"))
+    if g_kmin is None or g_kmax is None or g_dk is None:
+        _fail("geometry carries no (kmin, kmax, dk); cannot verify the grid")
+        return
+    if abs(g_kmax - kmax) > 1e-12 or abs(g_dk - dk) > 1e-12:
+        _fail(f"grid mismatch: kernels built on kmax={g_kmax}, dk={g_dk}; "
+              f"asked for kmax={kmax}, dk={dk}. Kernels are only valid on the "
+              f"grid they were built for -- recompute, do not interpolate.")
+    if g_kmin > fit_kmin - dk + 1e-12:
+        _fail(f"kernel kmin={g_kmin} is not at least one bin below the fit's "
+              f"kmin={fit_kmin}, so thecov's miscounted first bin is INSIDE the "
+              f"fit range. That bin's variance is ~1.9x too small and bins 1-2 "
+              f"are contaminated; sigma(m) comes out ~12% low with no other "
+              f"symptom. Rebuild with --kmin {fit_kmin - 2 * dk:g}.")
+    if kmodes is not None:
+        got = getattr(geom, "kmodes_sampled", None)
+        if got != kmodes:
+            _fail(f"kmodes_sampled={got}, want {kmodes}")
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -120,13 +168,48 @@ def main() -> int:
     # happened implicitly via GaussianCovariance.set_kbins; omitting it here left
     # kmin/kmax/dk as None and crashed inside sample_kmodes -- after loading the
     # randoms, so every array task would have burned its allocation first.
-    # Defaults are the pipeline's _KLIM. Kernels are only valid for the grid they
-    # were built on, so changing these invalidates the cache.
-    p.add_argument("--kmin", type=float, default=0.02)
+    # Kernels are only valid for the grid they were built on, so changing these
+    # invalidates the cache.
+    #
+    # --kmin DEFAULTS BELOW THE FIT RANGE ON PURPOSE. thecov's
+    # `math.sample_kmodes` miscounts Nmodes in the FIRST bin of its enumeration
+    # whenever kmin is not that enumeration's natural start: for LRG1 at
+    # kmin=0.02 it returns 51120 for the shell [0.020, 0.025] where the analytic
+    # V k^2 dk / 2pi^2 is 31809, high by 1.607x. Every other bin reproduces the
+    # analytic count to <=0.6%. The kernel row is divided by that inflated
+    # count (and the sampled modes differ too), so the first bin's covariance
+    # comes out ~1.9x too small, and the contamination reaches bins 1-2 through
+    # the `Nmodes[i + k2 - delta_k_max]` partner division before dying to the
+    # noise floor by bin 4.
+    #
+    # Building from 0.01 and slicing the fit range from 0.02 puts the corrupted
+    # bin OUTSIDE the fit, which removes its diagonal error and its off-diagonal
+    # couplings in one step -- dropping only the diagonal would not have been
+    # enough. Verified converged: kmin=0.005 reproduces kmin=0.01 to 0.2% on all
+    # four sigmas (CHANGELOG S110). Cost is ~2 extra k-bins of compute.
+    p.add_argument("--kmin", type=float, default=0.01,
+                   help="kernel-grid kmin; MUST be below the fit range's lower "
+                        "edge (see the note above -- thecov miscounts its first "
+                        "bin). Downstream slices the fit bins out.")
+    p.add_argument("--fit-kmin", type=float, default=0.02,
+                   help="lower edge of the FIT range, used only to assert that "
+                        "the miscounted bin falls outside it")
     p.add_argument("--kmax", type=float, default=0.2)
     p.add_argument("--dk", type=float, default=0.005)
     p.add_argument("--nthreads", type=int, default=None)
     args = p.parse_args()
+
+    # Fail here, not after the randoms read. A bad --kmin produces kernels that
+    # pass every downstream check -- right shape, no NaN, requested kmodes,
+    # positive definite -- and are silently wrong in one row, so the only place
+    # it can be caught cheaply is before ~1-8h of compute.
+    if args.kmin > args.fit_kmin - args.dk + 1e-12:
+        raise SystemExit(
+            f"--kmin {args.kmin} must be at least one bin ({args.dk}) below "
+            f"--fit-kmin {args.fit_kmin}: thecov's sample_kmodes miscounts the "
+            f"first bin of its enumeration, and building the kernels with the "
+            f"fit's own kmin puts that bin inside the fit range "
+            f"(CHANGELOG S110). Use --kmin {args.fit_kmin - 2 * args.dk:g}.")
 
     t0 = time.time()
     print(f"[{args.label} n={args.n_factor}] loading randoms ...", flush=True)

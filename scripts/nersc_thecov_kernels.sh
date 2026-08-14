@@ -68,6 +68,13 @@ LSS_DIR="${LSS_DIR:-/global/cfs/cdirs/desi/public/dr1/survey/catalogs/dr1/LSS/ir
 # needs creating by hand.
 OUTDIR="${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/shapefit/thecov_kernels}"
 KMODES="${KMODES:-5000}"
+# Kernel k-grid. KMIN sits a bin below FIT_KMIN on purpose: thecov miscounts
+# Nmodes in the first bin of its enumeration, so building on the fit's own
+# kmin corrupts a bin that is INSIDE the fit range (CHANGELOG S110).
+KMIN="${KMIN:-0.01}"
+KMAX="${KMAX:-0.2}"
+DK="${DK:-0.005}"
+FIT_KMIN="${FIT_KMIN:-0.02}"
 
 # One node per task, so give thecov the whole node. The generation ops note a
 # 128-worker ceiling (256 stalls), and 128 is exactly --cpus-per-task here.
@@ -158,7 +165,7 @@ OUT="$OUTDIR/kernels_${LABEL}_n${NF}.npz"
 # checkpoint that is comfortably over any size threshold. Resuming is the whole
 # point of --resume-file, so a check that cannot tell partial from finished
 # would silently carry truncated kernels into the covariance.
-if [[ -s "$OUT" ]] && python - "$OUT" "$KMODES" <<'PYDONE'
+if [[ -s "$OUT" ]] && python - "$OUT" "$KMODES" "$KMIN" "$KMAX" "$DK" <<'PYDONE'
 import pickle, sys
 import numpy as np
 try:
@@ -184,6 +191,19 @@ if got != want:
     print(f"  {sys.argv[1]}: kmodes_sampled={got}, want {want} -- recomputing",
           file=sys.stderr)
     sys.exit(1)
+# And the GRID. thecov's sample_kmodes miscounts Nmodes in the first bin of its
+# enumeration (1.607x high for LRG1 at kmin=0.02, against an analytic count that
+# every other bin reproduces to <=0.6%), so kernels built with the fit's own
+# kmin are wrong in that bin -- ~1.9x low in the covariance, 12% in sigma(m) --
+# while passing every check above. Nothing downstream can detect it, so a cached
+# file on the wrong grid must be recomputed, not reused.
+kmin, kmax, dk = (getattr(g, a, None) for a in ("kmin", "kmax", "dk"))
+w_kmin, w_kmax, w_dk = (float(sys.argv[3]), float(sys.argv[4]), float(sys.argv[5]))
+if kmin is None or any(abs(a - b) > 1e-12
+                       for a, b in ((kmin, w_kmin), (kmax, w_kmax), (dk, w_dk))):
+    print(f"  {sys.argv[1]}: grid (kmin,kmax,dk)=({kmin},{kmax},{dk}), "
+          f"want ({w_kmin},{w_kmax},{w_dk}) -- recomputing", file=sys.stderr)
+    sys.exit(1)
 sys.exit(0 if done and np.isfinite(W).all() else 1)
 PYDONE
 then
@@ -196,4 +216,5 @@ srun -n 1 -c "${SLURM_CPUS_PER_TASK:-128}" python bao/thecov_kernels.py \
     --label "$LABEL" --parent "$PARENT" \
     --zmin "$ZMIN" --zmax "$ZMAX" --fkp-p0 "$P0" --n-factor "$NF" \
     --lss-dir "$LSS_DIR" --out "$OUT" \
-    --kmodes "$KMODES" --nthreads "${SLURM_CPUS_PER_TASK:-128}"
+    --kmodes "$KMODES" --nthreads "${SLURM_CPUS_PER_TASK:-128}" \
+    --kmin "$KMIN" --kmax "$KMAX" --dk "$DK" --fit-kmin "$FIT_KMIN"

@@ -116,6 +116,13 @@ def _geometry(tracer, n_factor, cosmo):
             f"{f.name}: {todo}/{W.shape[0]} k-bin rows uncomputed -- this is a "
             f"partial checkpoint, not finished kernels. Resume the NERSC job "
             f"and re-pull.")
+    # WARN, do not raise: §108's factors were measured on kmin=0.02 kernels,
+    # whose first bin thecov miscounts (§110). Those numbers are medians over 36
+    # bins and one bin does not move them, so this script stays reproducible --
+    # but anything reading its FIRST BIN is reading a corrupted value.
+    from thecov_kernels import validate_kernel_grid
+    validate_kernel_grid(g, _KLIM[0], _KLIM[1], _KLIM[2], kmodes=5000,
+                         label=f.name, strict=False)
     if not hasattr(g, "logger"):
         g.logger = logging.getLogger("SurveyGeometry")
     if not hasattr(g, "_randoms"):
