@@ -832,9 +832,27 @@ def build_shapefit_likelihood(
     # the compressed parameters: on LRG2 the consistently-windowed sigmas are
     # 0.81/0.79/0.85/0.80 of DESI against 0.82/0.85/0.91/0.87 unwindowed, and
     # every rho moves by <0.03. Derivative smoothing and covariance correlation
-    # cancel. It is worth ~36 s/cosmology, so production stays windowless; the
-    # residual ~20% gap to DESI is nuisance freedom and non-Gaussian covariance,
-    # not geometry.
+    # cancel. It is worth ~36 s/cosmology, so production stays windowless.
+    #
+    # *** S19's MEASUREMENT STANDS, ITS CONCLUSION DOES NOT (S108-S110). ***
+    # `C_obs = M C_kin M^T` is not a weaker version of the windowed covariance,
+    # it is the wrong object -- the double-convolution S44 warned about. The
+    # numbers two paragraphs up say so outright: post-multiplying W moves the P0
+    # nearest-neighbour correlation 0.059 -> 0.063 where DESI's is 0.666. An
+    # actual windowed Gaussian, built from the randoms by thecov's survey
+    # kernels (Wadekar & Scoccimarro 2019), gets LRG1 to 0.529 against DESI's
+    # 0.550, and all six tracers to within 3-14%. So the window is NOT a no-op:
+    # it is worth 1.7-3.8x on the covariance diagonal, monotonic in nbar*P0, and
+    # ~30% in sigma.
+    #
+    # The last clause of the original note -- "the residual ~20% gap to DESI is
+    # nuisance freedom and non-Gaussian covariance, not geometry" -- is
+    # therefore backwards. It is largely geometry. What remains after window +
+    # SSC is ~4% on LRG2 (S109).
+    #
+    # Production is still windowless AS OF THIS COMMENT; the replacement is
+    # being built on shapefit-windowed-covariance and lands where C_gauss_arr is
+    # assigned below.
     #
     # Also unresolved for production: W is DR1 geometry derived from the random
     # catalogue at fiducial-cosmology distances, so windowing while also
