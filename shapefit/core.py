@@ -965,16 +965,37 @@ def build_shapefit_likelihood(
         observable.flattheory, dtype=np.float64
     ).reshape(len(ell_tuple), -1)
 
-    sigma_b_sq = bao_core._sigma_b_sq(cosmo, fo, z, V_survey)
-    C_ssc = bao_core._ssc_cov(
-        k_centers=k_centers,
-        ells=ell_tuple,
-        pk_multipoles=pk_multipoles,
-        sigma_b_sq=sigma_b_sq,
-    )
-    if C_ssc.shape == C_full.shape:
-        C_full += C_ssc
-        cov_components["C_SSC"] = np.array(C_ssc, copy=True)
+    # NOT added on the windowed path (§111/§112). `_ssc_cov` is an unwindowed
+    # construction -- sigma_b^2 R R^T with R from the unconvolved theory -- and
+    # its relative weight is set by whatever Gaussian it sits on. Against the
+    # UNWINDOWED Gaussian it is 9.3% (LRG1), a sensible correction. Against the
+    # windowed one, which is 3.8x smaller, the SAME term is 35.7% where DESI's
+    # covariance implies at most ~6.8% -- so it is ~5x too large there, and it
+    # shows: the data covariance goes 0.936 -> 1.289 of DESI and the
+    # nearest-neighbour correlation 0.531 -> 0.601 against DESI's 0.550.
+    #
+    # It buys nothing to compensate. C_SSC is RANK ONE and broadband, so the
+    # Schur marginalisation over the 11 nuisances -- sn0p, alpha0p, alpha2p
+    # among them -- absorbs almost all of it. Measured on LRG1, dropping it
+    # moves the four targets by 0.2%: sigma(qiso)/DESI 1.058 -> 1.056, the other
+    # three unchanged to three decimals.
+    #
+    # So on the windowed path we omit a term we know is 5x wrong, gain a much
+    # better data covariance, and lose nothing in the labels. The remaining
+    # deficit (0.936, i.e. ~7% low) is the unmodelled non-Gaussian + SSC budget,
+    # far smaller than the 0.66-0.88 `feedback_no_analytic_nongaussian` already
+    # accepts for BAO. The legacy unwindowed path is untouched.
+    if not windowed_cov:
+        sigma_b_sq = bao_core._sigma_b_sq(cosmo, fo, z, V_survey)
+        C_ssc = bao_core._ssc_cov(
+            k_centers=k_centers,
+            ells=ell_tuple,
+            pk_multipoles=pk_multipoles,
+            sigma_b_sq=sigma_b_sq,
+        )
+        if C_ssc.shape == C_full.shape:
+            C_full += C_ssc
+            cov_components["C_SSC"] = np.array(C_ssc, copy=True)
 
     # Validation hook: substitute an externally-supplied covariance (e.g. DESI's
     # own EZmock covariance) for our analytic one, holding the theory, the

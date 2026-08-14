@@ -8648,3 +8648,115 @@ A standalone `windowed_lrg1_compare.py` was written and deleted before commit: i
 reimplemented `cov_three_way._plot_matrix` and `comparison_plots.plot_covar_matrix`
 badly (no residual row, no subset_tag). §100/§101 were both about plot
 proliferation; a fourth path is the wrong direction.
+
+
+## §112 — SSC is rank one, so it barely reaches the targets; drop it when windowed
+
+§111 called the SSC question blocking for v4. It is not, and the reason is
+structural rather than numerical.
+
+### The measurement
+
+LRG1, all four covariance choices through the same Fisher:
+
+```
+DATA covariance          diag/DESI  mean|corr|     nn
+windowed Gaussian only       0.936       0.030  0.531
++ thecov SSC (b2=g2=0)       0.937       0.031  0.531
++ thecov SSC (PBS)           0.937       0.031  0.531
++ our SSC                    1.289       0.117  0.601
+DESI                         1.000       0.073  0.550
+ours unwindowed (production) 3.965       0.034  0.047
+
+TARGET sigmas / DESI          qiso     qap  f_sigmar       m
+windowed Gaussian only       1.056   1.085     1.033   1.090
++ thecov SSC                 1.057   1.085     1.033   1.090
++ our SSC                    1.058   1.085     1.034   1.090
+```
+
+**The SSC choice moves the data covariance by 38% and the targets by 0.2%.**
+
+`C_SSC = sigma_b^2 R R^T` is **rank one** and broadband. The Fisher then Schur-
+marginalises over 11 nuisances, several of which (`sn0p`, `alpha0p`, `alpha2p`)
+are themselves smooth broadband shapes, so a rank-one broadband addition is
+nearly degenerate with directions already being marginalised away. The
+marginalisation absorbs it.
+
+That also explains, retroactively, why SSC never surfaced as important anywhere
+in §94–§110: for the compressed parameters it is not.
+
+### Where the truth sits, from DESI
+
+The bare windowed Gaussian is 0.936 of DESI, so closing that needs +6.8% of the
+windowed Gaussian — and that is an UPPER bound on SSC, since the trispectrum is
+in DESI's number too.
+
+```
+ours      35.7%    ~5x too LARGE
+thecov     0.04%   ~170x too SMALL
+truth     <=6.8%
+```
+
+**Both calculations are wrong, in opposite directions.** Ours is crude — a
+top-hat-sphere sigma_b^2 and a tree-level matter response applied to galaxy
+multipoles — and overestimates. thecov's is not the corrective.
+
+### thecov's SSC is not trusted, and the sigma_b^2 check says why not
+
+The ~900x gap between the two is NOT in the background-mode variance:
+
+```
+sigma_b^2 OURS    5.10e-06   (top-hat sphere, R_eff = 689 Mpc/h)
+sigma_b^2 THECOV  1.37e-05   (against the actual window power)
+ratio             0.373
+```
+
+They agree to a factor 2.7, and thecov's is the LARGER — so a ~900x smaller
+output implies a response ~49x smaller, which is not a plausible difference
+between two tree-level calculations. Varying b2/g2 moves thecov's answer by 4x
+while the gap is ~900x, which points at a constant prefactor rather than the
+kernel. The call also has a known misconfiguration: `_fresh_geometry` passes
+`kmax_window=0.02` (copied from `thecov_kernels.py`, where it means something
+else), which truncates the sigma_b^2 integral to 57% of its 1/V normalisation —
+and that pushes thecov's value UP, the wrong way to explain anything.
+
+So "the windowed SSC is negligible" is the answer that makes the problem
+disappear, arrived at with a known bug in the call. Not recorded as a result.
+
+### Decision: no SSC term on the windowed path
+
+`build_shapefit_likelihood(windowed_cov=True)` omits it. We drop a term known to
+be ~5x wrong, the data covariance improves from 1.289 to 0.936 of DESI and its
+correlation from 0.601 to 0.531 against 0.550, and the labels move 0.2%. The
+legacy unwindowed path is untouched and bit-identical — there `C_SSC` is 9.3% of
+a Gaussian that is itself 3.8x too large, which is a different regime.
+
+The residual ~7% deficit is the unmodelled non-Gaussian + SSC budget, far
+smaller than the 0.66–0.88 `feedback_no_analytic_nongaussian` already accepts for
+BAO config space.
+
+**Caveat: LRG1 only.** The rank-one absorption argument is generic but the
+sparse tracers have different nuisance degeneracies; re-check on ELG2 or QSO
+when their kernels land rather than assuming.
+
+### Four breakages in `bao/windowed_ssc.py`, all from the same cause
+
+The pickled `SurveyGeometry` drops more than the kernels path needed:
+
+  - `_mesh` — so a cached geometry cannot compute a NEW FFT at all, and W10
+    (which the Gaussian path never needs) cannot be added to one. The SSC has to
+    build a fresh geometry from the randoms.
+  - `_randoms` — the SSC normalises by `I('32')/I('22')/I('10')`, all catalogue
+    sums, so they come back even when the FFTs are cached.
+  - `tqdm` — thecov uses it BOTH as an iterator wrapper and as a context manager
+    with `.update()`; a lambda handling only the first fails on the second.
+  - `scipy.misc.derivative` is gone from modern scipy, so
+    `set_linear_matter_pk`'s callable path is dead; passing arrays makes it use
+    an `InterpolatedUnivariateSpline` derivative instead.
+
+Plus one import collision: `import core as sf_core` binds SHAPEFIT's core to
+`sys.modules['core']`, and `bao/config_space.py` then does `import core` and gets
+the wrong one. Use `compare_to_desi.sf_core`.
+
+Window power is cached to `ssc_windowpower_<TRACER>.npz` (~5 min per tracer to
+compute, and `get_window_power_interpolators` short-circuits on reload).

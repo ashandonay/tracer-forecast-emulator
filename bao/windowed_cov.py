@@ -82,7 +82,12 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     if not hasattr(g, "logger"):
         g.logger = logging.getLogger("SurveyGeometry")
     if not hasattr(g, "tqdm"):
-        g.tqdm = lambda x, **kw: x
+        # The real one, not a stub: thecov uses it BOTH as an iterator wrapper
+        # (compute_window_kernels) and as a context manager with .update()
+        # (compute_cartesian_ffts), and a lambda that handles only the first
+        # fails on the second with a confusing signature error.
+        from tqdm import tqdm as _tqdm
+        g.tqdm = _tqdm
     validate_kernel_grid(g, fit_kmin, kmax, dk, label=path.name, strict=True)
 
     W = np.asarray(g.WinKernel)
