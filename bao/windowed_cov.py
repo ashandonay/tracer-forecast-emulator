@@ -1,0 +1,177 @@
+"""Windowed Gaussian covariance from cached thecov survey kernels.
+
+The production Gaussian covariance (`ObservablesCovarianceMatrix`) carries no
+window at all -- desilike has no window handling in it, as the note above
+`C_gauss_arr` in shapefit/core.py records. §108 measured what that omission is
+worth: **1.7-3.8x on the diagonal, monotonic in n̄P₀**, and ~30% in σ. §109 showed
+the windowed construction reproduces DESI's nearest-neighbour correlation to
+3-14% on all six tracers where ours has essentially none, which is shape rather
+than scale and is the strongest evidence in that stretch.
+
+This module turns the cached kernels into that covariance.
+
+Two grids, and the difference matters (§110):
+
+    kernel grid   0.0125  0.0175 | 0.0225 ... 0.1975      38 bins
+    fit grid                     | 0.0225 ... 0.1975      36 bins
+                  ^^^^^^^^^^^^^^ discarded
+
+thecov miscounts the FIRST bin of its own k enumeration, so the kernels are
+built below the fit range and the fit bins are sliced out. The covariance is
+assembled on all 38 bins -- elements involving the discarded pair are computed
+and then dropped, which is right because those k are not in the data vector.
+
+Frame-fixing: kernels depend only on the survey geometry and the FKP weights, so
+one set per tracer at N=1.0 serves the whole design box. §107 measured that
+approximation at 2.96% at the box edge and found interpolation in N *worse*
+(17.5%), so frame-fixing is the choice, not a fallback.
+"""
+from __future__ import annotations
+
+import logging
+import pickle
+from typing import Dict, Sequence, Tuple
+
+import numpy as np
+
+# Geometry cache. The kernels and the randoms-derived I integrals are
+# cosmology-INDEPENDENT, so loading them per cosmology would dominate the
+# generator (the randoms read alone is ~10 s for LRG1 and far worse for BGS's
+# 37M). Only the P contraction is redone per cosmology, and that is milliseconds.
+#
+# Keyed by (tracer, n_factor, kernel_kmin) and deliberately unbounded: a
+# generation run works one tracer at a time, so this holds one entry. If a
+# caller ever cycles tracers, the randoms make each entry large -- call
+# `clear_cache()` between them.
+_GEOM_CACHE: Dict[Tuple[str, float, float], object] = {}
+
+
+def clear_cache() -> None:
+    """Drop cached geometries (they hold the randoms catalogues)."""
+    _GEOM_CACHE.clear()
+
+
+def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
+                   fit_kmin: float, kmax: float, dk: float,
+                   analysis: str = "shapefit"):
+    """Cached SurveyGeometry with randoms reattached and the grid verified."""
+    key = (tracer_bin, float(n_factor), float(kernel_kmin))
+    if key in _GEOM_CACHE:
+        return _GEOM_CACHE[key]
+
+    import sys
+    from pathlib import Path
+    _here = Path(__file__).resolve().parent
+    for p in (str(_here), str(_here.parent), str(_here.parent / "shapefit")):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+
+    from util import thecov_kernel_path
+    from thecov_kernels import _load_randoms, validate_kernel_grid
+
+    path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"no window kernels for {tracer_bin} at N={n_factor} on the "
+            f"kmin={kernel_kmin} grid: {path}. Generate them with "
+            f"scripts/nersc_thecov_kernels.sh (~1-8h per tracer) -- they are a "
+            f"data dependency, not something this can compute on demand.")
+
+    g = pickle.load(open(path, "rb"))
+    # The pickle drops these three; every consumer has had to reattach them.
+    if not hasattr(g, "logger"):
+        g.logger = logging.getLogger("SurveyGeometry")
+    if not hasattr(g, "tqdm"):
+        g.tqdm = lambda x, **kw: x
+    validate_kernel_grid(g, fit_kmin, kmax, dk, label=path.name, strict=True)
+
+    W = np.asarray(g.WinKernel)
+    todo = int((~np.isfinite(W[:, 0, 0, 0])).sum())
+    if todo:
+        raise RuntimeError(
+            f"{path.name}: {todo}/{W.shape[0]} rows uncomputed -- a partial "
+            f"checkpoint, not finished kernels.")
+
+    if not hasattr(g, "_randoms"):
+        from compare_to_desi import _DESI_SAMPLE
+        import re
+        import fkp_analytic_cov as fac
+        m = re.match(r"(.+)_GCcomb_z([\d.]+)-([\d.]+)$", _DESI_SAMPLE[tracer_bin])
+        cat, _ = _load_randoms(str(_LSS_DIR), m.group(1), float(m.group(2)),
+                               float(m.group(3)), fac.fkp_p0_for(tracer_bin),
+                               float(n_factor), alpha_from_data=False)
+        g._randoms = cat
+    # Force the one randoms-derived quantity the contraction needs, so it is
+    # cached on the object: _build_covariance_survey normalises by I('22')**2.
+    g.I("22")
+
+    _GEOM_CACHE[key] = g
+    return g
+
+
+from pathlib import Path as _Path
+_LSS_DIR = _Path.home() / "data" / "desi" / "lss_dr1"
+
+
+def windowed_gaussian_cov(
+    tracer_bin: str,
+    pk_ext: np.ndarray,
+    ells: Sequence[int],
+    *,
+    fit_kmin: float,
+    kmax: float,
+    dk: float,
+    kernel_kmin: float = 0.01,
+    n_factor: float = 1.0,
+    analysis: str = "shapefit",
+) -> np.ndarray:
+    """Windowed Gaussian covariance on the FIT grid.
+
+    `pk_ext` is (3, n_ext): P0/P2/P4 on the KERNEL grid, not the fit grid.
+    thecov assembles the full covariance and needs the theory at every bin it
+    covers, including the padding bins that are then discarded. The caller owns
+    that evaluation because it owns the theory calculator.
+
+    `ells` is the OBSERVED set (0, 2); the model always supplies (0, 2, 4)
+    because the Gaussian covariance of the monopole and quadrupole couples to
+    the hexadecapole.
+    """
+    import thecov.covariance as tc
+
+    pk_ext = np.asarray(pk_ext, dtype=np.float64)
+    if pk_ext.shape[0] != 3:
+        raise ValueError(
+            f"pk_ext must be (3, n_ext) for P0/P2/P4; got {pk_ext.shape}")
+
+    g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
+                       analysis)
+
+    c = tc.GaussianCovariance(g)
+    c.set_kbins(kernel_kmin, kmax, dk)
+    # has_shotnoise=False: our P0 is the theory multipole WITHOUT the 1/n̄ term,
+    # which thecov adds itself from the randoms.
+    c.set_galaxy_pk_multipole(pk_ext[0], 0, has_shotnoise=False)
+    c.set_galaxy_pk_multipole(pk_ext[1], 2)
+    c.set_galaxy_pk_multipole(pk_ext[2], 4)
+    c.compute_covariance(ells=(0, 2, 4))
+
+    b = lambda i, j: np.asarray(c.get_ell_cov(i, j).cov)
+    blocks = [[b(min(i, j), max(i, j)) if i <= j else b(j, i).T for j in ells]
+              for i in ells]
+    C = np.block(blocks)
+    # thecov's estimator is not exactly symmetric (7.5% on LRG2, §106).
+    # Symmetrising is standard and removes the negative eigenvalues its own
+    # health check reports (§108: zero negatives afterwards, condition ~2e5).
+    C = 0.5 * (C + C.T)
+
+    n_ext = pk_ext.shape[1]
+    off = int(round((fit_kmin + dk / 2 - (kernel_kmin + dk / 2)) / dk))
+    n_fit = int(round((kmax - fit_kmin) / dk))
+    if off < 1:
+        raise ValueError(
+            f"kernel_kmin={kernel_kmin} gives no padding below fit_kmin="
+            f"{fit_kmin}; thecov's miscounted first bin would be in the fit "
+            f"range (§110)")
+    idx = np.concatenate([np.arange(off, off + n_fit) + b * n_ext
+                          for b in range(len(ells))])
+    return C[np.ix_(idx, idx)]

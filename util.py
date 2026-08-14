@@ -734,6 +734,20 @@ def subset_tag(tracers, all_tracers) -> str:
     return f"_subset-{len(sel)}tracers"
 
 
+def _scratch_root() -> str:
+    """$SCRATCH, or the local convention when it is unset.
+
+    Falls back to ~/scratch rather than ~. The old fallback put the whole
+    emulator tree at ~/bedcosmo, which on this box is an unrelated git repo --
+    so an unset SCRATCH silently wrote analysis output into a source checkout,
+    and (once the thecov kernels became a hard data dependency) produced
+    file-not-found errors pointing at a path nothing had ever written to.
+    SCRATCH is always set on NERSC; this only bites in shells that never
+    sourced the profile.
+    """
+    return os.environ.get("SCRATCH") or os.path.expanduser("~/scratch")
+
+
 def plots_dir() -> Path:
     """Repo-level `plots/` directory, created on demand.
 
@@ -762,7 +776,7 @@ def mlflow_tracking_dir(analysis: str) -> str:
     resolvable within one analysis, so cross-analysis run comparison needs two
     stores opened separately (two `mlflow ui` invocations).
     """
-    scratch = os.environ.get("SCRATCH", os.path.expanduser("~"))
+    scratch = _scratch_root()
     return os.path.join(
         scratch, "bedcosmo", "num_tracers", "emulator", analysis, "mlruns")
 
@@ -781,7 +795,7 @@ def logs_dir(analysis: str) -> str:
     redirect -- a run whose log lands in a scratch dir is a run nobody can
     audit later.
     """
-    scratch = os.environ.get("SCRATCH", os.path.expanduser("~"))
+    scratch = _scratch_root()
     d = os.path.join(
         scratch, "bedcosmo", "num_tracers", "emulator", analysis, "logs")
     os.makedirs(d, exist_ok=True)
@@ -800,7 +814,7 @@ def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
     across six parallel jobs (CHANGELOG S110). NERSC's $SCRATCH is purged on a
     rolling window, so the copies under this path are the only ones.
     """
-    scratch = os.environ.get("SCRATCH", os.path.expanduser("~"))
+    scratch = _scratch_root()
     return Path(scratch) / "bedcosmo" / "num_tracers" / "emulator" / analysis \
         / "thecov_kernels"
 
@@ -867,7 +881,7 @@ def deploy_checkpoint_path(
     if idx < 0:
         return None
     rel = norm[idx + len(marker):]
-    scratch = os.environ.get("SCRATCH", os.path.expanduser("~"))
+    scratch = _scratch_root()
     deploy_dir = os.path.join(
         scratch, "bedcosmo", "num_tracers", "emulator", analysis, "models", rel,
     )
