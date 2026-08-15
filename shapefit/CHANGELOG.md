@@ -8853,3 +8853,139 @@ half of the MC-noise measurement above, which cannot be reproduced without it.
 0.06464, and the ratios to DESI 1.057 / 1.087 / 1.032 / 1.091 against 1.056 /
 1.085 / 1.033 / 1.090. Fourth-digit shifts, i.e. exactly the noise floor. No
 conclusion moves; the digits do.
+
+
+## §114 — we were comparing against the wrong DESI covariance, and that was most of the gap
+
+§103's "uniform 20–35% over-tightness" has stood since it was written and shaped
+every entry since, including this branch's framing. It is largely an artifact of
+which DESI covariance the comparison used.
+
+### The wrong object
+
+`_cov_path(tracer, False, False)` returns
+`covariance/covariance_spectrum-poles_{sample}.h5` — the bare mock covariance.
+DESI do not fit that. Section 4 of 2411.12021:
+
+> Eventually, to the galaxy power spectrum covariance, we add the systematic
+> covariance matrices, namely: the marginalisation of the window matrix rotation
+> parameter s [...]; the HOD+PWE systematic covariance matrix [...]; the imaging
+> systematic covariance matrix
+
+The covariance behind their published constraints is the one inside the fitted
+bundle, `spectrum-poles-rotated_syst-hod_..._thetacut0.05` — which is where the
+name has said so all along.
+
+### What it costs
+
+Our Fisher with each, against DESI's published sigmas:
+
+```
+tracer   cov source     qiso    qap    fsr      m
+  BGS         plain    0.503  0.746  0.699  0.597
+  BGS   syst bundle    0.719  1.039  1.000  0.771
+ LRG1         plain    0.725  0.719  0.712  0.848
+ LRG1   syst bundle    0.913  0.900  0.946  1.031
+ LRG2         plain    0.623  0.584  0.663  0.724
+ LRG2   syst bundle    0.805  0.733  0.881  0.926
+ LRG3         plain    0.540  0.500  0.621  0.607
+ LRG3   syst bundle    0.701  0.638  0.832  0.773
+ ELG2         plain    0.724  0.640  0.634  0.955
+ ELG2   syst bundle    0.969  0.880  0.917  1.161
+  QSO         plain    0.784  0.839  0.682  0.960
+  QSO   syst bundle    0.953  0.965  0.844  1.168
+```
+
+**Median 0.691 -> 0.907**, range 0.50–0.96 -> 0.64–1.17, and four entries now sit
+ABOVE DESI. The forecast is no longer uniformly too tight; it is scattered about
+0.9 with per-tracer structure.
+
+Note the paper's own 0.46 sigma total systematic budget implies only ~10% in
+quadrature — that is a PARAMETER-level figure. These matrices enter at the DATA
+VECTOR level and are worth 1.15–1.45.
+
+### The eliminations that led here, and what survives
+
+Everything checked before finding this came back clean, which is what eventually
+made "the comparison object is wrong" the only candidate left:
+
+  - **covariance** — DESI's own matrix substituted (§109, and above)
+  - **derivatives** — dP0/dqiso against the exact analytic
+    `-(3 + dlnP/dlnk)·P`: median ratio **1.0002**, range 0.985–1.008
+  - **multipoles** — DESI's fitted data vector is ells (0,2), 36 bins each, 72
+    elements, on our grid. NOT (0,2,4), despite the 240x240 raw covariance files.
+    Adding ell=4 makes us TIGHTER (qap -24% LRG2, -34% BGS), so it was never the
+    fix, and it is not what they do either.
+  - **k-range and binning** — identical; DESI's rows are selected onto our edges
+  - **theta-cut** — DESI's theta-cut covariance is ~1% SMALLER, wrong sign
+  - **systematic templates** — ~1% (§95)
+  - **priors** — Table 4, verbatim, matches ours on every entry:
+    `(1+b1)sigma8 U[0,3]`, `b2 sigma8^2 N[0,5^2]`, `bs sigma8^2 N[0,5^2]`,
+    `alpha0/alpha2 N[0,12.5^2]`, `SN0 N[0,2^2]x1/nbar`, `SN2 N[0,5^2]x...`,
+    and `alpha_iso/alpha_AP U[0.8,1.2]`, `f/f_fid U[0,2]`. Seven non-cosmological
+    parameters, and our Fisher marginalises exactly those seven.
+    (Our `dm` is U[-3,3] against their U[-0.8,0.8], but uniform priors contribute
+    nothing to a Fisher, so it cannot matter here.)
+
+### The nuisance priors are a 50% lever on sigma(m)
+
+Widening only the Gaussian nuisance priors, LRG2:
+
+```
+                        qiso      qap  f_sigmar         m
+prior x1 (baseline)  0.01494  0.04956   0.04936   0.06675
+prior -> infinite    0.01570  0.05324   0.04953   0.10050
+change                 +5.1%    +7.4%     +0.3%    +50.6%
+```
+
+m is a broadband tilt and so are b2, bs and the counterterms, so it is the most
+nuisance-degenerate of the four. Since our priors match DESI's exactly this does
+NOT explain any difference — but it does mean **sigma(m) is set as much by a
+prior convention as by the data**, which is a property of the emulator's own
+labels and worth knowing independently of DESI.
+
+### A ShapeFit systematic layer, which does not currently exist
+
+DESI ship `bao-recon_stat-only` AND `bao-recon_syst`, so `DESI_SYST_INFLATION`
+is measured directly as their ratio (1.00–1.07, keyed on DH/DM/DV). **There is no
+stat-only full-shape product** (§97), so the same construction is unavailable for
+ShapeFit. It can be built from DESI's two covariances instead:
+
+```
+sigma(DESI syst cov) / sigma(DESI plain cov), our Fisher
+          qiso    qap    fsr      m
+BGS      1.429  1.393  1.431  1.291
+LRG1     1.259  1.252  1.329  1.216
+LRG2     1.292  1.255  1.329  1.279
+LRG3     1.298  1.276  1.340  1.273
+ELG2     1.338  1.375  1.446  1.216
+QSO      1.216  1.150  1.238  1.217
+```
+
+~1.28 typical. Two DESI products differenced, nothing tuned to their answer, so
+it stands on the same footing as the BAO layer under `feedback_no_fudge_factors`.
+
+The size difference against BAO's 1.00–1.07 is the expected ordering rather than
+a discrepancy: BAO measures a peak position and is robust to broadband
+systematics, while full-shape reads the broadband itself, so imaging, HOD and
+fibre-assignment hit it directly. An earlier draft of this entry called the two
+numbers a collision; they are different parameters of different analyses.
+
+### What is left
+
+After the covariance fix the residual is ~10% median with real per-tracer
+structure, not a uniform 30%. The remaining named mechanism is projection
+effects, which DESI state explicitly for these parameters:
+
+> we observe a systematic offset [...] caused by projection effects, mainly in
+> alpha_AP and m, in those redshift bins with less constraining power
+
+Our own Fisher->MCMC uplift is +13/+17/+11% and **-8% on m** — the wrong sign for
+the parameter DESI names — and every chain we have runs at ~6–12 tau against
+emcee's 50 tau criterion, which biases marginal widths LOW and worst for the most
+correlated parameter. So the measurement that would test this is not yet in hand.
+
+`comparison_plots.py --matrix-reference desicov_syst` plots against the fitted
+covariance; `desicov` keeps the plain one, which remains the right object for
+"what does the bare statistical covariance do" and the wrong one for "would we
+agree with DESI".

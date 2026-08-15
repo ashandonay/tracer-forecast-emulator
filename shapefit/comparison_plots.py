@@ -136,13 +136,30 @@ def _ours(tracer: str, theory: str) -> dict:
 _DESICOV_CACHE: dict = {}
 
 
-def _ours_desi_cov(tracer: str, theory: str) -> dict | None:
+def _ours_desi_cov(tracer: str, theory: str, source: str = "plain") -> dict | None:
     """Our forecast with DESI's covariance substituted, or None if unavailable.
 
     The S94 swap, as a plottable series. Theory, derivatives and the Schur
     marginalization are held fixed, so the only thing that changes is C.
+
+    `source` picks WHICH DESI covariance, and it matters a lot:
+
+      'plain'   covariance_spectrum-poles_{sample}.h5 -- the bare mock
+                covariance. This is what the swap has always used.
+      'bundle'  the covariance inside the fitted likelihood bundle
+                (spectrum-poles-rotated_syst-hod_..._thetacut0.05), i.e. the one
+                DESI's published constraints actually come from. Section 4 of
+                2411.12021 adds systematic covariance matrices before fitting --
+                window-rotation marginalisation, HOD+PWE, and imaging -- and the
+                plain file has none of them.
+
+    Measured inflation bundle/plain is 1.22-1.43 per tracer, and it moves our
+    sigmas against DESI's published values from a median 0.691 to 0.907. So
+    'plain' understates DESI's error bars substantially and is the wrong object
+    for "would we agree with DESI"; it remains the right one for "what does the
+    bare statistical covariance do".
     """
-    key = (tracer, theory)
+    key = (tracer, theory, source)
     if key not in _DESICOV_CACHE:
         path = _cov_path(tracer, False, False)
         if path is None:
@@ -155,7 +172,15 @@ def _ours_desi_cov(tracer: str, theory: str) -> dict | None:
             base_th, _ = _split_theory(theory)
             base = _ours(tracer, base_th)
             try:
-                C = read_desi_cov(path, base["k_edges"])
+                if source == "bundle":
+                    from compare_to_desi import _FS_BUNDLES, read_desi_bundle
+                    bp = _FS_BUNDLES.get(tracer)
+                    if bp is None:
+                        _DESICOV_CACHE[key] = None
+                        return _DESICOV_CACHE[key]
+                    C = read_desi_bundle(bp, base["k_edges"])["cov"]
+                else:
+                    C = read_desi_cov(path, base["k_edges"])
             except ValueError as exc:
                 print(f"  [desi-cov] {tracer}: grid mismatch, skipping ({exc})")
                 _DESICOV_CACHE[key] = None
@@ -332,10 +357,13 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
       'published'  DESI 2411.12021 App. A -- their theory, nuisances, systematic
                    templates and MCMC. An end-to-end pipeline comparison. This
                    is the historical behaviour and stays the default.
-      'desicov'    our Fisher with DESI's COVARIANCE substituted (the S94 swap).
-                   Theory, derivatives and marginalisation held fixed, so the
-                   only thing differing is C -- a controlled test of the
-                   covariance alone.
+      'desicov'    our Fisher with DESI's PLAIN covariance substituted (the S94
+                   swap). Theory, derivatives and marginalisation held fixed.
+      'desicov_syst'  the same, but with the covariance from the FITTED bundle,
+                   which carries the systematic covariance matrices DESI adds
+                   before fitting. This is the covariance behind their published
+                   numbers; 'desicov' is the bare statistical one and understates
+                   them by 1.22-1.43.
 
     They differ a lot, and conflating them is easy: on LRG2 the windowed
     forecast is 1.006 of DESI's covariance and 0.63 of their published sigma.
@@ -367,16 +395,17 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
     for col, t in enumerate(tracers):
         th = theory if theory in data[t]["theories"] else next(iter(data[t]["theories"]))
         Mo = K["build"](data[t]["theories"][th]["targets"])
-        if reference == "desicov":
+        if reference in ("desicov", "desicov_syst"):
             # `_ours_desi_cov` already sets `fsr_frac`, so desi=False is the
             # right key convention here -- the desi=True branch is only for
             # desi_reference's published dicts.
-            ref_t = _ours_desi_cov(t, th)
+            ref_t = _ours_desi_cov(
+                t, th, source="bundle" if reference == "desicov_syst" else "plain")
             if ref_t is None:
                 continue
         else:
             ref_t = data[t]["desi"]
-        _dk = reference != "desicov"
+        _dk = reference == "published"
         Md = K["build"](ref_t, desi=_dk)
         Mp = _pct_matrix(Mo, Md, _corr_matrix(ref_t))
         for row, (M, cm, nm) in enumerate(((Mo, cmap, nm_c), (Md, cmap, nm_c),
@@ -408,7 +437,9 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
             ax.set_yticklabels(_RHO_LABELS, fontsize=8)
             ax.set_xlim(-0.5, 3.5); ax.set_ylim(3.5, -0.5)
             if col == 0:
-                _mid = ("DESI covariance\n(our Fisher)" if reference == "desicov"
+                _mid = ("DESI cov + systematics\n(our Fisher)"
+                        if reference == "desicov_syst" else
+                        "DESI covariance\n(our Fisher)" if reference == "desicov"
                         else "DESI DR1")
                 ax.set_ylabel(("generator", _mid,
                                "(generator - ref) / |ref|")[row], fontsize=10)
@@ -419,7 +450,9 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
             if row < 2:
                 ax.set_xticklabels([])
 
-    _refstr = ("DESI's COVARIANCE through our Fisher (S94 swap; only C differs)"
+    _refstr = ("DESI's FITTED covariance incl. systematics, through our Fisher"
+               if reference == "desicov_syst" else
+               "DESI's plain covariance through our Fisher (S94 swap)"
                if reference == "desicov"
                else "DESI DR1 (2411.12021 App. A, ShapeFit-alone)")
     fig.suptitle(f"ShapeFit compressed-parameter {K['title']} vs "
@@ -836,7 +869,8 @@ def main() -> int:
                         "them side by side in one figure")
     # NOT --reference: that name is already taken by the `mean` plot, which
     # uses it for a different axis entirely (fiducial vs dr1 best-fit).
-    p.add_argument("--matrix-reference", choices=["published", "desicov"],
+    p.add_argument("--matrix-reference",
+                   choices=["published", "desicov", "desicov_syst"],
                    default="published",
                    help="targetcov/targetcorr: what the middle row and residual "
                         "compare against. 'published' = DESI's result "
@@ -868,7 +902,8 @@ def main() -> int:
         plot_rho(data, tracers, plots_dir() / f"shapefit_rho_vs_desi{tag}.png")
     if args.plot in ("targetcov", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
-        _rtag = "" if args.matrix_reference == "published" else "_vsdesicov"
+        _rtag = {"published": "", "desicov": "_vsdesicov",
+                 "desicov_syst": "_vsdesicovsyst"}[args.matrix_reference]
         plot_covar_matrix(data, tracers,
                           plots_dir() / f"shapefit_targetcov_matrix_vs_desi{_rtag}{tag}.png",
                           kind="cov", theory=th, reference=args.matrix_reference)
@@ -879,7 +914,8 @@ def main() -> int:
                               reference=args.matrix_reference)
     if args.plot in ("targetcorr", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
-        _rtag = "" if args.matrix_reference == "published" else "_vsdesicov"
+        _rtag = {"published": "", "desicov": "_vsdesicov",
+                 "desicov_syst": "_vsdesicovsyst"}[args.matrix_reference]
         plot_covar_matrix(data, tracers,
                           plots_dir() / f"shapefit_targetcov_corr_vs_desi{_rtag}{tag}.png",
                           kind="corr", theory=th, reference=args.matrix_reference)
