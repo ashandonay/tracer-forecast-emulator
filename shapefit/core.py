@@ -495,6 +495,8 @@ def build_shapefit_likelihood(
     skip_kmin_guard: bool = False,
     windowed_cov: bool = False,
     kernel_kmin: float = 0.01,
+    theory_error: bool = False,
+    theory_error_kwargs: Dict | None = None,
 ) -> Dict:
     """Build the pre-recon full-shape Gaussian likelihood for one tracer bin.
 
@@ -510,7 +512,7 @@ def build_shapefit_likelihood(
         z_eff        : float
         f_sigmar_fid : float (template fiducial f·sigma_r; f_sigmar = df * this)
         m_fid        : float (template fiducial slope; m = m_fid + dm)
-        cov_components : {"C_gauss", "C_SSC", "C_total"}
+        cov_components : {"C_gauss", "C_SSC", "C_theory", "C_total"}
 
     `windowed_cov` replaces the unwindowed `ObservablesCovarianceMatrix`
     Gaussian with the windowed one built from thecov's cached survey kernels
@@ -996,6 +998,31 @@ def build_shapefit_likelihood(
         if C_ssc.shape == C_full.shape:
             C_full += C_ssc
             cov_components["C_SSC"] = np.array(C_ssc, copy=True)
+
+    # THEORY ERROR (S119). The systematic layer DESI fold into their covariance
+    # (S114) has three parts; this is the one that is derivable without any DESI
+    # product -- the error from truncating the perturbation theory at one loop,
+    # via Baldauf+16's theoretical-error formalism. k_NL comes from the LINEAR
+    # power at this redshift, so unlike S114's fixed 1.28 the term varies across
+    # the design box, which is the whole reason to prefer it.
+    #
+    # Off by default: it changes the labels, so v4 turns it on deliberately.
+    # See theory_error.py for why none of k_NL/p/dk_corr may be tuned.
+    if theory_error:
+        import theory_error as te
+        kw = dict(theory_error_kwargs or {})
+        k_nl = kw.pop("k_nl", None)
+        if k_nl is None:
+            k_nl = te.k_nonlinear(pk_lin_1d)
+        C_th = te.theory_error_cov(k_centers, pk_multipoles, k_nl,
+                                   kw.pop("k_nl_ref", te._KNL_REF), **kw)
+        if C_th.shape != C_full.shape:
+            raise ValueError(
+                f"theory-error covariance {C_th.shape} != observable "
+                f"covariance {C_full.shape}")
+        C_full += C_th
+        cov_components["C_theory"] = np.array(C_th, copy=True)
+        cov_components["k_nl"] = float(k_nl)
 
     # Validation hook: substitute an externally-supplied covariance (e.g. DESI's
     # own EZmock covariance) for our analytic one, holding the theory, the

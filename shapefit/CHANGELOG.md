@@ -9264,3 +9264,134 @@ N_eff = nwalkers * n / tau  ->  32 * 3000 / 150 ~= 640   ->  sigma to ~2.8%
 with the caveat that N_eff bounds NOISE, not BIAS — an under-explored chain
 reports widths that are too small, which is what `bsp` at 0.07 of its Fisher
 width and `dm` at 0.76 are showing.
+
+
+## §119 — the theory-error covariance: built, measured, and negligible
+
+### Why it was attempted
+
+DESI add systematics to the DATA COVARIANCE rather than inflating parameter
+errors (§114), so there is no stat-only full-shape product and our forecast has
+no systematic layer. §114's construction — sigma(DESI syst cov)/sigma(DESI plain
+cov) through our Fisher, ~1.28 — is not tuned to their answer and so satisfies
+`feedback_no_fudge_factors`, but it is a FIXED per-tracer number measured at
+DR1's cosmology and densities, and the emulator interpolates over a box that
+varies both. It cannot transfer.
+
+The derivable piece is the error from truncating the perturbation theory at one
+loop, via Baldauf+16's theoretical-error formalism. `shapefit/theory_error.py`:
+
+```
+E_ell(k)            = A * |P_ell(k)| * [(k/k_NL) / (k_ref/k_NL_ref)]**p
+C_th[(l,k),(l',k')] = E_l(k) * E_l'(k') * exp(-(k-k')^2 / (2 dk_corr^2))
+```
+
+### The false start, recorded because the failure mode is instructive
+
+The first version used `(k/k_NL)**p` directly with `k_NL` from the displacement-
+dispersion integral (0.2003 at z=0.295) and `p=4`. That puts `E/P = 99%` at
+k=0.2 — a hundred times the model's measured accuracy — because those two
+conventions do not pair. It showed immediately:
+
+```
+                    diag/DESI  mean|corr|     nn
+windowed Gaussian       0.746       0.027  0.442
++ theory error          4.062       0.288  0.768
+DESI (plain)            1.000       0.072  0.514
+```
+
+The RATIO form fixes it: the absolute k_NL convention cancels between numerator
+and denominator, and only its cosmology dependence survives — which is the part
+that was wanted.
+
+### §112's concern does not apply
+
+§112 found `C_SSC` moved the data covariance 38% and the targets 0.2%, because a
+rank-one broadband term is absorbed by the marginalisation over `sn0p/alpha0p/
+alpha2p`. Scaling `C_th` by hand on LRG2:
+
+```
+   scale   Cth/Cg     qiso     qap  f_sigmar      m
+   1.000   2.4971    1.162   1.058    1.098   1.095
+   0.100   0.2497    1.044   1.049    1.072   1.024
+   0.010   0.0250    1.006   1.028    1.030   1.003
+```
+
+2-7% on the targets at `Cth/Cg = 0.25`, against SSC's 0.2% at a comparable
+data-covariance change. The coherence length gives `C_th` band structure that is
+NOT in the span of the smooth nuisance shapes, so it reaches the compressed
+parameters. The construction is sound; only the amplitude was wrong.
+
+### The amplitude
+
+`A = 0.01`, from the N-body validation of the model we actually run: Chen, Vlah,
+Castorina & White (2021, arXiv:2012.04636) report accuracy "at the percent level
+for quasi-linear scales", and Chen, Vlah & White (2020, arXiv:2005.00523)
+"sub-percent level on perturbative scales".
+
+This is anchored at the POWER SPECTRUM level, so it never passes through our own
+Fisher and carries no circularity. It is a property of velocileptors and would
+be identical had DESI published different sigmas — which is the test
+`feedback_no_fudge_factors` implies.
+
+`k_NL_ref = 0.22261` at z=0.5 in the DESI fiducial, computed once.
+
+### The measurement
+
+```
+ tracer      z    k_NL  E/P@kmax   Cth/Cg     qiso      qap  f_sigmar        m
+    BGS  0.295  0.2003   0.01452  0.00112   1.0002   1.0038    1.0018   1.0001
+   LRG1  0.510  0.2237   0.00933  0.00083   1.0002   1.0024    1.0016   1.0001
+   LRG2  0.706  0.2464   0.00634  0.00059   1.0002   1.0014    1.0013   1.0001
+   LRG3  0.918  0.2719   0.00427  0.00031   1.0001   1.0008    1.0008   1.0001
+   ELG2  1.317  0.3216   0.00218  0.00005   1.0000   1.0001    1.0001   1.0000
+    QSO  1.490  0.3437   0.00167  0.00001   1.0000   1.0000    1.0000   1.0000
+```
+
+**At most 0.38% (BGS, qap); median 0.01%.** Two orders of magnitude below
+§115's ±15% per-tracer structure.
+
+The redshift trend is the construction behaving as it should — 1.45% of P at
+kmax for BGS (z=0.295, most nonlinear) down to 0.17% for QSO (z=1.49), with
+`Cth/Cg` spanning a factor of ~100. Precisely the variation a fixed per-tracer
+inflation cannot represent, and now known not to matter.
+
+Robustness: reaching even 1.02 needs `Cth/Cg ~ 0.025`, i.e. 20-2000x larger,
+i.e. `E/P ~ 5-10%` at kmax — flatly contradicting the published percent-level
+accuracy. The conclusion survives any defensible `dk_corr` or `p`.
+
+### What this says about DESI's systematic budget
+
+If PT truncation is worth ~1.00 and DESI's systematic covariance is worth
+1.15-1.45, then their budget is overwhelmingly **HOD + imaging + window
+rotation** — exactly the three components that are NOT derivable without their
+simulations. Their own model-validation papers agree: at kmax = 0.20 with a
+single-box 8 (Gpc/h)^3 covariance, "much closer to what we expect for any
+tracers/redshift bin by the end of five years of DESI observations", velocileptors
+recovers within 1 sigma (Maus et al. 2024, arXiv:2404.07312); FOLPS and PyBird
+report modelling errors "fully sub-dominant for the DESI statistical precision".
+
+An earlier draft of this entry put the truncation systematic at ~2% by
+transferring Maus's ~0.2 sigma parameter bias. That bias is the whole pipeline's
+response to fitting AbacusSummit galaxies and folds in HOD-like effects; it is
+not the truncation term and the two are not measuring the same thing.
+
+### Decision
+
+`theory_error=False` stays the default and production is unchanged. Including a
+0.4% piece of the systematic budget while omitting the ~28% piece would produce
+something that LOOKS like a systematic layer without being one; half a budget is
+more misleading than none.
+
+The forecast is statistical. PT truncation is quantified at <=0.4% and omitted.
+The remainder is mock-calibrated and survey-specific, is applied only when
+comparing against DESI's published sigmas, and never enters the emulator labels.
+
+Two lasting uses for the module: the number itself, which is now citable rather
+than hand-waved; and a kmax safety check, since the k at which `C_th` approaches
+`C_gauss` is where the model runs out — independent confirmation that 0.20 h/Mpc
+is safe rather than inherited.
+
+Revisit if this is ever pushed well beyond DR1 precision — a full DR2 forecast,
+or a design-box edge past 1.5x — since the ratio to a shrinking `C_gauss` is
+what makes the term matter.
