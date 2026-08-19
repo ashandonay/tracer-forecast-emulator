@@ -8155,17 +8155,25 @@ window question, and ELG2 is already the bin §103 flagged as one of the two
 
 > **CORRECTED (§121).** The numbers stand; "one tracer" and "bug" do not.
 >
-> It is not one tracer. Our slice n(z) sits BELOW the randoms' own `NZ` on
-> every bin — QSO 0.998, BGS/LRG 0.955–0.964, ELG2 0.903 — ordered exactly by
-> how patchy each tracer's fibre-assignment completeness is. The other five
-> looked clean because DESI's assignment happens to be near-uniform for them,
-> not because the slice sum was right.
+> It is not a bug, and it is not about the tables. The slice sum evaluates
+> `sum_i V_i n_i^a w_i^b` with `n_i` a per-slice MEAN density, where the
+> integrals want `int dV n^a`. Since `<n>^a != <n^a>` that biases the moments
+> however well n(z) itself is measured — a property of the construction, not of
+> any tracer's data.
 >
-> And it is not a bug. The slice sum evaluates `sum_i V_i n_i^a w_i^b` with
-> `n_i` the SKY-AVERAGED density, where the integrals want `int dV n^a`; by
-> Jensen `<n^a> >= <n>^a`, so a sky average biases every moment low, worse for
-> higher `a` and for a patchier selection function. It is an approximation
-> behaving as it must, not a corrupted table.
+> **The n(z) tables are correct, ELG2 included.** Against the randoms' own `NZ`,
+> under the weighting the tables are built to (`WEIGHT x WEIGHT_FKP`):
+>
+> ```
+> BGS 0.9997   LRG1 1.0000   LRG2 1.0000   LRG3 0.9987   ELG2 0.9996   QSO 1.0000
+> ```
+>
+> A first draft of this correction claimed a 4.4-10% per-tracer gap ordered by
+> fibre completeness. That was `WEIGHT`-only weighting in the COMPARISON, not a
+> defect in the tables — and it reproduced the 4.765% the pipeline notes already
+> record for exactly that mistake. Their real validation is external and
+> unchanged: through DESI 2024 III Eq. (2.1) they give DESI's published z_eff to
+> 0.062%.
 >
 > A separate strand of this entry's reading was also wrong, and it recurred
 > twice: `nbar_file/NX` running 0.99 on five tracers and 0.825 on ELG2 is NOT
@@ -8185,9 +8193,16 @@ window question, and ELG2 is already the bin §103 flagged as one of the two
 > `windowed_gaussian_cov`, never through `fkp_analytic_cov`, and the six-tracer
 > table is bit-identical before and after.
 >
-> What remains genuinely open on ELG2 is narrower than this paragraph claims:
-> its NX-derived density sits ~10% below the randoms where BGS/LRG sit at 4.4%,
-> so ~6% of ELG2-specific excess is unexplained by the general sky-average bias.
+> **Nothing remains open on ELG2's n(z).** Of the three things this paragraph
+> and its successors treated as one ELG2 defect: the integral discrepancy is the
+> construction (fixed above, diagnostic path only); `nbar_file/NX = 0.825` is
+> §85's already-corrected volume-average-vs-local-density gap; and the density
+> itself is right to 0.04%. ELG2 is a clean tracer.
+>
+> Three separate stories were built here on measurement artifacts before that
+> was established. The recurring failure was comparing against a quantity whose
+> definition had not been checked — the old `nbar_file`, then the wrong random
+> weighting — rather than against the validation the pipeline already had.
 
 ### A recorded near-miss on the three-tracer reading
 
