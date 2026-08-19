@@ -89,8 +89,24 @@ def cosmology(which: str) -> Dict[str, float]:
 
 
 # ---------------------------------------------------------------------------
+# The counterterms and stochastic terms enter the model LINEARLY -- P_gg is a
+# linear function of alpha0, alpha2, SN0, SN2 at fixed bias and cosmology -- so
+# desilike can marginalise them in closed form (`derived='.marg'`) instead of
+# sampling them. The biases b1p/b2p/bsp appear through products (b1b2, b2^2,
+# b1bs) and cannot be.
+#
+# This is not an optimisation, it is a fix. S116: sampling all 11 gives tau
+# that scales with chain length (148 at 1500 iters, 730 at 8000, iter_per_tau
+# pinned at ~10.6 both times), acceptance 0.14, and one chain returning
+# sigma(qiso) 2.65x the others. Those are the flattest directions in the
+# posterior and removing them analytically is what the Fisher already does via
+# the Schur complement -- so this also makes the two estimators marginalise the
+# same way rather than differently.
+_LINEAR_NUISANCES = ("alpha0p", "alpha2p", "alpha4p", "sn0p", "sn2p", "sn4p")
+
+
 def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
-          cov_override=None):
+          cov_override=None, marg_linear: bool = False):
     """Likelihood at the chosen cosmology (see `cosmology`) and this tracer's
     DR1 N.
 
@@ -105,7 +121,7 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
     from desilike.theories.galaxy_clustering import (
         REPTVelocileptorsTracerPowerSpectrumMultipoles as _REPT)
     cls = {"kaiser": _Kaiser, "rept": _REPT}[theory]
-    return sf_core.build_shapefit_likelihood(
+    info = sf_core.build_shapefit_likelihood(
         N_tracers=float(ntracers(tracer, "dr1")),
         theta_cosmo=sf_core._to_shapefit_cosmo_params(
             {**cosmology(cosmo), "N_tracers": float(ntracers(tracer, "dr1"))}),
@@ -114,22 +130,42 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
         theory_kwargs=sf_core.default_theory_kwargs(cls, tracer),
         cov_override=cov_override,
     )
+    if marg_linear:
+        n = 0
+        for prm in info["likelihood"].all_params:
+            if str(prm.name) in _LINEAR_NUISANCES and prm.varied and not prm.derived:
+                prm.update(derived=".marg")
+                n += 1
+        print(f"  analytic marginalisation: {n} linear nuisances solved", flush=True)
+    return info
 
 
 def _varied(likelihood):
     return [p for p in likelihood.all_params if p.varied and not p.derived]
 
 
-def make_log_prob(likelihood):
+def make_log_prob(likelihood, data_params=None):
     """(log_prob, names, fid) over the likelihood's varied parameters.
 
     Priors are taken from the parameters themselves, so the MCMC explores
     exactly the space the Fisher linearises -- otherwise the comparison
     measures a prior change rather than the Gaussian approximation.
+
+    `data_params` MUST be `info["params"]`, the dict the DATA VECTOR was built
+    at. Without it `fid` falls back to each parameter's `.value`, which is the
+    theory class's DEFAULT, not the tracer's fiducial -- b1p defaults to 1.0
+    while the data is built at 1.18 for LRG2. `run_emcee` seeds its walkers
+    around `fid`, so every chain then started ~40 sigma from the peak in the
+    amplitude direction and spent its length migrating rather than sampling.
+    Measured: loglike -5921.8 at the defaults against exactly 0.0 at the true
+    fiducial (S116). That is what produced tau scaling with chain length,
+    acceptance ~0.14, and drifting widths.
     """
     params = _varied(likelihood)
     names = [str(p.name) for p in params]
-    fid = {str(p.name): float(p.value) for p in params}
+    data_params = {str(k): float(v) for k, v in (data_params or {}).items()}
+    fid = {str(p.name): float(data_params.get(str(p.name), p.value))
+           for p in params}
     priors = [p.prior for p in params]
 
     def log_prob(x):
@@ -290,9 +326,11 @@ def summarize(samples, fsr_fid):
 
 # ---------------------------------------------------------------------------
 def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
+         marg_linear=False,
           cov_override=None, pool_size=None,
           cosmo="dr1_map"):
-    info = build(tracer, theory, cosmo=cosmo, cov_override=cov_override)
+    info = build(tracer, theory, cosmo=cosmo, cov_override=cov_override,
+                 marg_linear=marg_linear)
     fsr = float(info["f_sigmar_fid"])
 
     cov_f = fs._sf_fisher_reduction(info)
@@ -304,7 +342,7 @@ def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
         for b in range(a + 1, 4):
             fisher[f"rho_{_PARAMS[a]}_{_PARAMS[b]}"] = Rf[a, b]
 
-    log_prob, names, fid = make_log_prob(info["likelihood"])
+    log_prob, names, fid = make_log_prob(info["likelihood"], info["params"])
     nw = nwalkers or max(2 * len(names) + 2, 32)
     print(f"\n{'=' * 72}\n  {tracer}  ({theory}, {cosmo}, {len(names)} varied, "
           f"{nw} walkers x <={niter} iters, burn {burn:.0%})\n{'=' * 72}")
@@ -368,6 +406,10 @@ def main():
     ap.add_argument("--burnin-frac", type=float, default=0.4)
     ap.add_argument("--save-chain", type=Path, default=None)
     ap.add_argument("--json", type=Path, default=None)
+    ap.add_argument("--marg-linear", action="store_true",
+                    help="analytically marginalise the LINEAR nuisances "
+                         "(alpha0/alpha2/sn0/sn2) instead of sampling them, "
+                         "cutting 11 sampled dimensions to 7 (S116)")
     ap.add_argument("--cov-file", type=Path, default=None,
                     help="npz with a 'cov' array to substitute for the "
                          "pipeline covariance (S108: the windowed one)")
@@ -391,6 +433,7 @@ def main():
         out[t] = sweep(t, a.seeds, a.nwalkers, a.max_iterations,
                        a.burnin_frac, a.theory, a.save_chain,
                        cov_override=cov, pool_size=a.pool,
+                       marg_linear=a.marg_linear,
                        cosmo=a.cosmology)
     if a.json:
         import json
