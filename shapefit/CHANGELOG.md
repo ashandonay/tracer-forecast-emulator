@@ -9063,3 +9063,204 @@ covariance pushed through the same Fisher. What remains for v4 is flipping
 
 The estimator check is NOT complete and is blocked on sampling rather than
 compute — see §116.
+
+
+## §116 — the MCMC walkers never started at the fiducial the data was built at
+
+§115 left the estimator check blocked on sampling. It was blocked on a bug, and
+every MCMC number recorded before this entry is invalid.
+
+### The bug
+
+`make_log_prob` built its starting point from each parameter's own default:
+
+```python
+fid = {str(p.name): float(p.value) for p in params}      # WRONG
+```
+
+but the data vector is built at `info["params"]`, which comes from
+`theory_fiducial_params` (core.py:377). Those disagree on the bias: REPT's
+default is `b1p = 1.0` while the data was generated at `b1p = 1.1822`
+(= b1 x sigma8(z)). The walkers therefore started at a point that was not the
+truth, and the log-probability says so:
+
+```
+log_prob at the walker start   -5921.8
+log_prob at the true fiducial       0.0     (exactly, as it must be)
+chi2 = 11844 on 72 data points, residuals reaching 40 sigma
+```
+
+The fix threads the data's own parameters through:
+
+```python
+def make_log_prob(likelihood, data_params=None):
+    data_params = {str(k): float(v) for k, v in (data_params or {}).items()}
+    fid = {str(p.name): float(data_params.get(str(p.name), p.value))
+           for p in params}
+```
+
+and `sweep()` passes `info["params"]`.
+
+### How it presented
+
+As a slowly decaying acceptance rather than an obvious failure, which is why it
+survived so long — the chains looked merely slow, not wrong:
+
+```
+             iter 10   iter 25   iter 50
+broken         0.403     0.354     0.299    -> kept falling to 0.14
+fixed          0.366     0.399     0.397    -> stable
+```
+
+Walkers 40 sigma from the peak spend the run migrating rather than sampling,
+which decays acceptance and makes tau track chain length.
+
+### --marg-linear
+
+Added in the same entry. `alpha0p/alpha2p/sn0p/sn2p` enter P LINEARLY (see the
+physical-basis translation at full_shape.py:1303), so desilike can solve them
+analytically via `derived='.marg'`, cutting 11 sampled dimensions to 7. For
+linear parameters this is EXACT — the marginal posterior on the compressed
+parameters is identical either way — so it is a computational shortcut, not a
+different statistical object, and it does not change what we compare to DESI.
+`b1p/b2p/bsp` appear quadratically and stay sampled.
+
+That the two configurations agree on qiso/qap/f_sigmar to ~5% is the empirical
+check on this, and it is also the reason to keep a reduced `plain` set running
+alongside the production `marg` one.
+
+`bao/config_space.py:873` does the same thing by hand for BAO (`_chi2_marg`,
+with `_predict` pinning every `al*`/`bl*` to zero), which is why the broadband
+directions never entered the BAO sampled space and this class of problem never
+surfaced there.
+
+
+## §117 — the walker ball was genuinely wrong, and fixing it was NOT the fix
+
+### What was wrong
+
+`run_emcee` seeded walkers from hard-coded per-parameter widths defaulting to
+0.1, against Fisher sigmas (which include the priors) of:
+
+```
+   param  init  Fisher   prior      init/Fisher
+ alpha0p   0.1   6.644  N(0,12.5)        0.015
+ alpha2p   0.1  12.095  N(0,12.5)        0.008
+     bsp   0.1   3.029   N(0,5)          0.033
+    qiso  0.01   0.011   uniform         0.93
+```
+
+emcee's stretch move proposes displacements along the line between two walkers,
+so the ensemble IS the proposal distribution and can only move well along
+directions it already spans. Starting ~125x too thin along `alpha2p`, the
+ensemble spends the run inflating rather than sampling — and the timescale of
+that inflation is the chain length, which is the tau ∝ n signature.
+
+The fix draws `p0 ~ N(fid, C)` with C the Fisher covariance marginalised onto
+exactly the sampled parameters, reusing the `_cov_keep_from_fisher_matrix` the
+Fisher path already has. `_sf_fisher_reduction(info, return_full=True)` now also
+returns `F_full` and `all_names`; the 4x4 reduction was useless for this because
+it has already marginalised away the nuisance directions the sampler explores.
+
+Verified on LRG2: `alpha0p` 0.015 -> 1.17 of the Fisher width, `alpha2p`
+0.008 -> 1.68, everything else 0.87-1.42.
+
+### It did not work
+
+```
+                n=150   n=300   n=450        n/tau
+new plain        17.9    13.2    12.3
+new marg         20.4    13.5    13.5
+old plain        19.0    12.8    11.8        (at n=400/800/1200)
+```
+
+Same trajectory, pinned at ~12.5. Acceptance essentially unchanged (marg 0.423
+at old n=400 against 0.411 at new n=450). **The ball was mis-shaped and fixing
+it bought nothing measurable.** The fix is kept because it is correct, not
+because it helped.
+
+### The tau is real, not an estimator artifact
+
+n/tau pinning at ~12.5 across plain/marg, two tracers and both ball shapes
+looked suspiciously universal, so the autocorrelation function was computed
+directly rather than trusting the summary number:
+
+```
+              lag1   lag5  lag10  lag20  lag40  lag80
+plain LRG2   0.981  0.919  0.861  0.768  0.623  0.405
+marg  QSO    0.968  0.861  0.752  0.598  0.376  0.135
+```
+
+Still 0.3-0.4 correlated at lag 80, so tau_true is ~100-200 and emcee's 33-41
+at n=450 is itself biased low. Every parameter decays at nearly the same rate,
+which is ONE slow global mode that everything projects onto — a single stiff
+degeneracy, not eleven separate problems.
+
+### A correction, recorded because the reasoning was wrong twice
+
+The new ball was first read as "3.6-10x too WIDE on b2p/bsp" by comparing it
+against widths measured from the OLD chains. Those chains were the ones just
+condemned as under-converged, and `bsp` was the parameter with the largest
+residual drift. That led to a hypothesis that `_sf_fisher_reduction` omits the
+REPT priors and so over-marginalises, which would have made sigma(m) < Fisher a
+Fisher-side artifact.
+
+Both wrong. desilike's `Fisher.__call__` returns
+`LikelihoodFisher.sum(self.likelihood_fishers + [self.prior_fisher])` with
+`with_prior = True` (fisher.py:806) — priors are in. And the yardstick proves
+itself broken: `alpha2p` has prior 12.5, Fisher 12.09, old chain 7.21, and no
+posterior can be tighter than prior and likelihood combined. The chain column
+was impossible, not the Fisher.
+
+So the original attribution stands: sigma(m) coming in BELOW the Fisher is
+under-exploration of the nuisance directions m is degenerate with. The
+prediction that falsifies it is that sigma(m) should RISE toward the Fisher and
+`alpha2p` widen from ~7 toward ~12 as the chains improve.
+
+
+## §118 — DEMove is not the fix either
+
+The one-slow-mode ACF signature points at a single stiff degeneracy, which is
+the case emcee's `StretchMove` handles worst. It draws its scale from a FIXED
+distribution (`a=2`, stretch.py:30) with no ndim dependence and pays for
+dimension through the `(ndim-1)*log(z)` Jacobian in the acceptance ratio — so in
+11 dimensions any z away from 1 is exponentially penalised and the surviving
+moves are tiny. High acceptance with small steps is a slow random walk, which is
+what 0.32 acceptance with ACF 0.4 at lag 80 looks like.
+
+`DEMove` steps by the difference of two other walkers scaled by
+`2.38/sqrt(2*ndim)` (de.py, "Pure MAGIC"), which DOES shrink with dimension, and
+the difference vector inherits the ensemble's covariance so proposals align with
+the degeneracy. Both moves are affine invariant, so this is orthogonal to §117.
+
+Added `--moves {stretch,de}` (`build_moves()`), `de` being emcee's own
+recommended `[(DEMove(), 0.8), (DESnookerMove(), 0.2)]`, and ran 4 chains paired
+against the running stretch set — same seed, covariance, walkers, ball and cap.
+
+```
+                    n/tau            acceptance
+                stretch    DE     stretch      DE
+plain, n=300       13.2  13.9       0.284   0.074
+marg,  n=150       20.4  21.4       0.410   0.213
+```
+
+Marginal on n/tau and much worse on acceptance — `gamma0 = 2.38/sqrt(22) = 0.51`
+overshoots this posterior. **Neither move converges**, so the long correlation
+time is a property of the posterior's geometry rather than of the proposal.
+
+### What this means for the standard
+
+The 50 tau criterion is not reachable here at any affordable length: with
+tau ≈ n/12 the test `n > 50*tau` reads `n > 4.2n`. That is not a reason to
+distrust the chains — it is a reason to judge them the way the BAO chains were
+judged. `bao/mcmc.py:_run_emcee` has no convergence check at all; those numbers
+rest on seed-sweep stability. The equivalent standard here is effective sample
+size and the sigma-versus-n trace:
+
+```
+N_eff = nwalkers * n / tau  ->  32 * 3000 / 150 ~= 640   ->  sigma to ~2.8%
+```
+
+with the caveat that N_eff bounds NOISE, not BIAS — an under-explored chain
+reports widths that are too small, which is what `bsp` at 0.07 of its Fisher
+width and `dm` at 0.76 are showing.

@@ -102,7 +102,7 @@ def _cov_keep_from_fisher_matrix(
     return cov_keep
 
 
-def _sf_fisher_reduction(info: Dict) -> np.ndarray:
+def _sf_fisher_reduction(info: Dict, return_full: bool = False):
     """Fisher for one likelihood -> marginalized 4x4 covariance in the
     PHYSICAL basis (qiso, qap, f_sigmar, m).
 
@@ -110,6 +110,11 @@ def _sf_fisher_reduction(info: Dict) -> np.ndarray:
         f_sigmar = df * f_sigmar_fid      (template.f_sigmar_fid)
         m        = m_fid + dm             (unit Jacobian)
     so J = diag(1, 1, f_sigmar_fid, 1).
+
+    With ``return_full``, also returns (F_full, all_names) -- the Fisher over
+    EVERY varied parameter, nuisances included. The MCMC needs that to shape
+    its walker ball (S117): the 4x4 reduction has already marginalized away
+    the nuisance directions that the sampler actually has to explore.
     """
     likelihood = info["likelihood"]
     params = info["params"]
@@ -129,6 +134,8 @@ def _sf_fisher_reduction(info: Dict) -> np.ndarray:
 
     J = np.diag([1.0, 1.0, float(info["f_sigmar_fid"]), 1.0])
     cov_phys = J @ cov_sf @ J.T
+    if return_full:
+        return cov_phys, F_full, all_names
     return cov_phys
 
 

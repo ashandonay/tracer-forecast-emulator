@@ -201,8 +201,33 @@ def _pool_log_prob(x):
     return _POOL_LOG_PROB(x)
 
 
+def build_moves(name):
+    """emcee proposal. 'stretch' is emcee's default; 'de' is the DE mix.
+
+    S118. StretchMove draws its scale z from a FIXED distribution (a=2) with no
+    ndim dependence, and pays for dimension through the (ndim-1)*log(z) Jacobian
+    in the acceptance ratio -- which in 11 dimensions exponentially penalises any
+    z away from 1, so the moves that survive are the tiny ones. High acceptance
+    with small steps is a slow random walk: the S117 chains sit at acceptance
+    0.32-0.41 with the ACF still 0.4 at lag 80.
+
+    DEMove instead steps by the difference of two other walkers, scaled by
+    2.38/sqrt(2*ndim) -- the standard optimal scaling for random-walk Metropolis,
+    which DOES shrink with dimension. The difference vector is drawn from the
+    ensemble's own difference distribution (covariance 2C), so proposals align
+    with the stiff degeneracy rather than being scaled isotropically. Both moves
+    are affine invariant, so this is orthogonal to the S117 walker-ball fix.
+    """
+    if name in (None, "stretch"):
+        return None                      # emcee's default StretchMove
+    if name == "de":
+        from emcee.moves import DEMove, DESnookerMove
+        return [(DEMove(), 0.8), (DESnookerMove(), 0.2)]   # emcee's own recipe
+    raise ValueError(f"unknown moves {name!r}")
+
+
 def run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
-              checkpoint=None, pool_size=None):
+              checkpoint=None, pool_size=None, p0_cov=None, moves=None):
     """Returns (chain, acceptance, tau_max).
 
     `tau_max` is the worst integrated autocorrelation time over the varied
@@ -214,11 +239,44 @@ def run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
     import emcee
     ndim = len(names)
     rng = np.random.default_rng(seed)
-    scale = {"qiso": 0.01, "qap": 0.02, "df": 0.03, "dm": 0.03, "b1p": 0.05}
-    p0 = np.empty((nwalkers, ndim))
-    for i, nm in enumerate(names):
-        s = scale.get(nm, 0.1)
-        p0[:, i] = fid[nm] + s * rng.standard_normal(nwalkers)
+    mu = np.array([fid[nm] for nm in names])
+
+    # WALKER BALL (S117). emcee's stretch move proposes displacements along
+    # the line between two walkers, so the ensemble IS the proposal
+    # distribution -- it can only move well along directions it already
+    # spans. The old hard-coded widths (0.1 for anything not listed) started
+    # the ensemble ~70x too thin along alpha0p/alpha2p, whose posteriors are
+    # ~5-7 wide. The run then spends its length inflating rather than
+    # sampling, which shows up as tau growing in lockstep with chain length:
+    # n/tau pinned at ~12 (all 11 sampled) and ~17 (analytically marginalized)
+    # across 48 chains, so emcee's n > 50*tau stop can never fire.
+    #
+    # The Fisher covariance is the Laplace approximation of the very posterior
+    # being sampled, so it is the right shape by construction. Affine
+    # invariance does NOT rescue a mis-shaped start: it means performance is
+    # invariant when target AND ensemble transform together, not that the
+    # ensemble's shape is free.
+    if p0_cov is not None:
+        C = np.asarray(p0_cov, dtype=np.float64)
+        C = 0.5 * (C + C.T)
+        w, V = np.linalg.eigh(C)
+        # Near-flat directions can come back <=0 from a Schur solve; floor
+        # them rather than fail, so a single stiff direction cannot sink a run.
+        floor = 1e-12 * max(float(w.max()), 1e-300)
+        n_fix = int((w < floor).sum())
+        if n_fix:
+            print(f"    p0 ball: floored {n_fix} non-positive eigenvalue(s)",
+                  flush=True)
+        L = V @ np.diag(np.sqrt(np.clip(w, floor, None)))
+        p0 = mu + rng.standard_normal((nwalkers, ndim)) @ L.T
+        print(f"    p0 ball: Fisher covariance, {ndim} dims", flush=True)
+    else:
+        scale = {"qiso": 0.01, "qap": 0.02, "df": 0.03, "dm": 0.03,
+                 "b1p": 0.05}
+        p0 = np.empty((nwalkers, ndim))
+        for i, nm in enumerate(names):
+            sc = scale.get(nm, 0.1)
+            p0[:, i] = fid[nm] + sc * rng.standard_normal(nwalkers)
     pool = None
     if pool_size and pool_size > 1:
         import multiprocessing as _mp
@@ -227,7 +285,9 @@ def run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
         pool = _mp.Pool(processes=pool_size)
         print(f"    emcee pool: {pool_size} workers", flush=True)
     sampler = emcee.EnsembleSampler(
-        nwalkers, ndim, _pool_log_prob if pool else log_prob, pool=pool)
+        nwalkers, ndim, _pool_log_prob if pool else log_prob, pool=pool,
+        moves=build_moves(moves))
+    print(f"    moves: {moves or 'stretch'}", flush=True)
 
     # Heartbeat: a multi-hour run with no output is indistinguishable from a
     # hung one. Every 5% is cheap and makes the log auditable after the fact.
@@ -328,12 +388,12 @@ def summarize(samples, fsr_fid):
 def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
          marg_linear=False,
           cov_override=None, pool_size=None,
-          cosmo="dr1_map"):
+          cosmo="dr1_map", moves=None):
     info = build(tracer, theory, cosmo=cosmo, cov_override=cov_override,
                  marg_linear=marg_linear)
     fsr = float(info["f_sigmar_fid"])
 
-    cov_f = fs._sf_fisher_reduction(info)
+    cov_f, F_full, f_names = fs._sf_fisher_reduction(info, return_full=True)
     sf = np.sqrt(np.diag(cov_f))
     Rf = cov_f / np.outer(sf, sf)
     fisher = {f"sigma_{p}": sf[i] for i, p in enumerate(_PARAMS)}
@@ -344,6 +404,16 @@ def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
 
     log_prob, names, fid = make_log_prob(info["likelihood"], info["params"])
     nw = nwalkers or max(2 * len(names) + 2, 32)
+    # Marginalize the Fisher down to exactly the SAMPLED parameters. Under
+    # --marg-linear the solved nuisances are still varied in the Fisher (see
+    # the desilike warning), so this correctly integrates them out and hands
+    # the sampler the 7-dim marginal rather than a 11-dim slice.
+    try:
+        p0_cov = fs._cov_keep_from_fisher_matrix(F_full, f_names, names)
+    except Exception as exc:
+        print(f"  WARNING: Fisher ball unavailable ({exc}); "
+              f"falling back to hard-coded widths", flush=True)
+        p0_cov = None
     print(f"\n{'=' * 72}\n  {tracer}  ({theory}, {cosmo}, {len(names)} varied, "
           f"{nw} walkers x <={niter} iters, burn {burn:.0%})\n{'=' * 72}")
     print(f"  varied: {', '.join(names)}")
@@ -356,14 +426,14 @@ def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
             ckpt = _p.with_name(f"{_p.stem}_seed{seed}_partial{_p.suffix}")
         chain, acc, tau, n_ran, conv = run_emcee(
             log_prob, names, fid, seed, nw, niter, burn, checkpoint=ckpt,
-            pool_size=pool_size)
+            pool_size=pool_size, p0_cov=p0_cov, moves=moves)
         samp = compress(chain, names, info)
         runs[seed] = summarize(samp, fsr)
         diag[seed] = {"acceptance": acc, "tau_max": tau,
                       "n_samples": len(chain), "niter": n_ran,
                       "niter_max": niter, "converged_at": conv,
                       "converged": conv is not None, "cosmology": cosmo,
-                      "nwalkers": nw,
+                      "nwalkers": nw, "moves": moves or "stretch",
                       "iter_per_tau": n_ran / tau if tau else np.nan}
         print(f"  seed {seed}: {len(chain)} samples, acceptance {acc:.2f}, "
               f"tau_max {tau:.1f} ({n_ran / tau:.0f} tau of chain), "
@@ -416,6 +486,11 @@ def main():
     ap.add_argument("--pool", type=int, default=None,
                     help="emcee worker processes. The sampler is otherwise "
                          "SERIAL -- 32 walkers on one core while the rest idle")
+    ap.add_argument("--moves", choices=["stretch", "de"], default="stretch",
+                    help="emcee proposal (S118). 'de' is DEMove 0.8 + "
+                         "DESnookerMove 0.2, whose step scales as "
+                         "2.38/sqrt(2*ndim); 'stretch' (default) does not "
+                         "scale with dimension")
     ap.add_argument("--cosmology", choices=["dr1_map", "fiducial"],
                     default="dr1_map",
                     help="Input cosmology. dr1_map (default) is DESI's "
@@ -434,7 +509,7 @@ def main():
                        a.burnin_frac, a.theory, a.save_chain,
                        cov_override=cov, pool_size=a.pool,
                        marg_linear=a.marg_linear,
-                       cosmo=a.cosmology)
+                       cosmo=a.cosmology, moves=a.moves)
     if a.json:
         import json
         ser = {t: {"fisher": v["fisher"],
