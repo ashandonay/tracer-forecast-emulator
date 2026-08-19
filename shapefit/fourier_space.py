@@ -163,9 +163,16 @@ def run_fisher(
     float_sigma_damp: bool = True,
     theory_cls=None,
     theory_kwargs: Dict | None = None,
+    windowed_cov: bool = False,
 ) -> Dict[str, float]:
     """Convert a sample dict (N_tracers + cosmo params) to the 10 emulator
-    targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid)."""
+    targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid).
+
+    `windowed_cov` swaps the unwindowed Gaussian for the thecov survey-kernel
+    construction and drops the SSC term (S108-S115). The kernels are frame-fixed
+    at N=1.0 per tracer, so they are loaded once per worker process and cached;
+    only the P contraction is redone per sample. S107 measured the frame-fixing
+    approximation at 2.96% at the design-box edge in N_tracers."""
     if param_defaults:
         sample = {**param_defaults, **sample}
 
@@ -182,6 +189,7 @@ def run_fisher(
         N_tracers=N_tracers,
         theta_cosmo=theta_cosmo,
         tracer_bin=tracer_bin,
+        windowed_cov=windowed_cov,
         zrange=zrange,
         z_eff=z_eff,
         area=area,
@@ -212,8 +220,12 @@ def _worker_run_fisher_targets(args_tuple):
     default, so a dr2 run would have been saved under dr2/ by
     get_default_save_path while being generated from dr1 n(z) slices and the
     dr1 z_eff. Harmless today only because --data-release is choices=["dr1"]."""
+    # 8th element is `windowed_cov` (S108-S115). Unpacked with a default so a
+    # 7-element tuple from an older caller still works rather than raising in a
+    # spawn worker, where the traceback is easy to lose.
     (sample, tracer_bin, zrange, z_eff, param_defaults, area,
-     data_release) = args_tuple
+     data_release) = args_tuple[:7]
+    windowed_cov = bool(args_tuple[7]) if len(args_tuple) > 7 else False
     try:
         targets = run_fisher(
             sample,
@@ -223,6 +235,7 @@ def _worker_run_fisher_targets(args_tuple):
             param_defaults=param_defaults,
             area=area,
             data_release=data_release,
+            windowed_cov=windowed_cov,
         )
         target_vals = [targets[t] for t in TARGET_NAMES]
         if not all(np.isfinite(v) for v in target_vals):

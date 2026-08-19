@@ -62,6 +62,13 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         description="Generate ShapeFit error-emulator training data "
                     "(cosmo + N_tracers -> sigma/rho of qiso, qap, f_sigmar, m)."
     )
+    # S108-S115: swap the unwindowed Gaussian for the thecov survey-kernel
+    # covariance (and drop SSC, S112). Needs kernels on disk for this tracer at
+    # N=1.0 on the kmin=0.01 grid; raises if absent rather than falling back.
+    # Kernels are frame-fixed at N=1.0, so they are loaded once per worker and
+    # cached -- S107 measured that approximation at 2.96% at the design-box edge.
+    p.add_argument("--windowed", action="store_true",
+                   help="use the thecov windowed covariance for the labels")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)
@@ -186,7 +193,8 @@ def main() -> None:
 
     worker_fn = fourier_space._worker_run_fisher_targets
     make_task = lambda s: (  # noqa: E731
-        s, args.tracer_bin, zrange, z_eff, param_defaults, area, args.data_release,
+        s, args.tracer_bin, zrange, z_eff, param_defaults, area,
+        args.data_release, args.windowed,
     )
 
     target_names = sf_core.emulator_target_names(args.tracer_bin, args.data_release)
@@ -203,6 +211,7 @@ def main() -> None:
     print(f"Redshift range: {zrange}, z_eff = "
           f"{'derived per sample' if z_eff is None else f'{z_eff:.3f} (pinned)'}")
     print(f"Area: {area:.3f} deg^2 ({args.data_release} footprint)")
+    print(f"Covariance: {'thecov WINDOWED (no SSC)' if args.windowed else 'unwindowed Gaussian + SSC'}")
     print(f"Target: {target_names}")
     print("Writing dataset to:", save_path)
 
