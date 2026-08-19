@@ -331,12 +331,30 @@ _MATRIX_KINDS = {
         fmt=lambda v: "0" if abs(v) < 1e-6 else f"{v:+.1e}".replace("e-0", "e-"),
         textlim=8e-3, fontsize=6.4, pmax=100.0,
         label=r"$C$", title="COVARIANCE",
+        # RELATIVE residual. Meaningful on the diagonal, which is what we quote
+        # (sigma^2 ratios), and masked off-diagonal where DESI passes near zero.
+        resid="pct", pfmt=lambda v: f"{v:+.0f}%",
+        pylabel="(generator - ref) / |ref|",
+        plabel=r"$(X_{\rm gen} - X_{\rm DESI})\,/\,|X_{\rm DESI}|$  [%]",
         note="raw $C$ (diagonal = $\\sigma^2$)"),
     "corr": dict(
         build=lambda t, desi=False: _corr_matrix(t), symlog=False,
         vmax=1.0, linthresh=None,
-        fmt=lambda v: f"{v:+.2f}", textlim=0.55, fontsize=7.5, pmax=60.0,
+        fmt=lambda v: f"{v:+.2f}", textlim=0.55, fontsize=7.5, pmax=0.2,
         label=r"$\rho$", title="CORRELATION",
+        # ABSOLUTE residual (S120). A correlation is ALREADY normalised, so
+        # dividing by it again re-introduces exactly the blow-up the
+        # normalisation removed: LRG2's (qap, m) reads -1469% as a ratio, where
+        # rho itself goes -0.044 (ours) to -0.003 (DESI) -- two matrices
+        # agreeing that the pair is uncorrelated. delta_rho is dimensionless,
+        # bounded, comparable across cells and tracers, and well-conditioned
+        # everywhere because the denominator is the diagonal. No mask needed,
+        # which matters: the cells the ratio had to blank were (qap, m) and
+        # (fsr, m) on nearly every tracer -- the m correlations, i.e. exactly
+        # the ones bearing on the S117 sigma(m) question.
+        resid="delta", pfmt=lambda v: f"{v:+.3f}",
+        pylabel="generator - ref",
+        plabel=r"$\rho_{\rm gen} - \rho_{\rm DESI}$",
         note="diagonal = 1 by definition"),
 }
 
@@ -407,7 +425,8 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
             ref_t = data[t]["desi"]
         _dk = reference == "published"
         Md = K["build"](ref_t, desi=_dk)
-        Mp = _pct_matrix(Mo, Md, _corr_matrix(ref_t))
+        Mp = (_pct_matrix(Mo, Md, _corr_matrix(ref_t)) if K["resid"] == "pct"
+              else Mo - Md)
         for row, (M, cm, nm) in enumerate(((Mo, cmap, nm_c), (Md, cmap, nm_c),
                                            (Mp, dcmap, nm_p))):
             ax = axes[row][col]
@@ -415,7 +434,7 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
             im = ax.imshow(np.ma.masked_where(bad, M), cmap=cm, norm=nm)
             if row < 2: im_c = im
             else: im_p = im
-            fmt = K["fmt"] if row < 2 else (lambda v: f"{v:+.0f}%")
+            fmt = K["fmt"] if row < 2 else K["pfmt"]
             lim = K["textlim"] if row < 2 else 0.55 * K["pmax"]
             for i in range(4):
                 for j in range(i, 4):
@@ -441,8 +460,8 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
                         if reference == "desicov_syst" else
                         "DESI covariance\n(our Fisher)" if reference == "desicov"
                         else "DESI DR1")
-                ax.set_ylabel(("generator", _mid,
-                               "(generator - ref) / |ref|")[row], fontsize=10)
+                ax.set_ylabel(("generator", _mid, K["pylabel"])[row],
+                              fontsize=10)
             else:
                 ax.set_yticklabels([])
             if row == 0:
@@ -459,16 +478,18 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
                  f"{_refstr}\n"
                  "basis $(q_{\\rm iso},\\, q_{\\rm ap},\\, f\\sigma_r/f\\sigma_r,\\, m)$ "
                  f"-- first three fractional, $m$ absolute; {K['note']}; "
-                 "upper triangle\nbottom row is a percentage of DESI; "
-                 f"'--' = undefined ($|\\rho_{{\\rm DESI}}| < {_PCT_RHO_FLOOR:g}$)",
+                 "upper triangle\n" + ("bottom row is a percentage of DESI; "
+                 f"'--' = undefined ($|\\rho_{{\\rm DESI}}| < {_PCT_RHO_FLOOR:g}$)"
+                 if K["resid"] == "pct" else
+                 "bottom row is $\\rho_{\\rm gen} - \\rho_{\\rm DESI}$, an "
+                 "ABSOLUTE difference -- no cell is undefined"),
                  fontsize=11)
     fig.subplots_adjust(right=0.87, hspace=0.14, wspace=0.10, top=0.85)
     sfx = "  (symlog)" if K["symlog"] else ""
     c1 = fig.add_axes([0.895, 0.45, 0.013, 0.40])
     fig.colorbar(im_c, cax=c1).set_label(K["label"] + sfx, fontsize=9)
     c2 = fig.add_axes([0.895, 0.08, 0.013, 0.26])
-    fig.colorbar(im_p, cax=c2, extend="both").set_label(
-        r"$(X_{\rm gen} - X_{\rm DESI})\,/\,|X_{\rm DESI}|$  [%]", fontsize=9)
+    fig.colorbar(im_p, cax=c2, extend="both").set_label(K["plabel"], fontsize=9)
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  wrote {out_path}")
