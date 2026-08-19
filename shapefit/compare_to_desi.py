@@ -649,7 +649,11 @@ def _windowed_analytic_cov(tracer: str, win: Dict, P_ells: np.ndarray,
         k=win["th_k"], P_ells_in=P_ells, ells_in=win["th_ells"],
         ells_obs=win["th_ells"], slices=slices,
         # Eq. (8.4) pivot for THIS tracer, not the uniform LRG 1e4 (S54/S62c).
-        P_FKP=fac.fkp_p0_for(tracer))
+        P_FKP=fac.fkp_p0_for(tracer),
+        # Integrate the FKP moments over the RANDOMS, not over a sky average of
+        # n(z) -- S121. Worth 1-29% depending on how patchy the tracer's fibre
+        # completeness is, and it was ELG2's "n(z) slice bug".
+        tracer_bin=tracer)
     C_theory = fac.assemble_full_cov(blocks, win["th_ells"])
     n = C_theory.shape[0] + win["n_extra"]
     C_pad = np.zeros((n, n), dtype=np.float64)
@@ -690,7 +694,7 @@ def _analytic_cov_on_obs_grid(tracer: str, ours: Dict) -> np.ndarray:
     blocks = fac.fkp_analytic_cov(
         k=k, P_ells_in=np.asarray(theory.power), ells_in=(0, 2, 4),
         ells_obs=_OUR_ELLS, slices=slices,
-        P_FKP=fac.fkp_p0_for(tracer))
+        P_FKP=fac.fkp_p0_for(tracer), tracer_bin=tracer)   # S121, as above
     return fac.assemble_full_cov(blocks, _OUR_ELLS)
 
 

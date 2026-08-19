@@ -178,13 +178,76 @@ class NZSlices:
             "z_mid, nbar, V must share shape"
 
 
-def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT
+# The shapefit production fit grid. The I integrals are sums over the RANDOMS
+# and do not depend on it at all -- it is passed only because _load_geometry
+# validates the cached kernels against the grid they will be used on before
+# handing the geometry back (S110's first-bin guard).
+_GEOM_GRID = dict(fit_kmin=0.02, kmax=0.2, dk=0.005)
+
+
+def _fkp_integrals_from_randoms(tracer_bin: str, n_factor: float = 1.0,
+                                kernel_kmin: float = 0.01, analysis: str = "shapefit",
+                                ) -> Tuple[float, float, float, float]:
+    """(I_22, I_44, I_34, I_24) from thecov's randoms-derived survey geometry.
+
+    I_ij = alpha * sum_randoms NZ^(i-1) WEIGHT_FKP^j WEIGHT -- the integral over
+    the ACTUAL selection function rather than over a sky average of it.
+    """
+    import windowed_cov as _wc
+    g = _wc._load_geometry(tracer_bin, float(n_factor), float(kernel_kmin),
+                           analysis=analysis, **_GEOM_GRID)
+    return tuple(float(g.I(ij)) for ij in ("22", "44", "34", "24"))
+
+
+def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT,
+                   tracer_bin: str | None = None, n_factor: float = 1.0,
+                   kernel_kmin: float = 0.01, strict: bool = False
                    ) -> Tuple[float, float, float, float]:
     """Return scalar FKP integrals (I_22, I_44, I_34, I_24).
 
     w_i = 1 / (1 + n_i P_FKP) is k-independent at the FKP pivot, so all
     integrals are scalars (no per-k variation in the periodic-box limit).
+
+    THE SLICE SUM IS AN APPROXIMATION (S121). It evaluates sum_i V_i n_i^a w_i^b
+    with n_i the SKY-AVERAGED density in slice i, but the integrals want
+    int dV n^a -- and by Jensen <n^a> >= <n>^a, so a sky average biases every
+    moment low, worse for higher a and for a patchier selection function.
+    Measured against the randoms (`bao/i_integral_audit.py`):
+
+        QSO   I22 1.011      completeness near-uniform (highest fibre priority)
+        LRG   I22 1.020      moderate
+        BGS   I22 1.028
+        ELG2  I22 1.291      lowest fibre priority, patchiest completeness
+
+    S108 read the ELG2 outlier as an "n(z) slice bug". It is not a bug and it is
+    not confined to ELG2: our slice n(z) sits 4.4% below the randoms' NZ for
+    BGS/LRG, 10% for ELG2 and 0.2% for QSO, tracking the sky variance of
+    completeness exactly. The other five tracers looked fine because DESI's
+    fibre assignment happens to be uniform for them, not because the sum was
+    right.
+
+    So pass `tracer_bin` to integrate over the real selection function instead.
+    That is randoms-derived survey geometry -- the instrument's selection
+    function, not DESI's results -- and so is permitted under
+    `feedback_no_fudge_factors` as amended 2026-08-11, on the same footing as
+    the thecov window kernels themselves.
+
+    Falls back to the slice sum, loudly, when no cached kernels exist; `strict`
+    turns that into an error for callers that must not degrade silently.
     """
+    if tracer_bin is not None:
+        try:
+            return _fkp_integrals_from_randoms(tracer_bin, n_factor, kernel_kmin)
+        except Exception as exc:
+            if strict:
+                raise RuntimeError(
+                    f"{tracer_bin}: randoms-derived FKP integrals unavailable "
+                    f"({exc}); refusing to fall back to the sky-averaged slice "
+                    f"sum under strict=True") from exc
+            print(f"WARNING {tracer_bin}: no cached survey geometry ({exc}); "
+                  f"FKP integrals fall back to the SKY-AVERAGED slice sum, "
+                  f"which biases them low by 1-29% depending on tracer",
+                  file=_sys.stderr, flush=True)
     n = slices.nbar
     V = slices.V
     w2 = 1.0 / (1.0 + n * P_FKP) ** 2
@@ -204,6 +267,10 @@ def fkp_analytic_cov(
     slices: NZSlices,
     P_FKP: float = P_FKP_DEFAULT,
     n_mu: int = 64,
+    tracer_bin: str | None = None,
+    n_factor: float = 1.0,
+    kernel_kmin: float = 0.01,
+    strict: bool = False,
 ) -> Dict[Tuple[int, int], np.ndarray]:
     """Compute FKP-1994 Gaussian cov in periodic-box limit.
 
@@ -234,7 +301,11 @@ def fkp_analytic_cov(
         dk = 0.005
 
     # FKP integrals over n(z) slices (scalars at the FKP pivot).
-    I22, I44, I34, I24 = _fkp_integrals(slices, P_FKP=P_FKP)
+    # `tracer_bin` switches the integrals from the sky-averaged slice sum to
+    # the randoms (S121); None keeps the historical behaviour.
+    I22, I44, I34, I24 = _fkp_integrals(
+        slices, P_FKP=P_FKP, tracer_bin=tracer_bin, n_factor=n_factor,
+        kernel_kmin=kernel_kmin, strict=strict)
 
     # mu-quadrature.
     mu, mu_w = leggauss(n_mu)                       # nodes in [-1, 1], weights sum to 2

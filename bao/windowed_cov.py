@@ -77,7 +77,8 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
             f"scripts/nersc_thecov_kernels.sh (~1-8h per tracer) -- they are a "
             f"data dependency, not something this can compute on demand.")
 
-    g = pickle.load(open(path, "rb"))
+    with open(path, "rb") as _f:          # context manager: these are 16-590 MB
+        g = pickle.load(_f)               # and a sweep leaks one handle per tracer
     # The pickle drops these three; every consumer has had to reattach them.
     if not hasattr(g, "logger"):
         g.logger = logging.getLogger("SurveyGeometry")

@@ -8153,6 +8153,42 @@ slices disagreeing with the randoms for one tracer, it is independent of the
 window question, and ELG2 is already the bin §103 flagged as one of the two
 "clean" measurements — which it is not, if its normalisation is off by a quarter.
 
+> **CORRECTED (§121).** The numbers stand; "one tracer" and "bug" do not.
+>
+> It is not one tracer. Our slice n(z) sits BELOW the randoms' own `NZ` on
+> every bin — QSO 0.998, BGS/LRG 0.955–0.964, ELG2 0.903 — ordered exactly by
+> how patchy each tracer's fibre-assignment completeness is. The other five
+> looked clean because DESI's assignment happens to be near-uniform for them,
+> not because the slice sum was right.
+>
+> And it is not a bug. The slice sum evaluates `sum_i V_i n_i^a w_i^b` with
+> `n_i` the SKY-AVERAGED density, where the integrals want `int dV n^a`; by
+> Jensen `<n^a> >= <n>^a`, so a sky average biases every moment low, worse for
+> higher `a` and for a patchier selection function. It is an approximation
+> behaving as it must, not a corrupted table.
+>
+> A separate strand of this entry's reading was also wrong, and it recurred
+> twice: `nbar_file/NX` running 0.99 on five tracers and 0.825 on ELG2 is NOT
+> evidence of a broken ELG2 table. `nbar_file` is `Nbin_file / Vol_bin_file`, a
+> volume average over the nominal footprint; `NX` is the local density. §54
+> measured that gap at 0.63–1.01 per tracer and §85 moved the covariance onto
+> `NX` because of it — recording ELG2's shift as **1.173** against 1.003–1.020
+> elsewhere, worth −8 to −12% on its sigma. So 0.825 is §85's own measurement,
+> already corrected, sitting in a column production no longer reads. The stale
+> docstring on `_load_nz_slice_fractions` calling `nbar_file` "the actual local
+> density ... suitable for FKP weighting" is what kept this alive; fixed in
+> §121.
+>
+> Fixed where it mattered: `_fkp_integrals` takes `tracer_bin` and integrates
+> over the randoms instead. That is a correctness fix in a DIAGNOSTIC path —
+> production reaches its covariance through `ObservablesCovarianceMatrix` and
+> `windowed_gaussian_cov`, never through `fkp_analytic_cov`, and the six-tracer
+> table is bit-identical before and after.
+>
+> What remains genuinely open on ELG2 is narrower than this paragraph claims:
+> its NX-derived density sits ~10% below the randoms where BGS/LRG sit at 4.4%,
+> so ~6% of ELG2-specific excess is unexplained by the general sky-average bias.
+
 ### A recorded near-miss on the three-tracer reading
 
 With only BGS, LRG1 and LRG2 in hand the factor looked flat (3.36–3.81, ×1.13)

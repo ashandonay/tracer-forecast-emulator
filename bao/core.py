@@ -176,10 +176,31 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
 
     Returns (z_centers, z_edges, slice_fraction, nbar_file) where:
       - slice_fraction sums to ~1 across the bin
-      - nbar_file is the published local 3D number density (Mpc/h)^-3 per
-        redshift slice, computed at the file's effective area. This is the
-        actual local density of the tracer at that redshift, suitable for
-        FKP weighting and shot-noise calculation.
+      - nbar_file is `Nbin_file / Vol_bin_file` from the slices table: a VOLUME
+        AVERAGE of the tracer over the nominal footprint, NOT the local density.
+
+    THAT DISTINCTION IS THE POINT (S85). `nbar_file` divides the count by the
+    geometric shell volume at `file_area_deg2`, so wherever fibre-assignment
+    completeness is patchy it sits BELOW the local density DESI's own weights
+    are built from. Measured as `nbar_file / NX`:
+
+        BGS 0.987   LRG1 0.990   LRG2 0.990   LRG3 0.981   QSO 0.990
+        ELG2 0.825      <- lowest fibre priority, patchiest completeness
+
+    S54 measured that spread at 0.63-1.01 per tracer and S85 moved the
+    covariance onto `NX` = n(z)<C_assign> because of it, worth -8 to -12% on
+    ELG2's sigma. z_eff (S51-S53) and the config-space driver (S90) are on the
+    randoms too. So `nbar_file` reaches NO production quantity: it survives as
+    the fallback for a bin with no NX table (LRG3_ELG1) and inside the retained
+    non-default "fisher_veff" z_eff convention.
+
+    An earlier version of this docstring called it "the actual local density...
+    suitable for FKP weighting and shot-noise calculation", which is exactly
+    what S85 established it is not. That wording had ELG2's 0.825 read as a
+    corrupted table twice over -- it is the old definition behaving as
+    designed, in a column production stopped using.
+
+    Use `cov_nbar_per_slice` for any density that feeds a result.
 
     `data_release` is keyword-only and REQUIRED (S62c): every caller already threads
     a release for `ntracers`/`tracer_area`, so a missing one here is a bug, and
