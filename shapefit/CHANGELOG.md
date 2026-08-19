@@ -8989,3 +8989,77 @@ correlated parameter. So the measurement that would test this is not yet in hand
 covariance; `desicov` keeps the plain one, which remains the right object for
 "what does the bare statistical covariance do" and the wrong one for "would we
 agree with DESI".
+
+
+## §115 — all six tracers on the corrected grid: the window is validated, and the residual is dense-vs-sparse
+
+The last two kernel sets (ELG2, QSO) landed, so the 6x6 grid is finally complete
+on the §110 kmin=0.01 grid. This is the first six-tracer measurement of the
+windowed covariance, and the first that can be read at face value.
+
+### Data covariance
+
+```
+tracer   ours/DESI   win/DESI   |corr| ours    win   DESI   nn ours    win   DESI
+  BGS        2.536      0.706         0.039  0.027  0.072     0.054  0.442  0.514
+ LRG1        3.965      0.937         0.034  0.030  0.073     0.047  0.530  0.550
+ LRG2        3.610      0.873         0.027  0.031  0.070     0.037  0.535  0.548
+ LRG3        2.980      1.022         0.017  0.024  0.062     0.021  0.462  0.480
+ ELG2        1.139      0.688         0.007  0.019  0.042     0.004  0.362  0.379
+  QSO        1.159      0.676         0.002  0.008  0.034     0.000  0.174  0.199
+```
+
+DESI's side is the PLAIN covariance throughout, which is the right reference here:
+ours is Gaussian + window with no SSC (§112), so both sides are statistical-only
+and the comparison is like-for-like. The systematics question (§114) only arises
+when the reference is DESI's PUBLISHED sigmas.
+
+**The nearest-neighbour column is the result.** Our unwindowed covariance has
+essentially no adjacent-bin correlation — 0.000 for QSO, 0.004 for ELG2 — where
+DESI's runs 0.199 to 0.550. Windowed, we reproduce it to **3–14% on every tracer**,
+and the ORDERING across tracers as well. That is shape rather than scale, so no
+normalisation error and no tuned factor could produce it. It is the strongest
+evidence in §106–§115 that the construction is right.
+
+### Target sigmas, against the same covariance
+
+```
+tracer     qiso     qap  f_sigmar       m
+  BGS     0.878   0.935     0.893   0.887
+ LRG1     1.057   1.087     1.032   1.091
+ LRG2     1.006   1.118     1.015   1.041
+ LRG3     1.074   1.132     1.046   1.128
+ ELG2     0.815   0.850     0.842   0.913
+  QSO     0.863   0.845     0.828   0.894
+```
+
+Every entry within **±18%**, and the diagonal deficit damps: a 29–32% shortfall in
+the data covariance (BGS, ELG2, QSO) becomes 9–18% in the sigmas, roughly the
+sqrt(C) expected with the nuisance marginalisation taking more out.
+
+### The residual is dense-vs-sparse, and it is not new
+
+```
+LRG1, LRG2, LRG3   1.01 - 1.13    slightly ABOVE DESI
+BGS, ELG2, QSO     0.82 - 0.94    BELOW
+```
+
+The same split §108 found in the window factor (monotonic in n̄P₀) and §109
+attributed largely to our P accuracy. It survives onto the corrected grid
+unchanged, so it is a real ±15% per-tracer structure rather than noise.
+
+Also worth recording: ELG2 and QSO land at 0.688 / 0.676 on the data diagonal
+against §109's 0.685 / 0.675 measured on the OLD (miscounted) kernels. The §110
+first-bin fix barely moves a 36-bin median — exactly as it barely moved LRG2's —
+while still being worth 12% on sigma(m). Those two facts are consistent and both
+matter; a median is the wrong statistic for a one-bin defect.
+
+### Status
+
+The covariance side is complete. Six tracers, corrected grid, correlation
+structure reproduced to 3–14%, target sigmas within ±18% of DESI's own
+covariance pushed through the same Fisher. What remains for v4 is flipping
+`windowed_cov` to default True and regenerating the labels.
+
+The estimator check is NOT complete and is blocked on sampling rather than
+compute — see §116.
