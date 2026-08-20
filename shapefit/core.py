@@ -940,10 +940,18 @@ def build_shapefit_likelihood(
                else default_theory_kwargs(theory_cls, tracer_bin)))
         _theory_ext(**{k: v for k, v in params.items()
                        if k in {str(p) for p in _theory_ext.all_params}})
+        # n_factor is the design point's density relative to DR1. Hardcoding
+        # 1.0 here -- as this did until §122 -- froze thecov's I integrals at
+        # DR1 density at EVERY design point, so the covariance carried DR1's
+        # shot noise across the whole N axis: -67% in sigma for QSO at its
+        # sparse edge. windowed_gaussian_cov rescales the shot-noise blocks of
+        # the frozen kernels to this density instead.
         C_gauss_arr = _wc.windowed_gaussian_cov(
             tracer_bin, np.asarray(_theory_ext.power), tuple(int(e) for e in ells),
             fit_kmin=kmin_eff, kmax=float(klim_spec[1]), dk=_dk,
-            kernel_kmin=kernel_kmin, n_factor=1.0)
+            kernel_kmin=kernel_kmin,
+            n_factor=bao_core._nz_scale_factor(tracer_bin, float(N_tracers),
+                                               data_release))
 
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}

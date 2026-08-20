@@ -9493,3 +9493,153 @@ is safe rather than inherited.
 Revisit if this is ever pushed well beyond DR1 precision — a full DR2 forecast,
 or a design-box edge past 1.5x — since the ratio to a shrinking `C_gauss` is
 what makes the term matter.
+
+---
+
+## §122 — frame-fixing was costing up to 67%, not 2.96%, and the fix is a shot-noise rescale
+
+### What was believed
+
+`windowed_cov.py` froze the thecov kernels at N=1.0 and used them at every
+design point, on the grounds — recorded in its own module docstring and in §9.4
+of the Notion pipeline page — that §107 had measured the approximation at 2.96%
+at the box edge, and that interpolating kernels in N was worse (17.5%).
+
+The second half is right. The first is wrong by an order of magnitude.
+
+### What it actually costs
+
+`core.py` hardcoded `n_factor=1.0` in the `windowed_gaussian_cov` call, so
+thecov's randoms — and therefore its I integrals, and therefore its FKP shot
+noise — sat at DR1 density at every point on the N axis. Measured against
+kernels actually built at each density, worst corner of each tracer's box:
+
+```
+        frozen sigma error      Dw shape (FKP weight reshaping)
+ QSO      -67%  /  +20%                0.014
+ BGS      -21%  /   +9%                0.045
+ LRG2     -26%  /   +7%                0.054
+ LRG1     -25%  /   +7%                0.053
+ ELG2     -41%  /  +18%                0.083
+ LRG3     -31%  /  +11%                0.174
+```
+
+2.96% describes no tracer at any point in the box. Worse, at covariance level it
+is not an amplitude error at all but a TILT across k — LRG2's diagonal runs from
+-51% to -15% — because the cosmic-variance/shot-noise crossover moves with
+density. The sigma compression hides that: it reports a single median.
+
+It fails hardest exactly where the density axis matters most. A shot-noise
+dominated covariance scales as (1/n̄)^2, so sparse tracers move most across the
+box and suffer most from having n̄ frozen; QSO's covariance diagonal at its
+sparse edge is off by a factor of nine.
+
+### The false start
+
+The obvious cheap fix — keep the frozen kernels, recompute the I integrals at
+the design density — was tried first and returned a covariance 3.3x SMALLER than
+truth, worse than doing nothing. That is not a physical result. `WinKernel` is
+built from the W_ij catalogues in absolute units and `_build_covariance_survey`
+divides by `I('22')**2`; the two are the same object at two normalisations, and
+swapping one without the other is simply a wrong normalisation. The discrepancy
+is predicted by `(I22(0.35)/I22(1.0))**2 = 2.1334` against a measured 2.1333.
+
+Two incidental corrections from chasing it: `I()` caches into `self._cache` (via
+`utils.cache_method`), NOT `self._I`, and `__getstate__` drops `_randoms` while
+KEEPING `_cache` — except that no kernel file on disk carries a `_cache`, so the
+integrals are always recomputed from whatever randoms are attached.
+
+### The mechanism, and the fix
+
+thecov builds each kernel term from a PAIR of W_ij catalogues (geometry.py
+`C00exp`, line 1060): terms 0-8 are W22xW22, 9-13 are W22xW12, 14 is W12xW12 —
+which are precisely cosmic variance, the mixed term, and shot noise, as their
+consumers in covariance.py confirm. Each therefore carries a known power of the
+density, and `I_ij` is the k=0 normalisation of the corresponding W field.
+
+After the `I22**2` division the cosmic-variance block has NO density dependence
+left — correct, cosmic variance does not care about n̄ — and the other two carry
+one and two powers of `I12/I22`, which is the FKP shot noise. So the whole
+correction is a scalar `r`, the shot-noise ratio between the design point and
+the fiducial, applied as `(1, r, r^2)` to the three blocks. The textbook
+`(P + 1/n̄)^2` structure falls out, which is what confirmed the block assignment
+rather than a guess.
+
+Randoms-derived, no free parameters, and `alpha` cancels. `_shotnoise_ratio`
+compresses the randoms to a weighted histogram in NX once per tracer (error
+2e-9 against the direct sum) so each design point costs microseconds instead of
+a 10-37M-row reduction.
+
+### Validation
+
+All six tracers across their full boxes, against kernels built at each density.
+Residual after the rescale, worst corner:
+
+```
+    QSO 1.4%   LRG2 4.4%   LRG3 11.5%   ELG2 13.7%    covariance diagonal
+    QSO 0.7%   LRG2 3.0%   LRG3  8.2%   ELG2  7.8%    after Fisher compression
+```
+
+Quote the first row. The Fisher compression is about twice as forgiving as the
+covariance, and reporting only sigma understates the residual by that factor.
+
+The residual is the frozen window SHAPE, and it tracks the DISPERSION of w_FKP,
+not its mean — the two steep-n(z) bins are worst, the near-uniformly-weighted
+sparse ones near-exact. Mean swing was tried first as the predictor and does not
+work (LRG3 has a SMALLER mean swing than LRG2 and twice the residual). The
+dispersion metric ranks all six correctly but does not predict magnitude; use it
+as a diagnostic, not a bound.
+
+Supporting checks, because several of these numbers rest on kernels of differing
+provenance:
+
+- **Monte-Carlo floor.** The kernels are an average over up to 5000 randomly
+  sampled k-modes with no seed, so two runs differ. Duplicate runs (LRG1 at
+  N=1.0; LRG2 at N=0.35 on two grids) put the floor at 0.7% on the diagonal,
+  0.2% in sigma, and +-8-13% in the worst generalised-eigenvalue direction. Every
+  residual quoted above clears it. An earlier claim that the rescale left a
+  "~15% worst direction" was retracted on this basis: that is the floor.
+- **Grid.** Five of six tracers have multi-density kernels only on the old
+  kmin=0.02 grid, whose first bin is the one §110 says thecov miscounts and
+  which sits inside its fit range. Dropping that bin moves the residual by
+  <=0.1% on ELG2, LRG3 and QSO; LRG2, which has both grids, agrees to 0.15%.
+- **Lever arm.** Rescaling across a 4.3x density lever (LRG2 0.35 <-> 1.5, half
+  again beyond anything production needs) costs 4.2%, versus 3.3% at 2.86x and
+  0.9% at 1.5x. Sublinear, and signed: downward rescales under-predict, upward
+  over-predict, in every target.
+- **Reference validity.** "True" means kernels built at that density through the
+  identical thecov path — the internally correct answer, not ground truth. It
+  inherits our model of the N axis (uniform n(z) scaling with w_FKP recomputed,
+  per `_load_randoms`). If that model is wrong, frozen and rescaled are both
+  scored against the wrong target, but that is a question about the design axis,
+  not about frame-fixing.
+
+### What changed
+
+- `bao/windowed_cov.py`: `_shotnoise_ratio`; `frame_fixed=True` on
+  `windowed_gaussian_cov`, applying `(1, r, r^2)` to the frozen kernels;
+  `_winkernel_fid` holds the pristine array so successive design points cannot
+  compound each other's rescaling; module docstring rewritten.
+- `shapefit/core.py`: passes the design point's
+  `bao_core._nz_scale_factor(...)` instead of the hardcoded `n_factor=1.0`.
+- `frame_fixed=False` loads kernels built AT the requested density and applies
+  no rescale. That is the reference path every measurement here used, and it is
+  why the option exists.
+
+At N=1.0 the new path is bit-identical to the old, so DR1-density results —
+including every sigma in §114 and §115 and the running MCMC chains, which use
+covariance files built at DR1 density — are unchanged.
+
+### Timing
+
+`windowed_cov` still defaults to `False` and neither generator references it, so
+NO training label has ever been produced through this path. The defect would
+have entered the emulator at v4 and not before.
+
+### Open
+
+ELG2 and LRG3 sit at ~12-14% in their sparsest corner. Two NERSC kernel runs —
+one per tracer, at the sparse end — would shorten those levers and bring both to
+~2%; that is 2 runs, not the 10 a full per-tracer grid would need, and it is
+independent of everything above. §9.4 on Notion still carries the 2.96% and
+needs the same correction as the docstring.

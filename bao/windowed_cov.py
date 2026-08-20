@@ -21,10 +21,39 @@ built below the fit range and the fit bins are sliced out. The covariance is
 assembled on all 38 bins -- elements involving the discarded pair are computed
 and then dropped, which is right because those k are not in the data vector.
 
-Frame-fixing: kernels depend only on the survey geometry and the FKP weights, so
-one set per tracer at N=1.0 serves the whole design box. §107 measured that
-approximation at 2.96% at the box edge and found interpolation in N *worse*
-(17.5%), so frame-fixing is the choice, not a fallback.
+Frame-fixing and the shot-noise rescale (§122). Kernels cost 1-8 h apiece, so
+one set per tracer at N=1.0 is frame-fixed across the design box. Freezing them
+OUTRIGHT is not viable: §107 put that at 2.96%, which is wrong by an order of
+magnitude. Measured against kernels actually built at each density, frozen
+kernels cost -67% to +20% in sigma for QSO and -41% to +18% for ELG2, because a
+shot-noise-dominated covariance scales as (1/n̄)^2 and frozen kernels hold n̄ at
+DR1 everywhere. It is worst exactly where the density axis matters most, and it
+is monotonic in N -- the one axis the emulator exists to model.
+
+What is frozen is separable, though. thecov builds each kernel term from a PAIR
+of W_ij catalogues (geometry.py `C00exp`): terms 0-8 are W22xW22 (cosmic
+variance), 9-13 are W22xW12 (mixed), 14 is W12xW12 (shot noise). The covariance
+is then normalised by I22^2, which leaves the cosmic-variance block with no
+density dependence at all -- correct, cosmic variance does not care about n̄ --
+and the other two carrying one and two powers of I12/I22, which IS the FKP shot
+noise. So rescaling the three blocks by (1, r, r^2), with r the shot-noise ratio
+between the design point and the fiducial, restores the density dependence
+exactly and leaves only the window SHAPE frozen. Randoms-derived, no free
+parameters, microseconds per design point.
+
+Residual after the rescale, against per-density kernels on all six tracers
+across their full boxes (§122), worst corner of each:
+
+    QSO 1.4%   LRG2 4.4%   LRG3 11.5%   ELG2 13.7%    covariance diagonal
+    QSO 0.7%   LRG2 3.0%   LRG3  8.2%   ELG2  7.8%    after Fisher compression
+
+Quote the first row: the compression is about twice as forgiving as the
+covariance. The residual tracks the DISPERSION of w_FKP rather than its mean, so
+the two steep-n(z) bins are the worst and the near-uniformly-weighted sparse
+ones are near-exact -- QSO's rescaled covariance agrees with the true kernels
+better than two independent kernel runs agree with each other. Shortening the
+lever with kernels at a second density would take ELG2/LRG3 to ~2%; interpolating
+kernels in N is worse than either (§107's 17.5%, reproduced at 7-22%).
 """
 from __future__ import annotations
 
@@ -111,12 +140,59 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     # cached on the object: _build_covariance_survey normalises by I('22')**2.
     g.I("22")
 
+    # Pristine kernels. The shot-noise rescale rebinds g.WinKernel to a modified
+    # copy on every call, so the unmodified array has to be kept somewhere that
+    # rebinding cannot reach -- otherwise the second design point would rescale
+    # the first one's output and the error would compound silently.
+    g._winkernel_fid = W
+
     _GEOM_CACHE[key] = g
     return g
 
 
 from pathlib import Path as _Path
 _LSS_DIR = _Path.home() / "data" / "desi" / "lss_dr1"
+
+_NX_HIST_BINS = 2000
+
+
+def _shotnoise_ratio(g, tracer_bin: str, n_factor: float) -> float:
+    """FKP shot-noise ratio r = [I12/I22](n_factor) / [I12/I22](1.0).
+
+    The one number the block rescale needs (§122). I12 = sum w_FKP^2 W and
+    I22 = sum NZ w_FKP^2 W over the randoms, with NZ = NX * n_factor and
+    w_FKP = 1/(1 + NZ P0) RECOMPUTED at the design density -- reusing the
+    catalogue's own weight column instead would make the rescale N-independent
+    by construction, the trap `_load_randoms` documents for the kernels.
+
+    `g` must be the fiducial geometry, whose NZ column is the raw NX.
+
+    alpha cancels in the ratio. The randoms enter only through (NX, WEIGHT), so
+    they are compressed once into a weighted histogram in NX: the error is
+    second order in the bin width (measured against the direct sum at 2e-9, 2000
+    bins) and it turns a 10-37M-row reduction into a 2000-element one at every
+    design point.
+    """
+    n_factor = float(n_factor)
+    if not hasattr(g, "_nx_hist"):
+        import fkp_analytic_cov as fac
+        nx = np.asarray(g._randoms["NZ"], dtype=np.float64)
+        wt = np.asarray(g._randoms["WEIGHT"], dtype=np.float64)
+        nb = _NX_HIST_BINS
+        edges = np.linspace(nx.min(), nx.max(), nb + 1)
+        idx = np.clip(np.searchsorted(edges, nx, side="right") - 1, 0, nb - 1)
+        w_sum = np.bincount(idx, weights=wt, minlength=nb)
+        nxw_sum = np.bincount(idx, weights=wt * nx, minlength=nb)
+        keep = w_sum > 0
+        g._nx_hist = (nxw_sum[keep] / w_sum[keep], w_sum[keep],
+                      float(fac.fkp_p0_for(tracer_bin)))
+    nx, w, p0 = g._nx_hist
+
+    def _i22_over_i12(N: float) -> float:
+        t = w / (1.0 + nx * N * p0) ** 2
+        return N * float((nx * t).sum()) / float(t.sum())
+
+    return _i22_over_i12(1.0) / _i22_over_i12(n_factor)
 
 
 def windowed_gaussian_cov(
@@ -129,6 +205,7 @@ def windowed_gaussian_cov(
     dk: float,
     kernel_kmin: float = 0.01,
     n_factor: float = 1.0,
+    frame_fixed: bool = True,
     analysis: str = "shapefit",
 ) -> np.ndarray:
     """Windowed Gaussian covariance on the FIT grid.
@@ -141,6 +218,14 @@ def windowed_gaussian_cov(
     `ells` is the OBSERVED set (0, 2); the model always supplies (0, 2, 4)
     because the Gaussian covariance of the monopole and quadrupole couples to
     the hexadecapole.
+
+    `n_factor` is the design point's density relative to the DR1 sample. With
+    `frame_fixed` (the default) the fiducial N=1.0 kernels are used and their
+    shot-noise blocks rescaled to that density -- see the module docstring for
+    why, and for the residual. `frame_fixed=False` instead loads kernels built
+    AT `n_factor`, which is exact but needs those kernels on disk (1-8 h each);
+    it exists so the approximation can be scored against the real thing, and is
+    what the §122 measurements used as their reference.
     """
     import thecov.covariance as tc
 
@@ -149,8 +234,25 @@ def windowed_gaussian_cov(
         raise ValueError(
             f"pk_ext must be (3, n_ext) for P0/P2/P4; got {pk_ext.shape}")
 
-    g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
-                       analysis)
+    if frame_fixed:
+        g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
+                           analysis)
+        r = _shotnoise_ratio(g, tracer_bin, n_factor)
+        if abs(r - 1.0) < 1e-12:
+            g.WinKernel = g._winkernel_fid
+        else:
+            # Terms 0-8 (W22xW22) are cosmic variance and carry NO density once
+            # the I22^2 normalisation is applied, so they are deliberately left
+            # alone; 9-13 (W22xW12) carry one power of the shot noise and 14
+            # (W12xW12) two. Copy rather than scale in place -- `_winkernel_fid`
+            # is shared across every design point in the run.
+            K = np.array(g._winkernel_fid, copy=True)
+            K[:, :, 9:14, :] *= r
+            K[:, :, 14, :] *= r * r
+            g.WinKernel = K
+    else:
+        g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
+                           analysis)
 
     c = tc.GaussianCovariance(g)
     c.set_kbins(kernel_kmin, kmax, dk)
