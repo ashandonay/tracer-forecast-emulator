@@ -9316,6 +9316,53 @@ with the caveat that N_eff bounds NOISE, not BIAS — an under-explored chain
 reports widths that are too small, which is what `bsp` at 0.07 of its Fisher
 width and `dm` at 0.76 are showing.
 
+### The walker count is not it either, and that falsifies the last mechanism
+
+The ACF's one-slow-mode signature and the near-null eigenvalues suggested
+rank-starvation: emcee splits the ensemble in half, so 32 walkers leave 16
+points to define an 11-dimensional geometry, and affine invariance is a
+property of the ALGORITHM — realising it needs an ensemble that can span the
+shape. That predicted a large drop in tau for `plain` (11 dims, three near-null
+correlation eigenvalues: 0.04, 0.01, 0.00 against a leading 3.10) and a small
+one for `marg` (7 dims, conditioned at 17).
+
+Run at 64 and 128 walkers against the running 32-walker chains as controls,
+everything else identical, compared at matched n:
+
+```
+config  walkers    n=150     n=300     n=450       acceptance at matched n
+plain      32     tau  8    tau 23    tau 37       0.359 / 0.322
+plain      64                         tau 35       0.315
+plain     128     tau  8                           0.357
+marg       32     tau  7    tau 22    tau 33       0.410
+marg       64               tau 21                 0.421
+marg      128     tau  8                           0.427
+```
+
+**tau is within ~5% across 32 / 64 / 128 on both configs**, and acceptance does
+not move. Neither prediction holds. Three hypotheses — the walker ball (§117),
+the proposal (above), the ensemble size — and three negatives. The posterior is
+also close to Gaussian in principal coordinates (skew <=0.2, excess kurtosis
+<=0.47, curvature of each mode against PC1^2 <=0.10), so it is not a banana
+either. **No mechanism is identified**; the long correlation time is a property
+of this posterior and nothing tried so far shortens it.
+
+One consequence changes how these are run. With `n/tau` pinned,
+
+```
+N_eff = nwalkers * (n/tau)  ~=  32 * 16.7  ~=  535    (marg)
+```
+
+is **independent of n** — running from 1650 to 3000 buys no precision. Only
+more walkers or more seeds raise it, both at linear cost, and cost per
+effective sample is `tau * cost_per_likelihood` regardless of walker count. An
+earlier draft of this entry recorded rank-starvation as the explanation; the
+measurement above is what retired it.
+
+`marg` is the production configuration on the evidence: `n/tau` 13.5 -> 14.8 ->
+16.7 at n = 300/750/1650 with acceptance flat at 0.409, against `plain` flat at
+~12 with acceptance still sliding (0.235 at n = 2100).
+
 
 ## §119 — the theory-error covariance: built, measured, and negligible
 
