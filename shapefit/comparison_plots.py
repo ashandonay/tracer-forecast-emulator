@@ -700,7 +700,7 @@ _FORECAST_PANELS = [
 ]
 
 
-def _load_mcmc(tracers):
+def _load_mcmc(tracers, run_dir=None, config="marg"):
     """{tracer: {key: (mean, rms)}} merged over every mcmc.py --json output.
 
     The sweep runs one process per (tracer, seed) -- the log_prob closure is
@@ -710,12 +710,30 @@ def _load_mcmc(tracers):
 
     Absent tracers simply get no MCMC marker; the run is expensive (hours per
     tracer) so the set on disk is often partial.
+
+    `run_dir` selects ONE run (`mcmc_{config}_{tracer}[_s{seed}].json`, the
+    layout run_mcmc_sweep.sh writes). Without it this falls back to the legacy
+    `logs/shapefit_mcmc_*.json` glob, which unions every run ever written there
+    -- 24 files as of S122, from superseded configurations. That silent
+    behaviour is why the published forecast PNG carried stale MCMC markers, so
+    the source is now printed either way: check it before believing the plot.
     """
     import json
-    from util import logs_dir
+
+    if run_dir is not None:
+        run_dir = Path(run_dir)
+        paths = sorted(run_dir.glob(f"mcmc_{config}_*.json"))
+        print(f"  [mcmc] source: {run_dir}/mcmc_{config}_*.json "
+              f"({len(paths)} files)")
+    else:
+        from util import logs_dir
+        paths = sorted(Path(logs_dir("shapefit")).glob("shapefit_mcmc_*.json"))
+        print(f"  [mcmc] source: LEGACY {logs_dir('shapefit')}/"
+              f"shapefit_mcmc_*.json ({len(paths)} files) -- pass --mcmc-dir "
+              f"to pin one run")
 
     seeds = {}
-    for path in sorted(Path(logs_dir("shapefit")).glob("shapefit_mcmc_*.json")):
+    for path in paths:
         try:
             raw = json.loads(path.read_text())
         except (json.JSONDecodeError, OSError):
@@ -740,7 +758,7 @@ def _load_mcmc(tracers):
 
 
 def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
-                  windowed=False):
+                  windowed=False, mcmc_dir=None, mcmc_config="marg"):
     """sigma per compressed parameter: DESI published vs Fisher vs MCMC.
 
     Modelled on bao/comparison_plots.py `_plot_forecast`, minus the bundle
@@ -749,7 +767,7 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
     marker both carry the estimator so the two series stay separable where they
     overlap (LRG2/QSO sit within a marker width of each other).
     """
-    mcmc = _load_mcmc(tracers)
+    mcmc = _load_mcmc(tracers, run_dir=mcmc_dir, config=mcmc_config)
     swap = {t: _ours_desi_cov(t, theory) for t in tracers} if desi_cov else {}
     # The windowed Fisher as a fourth series (S108-S113), added the same way as
     # the S94 swap rather than as a separate figure -- the point is to see the
@@ -900,6 +918,16 @@ def main() -> int:
     p.add_argument("--windowed", action="store_true",
                    help="forecast plot: add the thecov windowed-covariance "
                         "Fisher as a fourth series (S108-S113)")
+    p.add_argument("--mcmc-dir", default=None,
+                   help="forecast plot: directory of ONE mcmc.py run to draw "
+                        "the MCMC series from (mcmc_{config}_{tracer}*.json). "
+                        "Without it the legacy logs/shapefit_mcmc_*.json glob "
+                        "is used, which unions every run ever written there -- "
+                        "the cause of the stale markers on the published PNG. "
+                        "The run's basename is appended to the filename so "
+                        "runs cannot overwrite each other.")
+    p.add_argument("--mcmc-config", default="marg", choices=["marg", "plain"],
+                   help="forecast plot: which --mcmc-dir config to read.")
     p.add_argument("--desi-cov", action="store_true",
                    help="forecast plot only: add the CHANGELOG S94 swap series "
                         "(our Fisher with DESI's covariance substituted, theory "
@@ -950,8 +978,14 @@ def main() -> int:
         stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
                 else "shapefit_forecast_comparison_dr1")
         stem += "_windowed" if args.windowed else ""
+        # Provenance in the filename: the MCMC series is the one thing here
+        # that comes from a chain rather than being recomputed, so two runs
+        # must not land on the same path.
+        if args.mcmc_dir:
+            stem += f"_{Path(args.mcmc_dir).name}"
         plot_forecast(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
-                      desi_cov=args.desi_cov, windowed=args.windowed)
+                      desi_cov=args.desi_cov, windowed=args.windowed,
+                      mcmc_dir=args.mcmc_dir, mcmc_config=args.mcmc_config)
     if args.plot in ("mean", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         # Distinct filenames so the two references can coexist on disk; plots/
