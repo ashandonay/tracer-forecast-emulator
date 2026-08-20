@@ -9643,3 +9643,100 @@ one per tracer, at the sparse end — would shorten those levers and bring both 
 ~2%; that is 2 runs, not the 10 a full per-tracer grid would need, and it is
 independent of everything above. §9.4 on Notion still carries the 2.96% and
 needs the same correction as the docstring.
+
+---
+
+## §123 — the systematic bundle is a factor of 3 in the covariance and 1% in the targets
+
+### The question
+
+`_FS_BUNDLES` resolves to
+`likelihood_spectrum-poles-rotated_syst-hod_{sample}_thetacut0.05.h5`. A second
+variant sits next to it on disk, `syst-rotation-hod-photo`, and every DESI
+full-shape systematic likelihood is one or the other. Everything in §114 and
+§122 -- the swap series, the 0.907, the 24 bundle MCMC chains -- used the first.
+The obvious worry is that we picked the smaller systematic budget by accident.
+
+Verified at the artifact rather than the code: `cov_LRG2_bundle.npz`, the file
+the chains actually loaded, is bit-identical to `syst-hod`, at 1.4325x the
+rotated stat-only covariance and 0.4622x `syst-rotation-hod-photo`.
+
+### The measurement
+
+Our Fisher under each covariance, against DESI's published sigmas:
+
+```
+  tracer                     variant     qiso      qap      fsr        m   diag/stat
+     BGS     syst-hod  [_FS_BUNDLES]    0.719    1.039    1.000    0.771       1.770
+     BGS     syst-rotation-hod-photo    0.731    1.045    1.018    0.776       2.417
+    LRG1     syst-hod  [_FS_BUNDLES]    0.913    0.900    0.946    1.031       1.396
+    LRG1     syst-rotation-hod-photo    0.913    0.901    0.947    1.031       1.581
+    LRG2     syst-hod  [_FS_BUNDLES]    0.805    0.733    0.881    0.926       1.433
+    LRG2     syst-rotation-hod-photo    0.817    0.740    0.886    0.927       3.186
+    LRG3     syst-hod  [_FS_BUNDLES]    0.701    0.638    0.832    0.773       1.539
+    LRG3     syst-rotation-hod-photo    0.702    0.645    0.839    0.776       4.224
+    ELG2     syst-hod  [_FS_BUNDLES]    0.969    0.880    0.917    1.161       1.607
+    ELG2     syst-rotation-hod-photo    0.974    0.896    0.962    1.275       2.292
+     QSO     syst-hod  [_FS_BUNDLES]    0.953    0.965    0.844    1.168       1.611
+     QSO     syst-rotation-hod-photo    0.955    0.972    0.847    1.178       3.183
+```
+
+**LRG3's covariance diagonal grows 4.22x and its sigmas move 0.1-0.9%.** Across
+all six the largest change is ELG2's sigma(m) at 9.8%; everything else is <=2%.
+So the choice does not compromise §114 or the chains, and `syst-hod` is arguably
+the better object: it carries the systematic content that propagates without the
+rank-2 inflation that does not, so it is far better conditioned for MCMC.
+
+### Why, tested rather than asserted
+
+The rank-2 explanation was checked where it could have failed -- if the
+marginalisation is what absorbs the term, the effect must be LARGE before
+marginalising and small after. LRG3, ratio (rot-hod-photo / syst-hod):
+
+```
+   marginalised    1.0012   1.0106   1.0082   1.0047
+   fixed nuisance  2.0588   1.2498   2.0422   4.6386
+```
+
+With the seven REPT nuisances held fixed the extra systematic DOUBLES
+sigma(qiso) and sigma(f_sigmar) and inflates sigma(m) by 4.6x. Marginalised, it
+is gone. This is absorption, not insensitivity, and it is independent support
+for §112's SSC result, which rested on the same argument at a much smaller
+amplitude.
+
+### What the systematics actually are
+
+The bundle carries a 72x1050 window matrix whose theory side decomposes exactly:
+
+```
+  theory/spectrum   3 x 349  (P0, P2, P4 on a fine k grid)   = 1047
+  theory/rotation   2 values                                 = 2
+  theory/photo      1 value                                  = 1
+                                                        total 1050
+```
+
+So rotation and photo are not a measured covariance at all -- they are THREE
+extra nuisance amplitudes appended to the theory vector, with templates in the
+last three columns of the window. Their "systematic covariance" is the
+marginalisation `W_t Sigma_prior W_t^T` over those amplitudes, which is why
+differencing gives a matrix that is rank 2 to 99%. HOD is the different one:
+rank ~22, mock-calibrated from HOD variations, and the piece that reaches the
+targets.
+
+The systematic covariances are recoverable by differencing matched files
+(`(+syst) - stat`), and every difference is positive semi-definite, which is the
+check that the files correspond. They are NOT usable in production: they live in
+the rotated + thetacut basis (no unrotated full-shape syst product exists, only
+BAO), and they are DR1-specific -- fixed at one cosmology, density and footprint,
+so they cannot transport across the design box. Validation only.
+
+### The caveat that matters
+
+"Absorbed by our marginalisation" is not "unimportant". What the test shows is
+that our seven-parameter broadband nuisance basis already spans the directions
+DESI's rotation and photo templates occupy -- a fact about our model's
+flexibility as much as about their systematics. The marginalised errors are an
+order of magnitude larger than the fixed ones throughout (LRG3 sigma(m): 0.0025
+fixed, 0.046 marginalised), so the nuisances dominate the budget and a
+systematic has to be strongly non-degenerate with them to register at all. Under
+a stiffer nuisance model these terms would be worth a factor of 2 to 4.

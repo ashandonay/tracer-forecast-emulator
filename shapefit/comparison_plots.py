@@ -707,9 +707,22 @@ _FORECAST_PANELS = [
 # canonical published PNG uses it and re-colouring it silently would make every
 # older copy of the figure unreadable against the new one.
 _COV_SERIES = {
-    "ours":     ("our Gaussian cov (unwindowed)", "tab:gray"),
+    # 'ours' is desilike's ObservablesCovarianceMatrix, which has NO window at
+    # all. It is a reference point, not a candidate: S108 measures it 1.7-4.2x
+    # too large on the diagonal and 1.0-1.4x too large in sigma (monotonic in
+    # nbarP0, worst for the dense LRGs), and S109 finds it reproduces almost
+    # none of DESI's bin-bin correlation. Its sigmas therefore land CLOSER to
+    # DESI's than the windowed ones do (mean |ratio-1| 0.202 against 0.332,
+    # nearer in 22 of 24 tracer-target cases) purely because that inflation
+    # offsets the windowed construction's remaining deficit -- two unrelated
+    # ~30% factors cancelling, not better modelling. The label is deliberately
+    # plain, so the caveat lives here and in S122 rather than on the figure;
+    # do not read the green series as an argument for dropping the window.
+    # It is also Gaussian-only (see `_cov_series_targets`), unlike production's
+    # legacy unwindowed path, which ships Gaussian + SSC.
+    "ours":     ("desilike no-window Gaussian", "tab:green"),
     "windowed": ("thecov windowed cov",           "tab:blue"),
-    "plain":    ("DESI stat-only cov",            "tab:green"),
+    "plain":    ("DESI stat-only cov",            "tab:purple"),
     "bundle":   ("DESI syst bundle cov",          "tab:orange"),
 }
 
@@ -720,12 +733,42 @@ def _cov_series_targets(name, tracer, theory):
     Everything except the covariance is held fixed -- theory, derivatives and
     the Schur marginalization -- so a colour on the plot isolates C.
     """
-    if name in ("ours", "windowed"):
-        o = _ours(tracer, theory if name == "ours" else f"{theory}+windowed")
+    if name == "ours":
+        # C_gauss, NOT C_total. The legacy path ships Gaussian + SSC, but the
+        # windowed series drops SSC (S112), and our SSC estimate is ~5x too
+        # large -- adding it moves the windowed data covariance from 0.936 to
+        # 1.289 of DESI. Comparing a with-SSC series against three without it
+        # would attribute that to the window. It costs almost nothing here in
+        # any case: SSC is rank one and broadband, so the Schur marginalisation
+        # absorbs it and the targets move 0.2%.
+        key = (tracer, theory, "ours-gauss")
+        if key not in _CACHE:
+            o = _ours(tracer, theory)
+            base_th, _ = _split_theory(theory)
+            og = our_forecast(tracer,
+                              cov_override=o["info"]["cov_components"]["C_gauss"],
+                              theory=base_th)
+            tg = dict(og["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(og["info"]["f_sigmar_fid"])
+            _CACHE[key] = tg
+        return _CACHE[key]
+    if name == "windowed":
+        o = _ours(tracer, f"{theory}+windowed")
         tg = dict(o["targets"])
         tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
         return tg
     return _ours_desi_cov(tracer, theory, name)
+
+
+def _theory_tag(theory: str) -> str:
+    """Theory name for a plot title, EMPTY when it is the default.
+
+    REPT is what every ShapeFit forecast uses; printing it on every title just
+    adds a word nobody reads. Kaiser only appears in the template comparisons
+    (S94/S95), and that is the case where the title has to say so.
+    """
+    base, _ = _split_theory(theory)
+    return "" if base == "rept" else f"  {base.upper()}"
 
 
 def _forecast_axes(tracers):
@@ -860,19 +903,23 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
     handles = [Line2D([0], [0], marker="x", linestyle="", markersize=7,
                       markeredgewidth=1.6, color="black",
                       label="DESI published, 2411.12021 App. A")]
-    for name, _ in series:
+    for (name, _), (_, mcmc) in zip(series, loaded):
         label, colour = _COV_SERIES[name]
-        handles += [
+        handles.append(
             Line2D([0], [0], marker="o", linestyle="", markersize=8,
                    markerfacecolor="none", markeredgecolor=colour,
-                   markeredgewidth=1.5, label=f"Fisher, {label}"),
-            Line2D([0], [0], marker="D", linestyle="", markersize=7,
-                   markerfacecolor=colour, markeredgecolor="none",
-                   label=f"MCMC, {label} (error bar = seed rms)"),
-        ]
+                   markeredgewidth=1.5, label=f"Fisher, {label}"))
+        # Only if chains were actually found. A legend entry for a series with
+        # no markers is how the published PNG came to advertise "MCMC, error
+        # bar = seed rms" over a figure containing no MCMC points at all.
+        if mcmc:
+            handles.append(
+                Line2D([0], [0], marker="D", linestyle="", markersize=7,
+                       markerfacecolor=colour, markeredgecolor="none",
+                       label=f"MCMC, {label} (error bar = seed rms)"))
     axes[0].legend(handles=handles, fontsize=7, loc="upper right")
     _xticks(axes[-1], tracers)
-    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published  {theory.upper()}"
+    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
                       "  --  colour = covariance, shape = estimator")
     fig.savefig(out_path, dpi=160)
     plt.close(fig)
@@ -1004,7 +1051,7 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
                    markerfacecolor=c_win, markeredgecolor="none",
                    label="Fisher, thecov windowed covariance"))
     axes[0].legend(handles=handles, loc="best", frameon=True, fontsize=9)
-    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published  {theory.upper()}"
+    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
                       + ("   (numbers: unwindowed / windowed)" if windowed else
                          "   (numbers: Fisher / DESI-cov)" if desi_cov else ""))
     _xticks(axes[-1], tracers)

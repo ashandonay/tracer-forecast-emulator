@@ -912,7 +912,10 @@ def build_shapefit_likelihood(
     # ------------------------------------------------------------------
     # Survey window. ObservablesCovarianceMatrix has none (see the note above),
     # and S108 measured that omission at 1.7-3.8x on the diagonal, monotonic in
-    # n̄P₀. Substituting the windowed construction built from thecov's survey
+    # n̄P₀ -- the unwindowed covariance is that much TOO LARGE, not too small
+    # (S123: remeasured at 1.7-4.2x, and 1.0-1.4x in sigma). The direction is
+    # easy to invert reading S108's ratio column, and getting it backwards makes
+    # the no-window series look like a better match to DESI than it is. Substituting the windowed construction built from thecov's survey
     # kernels takes the per-tracer spread against DESI from x3.48 to x1.51 and
     # reproduces DESI's nearest-neighbour correlation to 3-14% where ours has
     # essentially none.

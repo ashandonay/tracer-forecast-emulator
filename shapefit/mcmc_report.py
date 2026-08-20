@@ -1,4 +1,4 @@
-"""Diagnostic report for the ShapeFit MCMC chains (S122).
+"""Diagnostic report for the ShapeFit MCMC chains.
 
 `mcmc.py` prints a summary table and writes a JSON, but every convergence
 question in S116-S118 was answered by ad-hoc scripts against the saved chains --
