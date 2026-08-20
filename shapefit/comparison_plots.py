@@ -700,6 +700,44 @@ _FORECAST_PANELS = [
 ]
 
 
+# Covariance choices the forecast plot can draw, as (legend label, colour).
+# In `--cov-series` mode COLOUR means COVARIANCE and MARKER means ESTIMATOR
+# (circle Fisher, diamond MCMC) -- the opposite convention to the legacy series
+# below, where colour means estimator. The legacy one is kept because the
+# canonical published PNG uses it and re-colouring it silently would make every
+# older copy of the figure unreadable against the new one.
+_COV_SERIES = {
+    "ours":     ("our Gaussian cov (unwindowed)", "tab:gray"),
+    "windowed": ("thecov windowed cov",           "tab:blue"),
+    "plain":    ("DESI stat-only cov",            "tab:green"),
+    "bundle":   ("DESI syst bundle cov",          "tab:orange"),
+}
+
+
+def _cov_series_targets(name, tracer, theory):
+    """Fisher targets under ONE covariance choice, with fsr_frac attached.
+
+    Everything except the covariance is held fixed -- theory, derivatives and
+    the Schur marginalization -- so a colour on the plot isolates C.
+    """
+    if name in ("ours", "windowed"):
+        o = _ours(tracer, theory if name == "ours" else f"{theory}+windowed")
+        tg = dict(o["targets"])
+        tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+        return tg
+    return _ours_desi_cov(tracer, theory, name)
+
+
+def _forecast_axes(tracers):
+    """The four stacked sigma panels, shared by both forecast drawing modes."""
+    fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True,
+                             constrained_layout=True)
+    for ax in axes:
+        for xi in np.arange(len(tracers), dtype=float):
+            ax.axvline(xi, color="gray", alpha=0.25, linewidth=0.6)
+    return fig, axes
+
+
 def _load_mcmc(tracers, run_dir=None, config="marg"):
     """{tracer: {key: (mean, rms)}} merged over every mcmc.py --json output.
 
@@ -757,6 +795,90 @@ def _load_mcmc(tracers, run_dir=None, config="marg"):
     return out
 
 
+def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
+                             mcmc_config="marg"):
+    """One point per (covariance, estimator): COLOUR = covariance, SHAPE = estimator.
+
+    `series` is [(name, mcmc_dir or None)] with name a key of `_COV_SERIES`.
+    Each contributes a Fisher circle and, where chains exist, an MCMC diamond
+    with seed-rms error bars, both in that covariance's colour. So a vertical
+    colour pair reads as "what the estimator is worth under this C" and a
+    same-shape colour pair as "what C is worth under this estimator" -- the two
+    halves the earlier plots confounded, since their MCMC came from DESI's
+    covariance while their Fisher came from ours.
+
+    Every series sits on its tracer's x with no dodge, so points are directly
+    comparable by eye. Fisher is drawn as an OPEN circle and MCMC as a filled
+    diamond on top: coincident points then read as a diamond inside a ring
+    instead of the diamond simply hiding the circle, which is the common case
+    here since the estimator moves sigma far less than the covariance does.
+    """
+    fig, axes = _forecast_axes(tracers)
+    n = len(series)
+    dodge = np.zeros(n)
+    loaded = [(name, _load_mcmc(tracers, run_dir=d, config=mcmc_config) if d else {})
+              for name, d in series]
+
+    for ax, (key, ylabel) in zip(axes, _FORECAST_PANELS):
+        xd, yd = [], []
+        for i, t in enumerate(tracers):
+            d = data[t]["desi"].get(key, np.nan)
+            if np.isfinite(d):
+                xd.append(i); yd.append(d)
+        ax.scatter(xd, yd, marker="x", s=55, color="black", linewidths=1.6,
+                   zorder=6, label="DESI published")
+        for si, ((name, mcmc), off) in enumerate(zip(loaded, dodge)):
+            colour = _COV_SERIES[name][1]
+            xf, yf, xm, ym, em = [], [], [], [], []
+            for i, t in enumerate(tracers):
+                tg = _cov_series_targets(name, t, theory)
+                if tg is not None:
+                    v = tg["fsr_frac"] if key == "sigma_f_sigmar_frac" else tg.get(key, np.nan)
+                    if np.isfinite(v):
+                        xf.append(i + off); yf.append(v)
+                if t in mcmc and key in mcmc[t]:
+                    mu, sd = mcmc[t][key]
+                    xm.append(i + off); ym.append(mu); em.append(sd)
+            ax.scatter(xf, yf, marker="o", s=64, facecolors="none",
+                       edgecolors=colour, linewidth=1.5, zorder=4)
+            if xm:
+                if any(e > 0 for e in em):
+                    ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=colour,
+                                elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
+                ax.scatter(xm, ym, marker="D", s=34, color=colour, linewidth=0,
+                           zorder=5)
+            # No ratio-to-DESI labels here, unlike the legacy plot. Four series
+            # means up to eight numbers per tracer per panel, and since a
+            # series' Fisher and MCMC usually sit within a marker width their
+            # labels collide however they are offset. The comparison this plot
+            # is for -- colour gaps against shape gaps -- is read off the
+            # marker positions; the numbers live in the CHANGELOG.
+        ax.set_ylabel(ylabel)
+        ax.set_ylim(0.0, None)
+        ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
+
+    handles = [Line2D([0], [0], marker="x", linestyle="", markersize=7,
+                      markeredgewidth=1.6, color="black",
+                      label="DESI published, 2411.12021 App. A")]
+    for name, _ in series:
+        label, colour = _COV_SERIES[name]
+        handles += [
+            Line2D([0], [0], marker="o", linestyle="", markersize=8,
+                   markerfacecolor="none", markeredgecolor=colour,
+                   markeredgewidth=1.5, label=f"Fisher, {label}"),
+            Line2D([0], [0], marker="D", linestyle="", markersize=7,
+                   markerfacecolor=colour, markeredgecolor="none",
+                   label=f"MCMC, {label} (error bar = seed rms)"),
+        ]
+    axes[0].legend(handles=handles, fontsize=7, loc="upper right")
+    _xticks(axes[-1], tracers)
+    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published  {theory.upper()}"
+                      "  --  colour = covariance, shape = estimator")
+    fig.savefig(out_path, dpi=160)
+    plt.close(fig)
+    print(f"  wrote {out_path}")
+
+
 def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
                   windowed=False, mcmc_dir=None, mcmc_config="marg"):
     """sigma per compressed parameter: DESI published vs Fisher vs MCMC.
@@ -783,11 +905,8 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
     c_fisher, c_mcmc, c_desi = "tab:blue", "tab:orange", "black"
     c_swap, c_win = "tab:green", "tab:red"
 
-    fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True,
-                             constrained_layout=True)
+    fig, axes = _forecast_axes(tracers)
     for ax, (key, ylabel) in zip(axes, _FORECAST_PANELS):
-        for xi in x:
-            ax.axvline(xi, color="gray", alpha=0.25, linewidth=0.6)
         xd, yd, xf, yf, xm, ym, em = [], [], [], [], [], [], []
         xs_, ys_ = [], []
         xw_, yw_ = [], []
@@ -928,6 +1047,18 @@ def main() -> int:
                         "runs cannot overwrite each other.")
     p.add_argument("--mcmc-config", default="marg", choices=["marg", "plain"],
                    help="forecast plot: which --mcmc-dir config to read.")
+    p.add_argument("--cov-series", nargs="+", default=None,
+                   metavar="NAME[=MCMC_DIR]",
+                   help="forecast plot: draw one Fisher circle and one MCMC "
+                        "diamond per covariance, COLOUR = covariance and SHAPE "
+                        "= estimator. NAME is one of "
+                        f"{sorted(_COV_SERIES)}; append =DIR to attach that "
+                        "covariance's chains. Example: "
+                        "--cov-series windowed=/path/run_s117 "
+                        "bundle=/path/run_s123_bundle. Supersedes --windowed / "
+                        "--desi-cov / --mcmc-dir, which colour by ESTIMATOR "
+                        "and so confound a covariance change with an estimator "
+                        "change when their MCMC and Fisher use different C.")
     p.add_argument("--desi-cov", action="store_true",
                    help="forecast plot only: add the CHANGELOG S94 swap series "
                         "(our Fisher with DESI's covariance substituted, theory "
@@ -981,11 +1112,26 @@ def main() -> int:
         # Provenance in the filename: the MCMC series is the one thing here
         # that comes from a chain rather than being recomputed, so two runs
         # must not land on the same path.
-        if args.mcmc_dir:
-            stem += f"_{Path(args.mcmc_dir).name}"
-        plot_forecast(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
-                      desi_cov=args.desi_cov, windowed=args.windowed,
-                      mcmc_dir=args.mcmc_dir, mcmc_config=args.mcmc_config)
+        if args.cov_series:
+            series = []
+            for spec in args.cov_series:
+                name, _, d = spec.partition("=")
+                if name not in _COV_SERIES:
+                    raise SystemExit(f"--cov-series: unknown covariance {name!r}; "
+                                     f"choose from {sorted(_COV_SERIES)}")
+                series.append((name, d or None))
+            stem = ("shapefit_forecast_comparison_dr1_by-cov_"
+                    + "_".join(n for n, _ in series))
+            plot_forecast_cov_series(data, tracers,
+                                     plots_dir() / f"{stem}{tag}.png",
+                                     series, theory=th,
+                                     mcmc_config=args.mcmc_config)
+        else:
+            if args.mcmc_dir:
+                stem += f"_{Path(args.mcmc_dir).name}"
+            plot_forecast(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
+                          desi_cov=args.desi_cov, windowed=args.windowed,
+                          mcmc_dir=args.mcmc_dir, mcmc_config=args.mcmc_config)
     if args.plot in ("mean", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         # Distinct filenames so the two references can coexist on disk; plots/
