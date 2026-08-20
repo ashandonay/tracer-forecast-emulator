@@ -146,7 +146,7 @@ def _sigmas(ch, names, info, fsr, lo, hi):
 
 
 # ---------------------------------------------------------------------------
-def plot_tracer(run_dir, config, tracer, out_path):
+def plot_tracer(run_dir, config, tracer, out_path, cov_name="windowed"):
     chains = _load_chains(run_dir, config, tracer)
     if not chains:
         print(f"  {tracer}: no chains in {run_dir}")
@@ -154,7 +154,9 @@ def plot_tracer(run_dir, config, tracer, out_path):
     names = chains[0][2]
     ndim = chains[0][1].shape[2]
 
-    cov_f = run_dir.parent / f"cov_{tracer}_windowed.npz"
+    # The Fisher reference must use the SAME covariance the chain was run on,
+    # or the uplift panel compares two different likelihoods.
+    cov_f = run_dir.parent / f"cov_{tracer}_{cov_name}.npz"
     cov = np.load(cov_f)["cov"] if cov_f.exists() else None
     info = mc.build(tracer, "rept", cov_override=cov,
                     marg_linear=(config == "marg"))
@@ -322,19 +324,29 @@ def main() -> int:
     p.add_argument("--run-dir", type=Path, required=True,
                    help="directory holding chain_{config}_{tracer}_seed*.npy.npz")
     p.add_argument("--config", default="marg", choices=["marg", "plain"])
+    p.add_argument("--cov-name", default="windowed",
+                   help="picks cov_{tracer}_{cov-name}.npz for the FISHER "
+                        "reference -- must match what the chain was run on")
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     a = p.parse_args()
 
     tag = subset_tag(a.tracers, _TRACERS)
+    # The covariance goes in the filename for the same reason subset_tag exists:
+    # every entry point here writes a FIXED name, so a second run against a
+    # different covariance would silently overwrite the first one's figures.
+    # The default is unsuffixed so existing filenames do not move.
+    cov_tag = "" if a.cov_name == "windowed" else f"_{a.cov_name}"
     rows = []
     for t in a.tracers:
         r = plot_tracer(a.run_dir, a.config, t,
-                        plots_dir() / f"shapefit_mcmc_{a.config}_{t}.png")
+                        plots_dir() / f"shapefit_mcmc_{a.config}{cov_tag}_{t}.png",
+                        cov_name=a.cov_name)
         if r:
             rows.append(r)
     if rows:
         plot_summary(rows, a.config,
-                     plots_dir() / f"shapefit_mcmc_{a.config}_summary{tag}.png")
+                     plots_dir() /
+                     f"shapefit_mcmc_{a.config}{cov_tag}_summary{tag}.png")
     return 0
 
 
