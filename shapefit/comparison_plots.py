@@ -1023,6 +1023,104 @@ def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True):
     return out
 
 
+def _parse_cov_series(specs):
+    """['windowed', 'bundle_full=/path'] -> [(name, dir or None), ...]."""
+    out = []
+    for spec in specs:
+        nm, _, dd = spec.partition("=")
+        if nm not in _COV_SERIES:
+            raise SystemExit(f"--cov-series: unknown covariance {nm!r}; "
+                             f"choose from {sorted(_COV_SERIES)}")
+        out.append((nm, dd or None))
+    return out
+
+
+def score_vs_desi(data, tracers, series, theory="rept", mcmc_config="marg"):
+    """Quantify each method's agreement with DESI's published 4x4.
+
+    Three numbers per method, because they answer different questions and a
+    method can win one and lose another:
+
+      sigma    mean |sigma/DESI - 1| over the 4 targets. Scale only.
+      rho      mean |rho - rho_DESI| over the 6 pairs. Orientation only.
+               Absolute, not relative: rho can sit near zero or change sign, so
+               a ratio is meaningless (S124).
+      D_J      Jeffreys divergence between the two 4x4 Gaussians,
+               KL(ours||DESI) + KL(DESI||ours), which is
+                   0.5*[tr(B^-1 A) + tr(A^-1 B) - 2k]
+               for zero-mean A, B. This is the only one of the three that sees
+               scale and orientation TOGETHER, and it is the honest single
+               number: an emulator consumer draws from the full 4x4, not from
+               four sigmas and six rho separately. 0 = identical; it grows
+               quadratically in the mismatch, so treat it as a ranking, not a
+               percentage.
+
+    Both sides are built in the SAME units (qiso/qap/f_sigmar fractional, m
+    absolute), so the divergence is invariant to that choice.
+    """
+    import itertools
+    names = ["qiso", "qap", "f_sigmar", "m"]
+    pairs = list(itertools.combinations(range(4), 2))
+
+    def matrix(sig, rho):
+        C = np.diag(np.asarray(sig, dtype=float) ** 2)
+        for k, (i, j) in enumerate(pairs):
+            C[i, j] = C[j, i] = rho[k] * sig[i] * sig[j]
+        return C
+
+    def jeffreys(A, B):
+        try:
+            t1 = np.trace(np.linalg.solve(B, A))
+            t2 = np.trace(np.linalg.solve(A, B))
+        except np.linalg.LinAlgError:
+            return float("nan")
+        return 0.5 * (t1 + t2 - 2 * A.shape[0])
+
+    rows = []
+    for name, run_dir in series:
+        mcmc = _load_mcmc(tracers, run_dir=run_dir, config=mcmc_config) if run_dir else {}
+        for est in ("Fisher", "MCMC"):
+            acc = {"sigma": [], "rho": [], "DJ": []}
+            for t in tracers:
+                ref = data[t]["desi"]
+                dsig = [ref["sigma_qiso"], ref["sigma_qap"],
+                        ref["sigma_f_sigmar_frac"], ref["sigma_m"]]
+                drho = [ref[n] for n in _RHO_NAMES]
+                if est == "Fisher":
+                    tg = _cov_series_targets(name, t, theory)
+                    if tg is None:
+                        continue
+                    sig = [tg["sigma_qiso"], tg["sigma_qap"], tg["fsr_frac"],
+                           tg["sigma_m"]]
+                    rho = [tg[n] for n in _RHO_NAMES]
+                else:
+                    if t not in mcmc:
+                        continue
+                    m = mcmc[t]
+                    sig = [m["sigma_qiso"][0], m["sigma_qap"][0],
+                           m["sigma_f_sigmar_frac"][0], m["sigma_m"][0]]
+                    rho = [m[n][0] for n in _RHO_NAMES]
+                acc["sigma"].append(np.mean(np.abs(np.array(sig) / np.array(dsig) - 1)))
+                acc["rho"].append(np.mean(np.abs(np.array(rho) - np.array(drho))))
+                acc["DJ"].append(jeffreys(matrix(sig, rho), matrix(dsig, drho)))
+            if acc["sigma"]:
+                rows.append((_COV_SERIES[name][0], est, len(acc["sigma"]),
+                             float(np.mean(acc["sigma"])),
+                             float(np.mean(acc["rho"])),
+                             float(np.nanmean(acc["DJ"]))))
+
+    w = max(len(r[0]) for r in rows) + 2
+    print(f"\n{'method':<{w}}{'est':>7}{'n':>4}{'|sigma/DESI-1|':>16}"
+          f"{'|drho|':>10}{'Jeffreys D':>13}")
+    print("-" * (w + 50))
+    for lab, est, n, a, b, c in rows:
+        print(f"{lab:<{w}}{est:>7}{n:>4}{a:>16.3f}{b:>10.4f}{c:>13.3f}")
+    print("\n  sigma/rho are means over tracers; D_J is the Jeffreys divergence "
+          "between\n  the full 4x4 Gaussians, which is the one that sees scale "
+          "and orientation\n  together. Lower is better throughout.")
+    return rows
+
+
 def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
                              mcmc_config="marg"):
     """One point per (covariance, estimator): COLOUR = covariance, SHAPE = estimator.
@@ -1250,7 +1348,7 @@ def main() -> int:
                                formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("plot", nargs="?", default="forecast",
                    choices=["rho", "targetcov", "targetcorr", "mean",
-                            "forecast", "all"])
+                            "forecast", "score", "all"])
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
                    choices=["kaiser", "rept", "kaiser+windowed", "rept+windowed"],
@@ -1310,16 +1408,15 @@ def main() -> int:
     # the canonical six-tracer figure.
     tag = subset_tag(tracers, _TRACERS)
 
+    if args.plot == "score":
+        if not args.cov_series:
+            raise SystemExit("score needs --cov-series")
+        score_vs_desi(data, tracers, _parse_cov_series(args.cov_series),
+                      theory=args.theory[0], mcmc_config=args.mcmc_config)
+        return 0
+
     if args.plot in ("rho", "all"):
-        _series = None
-        if args.cov_series:
-            _series = []
-            for spec in args.cov_series:
-                nm, _, dd = spec.partition("=")
-                if nm not in _COV_SERIES:
-                    raise SystemExit(f"--cov-series: unknown covariance {nm!r}; "
-                                     f"choose from {sorted(_COV_SERIES)}")
-                _series.append((nm, dd or None))
+        _series = _parse_cov_series(args.cov_series) if args.cov_series else None
         _stem = ("shapefit_rho_vs_desi_by-cov_"
                  + "_".join(n for n, _ in _series) if _series
                  else "shapefit_rho_vs_desi")

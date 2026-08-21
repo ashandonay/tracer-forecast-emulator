@@ -11100,3 +11100,61 @@ Chains per design point are not affordable (2000 iterations x 48 jobs was ~7 h
 for SIX cosmologies). The tractable options are a Fisher->MCMC correction factor
 per target calibrated on these 48 chains, or accepting the bias and documenting
 it. Neither is free, and the choice has not been made.
+
+## §130 — a single metric for method-vs-DESI agreement, and the four-way ranking
+
+`comparison_plots.py score --cov-series ...` now reports three numbers per
+method. The first two were already in use; the third is new and is the one to
+rank on.
+
+```
+  method                                 est   |sigma/DESI-1|   |drho|   Jeffreys D
+  desilike no-window Gaussian         Fisher            0.188   0.1363        1.448
+  thecov windowed cov  [old prod]     Fisher            0.306   0.1385        2.684
+  thecov windowed + our window        Fisher            0.169   0.1350        1.381
+  thecov windowed + our window          MCMC            0.226   0.1238        1.325
+  DESI full syst bundle + its window  Fisher            0.140   0.1228        0.478
+  DESI full syst bundle + its window    MCMC            0.141   0.0768        0.308
+```
+
+`D_J = KL(ours||DESI) + KL(DESI||ours) = 0.5[tr(B^-1 A) + tr(A^-1 B) - 2k]` for
+the two zero-mean 4x4 Gaussians. It is the honest single number because an
+emulator consumer draws from the FULL 4x4, not from four sigmas and six rho
+separately -- and because sigma and rho can trade against each other, which the
+table shows happening twice.
+
+### What the ranking says that the sigma column does not
+
+**1. The window fix is worth 2x, not the 1.8x sigma suggested.** Old production
+2.684 -> fixed 1.381. Reading only the sigma column (0.306 -> 0.169) understates
+it, because the window also improves orientation.
+
+**2. The unwindowed Gaussian BEATS old production** (1.448 vs 2.684) -- §108's
+warning, now quantified. Its ~30% inflation accidentally compensates for the
+missing window. The FIXED windowed series finally overtakes it, but only just
+(1.381 vs 1.448), which is a thin margin for a construction that is physically
+right against one that is physically wrong. Do not treat the unwindowed series
+as a fallback: it is right for the wrong reason and will not stay close.
+
+**3. sigma and rho disagree about the MCMC on thecov.** sigma gets WORSE
+(0.169 -> 0.226) while rho gets better (0.1350 -> 0.1238) and D_J improves
+slightly (1.381 -> 1.325). Any one-number summary built on sigma alone would
+have called that a regression.
+
+**4. The estimator only pays once the covariance is right.** DESI bundle
+0.478 -> 0.308 with chains; thecov 1.381 -> 1.325. Same conclusion as §129,
+now visible in a metric that includes orientation.
+
+### ⚠️ Confound in the Fisher-vs-MCMC rows
+
+The Fisher rows are computed at the FIDUCIAL and the MCMC rows at `dr1_map`
+(§129). So a Fisher->MCMC comparison WITHIN a method mixes the estimator with a
+cosmology change, and the thecov sigma regression above is partly that. The
+comparison ACROSS methods at fixed estimator is clean, since every row of a
+given estimator sits at the same cosmology. Fixing this needs the Fisher series
+recomputed at `dr1_map`; not done.
+
+### What changed
+
+- `shapefit/comparison_plots.py`: `score_vs_desi()` and a `score` subcommand;
+  `_parse_cov_series()` factored out so `score` and `rho` cannot drift.
