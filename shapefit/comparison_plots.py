@@ -545,11 +545,19 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
     counterpart.
 
     These are six of the ten emulator targets and they agree with DESI far worse
-    than the four sigmas do -- mean |drho| ~0.15 against a typical |rho| of
-    0.26, and rho_f_sigmar_m disagrees in SIGN on five of six tracers under
-    every covariance and both estimators (S124).
+    than the four sigmas do -- though far less than S124 recorded, once the
+    basis error it was scored across is corrected (S126) and the chains are
+    used instead of the Fisher (S129): mean |drho| 0.077 on the DESI full
+    bundle and 0.124 on thecov, against a typical |rho| of 0.26.
+
+    S124's "rho_f_sigmar_m disagrees in SIGN on five of six tracers under every
+    covariance and both estimators" is retracted twice over -- it was the MCMC
+    only, not the Fisher (S126b), and the sign flip was an artifact of comparing
+    our m-independent f_sigmar against DESI's Eq. (4.10) one (S126/S126d).
     """
-    fig, axes = plt.subplots(2, 3, figsize=(15, 7), sharex=True)
+    # 3 rows x 2 cols: a tall figure reads better beside the 4-panel sigma plot
+    # and gives each panel the same aspect as the 2x3 it replaces.
+    fig, axes = plt.subplots(3, 2, figsize=(10, 10.5), sharex=True)
     x = np.arange(len(tracers))
     loaded = ([(nm, _load_mcmc(tracers, run_dir=d, config=mcmc_config) if d else {})
                for nm, d in cov_series] if cov_series else [])
@@ -823,14 +831,14 @@ _COV_SERIES = {
     # the kernels use. This is the production candidate: 'windowed' is the same
     # covariance scored against UNCONVOLVED derivatives, which is 30.6% off DESI
     # on sigma against 16.9% here. Fisher only -- the chains predate the window.
-    "windowed_conv": ("thecov windowed cov + our window", "tab:brown"),
+    "windowed_conv": ("thecov windowed cov + our window", "tab:blue"),
     # The faithful DESI series. 'bundle_rot' uses `_FS_BUNDLES` = syst-hod,
     # which keeps rotation/photo as 3 window TEMPLATE columns that our
     # spectrum-block selection then DROPS -- optimistic by that freedom. The
     # full variant absorbs those systematics into the covariance instead
     # (1.03-2.67x larger) and ships a window with no templates, so nothing is
     # dropped. It is the file matching the three matrices 2411.12021 §5.8 lists.
-    "bundle_full": ("DESI full syst bundle + its window", "tab:red"),
+    "bundle_full": ("DESI full syst bundle + its window", "tab:orange"),
 }
 
 
