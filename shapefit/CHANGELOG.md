@@ -10844,3 +10844,74 @@ Open, and it is the §122 problem again:
 - `shapefit/core.py`: the stale ~36 s/cosmology note replaced with the measured
   0.95x, since that sentence was the standing justification for windowless
   production.
+
+## §128 — building the production window: two thirds done, one wiring bug open
+
+Attempt at the deliverable: production config (thecov windowed covariance) with
+CONVOLVED derivatives, against DESI published and against the DESI syst bundle.
+
+### The window itself: BUILT, and cheap
+
+`pypower.CatalogSmoothWindow` on the same randoms `thecov_kernels._load_randoms`
+supplies, weights `WEIGHT * WEIGHT_FKP`, three box sizes stitched with
+`concatenate_x(frac_nyq=0.9)`:
+
+```
+   LRG2, 10,358,103 randoms
+     boxsize 60000 nmesh 256   kfun 1.05e-4   k -> 0.0132   30 s
+     boxsize 20000 nmesh 256   kfun 3.14e-4   k -> 0.0397   30 s
+     boxsize  5000 nmesh 256   kfun 1.26e-3   k -> 0.1590   30 s
+     concatenated: k 0 -> 0.144, 278 bins, projs l = 0,2,4,6,8
+```
+
+**90 s per tracer.** The §127d/e worry about reusing the cached FFTs is moot --
+computing the window properly from the randoms is cheap enough that the cache
+shortcut is not worth its accuracy risk. Drop that idea.
+
+### pypower 1.0.0 bug, worked around
+
+`PowerSpectrumSmoothWindowMatrix.__init__` with `k` given and `sep=None` hits
+`smooth_window.py:1199`:
+
+```python
+    self.sep = xy / self.kin[::-1]      # self.kin is NEVER assigned
+```
+
+It should be `self.k`. Pass BOTH `k` and `sep = 1.0/k[::-1]`, which satisfies its
+own `k * sep[::-1] = const` check with `xy = 1`, and the third branch is taken
+instead.
+
+### OPEN: the matrix orientation into desilike
+
+`PowerSpectrumSmoothWindowMatrix(kout, projsin=(0,2,4), projsout=(0,2), ...)`
+returns `.value` of shape **(4545, 72)** -- pypower's `theory @ W` convention
+(4545 = 1515 input k x 3 projections; 72 = 2 ells x 36 kout). desilike's
+`wmatrix` path wants `measured = W @ theory`, i.e. `(72, n_theory)`, and reads
+`wmatrix.theory.ells` (core.py:838), which is the lsstypes interface.
+
+Handed the pypower object directly, desilike does NOT raise -- it silently
+produces a degenerate observable and every sigma comes back **0.00000**. That
+silence is the dangerous part: a wrong window here does not announce itself.
+
+Fix is one of: transpose and wrap in the interface desilike expects; convert to
+an `lsstypes.WindowMatrix`; or find desilike's native pypower entry point. NOT
+yet resolved.
+
+### What the run DID establish (LRG2)
+
+```
+   config          mean|drho|   mean|sigma/DESI - 1|
+   prod NOW           0.1178                 0.2968
+   prod FIXED          n/a                      n/a    <- wiring bug
+   bundle_rot         0.0968                 0.0482
+```
+
+`bundle_rot` -- DESI's covariance with DESI's window, fully self-consistent --
+lands within **4.8% on sigma** and **0.097 on rho**. That is the best this
+pipeline has managed, and it is the target `prod FIXED` has to be measured
+against. `prod NOW` sits at 29.7% on sigma, consistent with §127g's 25-32%.
+
+### What changed
+
+Nothing in code; the window build and comparison live in scratch until the
+orientation bug is fixed. Do NOT quote a `prod FIXED` number: there isn't one.
