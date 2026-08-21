@@ -10744,3 +10744,55 @@ the result.
 ### What changed
 
 Nothing in code.
+
+## §127g — the point: unconvolved derivatives make us 25-32% over-optimistic on qiso and qap
+
+"What is the point of this" is a fair question and the answer was missing a
+number. §127a measured the rho impact of convolving the derivatives; nobody had
+measured the SIGMA impact. Here it is, DESI bundle covariance held fixed, only
+the derivatives changing:
+
+```
+             sigma ratio, convolved / unconvolved        convolved / DESI
+  target      LRG1     LRG2     ELG2              LRG1     LRG2     ELG2
+  qiso       1.317    1.295    1.148             1.202    1.043    1.113
+  qap        1.247    1.274    1.072             1.123    0.935    0.943
+  f_sigmar   1.084    1.051    0.957             1.119    1.042    1.047
+  m          1.107    1.033    1.035             1.141    0.957    1.201
+```
+
+**Convolving the derivatives inflates sigma(qiso) and sigma(qap) by 25-32% on
+the LRGs.** The amplitude targets barely move (3-11%). That is not a cosmetic
+correction: it is the same order as the ~30% "optimism" and the +-15%
+dense-vs-sparse residual that §94/§95/§122 have been chasing, and it points the
+right way -- we are too TIGHT, and convolution loosens exactly the two
+parameters that were too tight.
+
+And the self-consistent pairing lands: LRG2 comes in at **1.043 / 0.935 / 1.042 /
+0.957 of DESI on all four**, inside 6.5%. LRG1 sits 1.12-1.20, ELG2 0.94-1.20.
+Nothing in this pipeline has previously reproduced DESI's ShapeFit sigmas that
+closely.
+
+### So the point is not the comparison
+
+Production builds EVERY covar label the broken way. `our_forecast` never passes
+`wmatrix`, so `_sf_fisher_reduction` sees unconvolved derivatives against
+thecov's windowed covariance -- the same inconsistency, in the labels themselves,
+not just in our DESI check. On this evidence the emulator is systematically
+over-optimistic on the two distance parameters by roughly a quarter, and six of
+its ten targets (the rho) shift by 0.1-0.2 as well.
+
+### The honest caveat
+
+All of the above is measured with DESI's covariance. Production uses thecov's.
+Derivative smoothing is a property of the DERIVATIVES, not the covariance, so
+the ~1.3x on qiso/qap should largely carry over -- but "should" is a hypothesis,
+and it is precisely what building the k-space kernel (§127f) would test. It is
+possible that thecov's covariance plus our own window does NOT land as well as
+DESI's covariance plus DESI's window does; that would itself be informative,
+since the two are meant to be the same object.
+
+### What changed
+
+Nothing in code. This entry is the justification for §127f's build, and the
+number to quote when deciding whether to spend the time.
