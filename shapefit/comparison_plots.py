@@ -859,7 +859,53 @@ def _forecast_axes(tracers):
     return fig, axes
 
 
-def _load_mcmc(tracers, run_dir=None, config="marg"):
+_MCMC_TARGET_ORDER = ("qiso", "qap", "f_sigmar", "m")
+
+
+def _shear_mcmc_targets(d):
+    """Bring one pre-S126d seed's targets into DESI's sigma_s8 convention.
+
+    Chains written before S126d stored `f_sigmar = df * f_sigmar_fid`, with no
+    m-dependence. The Fisher and the DESI reference are both in the sheared
+    convention now, so plotting the stored values unchanged would recreate the
+    exact mixed-basis error S126 diagnosed -- MCMC in one basis, everything else
+    in another.
+
+    Rebuilding the 4x4 from the stored sigma+rho and applying
+    `J[2,3] = c * f_sigmar_fid` is EXACT, not an approximation: the JSON carries
+    the full set, and the shear is the same linear map `_sf_fisher_reduction`
+    now applies. Re-running the chains would give the same answer at far greater
+    cost. Applied per seed, before the seed average, because rho is not linear
+    in the covariance.
+
+    Returns a new dict; `sigma_qiso`, `sigma_qap`, `sigma_m` and the three rho
+    not involving `f_sigmar` are unchanged by construction.
+    """
+    n = _MCMC_TARGET_ORDER
+    try:
+        f_fid = float(d["sigma_f_sigmar"]) / float(d["sigma_f_sigmar_frac"])
+    except (KeyError, ZeroDivisionError):
+        return dict(d)
+    sig = np.array([float(d[f"sigma_{a}"]) for a in n])
+    C = np.diag(sig ** 2)
+    for i in range(4):
+        for j in range(i + 1, 4):
+            C[i, j] = C[j, i] = float(d[f"rho_{n[i]}_{n[j]}"]) * sig[i] * sig[j]
+    J = np.eye(4)
+    J[2, 3] = desi_ref._SF_DM_COEFF * f_fid
+    C = J @ C @ J.T
+    s_new = np.sqrt(np.diag(C))
+    out = dict(d)
+    for i, a in enumerate(n):
+        out[f"sigma_{a}"] = float(s_new[i])
+    out["sigma_f_sigmar_frac"] = float(s_new[2] / f_fid)
+    for i in range(4):
+        for j in range(i + 1, 4):
+            out[f"rho_{n[i]}_{n[j]}"] = float(C[i, j] / (s_new[i] * s_new[j]))
+    return out
+
+
+def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True):
     """{tracer: {key: (mean, rms)}} merged over every mcmc.py --json output.
 
     The sweep runs one process per (tracer, seed) -- the log_prob closure is
@@ -906,8 +952,13 @@ def _load_mcmc(tracers, run_dir=None, config="marg"):
                 seeds.setdefault(t, {}).update(v["mcmc"])
 
     out = {}
+    if pre_s126d and seeds:
+        print("  [mcmc] applying the S126d basis shear to stored targets "
+              "(chains predate it; exact, see _shear_mcmc_targets)")
     for t, runs in seeds.items():
         vals = list(runs.values())
+        if pre_s126d:
+            vals = [_shear_mcmc_targets(v) for v in vals]
         out[t] = {k: (float(np.mean([r[k] for r in vals])),
                       float(np.std([r[k] for r in vals])) if len(vals) > 1 else 0.0)
                   for k in vals[0]}
