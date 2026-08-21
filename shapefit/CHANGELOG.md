@@ -10703,3 +10703,44 @@ covariance kernels, only re-running `compute_cartesian_ffts`.
 
 Nothing in code. §127d's profile numbers are retracted and replaced by the table
 above.
+
+### §127f — pypower is the wrong tool for this; build the kernel in Fourier space
+
+Checked the integration route before committing to it.
+`PowerSpectrumSmoothWindowMatrix(kout, projsin, ..., k=None, sep=None, window=...)`
+documents `k` as *"Wavenumber for Hankel transforms; must be log-spaced"*. It
+goes `P_W(k) -> Q(s) -> W(k,k')` through configuration space, and expects a
+window measured over many decades in k -- which is exactly why
+`CatalogSmoothWindow` stitches several box sizes together.
+
+What we have cached is ONE box: linear spacing, `kfun = 8.0e-4`, 25 points,
+`0 -> 0.02`. That is not a drop-in for a log-spaced multi-decade Hankel input,
+and forcing it would be a dynamic-range fight with no upside.
+
+**Build the mixing kernel directly in Fourier space instead.** `W_ll'(k,k')` is
+a convolution against the window multipoles, and §127e establishes it has
+support only for `|k-k'| <~ 0.012` -- entirely inside the cached grid. No
+configuration-space round trip is needed, and the conventions then match
+thecov's covariance kernels BY CONSTRUCTION, since both are contractions of the
+same cached `_W` 22-family. That convention match is the whole point: the
+failure being fixed is that our derivatives and our covariance describe
+different observables, so deriving both from the same arrays is the direct route
+to consistency, and going out to pypower would reintroduce exactly the
+convention risk we are trying to remove.
+
+Remaining work, in order: (1) the k-space kernel from `W22_L0/L2/L4`, (2)
+normalise with `I('22')` (needs randoms reattached -- `windowed_cov` already
+does), (3) validate against DESI's local `W_rot` per §127d, (4) only then wire
+into `our_forecast` behind a flag.
+
+### Status of the target comparison
+
+`bundle_rot` is internally consistent and ready. `windowed` is not, and cannot
+be until the above lands. So the comparison this whole thread is aiming at --
+analytic windowed Gaussian vs DESI's mocks, both self-consistent -- is NOT
+available yet. Do not run it against the current `windowed` series and report
+the result.
+
+### What changed
+
+Nothing in code.
