@@ -106,7 +106,7 @@ _LINEAR_NUISANCES = ("alpha0p", "alpha2p", "alpha4p", "sn0p", "sn2p", "sn4p")
 
 
 def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
-          cov_override=None, marg_linear: bool = False):
+          cov_override=None, marg_linear: bool = False, wmatrix=None):
     """Likelihood at the chosen cosmology (see `cosmology`) and this tracer's
     DR1 N.
 
@@ -115,6 +115,19 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
     pulls. Added for S108: measuring whether the Fisher-vs-MCMC uplift changes
     when the covariance is WINDOWED, which cannot be answered by importing the
     uplift measured on the unwindowed one.
+
+    `wmatrix` convolves the DERIVATIVES, which every chain written before S128a
+    did not do -- so all existing runs (run_s117, run_s123_bundle) sample a
+    likelihood whose covariance is windowed and whose theory is not. S128a put
+    that at 30.6% vs 16.9% on sigma. Pass `window_matrix.load_wmatrix(...)` for
+    the thecov series, or `compare_to_desi.rotated_window(bundle)` alongside the
+    bundle covariance for the DESI one.
+
+    Note the Fisher's finding that the window barely moves rho (0.1385 ->
+    0.1350, S128a) is a statement about CURVATURE and does not carry to the
+    marginal posterior: convolution changes the degeneracy directions, and the
+    priors bite differently along them. That is the question these chains
+    answer and the Fisher cannot.
     """
     from desilike.theories.galaxy_clustering import (
         KaiserTracerPowerSpectrumMultipoles as _Kaiser)
@@ -128,6 +141,7 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
         tracer_bin=tracer,
         theory_cls=cls,
         theory_kwargs=sf_core.default_theory_kwargs(cls, tracer),
+        wmatrix=wmatrix,
         cov_override=cov_override,
     )
     if marg_linear:
