@@ -9959,3 +9959,103 @@ right call.
 
 **Fetch the paper with `curl -sL https://arxiv.org/pdf/2411.12021 -o x.pdf &&
 pdftotext -layout x.pdf` before claiming a section is unreachable.**
+
+---
+
+## §126 — The rho comparison is in the wrong basis: Appendix A carries an m-correction our target does not
+
+Prompted by "don't we have the exact ShapeFit values from Appendix A?". We do,
+and reading them next to the code shows §124 compared two different quantities.
+
+### The two conventions
+
+DESI's Eq. (4.10) defines the ShapeFit amplitude at 8 h^-1 Mpc:
+
+```
+    sigma_s8 = sigma_s8_fid * A^(1/2) * exp[ (m/2a) * tanh( a * ln(rd_fid/s8) ) ]
+```
+
+with a = 0.6, s8 = 8 h^-1 Mpc, rd_fid = 99.08 h^-1 Mpc, giving
+
+```
+    d ln(f_sigma_s8) / dm = tanh(0.6 * ln(99.08/8)) / 1.2 = 0.75577
+```
+
+Table 9's caption states it outright: *"The reported f sigma_s8/(f sigma_s8)_fid
+parameter does include the m-correction factor of Eq. (4.10)."* Appendix A is in
+that basis.
+
+Our target is not. `ShapeFitPowerSpectrumTemplate` varies `(qiso, qap, df, dm)`
+with `df` a free multiplier on `f`, and `_sf_fisher_reduction` applies
+`J = diag(1, 1, f_sigmar_fid, 1)`. So our `f_sigmar` is `df * f_sigmar_fid` — an
+amplitude with **no m-dependence**. The ShapeFit tilt of Eq. (4.9) vanishes at
+the pivot by construction, so the `Ap`-convention amplitude is m-independent
+exactly; the `sigma_s8`-convention one is not.
+
+`desi_reference.py` then maps `f_sigma_s8 -> f_sigmar` and `m_plus_n -> m` with
+**diagonal normalisation only** (each side divided by its own fiducial, then
+`C[i,j]/(sig[i]*sig[j])`). No Jacobian anywhere. The rho we have been scoring
+compares our `(df, dm)` correlations against DESI's `(f sigma_s8, m+n)`
+correlations.
+
+### It is material
+
+Applying the linearised shear `J[2,3] = 0.75577 * f_sigmar_fid` to our own 4x4
+(REPT, windowed, DR1 counts):
+
+```
+    tracer   rho(f,m) ours   + shear   DESI      sig(f) ours   + shear   DESI
+      BGS          0.0209     0.4880   -0.0144        0.0587    0.0673   0.0941
+     LRG1          0.0706     0.4902    0.3428        0.0472    0.0540   0.0643
+     LRG2          0.0842     0.5107    0.2423        0.0357    0.0414   0.0530
+     LRG3          0.0740     0.4561    0.2315        0.0308    0.0345   0.0473
+```
+
+The term is worth **~0.4 in rho** — three times the mean |drho| of 0.148 that
+§124 called a failure. It also moves sigma(f_sigmar) toward DESI on all four
+tracers (LRG2 0.673 -> 0.780 of DESI).
+
+### What this does and does not settle
+
+It does **not** close §124. The linearised shear OVERSHOOTS on LRG1/2/3
+(0.46-0.51 against DESI's 0.23-0.34) and is badly wrong for BGS (0.49 against
+-0.01). Backing DESI's LRG2 out of their basis into ours gives an implied
+rho(df,dm) of about -0.21 where we have +0.08, so a real disagreement survives
+the transformation — it is simply a different disagreement from the one recorded.
+
+What it does settle is that **§124's numbers were not measured like-for-like**,
+and the conclusion drawn from them — that covariance, theory, priors and
+marginalisation are all eliminated so projection effects must be the remainder —
+rests on a comparison that has a basis error in it. §124's elimination chain is
+not thereby wrong, but it is not established either. Redo it in a single basis
+before citing it.
+
+Also unresolved: which convention the **emulator's target** should be in.
+`bedcosmo` consumes `f_sigmar`. If it interprets that as DESI's f sigma_s8, the
+labels are physically mis-specified, not merely mis-compared, and every covar
+dataset carries it.
+
+### Flag on desilike (upstream, does not affect the forward model)
+
+`power_template.py:683` computes the exponent as
+`tanh(self.a * self.fiducial.rs_drag / self.r)` — **no logarithm**, against
+Eq. (4.10)'s `tanh(a * ln(rd_fid/s8))`. The argument is then 7.43 rather than
+1.51 and the tanh saturates to 1.000, giving `exp(dm/2a)` = `exp(0.8333 dm)`
+against DESI's `exp(0.75577 dm)`, a 10% difference in the coefficient. This
+only touches the EXTRACTOR path (`dfextractor='fsigmar'`, cosmology -> df), not
+the forward template, so no production number moves — but the mean pipeline
+uses that path. Verify against Brieden+ 2212.04522 Eq. 3.11 before acting.
+
+Note also that setting `dfextractor='fsigmar'` changes **nothing** in a forward
+evaluation, which is worth recording so it is not tried again as a fix: the
+extractor derives `df` from a cosmology, while the template varies `df` as a
+free parameter regardless. Tested both ways on LRG2, all four sigma and all six
+rho identical to every printed digit.
+
+### What changed
+
+- `shapefit/CHANGELOG.md`: this entry. No code changed yet.
+- Supersedes §73's "there is no missing off-diagonal term, §64's concern is
+  withdrawn". §73 was reading DESI's LIKELIHOOD, whose internal observable is
+  `f_sqrt_Ap`, and was right about that. It did not check Appendix A, which is
+  the object we actually score against and which is in the other convention.
