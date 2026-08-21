@@ -105,6 +105,12 @@ def cosmology(which: str) -> Dict[str, float]:
 _LINEAR_NUISANCES = ("alpha0p", "alpha2p", "alpha4p", "sn0p", "sn2p", "sn4p")
 
 
+def _np_k(fc):
+    """Fit-grid k of a forecast dict, for load_wmatrix."""
+    import numpy as _np
+    return _np.asarray(fc["info"]["observable"].k[0])
+
+
 def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
           cov_override=None, marg_linear: bool = False, wmatrix=None):
     """Likelihood at the chosen cosmology (see `cosmology`) and this tracer's
@@ -415,9 +421,9 @@ def summarize(samples, fsr_fid):
 def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
          marg_linear=False,
           cov_override=None, pool_size=None,
-          cosmo="dr1_map", moves=None):
+          cosmo="dr1_map", moves=None, wmatrix=None):
     info = build(tracer, theory, cosmo=cosmo, cov_override=cov_override,
-                 marg_linear=marg_linear)
+                 marg_linear=marg_linear, wmatrix=wmatrix)
     fsr = float(info["f_sigmar_fid"])
 
     cov_f, F_full, f_names = fs._sf_fisher_reduction(info, return_full=True)
@@ -527,10 +533,30 @@ def main():
                     help="Input cosmology. dr1_map (default) is DESI's "
                          "published ShapeFit-alone MAP (S70/S71); fiducial is "
                          "AbacusSummit c000, what S57/S63 ran at.")
+    ap.add_argument("--window", choices=["none", "ours", "desi"], default="none",
+                    help="Convolve the DERIVATIVES (S128a). 'ours' = the "
+                         "pypower window built from the same randoms thecov "
+                         "uses (window_matrix.py); 'desi' = the rotated window "
+                         "shipped in the syst bundle, for pairing with that "
+                         "bundle's covariance. 'none' (default) reproduces "
+                         "every pre-S128a chain, whose covariance is windowed "
+                         "and whose theory is NOT -- inconsistent, and worth "
+                         "30.6%% vs 16.9%% against DESI on sigma.")
     a = ap.parse_args()
 
     out = {}
     for t in a.tracers:
+        # S128a: without a window the DERIVATIVES stay unconvolved while the
+        # covariance is windowed, which is what every pre-S128a chain sampled.
+        wm = None
+        if a.window == "ours":
+            import window_matrix as wmx
+            import compare_to_desi as _ctd
+            _b = _ctd.our_forecast(t, theory=a.theory, windowed=True)
+            wm = wmx.load_wmatrix(t, _np_k(_b))
+        elif a.window == "desi":
+            import compare_to_desi as _ctd
+            wm = _ctd.rotated_window(_ctd._FS_BUNDLES[t])
         cov = None
         if a.cov_file is not None:
             import numpy as _np
@@ -540,7 +566,7 @@ def main():
                        a.burnin_frac, a.theory, a.save_chain,
                        cov_override=cov, pool_size=a.pool,
                        marg_linear=a.marg_linear,
-                       cosmo=a.cosmology, moves=a.moves)
+                       cosmo=a.cosmology, moves=a.moves, wmatrix=wm)
     if a.json:
         import json
         ser = {t: {"fisher": v["fisher"],

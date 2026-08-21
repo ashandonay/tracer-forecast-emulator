@@ -37,6 +37,12 @@ BURN="${BURN:-0.4}"
 THEORY="${THEORY:-rept}"
 COSMO="${COSMO:-dr1_map}"    # S70/S71: DESI's published ShapeFit-alone MAP
 
+# S128a: which window convolves the DERIVATIVES. Default "none" reproduces
+# every pre-S128a chain, whose covariance is windowed and whose theory is not --
+# inconsistent, 30.6%% vs 16.9%% against DESI on sigma. Use "ours" for the
+# thecov series, "desi" alongside the bundle covariance.
+WINDOW="${WINDOW:-none}"
+
 LOGDIR="$("$PY" -c "import sys; sys.path.insert(0, '$HERE/..'); from util import logs_dir; print(logs_dir('shapefit'))")"
 RUNDIR="$LOGDIR/mcmc_sweep_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$RUNDIR"
@@ -54,7 +60,7 @@ for t in $TRACERS; do
     ( cd "$HERE" && "$PY" mcmc.py \
         --tracers "$t" --seeds "$s" --theory "$THEORY" \
         --max-iterations "$NITER" --burnin-frac "$BURN" \
-        --cosmology "$COSMO" \
+        --cosmology "$COSMO" --window "$WINDOW" \
         --json "$LOGDIR/shapefit_mcmc_${t}_seed${s}.json" \
         --save-chain "$LOGDIR/shapefit_mcmc_${t}.npz" \
     ) > "$RUNDIR/${t}_seed${s}.log" 2>&1 &
@@ -66,6 +72,7 @@ cat > "$RUNDIR/RUN.md" <<EOF
 
 started    $(date)
 tracers    $TRACERS
+window     $WINDOW
 seeds      $SEEDS
 iterations <=$NITER  (CEILING; stops early on convergence, burn-in $BURN)
 theory     $THEORY
