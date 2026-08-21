@@ -813,6 +813,12 @@ _COV_SERIES = {
     # what made DESI's own covariance look worse than ours (S127). Fisher only:
     # the chains were run unconvolved, and there is no rotated-basis MCMC.
     "bundle_rot": ("DESI syst bundle cov + rotated window", "tab:red"),
+    # S128a. thecov's windowed covariance WITH the derivatives convolved by our
+    # own window (window_matrix.py), built from the same randoms and FKP weights
+    # the kernels use. This is the production candidate: 'windowed' is the same
+    # covariance scored against UNCONVOLVED derivatives, which is 30.6% off DESI
+    # on sigma against 16.9% here. Fisher only -- the chains predate the window.
+    "windowed_conv": ("thecov windowed cov + our window", "tab:brown"),
 }
 
 
@@ -846,6 +852,19 @@ def _cov_series_targets(name, tracer, theory):
         tg = dict(o["targets"])
         tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
         return tg
+    if name == "windowed_conv":
+        key = (tracer, theory, "windowed_conv")
+        if key not in _CACHE:
+            import window_matrix as wmx
+            base_th, _ = _split_theory(theory)
+            base = _ours(tracer, f"{base_th}+windowed")
+            kout = np.asarray(base["info"]["observable"].k[0])
+            o = our_forecast(tracer, theory=base_th, windowed=True,
+                             wmatrix=wmx.load_wmatrix(tracer, kout))
+            tg = dict(o["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+            _CACHE[key] = tg
+        return _CACHE[key]
     return _ours_desi_cov(tracer, theory, name)
 
 
