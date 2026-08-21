@@ -10439,3 +10439,65 @@ windowed's +0.249.
 ### What changed
 
 Nothing in code. Diagnostics only.
+
+### §127a — the rotated-basis experiment: confirmed, and it halves both residuals
+
+Ran §127's decisive test. Bundle covariance paired with the bundle's ROTATED
+window matrix (spectrum block selected on both axes per `core.py:835`), so
+theory derivatives and covariance are in the SAME basis for the first time.
+
+```
+ tracer   configuration                    rho(qiso,qap)   rho(qiso,fsr)
+   LRG1   bundle cov, UNCONVOLVED theory          -0.088           0.215
+   LRG1   bundle cov + ROTATED window             +0.115           0.088
+   LRG1   DESI published                          +0.211          -0.031
+
+   LRG2   bundle cov, UNCONVOLVED theory          -0.043           0.131
+   LRG2   bundle cov + ROTATED window             +0.168           0.015
+   LRG2   DESI published                          +0.239          -0.013
+
+   ELG2   bundle cov, UNCONVOLVED theory          -0.294           0.352
+   ELG2   bundle cov + ROTATED window             -0.138           0.288
+   ELG2   DESI published                          +0.168           0.075
+```
+
+Both pairs move toward DESI on every tracer, in the predicted direction, and
+`rho(qiso,qap)` recovers DESI's SIGN on LRG1 and LRG2 where it was negative
+before. |drho| over these six entries:
+
+```
+   before  0.299  0.282  0.462  0.246  0.144  0.277   mean 0.285
+   after   0.096  0.071  0.306  0.119  0.028  0.213   mean 0.139   (-51%)
+```
+
+Gap closed: LRG2 75% / 81%, LRG1 60% / 52%, ELG2 34% / 23%. So the basis
+inconsistency was roughly half of the residual on the two covariance-sensitive
+pairs, and §124's reading -- "our covariance agrees better than DESI's own, so
+the covariance is not what is wrong" -- was an artifact of scoring DESI's
+covariance against an unconvolved theory. Given a consistent basis, DESI's
+covariance behaves the way it should.
+
+What survives is largest on ELG2 (0.306 on qiso-qap) and is not explained here.
+
+### What this does NOT license
+
+Our thecov windowed covariance is the covariance of the UNROTATED convolved
+estimator, so it cannot be paired with the rotated window -- that pairing would
+be a different inconsistency, not a fix. The windowed numbers in §127 stand as
+measured, and the LRG agreement there is still amplitude-fortunate (§127).
+
+For production the emulator cannot use the bundle covariance at all: it has to
+vary with cosmology and N_tracers. The consistent options are (a) convolve the
+theory with an UNROTATED DR1 window and keep thecov's covariance -- DESI do ship
+non-rotated products (`covariance_spectrum-poles` without the rotated stem, see
+`_cov_path`), so check whether a matching unrotated window exists; or (b) build
+thecov's kernels in the rotated basis, which is much more work. (a) first.
+
+Cost: the windowed-theory path is ~36 s/cosmology (`core.py:865`), against a
+windowless build of a few seconds, so this is a real production decision and not
+a free correctness fix.
+
+### What changed
+
+Nothing in code. Diagnostic only; `wmatrix` was already a parameter of
+`build_shapefit_likelihood` and is still unused by `our_forecast`.
