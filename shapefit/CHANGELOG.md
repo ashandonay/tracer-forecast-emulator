@@ -10059,3 +10059,64 @@ rho identical to every printed digit.
   withdrawn". §73 was reading DESI's LIKELIHOOD, whose internal observable is
   `f_sqrt_Ap`, and was right about that. It did not check Appendix A, which is
   the object we actually score against and which is in the other convention.
+
+### §126a — measured in all three pairings, and the correction to §126 above
+
+Six tracers, REPT, windowed, all six rho, mean |drho| against DESI:
+
+```
+    comparison                                    mean|drho|    max   signs
+    MIXED (production, what S124 scored)              0.1483  0.386   30/36
+    both Ap    (rotate DESI down into ours)           0.1596  0.565   29/36
+    both s8    (shear ours up into DESI's)            0.1385  0.502   31/36
+
+    pair                mixed   both Ap   both s8
+    qiso,qap           0.1319    0.1319    0.1319     <- basis-invariant
+    qiso,f_sigmar      0.1840    0.1216    0.1080
+    qiso,m             0.1289    0.1289    0.1289     <- basis-invariant
+    qap,f_sigmar       0.1079    0.1912    0.0569
+    qap,m              0.1331    0.1331    0.1331     <- basis-invariant
+    f_sigmar,m         0.2038    0.2510    0.2724
+```
+
+**The basis error is real but it is NOT the cause of the rho failure, and §126's
+"§124 is not established" was too strong.** Correcting the basis moves the score
+by less than 7% in either direction. Three of the six pairs do not touch
+`f_sigmar` at all and are invariant under every rotation considered; they sit at
+0.129-0.133 on their own. §124's finding stands, and `rho(f_sigmar,m)` gets
+WORSE in the self-consistent basis, not better (0.2038 -> 0.2724).
+
+So the basis error was partially CANCELLING the disagreement rather than causing
+it. Both facts are worth keeping: the comparison was wrong, and fixing it does
+not rescue the rho.
+
+### The internal inconsistency is the part that actually needs fixing
+
+Our own two label sets are in different conventions:
+
+- `fourier_space.py:289`, MEAN worker: `float(extractor.f_sigmar)` — desilike's
+  extractor, which DOES carry `exp(dm/2a * tanh(...))`. sigma_s8 convention.
+- `fourier_space.py:135`, COVAR reduction: `J = diag(1, 1, f_sigmar_fid, 1)` on
+  `Cov(qiso, qap, df, dm)` — m-independent. Ap convention.
+
+bedcosmo consumes both. The mean side already agrees with DESI's published
+convention, so the consistent end state is **both in sigma_s8**: add
+`J[2,3] = c * f_sigmar_fid` to `_sf_fisher_reduction` and set `ap_basis=False`.
+That is also the pairing that scores best above. Not applied here — it changes
+every covar label and invalidates the existing training data, so it is a
+regeneration decision, not a drive-by edit.
+
+One open sub-question before doing it: **which c**. DESI's Eq. (4.10) gives
+0.75577; desilike's extractor — the thing our MEAN labels already use — gives
+0.83333 because of the missing logarithm flagged in §126. They differ by 10%,
+and the mean labels are currently built on the larger one.
+
+### What changed
+
+- `shapefit/desi_reference.py`: `to_ap_basis()` plus `_SF_A/_SF_S8/_SF_RD_FID/
+  _SF_DM_COEFF`, and `sigma_targets(..., ap_basis=True)` applying it. This makes
+  the comparison correct *for the current production target convention*. When
+  the covar target moves to sigma_s8, flip this default to False.
+- `comparison_plots.py`, `compare_to_desi.py` and `mcmc.py` pick it up through
+  `sigma_targets` with no change. `datavector()` is untouched and still returns
+  the verbatim published transcription.

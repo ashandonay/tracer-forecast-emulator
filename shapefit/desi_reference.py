@@ -319,7 +319,51 @@ def datavector(tracer_bin: str, variant: str = "sf") -> Tuple[float, np.ndarray,
     return float(z), np.array(vec, dtype=np.float64), _sym(upper)
 
 
-def sigma_targets(tracer_bin: str, variant: str = "sf") -> Dict[str, float]:
+# ---------------------------------------------------------------------------
+# Basis: DESI's f sigma_s8 carries an m-correction; our f_sigmar does not.
+# ---------------------------------------------------------------------------
+# Eq. (4.10) of 2411.12021 defines the ShapeFit amplitude at s8 = 8 h^-1 Mpc,
+#
+#     sigma_s8 = sigma_s8_fid * A^(1/2) * exp[ (m/2a) tanh( a ln(rd_fid/s8) ) ]
+#
+# and Table 9's caption states the published values include that factor, so
+# Appendix A's 4x4 is in the m-corrected basis. OUR target is not: the template
+# varies `df` as a free multiplier on f, and Eq. (4.9)'s tilt vanishes at the
+# pivot by construction, so `f_sigmar = df * f_sigmar_fid` is m-independent.
+#
+# Scoring one against the other without a Jacobian is a basis error worth ~0.4
+# in rho(f_sigmar, m) -- see S126. We keep OUR convention (bedcosmo is ours to
+# define) and rotate DESI's published covariance into it here. This is an exact
+# linear change of variables at the fiducial, not a tuning: no free parameter,
+# and every constant below is fixed by DESI's own convention.
+_SF_A = 0.6            # Eq. (4.9) tanh width, fixed by DESI
+_SF_S8 = 8.0           # h^-1 Mpc, the sigma_s8 smoothing scale
+_SF_RD_FID = 99.08     # r_d of the template fiducial (AbacusSummit c000) in
+                       # h^-1 Mpc: 147.09 Mpc * h = 0.6736
+# d ln(f sigma_s8) / dm = 0.75577
+_SF_DM_COEFF = float(np.tanh(_SF_A * np.log(_SF_RD_FID / _SF_S8)) / (2.0 * _SF_A))
+
+
+def to_ap_basis(C: np.ndarray, fid_f_sigma_s8: float) -> np.ndarray:
+    """DESI's (DV/rd, DH/DM, f sigma_s8, m+n) covariance -> our basis.
+
+    Removes the exp(m * _SF_DM_COEFF) dependence of Eq. (4.10) so the third
+    entry is the m-INDEPENDENT amplitude our `f_sigmar` target measures:
+
+        X = f sigma_s8 * exp(-_SF_DM_COEFF * m)
+        dX = d(f sigma_s8) - _SF_DM_COEFF * (f sigma_s8)_fid * dm
+
+    Linearised at the fiducial, which is the same Gaussian approximation DESI
+    apply in Appendix A. `C` is unchanged in its first two rows/columns, since
+    qiso and qap differ from DV/rd and DH/DM only by a diagonal rescale.
+    """
+    J = np.eye(4)
+    J[2, 3] = -_SF_DM_COEFF * float(fid_f_sigma_s8)
+    return J @ np.asarray(C, dtype=np.float64) @ J.T
+
+
+def sigma_targets(tracer_bin: str, variant: str = "sf",
+                  ap_basis: bool = True) -> Dict[str, float]:
     """DESI's constraints expressed as our emulator targets.
 
     sigma_qiso and sigma_qap are divided by the FIDUCIAL D_V/r_d and D_H/D_M
@@ -332,8 +376,13 @@ def sigma_targets(tracer_bin: str, variant: str = "sf") -> Dict[str, float]:
     absolute.
     """
     z, vec, C = datavector(tracer_bin, variant)
-    sig = np.sqrt(np.diag(C))
     fid = published_fiducial(tracer_bin)
+    # Rotate out Eq. (4.10)'s m-correction so DESI's f sigma_s8 becomes the
+    # same quantity as our f_sigmar (S126). Without this the six rho are
+    # scored across two different bases.
+    if ap_basis:
+        C = to_ap_basis(C, fid["f_sigma_s8"])
+    sig = np.sqrt(np.diag(C))
     fid_dv, fid_dhdm = fid["DV_over_rd"], fid["DH_over_DM"]
     out = {
         "sigma_qiso": float(sig[0] / fid_dv),
