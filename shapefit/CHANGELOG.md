@@ -10993,3 +10993,69 @@ window. Projection effects and Fisher-vs-MCMC are what remain.
 
 Not yet wired into `our_forecast` by default -- that flips every covar label and
 is a regeneration decision.
+
+## §129 — 48 chains on the two corrected configurations: rho reaches 0.077
+
+First MCMC run with the derivatives CONVOLVED (§128a) on both series, 6 tracers
+x 4 seeds x 2 configs, 2000 iterations, `dr1_map` cosmology.
+
+```
+ DESI full syst bundle + its window        thecov windowed + our window
+ tracer  est      qiso   qap   fsr     m   tracer  est      qiso   qap   fsr     m
+   BGS   Fis     1.011 1.370 1.318 0.856     BGS   Fis     0.932 1.362 1.263 0.802
+         MC      1.298 1.066 1.117 0.879           MC      1.087 1.023 0.982 0.676
+  LRG1   Fis     1.256 1.155 1.136 1.159    LRG1   Fis     1.562 1.584 1.504 1.385
+         MC      1.332 1.229 1.138 1.068           MC      1.769 1.450 1.238 1.189
+  LRG2   Fis     1.068 0.971 1.038 0.970    LRG2   Fis     1.280 1.352 1.386 1.116
+         MC      1.153 1.060 1.008 0.916           MC      1.368 1.391 1.218 0.873
+  LRG3   Fis     0.877 0.792 0.959 0.790    LRG3   Fis     0.981 0.952 1.083 0.895
+         MC      0.930 0.890 0.945 0.722           MC      1.040 1.011 0.980 0.751
+  ELG2   Fis     1.124 0.971 1.178 1.323    ELG2   Fis     0.748 0.675 0.784 0.960
+         MC      1.222 1.105 1.038 0.978           MC      0.747 0.704 0.621 0.578
+   QSO   Fis     1.198 1.178 1.028 1.233     QSO   Fis     0.953 0.956 0.790 1.040
+         MC      1.304 1.281 1.033 1.198           MC      1.006 1.034 0.766 0.711
+
+                    mean |sigma/DESI-1|        mean |drho|
+ DESI bundle        Fisher 0.149  MCMC 0.141   Fisher 0.1237  MCMC 0.0768
+ thecov + our win   Fisher 0.229  MCMC 0.226   Fisher 0.1412  MCMC 0.1238
+```
+
+Seed rms on sigma is 3.6-5.7%, so the seed sweep was worth keeping: it is a
+third to a half of the residual we are reading.
+
+### The estimator is what fixes rho, and only for the faithful configuration
+
+`rho` on the DESI bundle goes **0.1237 -> 0.0768** between Fisher and MCMC --
+the best agreement recorded in this file, against a mean |rho_DESI| of 0.2583,
+i.e. 30% relative. §126b predicted exactly this: DESI publish a Gaussian fit to
+a MARGINAL posterior, and a Fisher cannot reproduce one. Judge rho on chains.
+
+The same swap on thecov's covariance buys much less: 0.1412 -> 0.1238. So the
+estimator only pays off once the covariance is DESI's, which says the residual
+rho on our series is covariance-driven rather than estimator-driven.
+
+**sigma is nearly estimator-independent** (0.149->0.141, 0.229->0.226). Fisher
+is fine for the four sigmas and wrong for the six rho -- a clean split, and it
+means the emulator's sigma labels do not need chains.
+
+### Cosmology caveat on these ratios
+
+These run at `dr1_map`; §128a's table is at the FIDUCIAL. The same thecov
+configuration reads 0.169 there and 0.229 here. Do not mix the two tables --
+compare each chain against the `fisher` block stored inside its own JSON, which
+is computed at the chain's own cosmology.
+
+### Operational notes
+
+- Rate measured at 9.6 s/iteration with 24 jobs. The 10000-iteration ceiling
+  first launched was therefore 26.7 h; relaunched at 2000 (~7 h for both
+  configs at 48 jobs). Nothing converged -- `tau` 133-179, `n/tau` ~11, same
+  regime as run_s117. Treat as seed-scattered estimates.
+- Both sweeps wrote IDENTICAL json/npz paths and would have clobbered each
+  other; caught mid-run, harvested per-config into `logs/run_desi_full/` and
+  `logs/run_ours_win/`, and fixed at source (cce44f1).
+
+### What changed
+
+- `shapefit/comparison_plots.py`: `bundle_full` series (f807ddd).
+- Plots: `shapefit_{forecast_comparison_dr1,rho_vs_desi}_by-cov_windowed_conv_bundle_full.png`
