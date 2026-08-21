@@ -202,15 +202,20 @@ def _ours_desi_cov(tracer: str, theory: str, source: str = "plain") -> dict | No
             base = _ours(tracer, base_th)
             try:
                 W = None
-                if source in ("bundle", "bundle_rot"):
-                    from compare_to_desi import (_FS_BUNDLES, read_desi_bundle,
+                if source in ("bundle", "bundle_rot", "bundle_full"):
+                    from compare_to_desi import (fs_bundle, read_desi_bundle,
                                                  rotated_window)
-                    bp = _FS_BUNDLES.get(tracer)
-                    if bp is None:
+                    # Covariance and window from the SAME bundle: mixing them
+                    # pairs a covariance that has absorbed rotation/photo with a
+                    # window still carrying them as templates.
+                    variant = "full" if source == "bundle_full" else "hod"
+                    try:
+                        bp = fs_bundle(tracer, variant)
+                    except (KeyError, FileNotFoundError):
                         _DESICOV_CACHE[key] = None
                         return _DESICOV_CACHE[key]
                     C = read_desi_bundle(bp, base["k_edges"])["cov"]
-                    if source == "bundle_rot":
+                    if source in ("bundle_rot", "bundle_full"):
                         W = rotated_window(bp)
                 else:
                     C = read_desi_cov(path, base["k_edges"])
@@ -819,6 +824,13 @@ _COV_SERIES = {
     # covariance scored against UNCONVOLVED derivatives, which is 30.6% off DESI
     # on sigma against 16.9% here. Fisher only -- the chains predate the window.
     "windowed_conv": ("thecov windowed cov + our window", "tab:brown"),
+    # The faithful DESI series. 'bundle_rot' uses `_FS_BUNDLES` = syst-hod,
+    # which keeps rotation/photo as 3 window TEMPLATE columns that our
+    # spectrum-block selection then DROPS -- optimistic by that freedom. The
+    # full variant absorbs those systematics into the covariance instead
+    # (1.03-2.67x larger) and ships a window with no templates, so nothing is
+    # dropped. It is the file matching the three matrices 2411.12021 §5.8 lists.
+    "bundle_full": ("DESI full syst bundle + its window", "tab:red"),
 }
 
 
