@@ -359,15 +359,28 @@ def run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
         pool.join()
 
 def compress(chain, names, info):
-    """Chain -> the four physical targets, matching _sf_fisher_reduction:
-        f_sigmar = df * f_sigmar_fid,  m = m_fid + dm  (unit Jacobian)."""
+    """Chain -> the four physical targets, in DESI's sigma_s8 convention.
+
+        f_sigmar = df * f_sigmar_fid * exp(c * dm),   c = _SF_DM_COEFF
+        m        = m_fid + dm                          (unit Jacobian)
+
+    matching `_sf_fisher_reduction` (S126d). Before S126d this dropped the
+    exponential, which put the chain targets in a different convention from
+    DESI's Appendix A and flipped the sign of rho(f_sigmar, m) against it on
+    five of six tracers (S126b).
+
+    Note this applies the EXACT map, not the linearisation the Fisher is forced
+    into: we have samples here, so `exp` can be evaluated per sample. The two
+    agree to first order and the chains are the better number.
+    """
     idx = {n: i for i, n in enumerate(names)}
     fsr = float(info["f_sigmar_fid"])
+    dm = chain[:, idx["dm"]]
     out = {
         "qiso": chain[:, idx["qiso"]],
         "qap": chain[:, idx["qap"]],
-        "f_sigmar": chain[:, idx["df"]] * fsr,
-        "m": chain[:, idx["dm"]],           # dm IS DESI's m (CHANGELOG S35)
+        "f_sigmar": chain[:, idx["df"]] * fsr * np.exp(dr._SF_DM_COEFF * dm),
+        "m": dm,                            # dm IS DESI's m (CHANGELOG S35)
     }
     return np.column_stack([out[p] for p in _PARAMS])
 
@@ -462,7 +475,11 @@ def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
         star = " *" if k.endswith("_m") and k.startswith("rho") else ""
         print(f"  {k:22s} {fisher[k]:9.4f} {m:9.4f} {sd:9.4f} {d:9.4f} "
               f"{fisher[k]/d:8.3f} {m/d:8.3f}{star}")
-    return {"fisher": fisher, "mcmc": runs, "desi": ref, "diag": diag}
+    # Stamp the convention so readers never have to guess. Files without this
+    # key predate S126d and are in the old m-independent basis; comparison_plots
+    # shears those on load and leaves stamped ones alone.
+    return {"fisher": fisher, "mcmc": runs, "desi": ref, "diag": diag,
+            "basis": "sigma_s8"}
 
 
 def main():
@@ -515,7 +532,9 @@ def main():
         ser = {t: {"fisher": v["fisher"],
                    "mcmc": {str(s): d for s, d in v["mcmc"].items()},
                    "desi": v["desi"],
-                   "diag": {str(s): d for s, d in v["diag"].items()}}
+                   "diag": {str(s): d for s, d in v["diag"].items()},
+                   # S126d convention stamp -- readers shear files WITHOUT it.
+                   "basis": v.get("basis", "sigma_s8")}
                for t, v in out.items()}
         a.json.write_text(json.dumps(ser, indent=2, default=float))
         print(f"\nwrote {a.json}")

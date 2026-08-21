@@ -949,16 +949,22 @@ def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True):
             continue
         for t, v in raw.items():
             if t in tracers and v.get("mcmc"):
-                seeds.setdefault(t, {}).update(v["mcmc"])
+                # S126d stamps `basis`. Files without it predate the change and
+                # hold m-independent f_sigmar, so they -- and only they -- get
+                # sheared below. Guessing from the run directory would be wrong
+                # the first time a mixed directory appears.
+                legacy = v.get("basis") != "sigma_s8"
+                for sk, sv in v["mcmc"].items():
+                    seeds.setdefault(t, {})[sk] = (sv, legacy)
 
     out = {}
-    if pre_s126d and seeds:
-        print("  [mcmc] applying the S126d basis shear to stored targets "
-              "(chains predate it; exact, see _shear_mcmc_targets)")
+    n_legacy = sum(1 for r in seeds.values() for _, lg in r.values() if lg)
+    if pre_s126d and n_legacy:
+        print(f"  [mcmc] shearing {n_legacy} un-stamped seed(s) into the S126d "
+              f"sigma_s8 basis (exact, see _shear_mcmc_targets)")
     for t, runs in seeds.items():
-        vals = list(runs.values())
-        if pre_s126d:
-            vals = [_shear_mcmc_targets(v) for v in vals]
+        vals = [_shear_mcmc_targets(v) if (lg and pre_s126d) else v
+                for v, lg in runs.values()]
         out[t] = {k: (float(np.mean([r[k] for r in vals])),
                       float(np.std([r[k] for r in vals])) if len(vals) > 1 else 0.0)
                   for k in vals[0]}
