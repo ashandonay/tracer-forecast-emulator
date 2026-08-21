@@ -10915,3 +10915,81 @@ against. `prod NOW` sits at 29.7% on sigma, consistent with §127g's 25-32%.
 
 Nothing in code; the window build and comparison live in scratch until the
 orientation bug is fixed. Do NOT quote a `prod FIXED` number: there isn't one.
+
+### §128a — the deliverable: production with convolved derivatives, six tracers
+
+Window matrices built for all six tracers (~90 s each) and the forecast rerun.
+`prod NOW` = production today. `prod FIXED` = thecov's windowed covariance WITH
+convolved derivatives. `bundle_rot` = DESI's covariance with DESI's window,
+fully self-consistent.
+
+```
+ sigma ratio to DESI published (1.000 = exact)
+ tracer         cfg      qiso       qap  f_sigmar         m
+    BGS    prod NOW     0.441     0.698     0.715     0.529
+    BGS  prod FIXED     0.648     0.967     0.915     0.624
+    BGS  bundle_rot     0.969     1.312     1.266     0.840
+   LRG1    prod NOW     0.767     0.782     0.840     0.925
+   LRG1  prod FIXED     1.069     1.070     1.063     1.062
+   LRG1  bundle_rot     1.202     1.123     1.119     1.141
+   LRG2    prod NOW     0.626     0.653     0.780     0.754
+   LRG2  prod FIXED     0.878     0.905     0.988     0.865
+   LRG2  bundle_rot     1.043     0.935     1.042     0.957
+   LRG3    prod NOW     0.580     0.566     0.728     0.685
+   LRG3  prod FIXED     0.759     0.725     0.872     0.758
+   LRG3  bundle_rot     0.863     0.768     0.958     0.779
+   ELG2    prod NOW     0.590     0.544     0.708     0.872
+   ELG2  prod FIXED     0.712     0.644     0.780     0.941
+   ELG2  bundle_rot     1.113     0.943     1.047     1.201
+    QSO    prod NOW     0.677     0.708     0.629     0.858
+    QSO  prod FIXED     0.792     0.810     0.694     0.922
+    QSO  bundle_rot     1.140     1.142     1.030     1.203
+
+ mean |sigma/DESI - 1|                  mean |drho|
+ tracer     NOW     FIX     BUN        NOW     FIX     BUN
+    BGS   0.404   0.212   0.192     0.2543  0.2329  0.1874
+   LRG1   0.171   0.066   0.146     0.0814  0.0857  0.0959
+   LRG2   0.297   0.091   0.048     0.1178  0.1196  0.0968
+   LRG3   0.360   0.222   0.158     0.0885  0.0852  0.0918
+   ELG2   0.322   0.231   0.104     0.1664  0.1542  0.1632
+    QSO   0.282   0.196   0.129     0.1227  0.1321  0.1180
+   MEAN   0.306   0.169   0.130     0.1385  0.1350  0.1255
+```
+
+### Three readings, and the third is the one that matters
+
+**1. Convolving the derivatives nearly halves the sigma error: 30.6% -> 16.9%.**
+It improves EVERY tracer (BGS 0.404->0.212, LRG2 0.297->0.091) and the direction
+is right -- `prod NOW` is below DESI on all 24 tracer-target entries, and the
+fix moves them up. This is the largest single improvement recorded in this file.
+
+**2. It does essentially nothing for rho: 0.1385 -> 0.1350.** So the residual rho
+disagreement is not the window either, on top of not being the covariance
+(§124), the basis (§126b/§127b) or the l0xl2 block alone (§127). After §126b the
+chains sit at 0.092; the Fisher does not, and the gap between them is the
+estimator. Judge rho on the chains.
+
+**3. The covariance comparison is finally apples-to-apples, and our analytic
+Gaussian is close but not equal.** `prod FIXED` (thecov) 16.9% vs `bundle_rot`
+(DESI mocks) 13.0%. Both now have convolved derivatives, so the ~4-point gap
+isolates the COVARIANCE -- the number this whole thread was after. Our windowed
+analytic Gaussian is modestly worse than DESI's mock covariance, not the
+factor-level discrepancy §124's mixed-basis scoring implied.
+
+Note the residual 13.0% floor under `bundle_rot`: with DESI's own covariance AND
+DESI's own window we are still 13% off, so that much is neither covariance nor
+window. Projection effects and Fisher-vs-MCMC are what remain.
+
+### What changed
+
+- `shapefit/window_matrix.py`: NEW. `build_window` (randoms -> smooth window,
+  3 stitched boxes, ~90 s) and `load_wmatrix` (normalised matrix on the fit
+  grid). Both traps documented in the docstring -- the pypower 1.0.0 `self.kin`
+  bug, and the normalisation, which desilike does NOT raise on: it silently
+  returns theory ~1e9 and sigmas that print as 0.00000.
+- Windows cached at `emulator/shapefit/window_matrices/win_{tracer}.npy`.
+- Verified the repo module reproduces the scratch numbers exactly
+  (LRG2 sigma [0.01473 0.04787 0.05238 0.05972]).
+
+Not yet wired into `our_forecast` by default -- that flips every covar label and
+is a regeneration decision.

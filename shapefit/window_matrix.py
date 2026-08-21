@@ -1,0 +1,120 @@
+"""DR1 survey window matrices for the ShapeFit forecast.
+
+The Fisher is ``F = D^T C^-1 D`` and needs ``D`` and ``C`` to describe the SAME
+observable. thecov gives us ``C`` for the window-CONVOLVED multipoles; until
+S128 the derivatives were the unconvolved ``dP_theory/dtheta``, so the two
+described different quantities. §127g measured the cost: sigma(qiso) and
+sigma(qap) came out 25-32% too tight, and §128a puts the whole-forecast error at
+30.6% against DESI, versus 16.9% once the derivatives are convolved.
+
+This module supplies the missing ``W``. It is built from the SAME randoms and
+the SAME FKP weights that `thecov_kernels._load_randoms` feeds the covariance,
+so the two sides match by construction rather than by assumption -- which is the
+entire point, and the reason not to substitute DESI's shipped window here.
+
+Randoms-derived survey geometry, i.e. inside the no-fudge-factors carve-out: the
+selection function is an input, the results are not.
+
+Build (~90 s/tracer, one-off, cached beside the kernels):
+
+    python window_matrix.py --tracers LRG2
+"""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+
+# Hankel grid for pypower's transforms. Must be log-spaced.
+_KHANKEL = np.geomspace(1e-4, 1e1, 2048)
+_KIN_LIM = (1e-4, 0.5)
+# Boxes stitched to cover the dynamic range. The smallest is grown per tracer to
+# contain the survey (ELG2 and QSO reach ~7400 Mpc/h and fail a fixed 5000).
+_BOXES = (60000.0, 20000.0, 5000.0)
+_NMESH = 256
+
+
+def window_path(tracer_bin: str) -> Path:
+    from util import thecov_kernel_path
+    return (thecov_kernel_path(tracer_bin, 1.0, 0.01, "shapefit").parent.parent
+            / "window_matrices" / f"win_{tracer_bin}.npy")
+
+
+def build_window(tracer_bin: str, out: Path | None = None) -> Path:
+    """Smooth window from the randoms, stitched over three box sizes."""
+    import re
+    import sys
+    _here = Path(__file__).resolve().parent
+    for p in (str(_here), str(_here.parent), str(_here.parent / "bao")):
+        if p not in sys.path:
+            sys.path.insert(0, p)
+    from thecov_kernels import _load_randoms
+    from windowed_cov import _LSS_DIR
+    from compare_to_desi import _DESI_SAMPLE
+    import fkp_analytic_cov as fac
+    from pypower import CatalogSmoothWindow, PowerSpectrumSmoothWindow
+
+    m = re.match(r"(.+)_GCcomb_z([\d.]+)-([\d.]+)$", _DESI_SAMPLE[tracer_bin])
+    cat, _ = _load_randoms(str(_LSS_DIR), m.group(1), float(m.group(2)),
+                           float(m.group(3)), fac.fkp_p0_for(tracer_bin),
+                           1.0, alpha_from_data=False)
+    pos = np.asarray(cat["POSITION"])
+    # The SAME weight thecov's kernels use. Do not "improve" this independently.
+    w = np.asarray(cat["WEIGHT"]) * np.asarray(cat["WEIGHT_FKP"])
+
+    extent = float((pos.max(axis=0) - pos.min(axis=0)).max())
+    boxes = list(_BOXES[:-1]) + [max(_BOXES[-1], 1.25 * extent)]
+    wins = []
+    for boxsize in boxes:
+        wins.append(CatalogSmoothWindow(
+            randoms_positions1=pos, randoms_weights1=w,
+            edges={"step": 2 * np.pi / boxsize}, projs=(0, 2, 4, 6, 8),
+            los="firstpoint", boxsize=boxsize, nmesh=_NMESH,
+            position_type="pos", dtype="f8").poles)
+    win = PowerSpectrumSmoothWindow.concatenate_x(*wins, frac_nyq=0.9)
+    out = Path(out) if out is not None else window_path(tracer_bin)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    win.save(str(out))
+    return out
+
+
+def load_wmatrix(tracer_bin: str, kout, projsin=(0, 2, 4), projsout=(0, 2)):
+    """Normalised window matrix on our fit grid, ready for `wmatrix=`.
+
+    Two traps, both silent if you miss them:
+
+    1. **pypower 1.0.0 bug.** With `k` given and `sep=None`,
+       `smooth_window.py:1199` does `self.sep = xy / self.kin[::-1]` but never
+       assigns `self.kin` (it means `self.k`). Pass BOTH, satisfying its own
+       `k * sep[::-1] = const` check with `xy = 1`.
+
+    2. **Normalisation.** pypower's matrix carries the window's `wnorm`, and
+       passing a bare `kout` array leaves `wnorm_ref = 1`, so the result is off
+       by a large scalar (70321 for LRG2). desilike does NOT raise on this: the
+       theory comes back ~1e9 instead of ~1e4 and every sigma prints as 0.00000.
+       The l0->l0 column sums are constant to 5 s.f., confirming it is purely a
+       normalisation, so rescale by their mean -- a flat unit P0 then convolves
+       to 1.
+    """
+    from pypower import PowerSpectrumSmoothWindow, PowerSpectrumSmoothWindowMatrix
+    path = window_path(tracer_bin)
+    if not path.exists():
+        raise FileNotFoundError(
+            f"no window matrix for {tracer_bin}: {path}. Build it with "
+            f"`python window_matrix.py --tracers {tracer_bin}` (~90 s).")
+    win = PowerSpectrumSmoothWindow.load(str(path))
+    wm = PowerSpectrumSmoothWindowMatrix(
+        np.asarray(kout), projsin=projsin, projsout=projsout, window=win,
+        k=_KHANKEL, sep=1.0 / _KHANKEL[::-1], kin_lim=_KIN_LIM)
+    V = np.asarray(wm.value)
+    nin, nout = V.shape[0] // len(projsin), V.shape[1] // len(projsout)
+    wm.value[...] = V / V[:nin, :nout].sum(axis=0).mean()
+    return wm
+
+
+if __name__ == "__main__":
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--tracers", nargs="+", required=True)
+    for t in ap.parse_args().tracers:
+        print(f"{t}: wrote {build_window(t)}")
