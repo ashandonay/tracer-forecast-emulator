@@ -533,6 +533,17 @@ def main():
                     help="Input cosmology. dr1_map (default) is DESI's "
                          "published ShapeFit-alone MAP (S70/S71); fiducial is "
                          "AbacusSummit c000, what S57/S63 ran at.")
+    ap.add_argument("--desi-cov", action="store_true",
+                    help="Use the DESI bundle covariance for this tracer "
+                         "(paired with --window desi and the same --bundle).")
+    ap.add_argument("--bundle", choices=["hod", "full"], default="full",
+                    help="Which systematic bundle. 'full' = "
+                         "syst-rotation-hod-photo, the three matrices §5.8 of "
+                         "2411.12021 lists and the file behind DESI's published "
+                         "constraints; its window carries NO nuisance templates "
+                         "because those systematics sit in the covariance. "
+                         "'hod' = syst-hod, smaller covariance plus 3 template "
+                         "columns, kept for continuity with §123/§124/§128a.")
     ap.add_argument("--window", choices=["none", "ours", "desi"], default="none",
                     help="Convolve the DERIVATIVES (S128a). 'ours' = the "
                          "pypower window built from the same randoms thecov "
@@ -556,8 +567,19 @@ def main():
             wm = wmx.load_wmatrix(t, _np_k(_b))
         elif a.window == "desi":
             import compare_to_desi as _ctd
-            wm = _ctd.rotated_window(_ctd._FS_BUNDLES[t])
+            wm = _ctd.rotated_window(_ctd.fs_bundle(t, a.bundle))
         cov = None
+        if a.desi_cov:
+            # Covariance AND window from the SAME bundle. Taking them from
+            # different variants would pair a covariance that has absorbed the
+            # rotation/photo systematics with a window that still carries them
+            # as templates, double-counting.
+            import compare_to_desi as _ctd
+            _b = _ctd.our_forecast(t, theory=a.theory, windowed=True)
+            cov = _ctd.read_desi_bundle(_ctd.fs_bundle(t, a.bundle),
+                                        _b["k_edges"])["cov"]
+            print(f"  {t}: DESI '{a.bundle}' bundle covariance {cov.shape}",
+                  flush=True)
         if a.cov_file is not None:
             import numpy as _np
             cov = _np.load(a.cov_file)["cov"]

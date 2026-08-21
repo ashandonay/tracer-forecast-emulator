@@ -262,6 +262,36 @@ def read_desi_bundle(path: Path, target_edges: np.ndarray) -> Dict:
 # ---------------------------------------------------------------------------
 # Our side
 # ---------------------------------------------------------------------------
+def fs_bundle(tracer: str, variant: str = "full") -> Path:
+    """Full-shape likelihood bundle for a tracer.
+
+    Two variants ship, and they are two EQUIVALENT treatments of the same
+    systematics rather than a big and a small budget:
+
+      'hod'   `syst-hod`. Window is (72, 1050): 1047 spectrum columns plus 3
+              rotation/photo nuisance TEMPLATES, to be marginalised at fit time.
+              Smaller covariance.
+      'full'  `syst-rotation-hod-photo`. Window is (72, 1047) -- no templates,
+              because those systematics are absorbed into the COVARIANCE
+              instead, which runs 1.03-2.67x larger per tracer. Matches the
+              three matrices 2411.12021 §5.8 lists, so this is the file behind
+              DESI's published constraints.
+
+    After selecting the spectrum block on both axes the two windows are
+    IDENTICAL, so 'full' is the self-contained choice: nothing has to be dropped
+    and nothing has to be marginalised separately. `_FS_BUNDLES` still resolves
+    to 'hod' for continuity with §123/§124/§128a; new work should pass 'full'.
+    """
+    p = Path(_FS_BUNDLES[tracer])
+    if variant == "full":
+        p = p.parent / p.name.replace("_syst-hod_", "_syst-rotation-hod-photo_")
+    elif variant != "hod":
+        raise ValueError(f"variant must be 'hod' or 'full', got {variant!r}")
+    if not p.exists():
+        raise FileNotFoundError(p)
+    return p
+
+
 def rotated_window(path: Path):
     """The bundle's ROTATED window as a plain poles->poles matrix (S127a).
 
