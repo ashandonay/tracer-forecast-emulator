@@ -10648,3 +10648,58 @@ pass over 10-37M randoms.
 ### What changed
 
 Nothing in code. Investigation only.
+
+### §127e — Nyquist settled: the RANGE is fine, the RESOLUTION is the real limit
+
+§127d's bad profile was my bug, found and fixed. `g.is_kbins_set` is already True
+on a loaded kernel file — the geometry carries the FIT bins from kernel
+generation (`kmin=0.010, kmax=0.200, dk=0.0050`), so
+`if not g.is_kbins_set: set_kbins(...)` never fires and `g.kedges` is the fit
+grid, not a window grid. I was binning a window that lives below k=0.02 onto
+edges starting at 0.01, i.e. profiling only its tail. **Always pass explicit
+edges when binning the window; do not reuse `g.kedges`.**
+
+Redone on the window's own fundamental grid (`kfun = 8.0e-4`, `kNyq = 0.0200`),
+`|W22(k)|^2` normalised to peak:
+
+```
+    k=0.00000  ( 0.0 kfun)   1.0000
+    k=0.00113  ( 1.4 kfun)   0.2844      <- half-max
+    k=0.00273  ( 3.4 kfun)   0.0939
+    k=0.00757  ( 9.5 kfun)   0.0082
+    k=0.01238  (15.5 kfun)   0.0010
+    k=0.01958  (Nyquist)     0.00011     <- 4 decades down
+```
+
+k^2-weighted, 86.7% of the window sits below k=0.010 and effectively all of it
+below 0.020. It peaks at k=0 as a survey window must.
+
+**The range question is answered: k_Nyquist = 0.020 is sufficient.** The window
+matrix needs the window resolved in `|k - k'|`, NOT out to the fit `kmax`. The
+mixing kernel is nonzero only where the window has support, measured here as
+`|dk| <~ 0.012`, which sits comfortably inside 0.020 with four decades of margin.
+Reaching observed `k = 0.20` is a statement about the THEORY axis (which must
+span roughly `0.2 +- 0.012`), not about the window's own grid. This is the same
+reason thecov's covariance kernels are valid on this grid: they couple bins
+separated by less than the window width too.
+
+**The real limit is resolution, not Nyquist.** The window's half-max is at
+1.4 `kfun`, so its core is sampled by only ~3 grid cells. Implied effective
+survey scale `2*pi/1.1e-3 ~ 5700 Mpc/h` against the 7854 box, which is
+self-consistent, but it means the window profile is coarsely sampled and any
+matrix built from it inherits that. It also means the LOW fit bins are where
+this bites: at `k = 0.020` the window mixes in `k' ~ 0.008-0.032`, a ~60%
+relative spread, so the first few bins are heavily convolved.
+
+**Verdict.** The cache route is viable and the Nyquist ceiling is not the
+obstacle. Whether ~3-cell sampling is accurate enough is an accuracy question,
+not a feasibility one, and it is exactly what the §127d validation answers:
+build the matrix from cache and compare against DESI's local `W_rot`. Do that
+before wiring anything into production. If sampling proves too coarse the fix is
+a larger `nmesh` on the FFT step alone -- which does NOT require regenerating the
+covariance kernels, only re-running `compute_cartesian_ffts`.
+
+### What changed
+
+Nothing in code. §127d's profile numbers are retracted and replaced by the table
+above.
