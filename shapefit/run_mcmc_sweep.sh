@@ -46,6 +46,12 @@ WINDOW="${WINDOW:-none}"
 #   DESI_COV=1 WINDOW=desi BUNDLE=full ./run_mcmc_sweep.sh
 DESI_COV="${DESI_COV:-0}"
 BUNDLE="${BUNDLE:-full}"
+# Outputs go in RUNDIR, not a shared LOGDIR path. Two sweeps running at once --
+# e.g. the DESI-bundle and thecov series -- previously wrote IDENTICAL json and
+# npz filenames and silently clobbered each other; the first pair of concurrent
+# runs lost chains before this was caught. `_load_mcmc(run_dir=...)` reads this
+# layout directly.
+CONFIG="${CONFIG:-marg}"
 COVARGS=""
 [ "$DESI_COV" = "1" ] && COVARGS="--desi-cov --bundle $BUNDLE"
 
@@ -67,8 +73,8 @@ for t in $TRACERS; do
         --tracers "$t" --seeds "$s" --theory "$THEORY" \
         --max-iterations "$NITER" --burnin-frac "$BURN" \
         --cosmology "$COSMO" --window "$WINDOW" $COVARGS \
-        --json "$LOGDIR/shapefit_mcmc_${t}_seed${s}.json" \
-        --save-chain "$LOGDIR/shapefit_mcmc_${t}.npz" \
+        --json "$RUNDIR/mcmc_${CONFIG}_${t}_seed${s}.json" \
+        --save-chain "$RUNDIR/chain_${CONFIG}_${t}.npz" \
     ) > "$RUNDIR/${t}_seed${s}.log" 2>&1 &
   done
 done
@@ -85,8 +91,8 @@ iterations <=$NITER  (CEILING; stops early on convergence, burn-in $BURN)
 theory     $THEORY
 cosmology  $COSMO
 jobs       $njobs, one process per (tracer, seed), 1 BLAS thread each
-json       $LOGDIR/shapefit_mcmc_<tracer>_seed<seed>.json
-chains     $LOGDIR/shapefit_mcmc_<tracer>_seed<seed>.npz
+json       $RUNDIR/mcmc_${CONFIG}_<tracer>_seed<seed>.json
+chains     $RUNDIR/chain_${CONFIG}_<tracer>.npz
 
 Progress:  tail -f $RUNDIR/LRG2_seed42.log
 Summary:   grep -h 'tau_max' $RUNDIR/*.log
