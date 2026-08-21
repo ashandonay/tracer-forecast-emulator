@@ -10548,3 +10548,58 @@ and determined only up to an orthogonal factor even in principle
 Nothing in code. §127's diagnosis of WHICH block matters (l0 x l2) stands, as do
 all measured numbers in §127 and §127a; only the causal language changes, from
 "basis mismatch" to "unconvolved derivatives".
+
+### §127c — second correction: cross-series representation matching was never the goal
+
+The last two entries drifted into arguing that thecov's covariance had to be put
+into DESI's rotated representation. That is not a thing we want, and it produced
+a bogus requirement (recover `M`) and a bogus recommendation (fetch a non-rotated
+bundle from CFS). Both withdrawn.
+
+**What is actually required.** `F = D^T C^-1 D` needs `D` and `C` to describe the
+same observable WITHIN one series. It does not care what any other series uses.
+Two internally-consistent series produce valid `sigma(theta)` and `rho(theta)` in
+the same 4-parameter space, and those are directly comparable -- which is the
+entire point of comparing two covariance methods. Representation is internal
+bookkeeping and cancels (§127b).
+
+Scored against that standard:
+
+```
+  series        D                      C                          consistent?
+  bundle        unconvolved dP         convolved+rotated (DESI)    NO
+  bundle_rot    W_rot dP               convolved+rotated (DESI)    YES
+  windowed      unconvolved dP         convolved (thecov)          NO
+  ours          unconvolved dP         unconvolved Gaussian        YES
+```
+
+So `bundle_rot` and `ours` are the two legitimate series today, and the headline
+comparison we actually want -- analytic windowed Gaussian vs DESI's mocks -- is
+between `bundle_rot` and a FIXED `windowed`, which does not exist yet.
+
+**The fix needs no DESI file.** `windowed` is broken internally, so it needs its
+OWN window matrix: the unrotated `W` for the same footprint whose randoms
+generated thecov's kernels. `pypower` 1.0.0 is in the env with
+`CatalogSmoothWindow` -> `PowerSpectrumSmoothWindowMatrix`, and
+`bao/windowed_cov._load_randoms` already reads exactly the catalogue it would
+run on. Compute it once per tracer, cache it beside the kernels, frame-fix it
+the way §122 frame-fixes the kernels.
+
+This is also cleanly inside policy: randoms-derived survey geometry is the
+carve-out the no-fudge-factors rule already permits (amended 2026-08-11), and it
+is the same object thecov's kernels already are.
+
+**Do not** use DESI's rotated `W` with thecov's covariance. That is the
+one-sided transform §127b measured at 580x in the toy check, and it would be a
+worse error than the one it was meant to fix.
+
+### Status of the numbers
+
+Everything measured in §127/§127a stands. What changes is which series to
+believe: `bundle_rot` is trustworthy, `bundle` is not, `windowed` is not until it
+has its own window matrix, and the §127 finding that the l0 x l2 block controls
+`rho(qiso,qap)` and `rho(qiso,f_sigmar)` is unaffected either way.
+
+### What changed
+
+Nothing in code.
