@@ -9874,3 +9874,88 @@ Also fixes a label bug: `name[4:].replace("_", ", ")` reads the underscore
 INSIDE `f_sigmar` as a separator, so the panels read "qiso, f, sigmar" -- three
 names for a two-parameter correlation. `_rho_label` splits on the parameter list
 instead and renders proper maths.
+
+---
+
+## §125 — The paper's §5/§5.7 were reachable all along, and they name our two failing parameters
+
+§19 aligned the pipeline against §4.7 and Table 4 by hand and that alignment
+stands. What did not happen was reading the rest of the paper: arXiv's HTML and
+ar5iv both truncate 2411.12021 before §4.6, and I recorded that as "the source
+is unreachable" rather than trying the PDF. `curl` plus `pdftotext -layout`
+returns the whole thing. The gap was mine, not the source's.
+
+Three things were sitting in the unread part.
+
+### The projection-effects attribution is real and sourced
+
+Opening of §5, p. 28, verbatim:
+
+> we observe a systematic offset on the derived cosmology parameters caused by
+> projection effects, **mainly in alpha_AP and m**, in those redshift bins with
+> less constraining power. This systematic offset is the main reason for our
+> choice of not using ShapeFit parameters for cosmological inference.
+
+§124 eliminated covariance, bundle, configuration, theory, priors,
+marginalisation and transcription as causes of the rho failure and left "the
+compression itself and projection effects" as the remainder. DESI name the same
+two parameters: `m`, which carries our sign-wrong `rho(f_sigmar,m)` on five of
+six tracers, and `alpha_AP`/`qap`, which is in the only other covariance-sensitive
+pair. Suspect and symptom now coincide. This is not proof of mechanism — it is
+the first external evidence that the remainder in §124 is the right remainder,
+and it is an effect a Fisher structurally cannot produce.
+
+An earlier revision of the Pipeline page marked this attribution "could not be
+located in the paper and should not be relied on". Corrected.
+
+### DESI's published covariance is not the raw mock estimate
+
+Per §5.7 and §5.8 it is 1000 EZmocks, times a per-tracer multiplicative factor,
+times Hartlap, times Percival, before the systematic matrices are added:
+
+```
+    Table 3:  BGS 1.39   LRG1 1.15   LRG2 1.15   LRG3 1.22   ELG2 1.29   QSO 1.11
+```
+
+These are calibrated by tuning RascalC **to reproduce the DR1 data** (§5.7),
+which makes them data-derived scalars — precisely the object the no-fudge-factors
+policy forbids, and correctly so: they correct a deficiency of EZmocks that an
+analytic covariance does not have. Hartlap x Percival at N_obs=1000, N_bins=72,
+N_params=7 (their N_params is the same seven nuisances we Schur-marginalise) is
+1.1472 in variance, 1.0711 in sigma; DESI note it is smaller than the Table 3
+rescale, and it is.
+
+**It does not explain §15.2's dense-vs-sparse split.** Spearman rank correlation
+between Table 3 and our win/DESI covariance ratio is **+0.086**; against the mean
+sigma ratio, **-0.143**. Both are consistent with zero, and the ordering is wrong
+in the obvious places — LRG3 carries the second-largest DESI inflation and our
+highest ratio, QSO the smallest inflation and our lowest. Add the calibration
+factor to the eliminated list, not the explanation.
+
+§5.7 also states a size for the comparison we are running: with realistic
+`altmtl` fibre assignment there is a **~20% mismatch between EZmocks and analytic
+covariance in Fourier space**, while configuration space agrees within statistical
+scatter. Our windowed covariance is a Fourier analytic Gaussian, so a residual of
+that order against a mock-based reference is documented behaviour of the
+comparison, not necessarily a defect in ours.
+
+### Table 7, for the systematic budget
+
+Total 0.46 sigma of the DR1 error, from contributions at or above 0.2 sigma:
+HOD ~0.3, PWE ~0.2, fibre assignment ~0.2, imaging ~0.2 (ELG/QSO only).
+Theory is "not detected for DR1" (<0.1) across four EFT models at kmax=0.20 —
+which is the paper's own statement that §19's theory-code elimination was the
+right call.
+
+### What changed
+
+- `shapefit/CHANGELOG.md`: this entry.
+- Pipeline Notion page: §10's "unlocatable" note corrected and sourced; §15.1
+  gained what DESI's denominator actually contains and the Spearman elimination;
+  §15.5 gained the alpha_AP/m coincidence; the source table gained §5, §5.7,
+  Table 3, §5.8 and Table 7.
+- No code changed. Nothing here moves a number in the pipeline; it moves what
+  the residuals can be attributed to.
+
+**Fetch the paper with `curl -sL https://arxiv.org/pdf/2411.12021 -o x.pdf &&
+pdftotext -layout x.pdf` before claiming a section is unreachable.**
