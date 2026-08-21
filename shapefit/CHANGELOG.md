@@ -10501,3 +10501,50 @@ a free correctness fix.
 
 Nothing in code. Diagnostic only; `wmatrix` was already a parameter of
 `build_shapefit_likelihood` and is still unused by `our_forecast`.
+
+### §127b — correction: the rotation is a no-op, the CONVOLUTION is the whole effect
+
+§127 and §127a framed the fix as "make theory and covariance share a basis" and
+called the rotation the thing that mattered. That framing is wrong.
+
+`F = D^T C^-1 D` is invariant under `D -> M D`, `C -> M C M^T` for ANY invertible
+`M`. Checked numerically: relative difference 2e-13. So the rotation is pure
+bookkeeping and cannot move a single sigma or rho. What it CANNOT survive is
+being applied to one side only -- the same check with `C` transformed and `D`
+left alone is off by a factor 580, and that is exactly what the `bundle` series
+does.
+
+The real content of §127a is that the derivatives get CONVOLVED at all. `W` is
+72 x 1050 of rank 72: a projection, not a change of basis. It destroys
+information, and no similarity transform of the covariance can compensate.
+
+**Consequence, and it is a useful one.** Since `W_rot = M W_unrot` and
+`C_rot = M C_unrot M^T`, the `bundle_rot` Fisher is identically
+
+```
+    (M W_unrot dP)^T (M C_unrot M^T)^-1 (M W_unrot dP)
+        = (W_unrot dP)^T C_unrot^-1 (W_unrot dP)
+```
+
+i.e. §127a ALREADY reports the unrotated convolved answer for DESI's covariance.
+The rotation cancels exactly. The suggestion at the end of §127a that a
+non-rotated bundle needs fetching to get this number is withdrawn -- we have it.
+
+**What the fetch is still needed for** is unchanged but the reason is different.
+thecov's covariance is not `M`-related to DESI's; it is a different matrix. So
+nothing cancels, and to convolve the theory into the representation thecov's
+covariance describes we need the unrotated window itself (or `M`). Neither is on
+disk: the standalone covariance products carry no window group, and only the
+rotated likelihood bundles ship locally.
+
+`M` is also not recoverable from the two covariance files we DO have. Both the
+rotated and non-rotated 240x240 covariances are local, and `C_rot = M C_unrot M^T`
+gives 240*241/2 = 28,920 equations for 240^2 = 57,600 unknowns -- underdetermined,
+and determined only up to an orthogonal factor even in principle
+(`M = C_rot^1/2 O C_unrot^-1/2`). Do not try to fit it.
+
+### What changed
+
+Nothing in code. §127's diagnosis of WHICH block matters (l0 x l2) stands, as do
+all measured numbers in §127 and §127a; only the causal language changes, from
+"basis mismatch" to "unconvolved derivatives".
