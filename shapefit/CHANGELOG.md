@@ -10796,3 +10796,51 @@ since the two are meant to be the same object.
 
 Nothing in code. This entry is the justification for §127f's build, and the
 number to quote when deciding whether to spend the time.
+
+### §127h — the windowed-theory path is FREE, and core.py's cost note was wrong
+
+`core.py` justified staying windowless with "it is worth ~36 s/cosmology". That
+number is wrong and had been standing as the reason not to do the thing §127g
+says we should do.
+
+Measured on LRG2, REPT, identical settings apart from `wmatrix`:
+
+```
+    windowless           build 7.2 s   Fisher 7.2 s   TOTAL 14.3 s
+    with window matrix   build 6.9 s   Fisher 6.8 s   TOTAL 13.6 s
+    overhead factor 0.95x  -- i.e. none
+```
+
+The REPT loop integrals dominate either way; evaluating the theory on the
+window's finer k-grid is lost in the noise. Projected over a 512-sample x
+6-tracer covar dataset: 12.2 h windowless vs 11.6 h windowed. Cost is not a
+consideration. Note corrected in `core.py`.
+
+### What production actually needs
+
+`D = W . dP/dtheta` paired with thecov's windowed `C`, with `W` built from the
+SAME cached `_W` 22-family the kernels come from (§127f), so the two describe
+one observable by construction.
+
+Settled:
+
+- **Frame.** The window is fiducial-frame geometry, which is already the
+  convention -- window and FKP volume are both frame-fixed at `_FID`, cosmology
+  entering only through P and AP. No new mixing.
+- **Cost.** None, per above.
+
+Open, and it is the §122 problem again:
+
+- **N_tracers dependence.** `W22` is an FFT of the randoms weighted by
+  `n(z) w_FKP^2`, and `w_FKP` depends on `n_bar` and hence on `N_tracers`. So the
+  window SHAPE moves across the design box exactly as the covariance kernels do.
+  §122 solved that for the kernels with a randoms-derived `(1, r, r^2)` shot-noise
+  rescale off a single frozen kernel set; the window needs the analogous
+  treatment, and whether one frozen `W` plus a rescale suffices has to be
+  measured the same way -- build `W` at two densities and compare.
+
+### What changed
+
+- `shapefit/core.py`: the stale ~36 s/cosmology note replaced with the measured
+  0.95x, since that sentence was the standing justification for windowless
+  production.

@@ -863,7 +863,13 @@ def build_shapefit_likelihood(
     # the compressed parameters: on LRG2 the consistently-windowed sigmas are
     # 0.81/0.79/0.85/0.80 of DESI against 0.82/0.85/0.91/0.87 unwindowed, and
     # every rho moves by <0.03. Derivative smoothing and covariance correlation
-    # cancel. It is worth ~36 s/cosmology, so production stays windowless.
+    # cancel.
+    #
+    # *** THE ~36 s/cosmology COST QUOTED HERE WAS WRONG (S127h). *** Measured
+    # on LRG2, REPT, identical settings apart from `wmatrix`: 14.3 s windowless
+    # vs 13.6 s windowed, a factor 0.95 -- no overhead at all, the REPT loop
+    # integrals dominate either way. Cost is NOT a reason to stay windowless,
+    # and this line had been standing as the justification for it.
     #
     # *** S19's MEASUREMENT STANDS, ITS CONCLUSION DOES NOT (S108-S110). ***
     # `C_obs = M C_kin M^T` is not a weaker version of the windowed covariance,
