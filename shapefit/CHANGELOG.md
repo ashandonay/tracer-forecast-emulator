@@ -11059,3 +11059,44 @@ is computed at the chain's own cosmology.
 
 - `shapefit/comparison_plots.py`: `bundle_full` series (f807ddd).
 - Plots: `shapefit_{forecast_comparison_dr1,rho_vs_desi}_by-cov_windowed_conv_bundle_full.png`
+
+### §129a — correction: sigma is NOT estimator-independent
+
+§129 concluded "sigma is nearly estimator-independent ... the emulator's sigma
+labels do not need chains". That is wrong, and it came from reading an aggregate
+that cancels.
+
+`mean |sigma/DESI - 1|` moves only 0.149 -> 0.141 (DESI bundle) and
+0.229 -> 0.226 (thecov). But that is agreement with DESI, not the size of the
+estimator shift. Measuring the shift directly, `mean |MCMC/Fisher - 1|`:
+
+```
+                       qiso    qap    fsr      m   overall   max entry
+  DESI bundle         11.0%  12.1%   5.4%   8.9%     9.3%       28.4%
+  thecov + our win     8.1%   9.2%  14.3%  23.2%    13.7%       39.8%
+```
+
+Individual sigmas move 9-14% on average and up to 40% (ELG2 sigma(m)). Seed rms
+is 3.6-5.7%, so this is 2-3x the noise. The aggregate barely moved because the
+shifts go BOTH WAYS -- some targets toward DESI, some away -- not because the
+estimator is irrelevant.
+
+The shifts are also SYSTEMATIC per target, which rules out scatter:
+
+```
+  sigma(m)     MCMC/Fisher  0.60-0.86 on thecov   -- MCMC consistently TIGHTER
+  sigma(qiso)  MCMC/Fisher  1.06-1.28             -- MCMC consistently LOOSER
+```
+
+A Fisher over-estimates sigma(m) and under-estimates sigma(qiso), coherently
+across tracers and both covariances.
+
+**Consequence for the emulator.** Its covar labels are Fisher sigmas. If the
+target quantity is the marginal-posterior sigma -- which is what DESI publish
+and what a forecast consumer will assume -- those labels carry a systematic
+9-14% per-target error, up to 40%. §129's "do not need chains" is retracted.
+
+Chains per design point are not affordable (2000 iterations x 48 jobs was ~7 h
+for SIX cosmologies). The tractable options are a Fisher->MCMC correction factor
+per target calibrated on these 48 chains, or accepting the bias and documenting
+it. Neither is free, and the choice has not been made.
