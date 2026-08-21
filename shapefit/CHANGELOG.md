@@ -10303,3 +10303,139 @@ Both label sets changed:
 Regenerate before training anything on them, and do not mix pre- and post-§126d
 versions in one dataset. bedcosmo consumes both label sets and they are now in
 ONE convention for the first time.
+
+---
+
+## §127 — rho(qiso,qap) and rho(qiso,f_sigmar) are ONE degree of freedom: the l0xl2 cross-block
+
+§124 noticed the covariance swap moves only these two pairs. This identifies the
+structure and explains why DESI's OWN covariance scores worse than ours.
+
+### They are the same finding
+
+Zeroing the l0 x l2 cross block of the data covariance, REPT, DR1 counts:
+
+```
+  tracer  variant                  rho(qiso,qap)   rho(qiso,fsr)
+    BGS   windowed                        0.249          -0.031
+    BGS   windowed, no l0xl2             -0.078           0.180
+    BGS   DESI bundle                     0.001           0.142
+    BGS   DESI bundle, no l0xl2          -0.049           0.161
+    BGS   DESI published                 -0.137           0.321
+   LRG1   windowed                        0.243          -0.013
+   LRG1   windowed, no l0xl2             -0.046           0.165
+   LRG1   DESI bundle                    -0.088           0.215
+   LRG1   DESI published                  0.211          -0.031
+   LRG2   windowed                        0.218           0.014
+   LRG2   windowed, no l0xl2             -0.055           0.174
+   LRG2   DESI bundle                    -0.043           0.131
+   LRG2   DESI published                  0.239          -0.013
+   ELG2   windowed                       -0.065           0.184
+   ELG2   windowed, no l0xl2             -0.289           0.298
+   ELG2   DESI bundle                    -0.294           0.352
+   ELG2   DESI published                  0.168           0.075
+    QSO   windowed                       -0.110           0.277
+    QSO   windowed, no l0xl2             -0.190           0.324
+    QSO   DESI bundle                    -0.190           0.296
+    QSO   DESI published                 -0.017           0.149
+```
+
+One block controls both, in OPPOSITE directions, and the other four rho do not
+move. Stop treating them as two problems.
+
+Without the cross block EVERY covariance and EVERY tracer lands at
+rho(qiso,qap) = -0.05 .. -0.29. That is the baseline from within-multipole
+structure; all the positive rho DESI publish comes from l0 x l2.
+
+### The LRG agreement is real in mechanism, fortunate in magnitude
+
+Cross-block contribution vs what would be needed to reach DESI:
+
+```
+  tracer   contributes   needed
+    BGS         +0.327   -0.059
+   LRG1         +0.289   +0.257
+   LRG2         +0.273   +0.294
+   ELG2         +0.224   +0.457
+    QSO         +0.080   +0.173
+```
+
+LRG1/LRG2 need ~+0.27 and get ~+0.28. ELG2 needs twice what it gets; QSO
+likewise. So the suspicion that the LRG match is lucky is HALF right: the
+mechanism is real and identified, but its amplitude is only correct where it
+happens to be, and it under-delivers by ~2x on the sparse tracers. Do not quote
+the LRG agreement as validation of the windowed covariance's correlation
+structure.
+
+### Why DESI's own covariance scores WORSE, which is the real clue
+
+Same-k l0-l2 correlation (the diagonal of the cross block):
+
+```
+  tracer   windowed   DESI bundle       mean|corr| off-diagonal
+    BGS      0.3531        0.1698        0.0210  vs  0.0821
+   LRG1      0.2177        0.0001        0.0225  vs  0.0325
+   LRG2      0.1569       -0.0116        0.0222  vs  0.0353
+   ELG2      0.1846        0.0462        0.0142  vs  0.0311
+    QSO      0.0909        0.0396        0.0041  vs  0.0362
+```
+
+DESI's bundle has essentially ZERO same-k l0-l2 correlation on LRG1, LRG2,
+ELG2 and QSO, while carrying 1.5-9x MORE off-diagonal cross-correlation than
+ours. Correlation has been moved OFF the diagonal. A Gaussian RSD covariance
+cannot do that -- Cov(P0,P2) at fixed k is order 0.1-0.3 in correlation for any
+realistic b and f, which is what our windowed matrix gives.
+
+The bundles are `likelihood_spectrum-poles-**rotated**_syst-hod_..._thetacut0.05`.
+A rotation is exactly the operation that redistributes correlation off the
+same-k diagonal, and `core.py:835` already documents that these ship the ROTATED
+window.
+
+### The root inconsistency
+
+`our_forecast` never passes `wmatrix` (grep: no hits in compare_to_desi.py; the
+parameter defaults to None and core.py:824 calls the windowless path "what every
+Fourier path in this repo has always been"). So:
+
+```
+  theory derivatives     UNCONVOLVED
+  thecov windowed cov    covariance of the CONVOLVED estimator
+  DESI bundle cov        covariance of the CONVOLVED AND ROTATED estimator
+```
+
+Neither pairing is self-consistent, and the bundle is the MORE mismatched of the
+two because it carries a rotation our theory does not. That is why substituting
+DESI's own covariance moves rho AWAY from DESI's published value -- the paradox
+§124 recorded and could not explain. It is not evidence that our covariance is
+better; it is evidence that both comparisons are basis-inconsistent and ours is
+accidentally closer.
+
+### The decisive experiment
+
+Pass the bundle's rotated window matrix AND the bundle covariance, so theory and
+covariance are both in the rotated basis, and see whether rho(qiso,qap) moves to
+DESI's +0.21..+0.24 on LRG1/LRG2. Prediction: it does. `core.py:835-860`
+already documents how to select the spectrum block on both axes, and warns of
+the smoothed-derivatives/unsmoothed-covariance trap -- which is precisely what
+this experiment is designed to close.
+
+### BGS is separately explained and should not be scored
+
+Appendix A, verbatim: *"the parameter alpha_AP is not well constrained, and the
+information returned on DH/DM is highly affected by the flat prior between 0.8
+and 1.2."* Measured, prior half-width 0.2 over DESI's own sigma(qap):
+
+```
+   BGS 2.17s   ELG2 3.13s   LRG1 3.42s   QSO 3.50s   LRG2 3.78s   LRG3 4.05s
+```
+
+BGS is the only tracer where the wall bites; everywhere else a flat prior at
+>=3.1 sigma is nearly inert. A Fisher cannot reproduce a truncated posterior, so
+BGS's rho(qiso,qap) = -0.137 is partly a boundary artifact and BGS should be
+excluded from this comparison rather than counted as a failure. Consistent with
+the bundle (widest covariance, closest to the wall) giving BGS +0.001 against
+windowed's +0.249.
+
+### What changed
+
+Nothing in code. Diagnostics only.
