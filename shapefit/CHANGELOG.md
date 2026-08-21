@@ -10197,3 +10197,38 @@ pair is explained.
 
 This raises the priority of the covar-target convention change in §126a from a
 consistency tidy-up to a correctness fix that materially improves the labels.
+
+### §126c — the coefficient question, quantified (and it is smaller than §126a implied)
+
+`f_sigma_s8 ∝ exp(c*m)`. Two values are in play:
+
+```
+    source                            tanh argument              c
+    DESI Eq. (4.10)   tanh(a*ln(rd/s8))/(2a)   1.5099 -> 0.90692    0.75577
+    desilike :683     tanh(a*rd/s8)/(2a)       7.4313 -> 0.99999    0.83333
+```
+
+desilike is missing the `np.log`. The diagnostic is that its tanh argument is
+7.43, so the tanh returns 0.9999993 and contributes nothing — a tanh that always
+saturates is not deliberate. With the log it returns 0.907 and is doing work.
+`rs_drag` from cosmoprimo is ALREADY in h^-1 Mpc (99.0844); do not multiply by h
+again, which is a trap I fell into once here.
+
+Where it bites, measured rather than asserted:
+
+- **rho: negligible.** Reshearing the run_s117 chains with 0.83333 instead of
+  0.75577 gives mean |drho| 0.0916 vs 0.0918 over all pairs, and 0.0962 vs
+  0.0988 on `rho_f_sigmar_m`. Both land on DESI. This does NOT need settling
+  before the covar-target change, contrary to §126a's framing.
+- **mean-pipeline VALUES: matters at the box edge.** `exp(0.07756*m)` is +0.23%
+  at m = 0.03, +0.78% at 0.1, +2.35% at 0.3, +6.40% at 0.8. DR1's measured
+  |m+n| <= 0.065, so sub-0.5% against DESI — but the design box runs much wider,
+  and every mean label carries it.
+- **internal consistency: matters by definition.** MEAN labels are built on
+  0.83333 today. Whatever the covar target is sheared with must match, or the
+  two halves disagree again in a new way.
+
+Recommendation: shear the covar target with **0.75577** and fix the extractor
+locally to use the log, so mean and covar both sit on DESI's definition. The rho
+result is insensitive to the choice, so this is about the mean labels and about
+not shipping a known upstream bug, not about the §124 residual.
