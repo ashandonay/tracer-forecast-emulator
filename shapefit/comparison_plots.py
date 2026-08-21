@@ -104,6 +104,35 @@ _HERE = Path(__file__).resolve().parent
 
 _RHO_NAMES = [n for n in sf_core.TARGET_NAMES if n.startswith("rho_")]
 
+# Parameter names, longest first, so `f_sigmar` is matched before any prefix of
+# it would be. Derived from TARGET_NAMES rather than hardcoded so the two cannot
+# drift apart.
+_TARGET_PARAMS = sorted(
+    (n[len("sigma_"):] for n in sf_core.TARGET_NAMES if n.startswith("sigma_")),
+    key=len, reverse=True)
+
+# Math FRAGMENTS, no delimiters: the whole label is wrapped in one $...$ so the
+# comma stays inside math mode. Closing and reopening around it renders the
+# parameter names as literal text.
+_PARAM_TEX = {"qiso": r"q_\mathrm{iso}", "qap": r"q_\mathrm{AP}",
+              "f_sigmar": r"f\sigma_r", "m": r"m"}
+
+
+def _rho_label(name: str) -> str:
+    """`rho_qiso_f_sigmar` -> 'rho(q_iso, f sigma_r)', in maths.
+
+    `name[4:].replace("_", ", ")` reads the underscore INSIDE `f_sigmar` as a
+    separator and renders the panel as "qiso, f, sigmar" -- three names for a
+    two-parameter correlation. Split on the parameter list instead.
+    """
+    body = name[len("rho_"):]
+    for a in _TARGET_PARAMS:
+        if body.startswith(a + "_"):
+            b = body[len(a) + 1:]
+            return (r"$\rho(" + _PARAM_TEX.get(a, a) + ", "
+                    + _PARAM_TEX.get(b, b) + r")$")
+    return body
+
 _THEORY_STYLE = {
     "kaiser": dict(marker="v", color="tab:orange", label="generator (Kaiser)"),
     "rept": dict(marker="o", color="tab:blue", label="generator"),
@@ -495,25 +524,74 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
     print(f"  wrote {out_path}")
 
 
-def plot_rho(data, tracers, out_path):
+def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
+             theory="rept"):
+    """The six pairwise correlations vs DESI, one panel each.
+
+    With `cov_series` this uses the same encoding as the forecast plot -- COLOUR
+    is the covariance, SHAPE is the estimator (open circle Fisher, filled
+    diamond MCMC with seed-rms bars). Differences are shown as they are, NOT as
+    ratios: rho can sit near zero or take either sign, so a ratio is
+    meaningless, which is why this plot has no residual row unlike its sigma
+    counterpart.
+
+    These are six of the ten emulator targets and they agree with DESI far worse
+    than the four sigmas do -- mean |drho| ~0.15 against a typical |rho| of
+    0.26, and rho_f_sigmar_m disagrees in SIGN on five of six tracers under
+    every covariance and both estimators (S124).
+    """
     fig, axes = plt.subplots(2, 3, figsize=(15, 7), sharex=True)
     x = np.arange(len(tracers))
+    loaded = ([(nm, _load_mcmc(tracers, run_dir=d, config=mcmc_config) if d else {})
+               for nm, d in cov_series] if cov_series else [])
     for ax, name in zip(axes.ravel(), _RHO_NAMES):
         d = [data[t]["desi"][name] for t in tracers]
         ax.plot(x, d, "s", ms=10, mfc="none", color="k", label="DESI DR1")
-        for th, st in _THEORY_STYLE.items():
+        for si, ((nm, mcmc), (_, _dir)) in enumerate(zip(loaded, cov_series or [])):
+            colour = _COV_SERIES[nm][1]
+            yf = [(_cov_series_targets(nm, t, theory) or {}).get(name, np.nan)
+                  for t in tracers]
+            ax.plot(x, yf, ls="none", marker="o", ms=8, mfc="none",
+                    mec=colour, mew=1.5)
+            if mcmc:
+                xm = [i for i, t in enumerate(tracers) if name in mcmc.get(t, {})]
+                ym = [mcmc[tracers[i]][name][0] for i in xm]
+                em = [mcmc[tracers[i]][name][1] for i in xm]
+                if any(e > 0 for e in em):
+                    ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=colour,
+                                elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
+                ax.plot(xm, ym, ls="none", marker="D", ms=7, color=colour,
+                        zorder=4)
+        for th, st in ({} if cov_series else _THEORY_STYLE).items():
             if th not in data[tracers[0]]["theories"]:
                 continue
             y = [data[t]["theories"][th]["targets"][name] for t in tracers]
             ax.plot(x, y, ls="none", ms=7, **st)
         ax.axhline(0.0, color="k", lw=0.8, ls=":")
-        ax.set_title(name[4:].replace("_", ", "), fontsize=10)
+        ax.set_title(_rho_label(name), fontsize=11)
         ax.set_ylim(-1.05, 1.05)
         ax.grid(alpha=0.3)
         _xticks(ax, tracers)
-    axes[0][0].legend(fontsize=8)
-    fig.suptitle("ShapeFit correlations vs DESI DR1 — 6 of the 10 emulator "
-                 "targets, with no external check before this", fontsize=11)
+    if cov_series:
+        handles = [Line2D([0], [0], marker="s", linestyle="", markersize=9,
+                          markerfacecolor="none", markeredgecolor="k",
+                          label="DESI DR1")]
+        for (nm, _), (_, mcmc) in zip(cov_series, loaded):
+            label, colour = _COV_SERIES[nm]
+            handles.append(Line2D([0], [0], marker="o", linestyle="", markersize=8,
+                                  markerfacecolor="none", markeredgecolor=colour,
+                                  markeredgewidth=1.5, label=f"Fisher, {label}"))
+            if mcmc:
+                handles.append(Line2D([0], [0], marker="D", linestyle="",
+                                      markersize=7, markerfacecolor=colour,
+                                      markeredgecolor="none",
+                                      label=f"MCMC, {label} (bar = seed rms)"))
+        axes[0][0].legend(handles=handles, fontsize=7, loc="best")
+    else:
+        axes[0][0].legend(fontsize=8)
+    fig.suptitle("ShapeFit correlations vs DESI DR1 — 6 of the 10 emulator targets"
+                 + ("  --  colour = covariance, shape = estimator" if cov_series
+                    else ", with no external check before this"), fontsize=11)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
     print(f"  wrote {out_path}")
@@ -1126,7 +1204,21 @@ def main() -> int:
     tag = subset_tag(tracers, _TRACERS)
 
     if args.plot in ("rho", "all"):
-        plot_rho(data, tracers, plots_dir() / f"shapefit_rho_vs_desi{tag}.png")
+        _series = None
+        if args.cov_series:
+            _series = []
+            for spec in args.cov_series:
+                nm, _, dd = spec.partition("=")
+                if nm not in _COV_SERIES:
+                    raise SystemExit(f"--cov-series: unknown covariance {nm!r}; "
+                                     f"choose from {sorted(_COV_SERIES)}")
+                _series.append((nm, dd or None))
+        _stem = ("shapefit_rho_vs_desi_by-cov_"
+                 + "_".join(n for n, _ in _series) if _series
+                 else "shapefit_rho_vs_desi")
+        plot_rho(data, tracers, plots_dir() / f"{_stem}{tag}.png",
+                 cov_series=_series, mcmc_config=args.mcmc_config,
+                 theory="rept" if "rept" in args.theory else args.theory[0])
     if args.plot in ("targetcov", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         _rtag = {"published": "", "desicov": "_vsdesicov",

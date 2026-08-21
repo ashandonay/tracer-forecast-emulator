@@ -135,6 +135,11 @@ def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
     # bare statistical one; the two differ by 1.22-1.43 and only the bundle is
     # behind DESI's published sigmas (S114). Missing bundles are not fatal --
     # the series is simply absent for that tracer.
+    # NB this is _FS_BUNDLES = likelihood_spectrum-poles-rotated_syst-hod_...,
+    # the HOD systematic only. S123 measured the fuller
+    # syst-rotation-hod-photo variant: up to 4.2x the stat diagonal against
+    # 1.4-1.8x here, but <=2% in the compressed sigmas, because the extra piece
+    # is rank 2 and the nuisance marginalisation absorbs it.
     C_bundle = None
     try:
         from compare_to_desi import _FS_BUNDLES, read_desi_bundle
@@ -232,7 +237,11 @@ _COV_SERIES_4 = (
     ("gauss",  "no window, Gaussian only"),
     ("win",    "thecov window"),
     ("desi",   "DESI DR1 (stat only)"),
-    ("bundle", "DESI DR1 (syst bundle)"),
+    # `bundle` reads _FS_BUNDLES, which is the syst-HOD file specifically, NOT
+    # DESI's full systematic stack. The syst-rotation-hod-photo variant is up to
+    # 4.2x stat where this is 1.4-1.8x (S123). Label it for what it is: "syst
+    # bundle" reads as though it were everything.
+    ("bundle", "DESI DR1 (stat + HOD syst)"),
 )
 
 

@@ -9740,3 +9740,137 @@ order of magnitude larger than the fixed ones throughout (LRG3 sigma(m): 0.0025
 fixed, 0.046 marginalised), so the nuisances dominate the budget and a
 systematic has to be strongly non-degenerate with them to register at all. Under
 a stiffer nuisance model these terms would be worth a factor of 2 to 4.
+
+---
+
+## §124 — the six rho are NOT validated, and the covariance is not what is wrong
+
+### Why this was looked at
+
+The emulator emits ten targets: four sigmas and six correlations. Every
+validation to date -- §94, §108, §114, §115, §122, §123 -- measured sigmas. The
+rho had no external check at all. §123 closed the covariance question at sigma
+level; this closes the rho question, and the answer is worse.
+
+Two agents, one over the FISHER forecast under three covariances, one over the
+completed MCMC chains. Both against `desi_reference.sigma_targets`, whose rho
+come from the transcribed Appendix A 4x4 (arXiv:2411.12021, ShapeFit-alone) as
+`C[i,j]/(sig_i sig_j)`, in the same basis order as `core.TARGET_NAMES`.
+
+Differences are reported as ABSOLUTE `rho_ours - rho_DESI`. A ratio is
+meaningless for a quantity that can sit near zero or take either sign, which is
+also why the rho plot has no residual row.
+
+### Fisher, three covariances
+
+```
+covariance                     mean|d|   max|d|   n>0.1   sign flips
+1. UNWINDOWED Gaussian-only     0.1480   0.3870    23/36        6/36
+2. THECOV WINDOWED              0.1483   0.3856    24/36        6/36
+3. DESI SYST-HOD BUNDLE         0.1845   0.4626    29/36        9/36
+4. DESI STAT-ONLY (rotated)     0.1856   0.4614    29/36        8/36
+```
+
+**Our own covariances agree BEST**, by a real margin, and the two of them are
+interchangeable for rho (0.014 apart). Feeding DESI's own measured covariance
+into our Fisher makes the correlations agree WORSE. Whatever is wrong is not the
+covariance.
+
+In like-for-like terms the rho are ~4x worse than the sigmas: mean |drho| 0.148
+against a mean |rho_DESI| of 0.258 is ~57% relative, where the sigmas land at
+14-20%.
+
+### Which pairs, and what moves them
+
+Covariance-swap diagnostic (our windowed vs DESI stat-only, identical Fisher,
+only C changes) moves rho along only TWO pairs:
+
+```
+  qiso-qap   +0.23 .. +0.32
+  qiso-fsr   -0.13 .. -0.26
+  the other four            < 0.08
+```
+
+So roughly half the discrepancy is covariance and confined to two pairs. The
+rest cannot be fixed by any covariance.
+
+### rho_f_sigmar_m is the failure
+
+```
+              DESI        our Fisher      our MCMC
+LRG1..QSO   +0.23..+0.37   0.00..+0.08   -0.08..-0.28
+```
+
+A SIGN disagreement on five of six tracers, under every covariance and both
+estimators, and MCMC moves AWAY from DESI rather than toward it. This one pair
+contributes ~0.40 of the ~0.15 mean, 2.7x the next worst.
+
+### Fisher fails systematically on rho, coherently
+
+MCMC - Fisher, signed, same sign in all 12 tracer-runs:
+
+```
+  rho_qap_f_sigmar   +0.113 / +0.126
+  rho_f_sigmar_m     -0.203 / -0.199
+  rho_qap_m          -0.095 / -0.119
+```
+
+The non-Gaussianity is concentrated in pairs involving **m** -- the same
+parameter whose sigma ratio went BELOW 1 while the others went above (§122
+report). `rho_qiso_qap` and `rho_qiso_f_sigmar` are reproduced within the seed
+scatter. Seed rms on rho is 0.010-0.065 (mean 0.030), and 30 of 36 rho differ
+from DESI by more than one rms, so these are signal.
+
+### Our rho are too FLAT across tracers
+
+```
+            DESI spread (std)      ours (std)
+  qiso-m    -0.36..-0.22 (.056)   -0.21..-0.16 (.015)
+  qap-m     -0.25..-0.13 (.040)   -0.08..-0.02 (.019)
+  fsr-m     -0.01..+0.37 (.124)   -0.01..+0.08 (.033)
+```
+
+Three to four times too little tracer-to-tracer variation, in every m-involving
+pair. The shape parameter's degeneracy structure is the weak link.
+
+### A tension the emulator has to carry
+
+The windowed covariance agrees better on rho (0.146 vs 0.187 for the bundle,
+better on 5 of 6 tracers); the bundle agrees far better on sigma (mean
+|ratio-1| 0.110 vs 0.317). **The covariance that best reproduces DESI's error
+SIZES is not the one that best reproduces its error SHAPE**, and one ten-output
+vector has to carry both.
+
+### The live lead, flagged as hypothesis
+
+The `mcmc_plain` chains -- same covariance, four linear nuisances SAMPLED rather
+than analytically marginalised -- give `rho_f_sigmar_m` = +0.21, +0.13, +0.08,
++0.07, +0.01, -0.21 (BGS..QSO), positive for five of six and much closer to
+DESI's sign. That points at the analytic broadband marginalisation rather than
+the covariance. NOT established: those are single-seed, poorly mixed (tau ~250-
+275 vs 118-212 for marg, acceptance 0.21 vs 0.40), and this tree has a recorded
+history of BB-sampling injecting noise (`feedback_mcmc_chain_noise_sparse_tracers`).
+Needs a multi-seed plain run.
+
+### Caveats
+
+- **No chain reports `converged: True`.** All 48 marg chains hit the 3000-iter
+  cap at 14-26 autocorrelation times. The seed rms is a 4-sample estimate and
+  would not reveal a bias common to all four seeds.
+- **BGS `rho_qiso_qap` is the largest single cell (+0.387) and is partly on
+  DESI's side**: `check_compressed` records that DESI warn their BGS alpha_AP is
+  prior-dominated (flat 0.8-1.2), so that correlation is partly a prior artefact
+  rather than a measurement.
+- Whether other DESI posteriors are prior-truncated was not checked. If they
+  are, some of the fsr-m gap could also be on their side.
+
+### What changed in code
+
+`plot_rho` gains the same `--cov-series` encoding as the forecast plot: colour
+is the covariance, shape is the estimator, MCMC carries seed-rms bars. No
+residual row, for the reason above.
+
+Also fixes a label bug: `name[4:].replace("_", ", ")` reads the underscore
+INSIDE `f_sigmar` as a separator, so the panels read "qiso, f, sigmar" -- three
+names for a two-parameter correlation. `_rho_label` splits on the parameter list
+instead and renders proper maths.
