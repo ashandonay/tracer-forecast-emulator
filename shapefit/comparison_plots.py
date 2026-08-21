@@ -201,20 +201,24 @@ def _ours_desi_cov(tracer: str, theory: str, source: str = "plain") -> dict | No
             base_th, _ = _split_theory(theory)
             base = _ours(tracer, base_th)
             try:
-                if source == "bundle":
-                    from compare_to_desi import _FS_BUNDLES, read_desi_bundle
+                W = None
+                if source in ("bundle", "bundle_rot"):
+                    from compare_to_desi import (_FS_BUNDLES, read_desi_bundle,
+                                                 rotated_window)
                     bp = _FS_BUNDLES.get(tracer)
                     if bp is None:
                         _DESICOV_CACHE[key] = None
                         return _DESICOV_CACHE[key]
                     C = read_desi_bundle(bp, base["k_edges"])["cov"]
+                    if source == "bundle_rot":
+                        W = rotated_window(bp)
                 else:
                     C = read_desi_cov(path, base["k_edges"])
             except ValueError as exc:
                 print(f"  [desi-cov] {tracer}: grid mismatch, skipping ({exc})")
                 _DESICOV_CACHE[key] = None
                 return _DESICOV_CACHE[key]
-            o = our_forecast(tracer, cov_override=C, theory=base_th)
+            o = our_forecast(tracer, cov_override=C, theory=base_th, wmatrix=W)
             tg = dict(o["targets"])
             tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
             _DESICOV_CACHE[key] = tg
@@ -802,6 +806,13 @@ _COV_SERIES = {
     "windowed": ("thecov windowed cov",           "tab:blue"),
     "plain":    ("DESI stat-only cov",            "tab:purple"),
     "bundle":   ("DESI syst bundle cov",          "tab:orange"),
+    # S127a. Same covariance as 'bundle', but the theory is ALSO convolved with
+    # that bundle's rotated window, so derivatives and covariance share a basis
+    # for the only pairing where we can make them. 'bundle' scores DESI's
+    # convolved+rotated covariance against UNCONVOLVED derivatives, which is
+    # what made DESI's own covariance look worse than ours (S127). Fisher only:
+    # the chains were run unconvolved, and there is no rotated-basis MCMC.
+    "bundle_rot": ("DESI syst bundle cov + rotated window", "tab:red"),
 }
 
 

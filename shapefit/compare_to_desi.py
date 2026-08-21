@@ -262,8 +262,24 @@ def read_desi_bundle(path: Path, target_edges: np.ndarray) -> Dict:
 # ---------------------------------------------------------------------------
 # Our side
 # ---------------------------------------------------------------------------
+def rotated_window(path: Path):
+    """The bundle's ROTATED window as a plain poles->poles matrix (S127a).
+
+    DR1 full-shape bundles ship an ObservableTree whose theory axis carries the
+    P0/P2/P4 block plus DESI's rotation and photo nuisance templates; desilike
+    wants poles->poles, so select the spectrum block on BOTH axes. The dropped
+    template columns are the ones DESI marginalise over, so a Fisher built on
+    this is mildly optimistic on that account (core.py:835).
+    """
+    import lsstypes
+    W = lsstypes.read(str(path)).window
+    return (W.at.theory.get(observables="spectrum")
+             .at.observable.get(observables="spectrum"))
+
+
 def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
-                 theory: str = "kaiser", windowed: bool = False) -> Dict:
+                 theory: str = "kaiser", windowed: bool = False,
+                 wmatrix=None) -> Dict:
     """build_shapefit_likelihood at the DESI fiducial cosmology and the DR1
     passed count, plus the marginalized sigmas.
 
@@ -300,6 +316,7 @@ def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
         tracer_bin=tracer,
         cov_override=cov_override,
         windowed_cov=bool(windowed) and cov_override is None,
+        wmatrix=wmatrix,
         **kw,
     )
     cov_phys = fourier_space._sf_fisher_reduction(info)
