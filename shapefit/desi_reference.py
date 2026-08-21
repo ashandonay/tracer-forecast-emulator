@@ -343,6 +343,25 @@ _SF_RD_FID = 99.08     # r_d of the template fiducial (AbacusSummit c000) in
 # d ln(f sigma_s8) / dm = 0.75577
 _SF_DM_COEFF = float(np.tanh(_SF_A * np.log(_SF_RD_FID / _SF_S8)) / (2.0 * _SF_A))
 
+# What desilike's extractor actually uses (power_template.py:683). It writes
+# `tanh(a * rs_drag / r)` with no logarithm, so the argument is 7.43, the tanh
+# returns 0.9999993 and does nothing, and the coefficient collapses to 1/(2a).
+# A tanh that always saturates is not deliberate -- this is an upstream bug, and
+# it is 10.3% high. `_fix_desilike_fsigmar` below converts to DESI's definition;
+# see S126c for the measured impact (negligible for rho, up to 6.4% on mean
+# VALUES at the edge of the design box).
+_SF_DM_COEFF_DESILIKE = float(1.0 / (2.0 * _SF_A))
+
+
+def fix_desilike_fsigmar(f_sigmar: float, dm: float) -> float:
+    """desilike's extractor `f_sigmar` -> DESI Eq. (4.10)'s convention.
+
+    Divides out `exp(_SF_DM_COEFF_DESILIKE * dm)` and multiplies back
+    `exp(_SF_DM_COEFF * dm)`. A no-op at dm = 0, so every fiducial/null test is
+    unaffected.
+    """
+    return float(f_sigmar * np.exp((_SF_DM_COEFF - _SF_DM_COEFF_DESILIKE) * float(dm)))
+
 
 def to_ap_basis(C: np.ndarray, fid_f_sigma_s8: float) -> np.ndarray:
     """DESI's (DV/rd, DH/DM, f sigma_s8, m+n) covariance -> our basis.
@@ -363,7 +382,7 @@ def to_ap_basis(C: np.ndarray, fid_f_sigma_s8: float) -> np.ndarray:
 
 
 def sigma_targets(tracer_bin: str, variant: str = "sf",
-                  ap_basis: bool = True) -> Dict[str, float]:
+                  ap_basis: bool = False) -> Dict[str, float]:
     """DESI's constraints expressed as our emulator targets.
 
     sigma_qiso and sigma_qap are divided by the FIDUCIAL D_V/r_d and D_H/D_M
@@ -377,9 +396,11 @@ def sigma_targets(tracer_bin: str, variant: str = "sf",
     """
     z, vec, C = datavector(tracer_bin, variant)
     fid = published_fiducial(tracer_bin)
-    # Rotate out Eq. (4.10)'s m-correction so DESI's f sigma_s8 becomes the
-    # same quantity as our f_sigmar (S126). Without this the six rho are
-    # scored across two different bases.
+    # `ap_basis=True` rotates Eq. (4.10)'s m-correction OUT of DESI's matrix.
+    # That was needed while our covar target was m-independent (S126); since
+    # S126d the target carries the shear itself, so both sides are in DESI's
+    # sigma_s8 convention and the default is False. Kept for scoring old
+    # datasets, whose covar labels predate the change.
     if ap_basis:
         C = to_ap_basis(C, fid["f_sigma_s8"])
     sig = np.sqrt(np.diag(C))

@@ -10232,3 +10232,74 @@ Recommendation: shear the covar target with **0.75577** and fix the extractor
 locally to use the log, so mean and covar both sit on DESI's definition. The rho
 result is insensitive to the choice, so this is about the mean labels and about
 not shipping a known upstream bug, not about the §124 residual.
+
+---
+
+## §126d — both label sets moved to DESI's sigma_s8 convention
+
+Implements the change §126a-c argued for. Three edits, no new machinery.
+
+1. **`fourier_space._sf_fisher_reduction`** — the Jacobian is sheared, not
+   diagonal:
+
+   ```python
+   J = np.diag([1.0, 1.0, f_sigmar_fid, 1.0])
+   J[2, 3] = desi_reference._SF_DM_COEFF * f_sigmar_fid      # 0.75577 * f_fid
+   ```
+
+   The covar target is now `f_sigmar_fid * df * exp(0.75577 * dm)`, which is
+   DESI's Eq. (4.10) quantity.
+
+2. **`fourier_space._worker_run_mean_targets`** — the MEAN target goes through
+   `desi_reference.fix_desilike_fsigmar`, which divides out desilike's 0.83333
+   and multiplies back DESI's 0.75577. A no-op at `dm = 0`, so every fiducial
+   null test is untouched.
+
+3. **`desi_reference.sigma_targets`** — `ap_basis` default flips `True -> False`.
+   Both sides are now in the same convention, so DESI's published matrix is used
+   as printed. The `True` path is kept for scoring datasets whose covar labels
+   predate this.
+
+### Verification
+
+Six tracers, REPT, windowed, Fisher, against `sigma_targets` with the new
+default — reproduces §126a's independently-computed "both s8" row exactly:
+
+```
+    mean |drho| 0.1385   max 0.5024   signs 31/36
+    S126a predicted     0.1385         0.5024        31/36
+```
+
+and sigma(f_sigmar) matches the hand-sheared values of §126:
+
+```
+    tracer     BGS     LRG1     LRG2     LRG3     ELG2      QSO
+    sigma  0.06728  0.05402  0.04137  0.03446  0.02650  0.02799
+```
+
+### Where this leaves the six rho
+
+Fisher 0.1385, chains 0.0918 (§126b) against a mean |rho_DESI| of 0.2583. The
+`rho_f_sigmar_m` catastrophe is gone. `rho_qiso_qap` at 0.142 is basis-invariant
+and is now the worst pair — that one is untouched by any of this and is the
+right next target.
+
+The Fisher still overshoots `rho_f_sigmar_m` (0.44-0.66 against DESI's
+0.23-0.37) because it was too flat before the shear and the shear is applied to
+a curvature rather than a posterior. Judge rho on the chains, not the Fisher:
+DESI publish a Gaussian fit to a MARGINAL posterior, which is what the MCMC
+estimates and what a Fisher structurally cannot.
+
+### 🔴 Every existing shapefit dataset is now stale
+
+Both label sets changed:
+
+- **covar**: `sigma_f_sigmar` and the three rho involving `f_sigmar` all move.
+  `sigma_qiso`, `sigma_qap`, `sigma_m`, and `rho_qiso_qap` / `rho_qiso_m` /
+  `rho_qap_m` are unchanged (the shear does not touch them).
+- **mean**: `f_sigmar` moves by `exp(-0.07756 * dm)` — 0 at the fiducial, +0.78%
+  at `dm = 0.1`, +6.40% at `dm = 0.8`.
+
+Regenerate before training anything on them, and do not mix pre- and post-§126d
+versions in one dataset. bedcosmo consumes both label sets and they are now in
+ONE convention for the first time.

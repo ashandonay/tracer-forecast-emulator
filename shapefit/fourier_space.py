@@ -36,6 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from desilike import Fisher
 
+import desi_reference
+
 # Robust import of the sibling core module (never a bare `import core`, which
 # is ambiguous once both bao/ and shapefit/ have been put on sys.path).
 try:
@@ -106,10 +108,29 @@ def _sf_fisher_reduction(info: Dict, return_full: bool = False):
     """Fisher for one likelihood -> marginalized 4x4 covariance in the
     PHYSICAL basis (qiso, qap, f_sigmar, m).
 
-    desilike's ShapeFit template varies (qiso, qap, df, dm) internally with
-        f_sigmar = df * f_sigmar_fid      (template.f_sigmar_fid)
-        m        = m_fid + dm             (unit Jacobian)
-    so J = diag(1, 1, f_sigmar_fid, 1).
+    desilike's ShapeFit template varies (qiso, qap, df, dm) internally. `df` is
+    a free multiplier on f, and Eq. (4.9)'s tilt vanishes at the pivot, so
+    `df * f_sigmar_fid` alone is m-INDEPENDENT. DESI's published f sigma_s8 is
+    not: Eq. (4.10) gives `d ln(f sigma_s8)/dm = 0.75577`, and Table 9's caption
+    confirms the published values carry it. So
+
+        f_sigmar = f_sigmar_fid * df * exp(c * dm),   c = _SF_DM_COEFF
+        m        = m_fid + dm                          (unit Jacobian)
+
+    and the Jacobian is SHEARED, not diagonal:
+
+        J = [[1, 0,            0,               0],
+             [0, 1,            0,               0],
+             [0, 0, f_sigmar_fid, c*f_sigmar_fid],
+             [0, 0,            0,               1]]
+
+    Linearised at the fiducial, the same Gaussian approximation DESI apply in
+    Appendix A. Before S126d this was `diag(1, 1, f_sigmar_fid, 1)`, which put
+    the covar labels in a different convention from the MEAN labels (which come
+    from desilike's extractor and always carried the m-dependence) and from
+    DESI. S126b measured the cost: rho(f_sigmar,m) came out sign-flipped against
+    DESI on five of six tracers, and the fix takes mean |drho| over the chains
+    from 0.1466 to 0.0918.
 
     With ``return_full``, also returns (F_full, all_names) -- the Fisher over
     EVERY varied parameter, nuisances included. The MCMC needs that to shape
@@ -132,7 +153,9 @@ def _sf_fisher_reduction(info: Dict, return_full: bool = False):
 
     cov_sf = _cov_keep_from_fisher_matrix(F_full, all_names, _SF_INTERNAL)
 
-    J = np.diag([1.0, 1.0, float(info["f_sigmar_fid"]), 1.0])
+    f_sigmar_fid = float(info["f_sigmar_fid"])
+    J = np.diag([1.0, 1.0, f_sigmar_fid, 1.0])
+    J[2, 3] = desi_reference._SF_DM_COEFF * f_sigmar_fid
     cov_phys = J @ cov_sf @ J.T
     if return_full:
         return cov_phys, F_full, all_names
@@ -286,7 +309,11 @@ def _worker_run_mean_targets(args_tuple):
         target_vals = [
             float(extractor.qiso),
             float(extractor.qap),
-            float(extractor.f_sigmar),
+            # desilike's extractor f_sigmar uses a coefficient 10.3% high --
+            # power_template.py:683 drops the log inside the tanh (S126c). A
+            # no-op at dm = 0, so the fiducial null tests are unaffected.
+            desi_reference.fix_desilike_fsigmar(extractor.f_sigmar,
+                                                extractor.dm),
             # DESI's m (Eq. 4.9) == desilike's dm. See core.MEAN_TARGET_NAMES.
             float(extractor.dm),
         ]
