@@ -10120,3 +10120,80 @@ and the mean labels are currently built on the larger one.
 - `comparison_plots.py`, `compare_to_desi.py` and `mcmc.py` pick it up through
   `sigma_targets` with no change. `datavector()` is untouched and still returns
   the verbatim published transcription.
+
+### §126b — reconciled: the "5/6 sign-wrong" is the MCMC, and the basis fix RESOLVES it
+
+§126a scored the basis correction on the FISHER only and concluded "the basis
+error is not the cause". That conclusion does not survive doing the same thing
+to the chains.
+
+### Where the 5/6 came from
+
+§124's own table already separates the estimators:
+
+```
+              DESI        our Fisher      our MCMC
+LRG1..QSO   +0.23..+0.37   0.00..+0.08   -0.08..-0.28
+```
+
+The Fisher row is non-negative and matches DESI's sign — it is 3-5x too FLAT,
+not flipped. Only the MCMC row is flipped. §124's prose, "a SIGN disagreement on
+five of six tracers, under every covariance and both estimators", overstates its
+own numbers: the "both estimators" clause is wrong, and "five of six" is the
+five non-BGS tracers of the MCMC row. Today's Fisher measurement reproduces
+§124's Fisher row exactly (mean |drho| 0.1483, 6/36 flips) — the two are
+consistent, they are simply about different estimators.
+
+### Applying the shear to the completed chains
+
+`run_s117`, 4 seeds per tracer, rebuilt 4x4 from the stored sigma+rho, sheared
+with `J[2,3] = 0.75577 * f_sigmar_fid`:
+
+```
+   tracer   Fisher  F+shear     MCMC  M+shear     DESI
+      BGS    0.010    0.477   -0.167    0.272   -0.014
+     LRG1    0.063    0.484   -0.086    0.295    0.343
+     LRG2    0.079    0.508   -0.109    0.278    0.242
+     LRG3    0.070    0.454   -0.110    0.238    0.232
+     ELG2    0.005    0.656   -0.277    0.232    0.369
+      QSO   -0.009    0.444   -0.252    0.155    0.235
+```
+
+Every MCMC value flips to DESI's sign, and LRG1/LRG2/LRG3/QSO land within
+0.02-0.08 of it. The Fisher overshoots to ~0.45-0.66 because it started too
+flat — which is a statement about the Fisher, not about the basis.
+
+Per pair, MCMC against DESI:
+
+```
+    pair              prod     s8    |d| prod   |d| s8
+    qiso,qap         0.124  0.124      0.1421   0.1421   invariant
+    qiso,f_sigmar    0.159  0.064      0.1491   0.1178
+    qiso,m          -0.233 -0.233      0.0695   0.0695   invariant
+    qap,f_sigmar    -0.571 -0.613      0.0453   0.0506
+    qap,m           -0.125 -0.125      0.0722   0.0722   invariant
+    f_sigmar,m      -0.167  0.245      0.4012   0.0988
+
+    mean |drho|   production 0.1466   both-s8 0.0918   (-37%)
+    sign agreement     27/36 -> 31/36
+    relative to mean |rho_DESI| = 0.2583:   57% -> 36%
+```
+
+`rho_f_sigmar_m` was §124's headline failure — "contributes ~0.40 of the ~0.15
+mean, 2.7x the next worst". It drops by 75%, from 0.4012 to 0.0988.
+
+### Standing correction
+
+§124's rho failure is **substantially a basis artifact after all**, for the
+estimator that matters. §126a's "the basis error is NOT the cause" was measured
+on the Fisher and should not have been generalised; the same mistake §124 made
+in the other direction. Corrected here, not silently.
+
+What survives: `rho_qiso_qap` at 0.142 is basis-invariant and is now the worst
+pair, and the residual 36% relative is still not the sigma-level agreement. But
+"the six rho are validated and FAILING" is too strong — with the correct basis
+and the marginal-posterior estimator they sit at 0.09, and the one catastrophic
+pair is explained.
+
+This raises the priority of the covar-target convention change in §126a from a
+consistency tidy-up to a correctness fix that materially improves the labels.
