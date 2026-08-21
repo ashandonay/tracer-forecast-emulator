@@ -10603,3 +10603,48 @@ has its own window matrix, and the §127 finding that the l0 x l2 block controls
 ### What changed
 
 Nothing in code.
+
+### §127d — the window-matrix ingredients ARE in the cached kernels (partial result)
+
+Checked whether a signal-side window matrix can be built from what we already
+have on disk, rather than a fresh pypower pass over 37M randoms.
+
+**Confirmed.** `kernels_LRG2_n1.0_kmin0.01.npz` (91 MB) unpickles to a
+`SurveyGeometry` carrying `_W` with **22 entries of the 22-family** — `22`,
+`22xx` … `22xyzz`, every term `compute_window_power` needs for `W22_L0/L2/L4`.
+Running that algebra off the cache takes **0.0 s and never touches the randoms**.
+So the ingredients are there, as hoped.
+
+**Two gaps, both minor.**
+
+- `_I` unpickles EMPTY, so `I('22')` and `I('34')` — the normalisation and the
+  shot-noise subtraction — still need the randoms. Not a real obstacle:
+  `windowed_cov` already reattaches them for `_shotnoise_ratio`.
+- No 10-family FFTs are cached (0 entries). `compute_window_power` wants them,
+  but only for the W10 blocks (indices 3-15), which are covariance-side. The
+  signal window needs only indices 0-2, i.e. `W22_L0 x W22_L{0,2,4}`. So call
+  the W22 algebra directly rather than `compute_window_power`.
+
+**The open question, and it is the one that decides feasibility.** The FFT grid
+is `nmesh=50` on a `boxsize=7854` box: `kfun = 8.0e-4`, `k_Nyquist = 0.0200`.
+Our fit range runs to `k = 0.20`. Whether that grid resolves enough of the
+window for a signal matrix depends on how compact the window is in k, and I did
+NOT establish it. My quick profile of `|W22(k)|^2` returned a half-max at
+k = 0.018 and zero power below k = 0.005, which cannot be right for a survey
+window — it must peak at k -> 0. That is a misreading of thecov's FFT layout or
+bin assignment on my part, not a measurement. Do not carry those numbers
+forward.
+
+**Next step, and the validation is free.** Build the matrix, then check it
+against DESI's own `W_rot`, which we already have locally. §127b established
+that the rotation cancels in the Fisher, so `W_rot` carries the same information
+as an unrotated window up to `M` — enough to test whether a cache-built window
+reproduces DESI's convolution. That is a real external check, not a self-
+consistency one, and it should come BEFORE wiring the window into production.
+
+Cost if the cache route works: seconds per tracer, versus a `CatalogSmoothWindow`
+pass over 10-37M randoms.
+
+### What changed
+
+Nothing in code. Investigation only.
