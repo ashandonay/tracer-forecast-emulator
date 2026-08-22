@@ -816,7 +816,7 @@ _COV_SERIES = {
     # It is also Gaussian-only (see `_cov_series_targets`), unlike production's
     # legacy unwindowed path, which ships Gaussian + SSC.
     "ours":     ("desilike no-window Gaussian", "tab:green"),
-    "windowed": ("thecov windowed cov",           "tab:blue"),
+    "windowed": ("thecov windowed cov [no window on deriv]", "tab:gray"),
     "plain":    ("DESI stat-only cov",            "tab:purple"),
     "bundle":   ("DESI syst bundle cov",          "tab:orange"),
     # S127a. Same covariance as 'bundle', but the theory is ALSO convolved with
@@ -1021,6 +1021,147 @@ def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True):
         if len(vals) > 1:
             print(f"  [mcmc] {t}: {len(vals)} seeds")
     return out
+
+
+def _dj_equiv_sigma(dj, k=4):
+    """D_J -> the uniform sigma error that alone would produce it (S130a).
+
+    Inverts `D_J = 0.5 k (c^2 + 1/c^2 - 2)`. A reference point only: it maps a
+    scalar to a scalar, so it cannot say how much of a D_J is scale and how
+    much is orientation.
+    """
+    if not np.isfinite(dj) or dj <= 0:
+        return 0.0
+    u = 1.0 + dj / k + np.sqrt((1.0 + dj / k) ** 2 - 1.0)
+    return float(np.sqrt(u) - 1.0)
+
+
+_SK4 = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar_frac", "sigma_m"]
+
+
+def _dj_pair(sig, rho, dsig, drho):
+    """Jeffreys divergence between two zero-mean 4x4 Gaussians."""
+    import itertools
+    P = list(itertools.combinations(range(4), 2))
+
+    def mat(s, r):
+        C = np.diag(np.asarray(s, float) ** 2)
+        for k, (i, j) in enumerate(P):
+            C[i, j] = C[j, i] = r[k] * s[i] * s[j]
+        return C
+
+    A, B = mat(sig, rho), mat(dsig, drho)
+    try:
+        return 0.5 * (np.trace(np.linalg.solve(B, A))
+                      + np.trace(np.linalg.solve(A, B)) - 8.0)
+    except np.linalg.LinAlgError:
+        return float("nan")
+
+
+def plot_score(data, tracers, out_path, series, theory="rept",
+               mcmc_config="marg"):
+    """D_J per method, split into the two questions it answers.
+
+    LEFT: cross-method ranking at fixed estimator (Fisher, fiducial cosmology).
+    The clean comparison of covariance-and-window CHOICES -- every bar sits at
+    one cosmology, so they are directly rankable.
+
+    RIGHT: the estimator effect, per tracer, at MATCHED cosmology (dr1_map),
+    read from each chain's own stored `fisher` block. Kept separate from the
+    left panel deliberately: mixing the two is the S130 confound that inverted
+    thecov's estimator conclusion (S130c).
+    """
+    import json as _json
+    from pathlib import Path as _Path
+
+    left = []
+    for name, _ in series:
+        vals = []
+        for t in tracers:
+            ref = data[t]["desi"]
+            tg = _cov_series_targets(name, t, theory)
+            if tg is None:
+                continue
+            vals.append(_dj_pair(
+                [tg["sigma_qiso"], tg["sigma_qap"], tg["fsr_frac"], tg["sigma_m"]],
+                [tg[n] for n in _RHO_NAMES],
+                [ref[k] for k in _SK4], [ref[n] for n in _RHO_NAMES]))
+        if vals:
+            left.append((name, float(np.mean(vals))))
+    left.sort(key=lambda r: r[1])
+
+    right = {}
+    for name, run_dir in series:
+        if not run_dir:
+            continue
+        acc = {}
+        for f in sorted(_Path(run_dir).glob("mcmc_%s_*.json" % mcmc_config)):
+            for t, b in _json.loads(f.read_text()).items():
+                e = acc.setdefault(t, {"fisher": b["fisher"], "desi": b["desi"],
+                                       "mcmc": {}})
+                e["mcmc"].update(b.get("mcmc", {}))
+        per = {}
+        for t, v in acc.items():
+            sd = sorted(v["mcmc"])
+            if not sd:
+                continue
+            ref = v["desi"]
+            dv = [ref[k] for k in _SK4]
+            dr = [ref[n] for n in _RHO_NAMES]
+            per[t] = (
+                _dj_pair([v["fisher"][k] for k in _SK4],
+                         [v["fisher"][n] for n in _RHO_NAMES], dv, dr),
+                _dj_pair(np.mean([[v["mcmc"][x][k] for k in _SK4] for x in sd], 0),
+                         np.mean([[v["mcmc"][x][n] for n in _RHO_NAMES] for x in sd], 0),
+                         dv, dr))
+        if per:
+            right[name] = per
+
+    fig, (axL, axR) = plt.subplots(1, 2, figsize=(14.5, 5.2),
+                                   gridspec_kw={"width_ratios": [1.15, 1.0]})
+    y = np.arange(len(left))
+    axL.barh(y, [v for _, v in left],
+             color=[_COV_SERIES[n][1] for n, _ in left], alpha=0.85)
+    axL.set_yticks(y)
+    axL.set_yticklabels([_COV_SERIES[n][0] for n, _ in left], fontsize=9)
+    axL.invert_yaxis()
+    for i, (_, v) in enumerate(left):
+        axL.text(v + 0.03, i, "%.3f   (%.0f%% equiv)" % (v, _dj_equiv_sigma(v) * 100),
+                 va="center", fontsize=8.5)
+    axL.set_xlim(0, max(v for _, v in left) * 1.45)
+    axL.set_xlabel("$D_J$ vs DESI DR1   (0 = identical, lower is better)")
+    axL.set_title("Covariance + window choice" + "\n" + "Fisher, fiducial cosmology",
+                  fontsize=10)
+    axL.grid(axis="x", alpha=0.3)
+
+    x = np.arange(len(tracers))
+    for name, per in right.items():
+        c = _COV_SERIES[name][1]
+        f_ = [per[t][0] if t in per else np.nan for t in tracers]
+        m_ = [per[t][1] if t in per else np.nan for t in tracers]
+        for xi, a, b in zip(x, f_, m_):
+            if np.isfinite(a) and np.isfinite(b):
+                axR.annotate("", xy=(xi, b), xytext=(xi, a),
+                             arrowprops=dict(arrowstyle="->", color=c, lw=1.3,
+                                             alpha=0.8))
+        axR.plot(x, f_, "o", mfc="none", color=c, ms=9,
+                 label=_COV_SERIES[name][0] + " - Fisher")
+        axR.plot(x, m_, "D", color=c, ms=7,
+                 label=_COV_SERIES[name][0] + " - MCMC")
+    axR.set_xticks(x)
+    axR.set_xticklabels(tracers, rotation=30, ha="right")
+    axR.set_ylabel("$D_J$ vs DESI DR1")
+    axR.set_title("Estimator effect, per tracer" + "\n"
+                  + "both at dr1_map  (arrow: Fisher $\\rightarrow$ MCMC)", fontsize=10)
+    axR.legend(fontsize=7.5, loc="best")
+    axR.grid(alpha=0.3)
+
+    fig.suptitle("ShapeFit target 4x4 vs DESI DR1 - Jeffreys divergence", fontsize=12)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=140)
+    plt.close(fig)
+    print("  wrote %s" % out_path)
+    return left, right
 
 
 def _parse_cov_series(specs):
@@ -1411,8 +1552,12 @@ def main() -> int:
     if args.plot == "score":
         if not args.cov_series:
             raise SystemExit("score needs --cov-series")
-        score_vs_desi(data, tracers, _parse_cov_series(args.cov_series),
-                      theory=args.theory[0], mcmc_config=args.mcmc_config)
+        _ser = _parse_cov_series(args.cov_series)
+        score_vs_desi(data, tracers, _ser, theory=args.theory[0],
+                      mcmc_config=args.mcmc_config)
+        _stem = "shapefit_score_by-cov_" + "_".join(n for n, _ in _ser)
+        plot_score(data, tracers, plots_dir() / ("%s%s.png" % (_stem, tag)), _ser,
+                   theory=args.theory[0], mcmc_config=args.mcmc_config)
         return 0
 
     if args.plot in ("rho", "all"):
