@@ -11158,3 +11158,34 @@ recomputed at `dr1_map`; not done.
 
 - `shapefit/comparison_plots.py`: `score_vs_desi()` and a `score` subcommand;
   `_parse_cov_series()` factored out so `score` and `rho` cannot drift.
+
+### §130a — calibrating D_J, and what it says about where the residual lives
+
+`D_J` is dimensionless, so anchor it on the one case with an obvious meaning: a
+pure uniform sigma scale error `c` (no orientation error at all) gives
+`D_J = 0.5 k (c^2 + 1/c^2 - 2)` with `k = 4`. Inverting:
+
+```
+  method                        D_J     equivalent UNIFORM sigma error
+  DESI bundle + MCMC          0.308                 21.5%
+  DESI bundle + Fisher        0.478                 27.4%
+  thecov + our window MCMC    1.325                 48.7%
+  thecov + our window Fisher  1.381                 49.8%
+  unwindowed Gaussian         1.448                 51.2%
+  thecov, no window [old]     2.684                 73.5%
+```
+
+**The equivalent is much larger than the measured sigma error, and the gap is
+the point.** `thecov + our window` has a mean |sigma/DESI-1| of 0.169 but a 4x4
+mismatch equivalent to a 50% uniform sigma error; the DESI bundle has 0.141
+against 21.5%. The excess is orientation (the six rho) plus per-target scatter,
+neither of which the sigma column charges for.
+
+So **the residual is now dominated by the shape of the 4-D ellipsoid, not its
+size**, in every method. Further work on sigma buys less than the sigma column
+implies. This is the quantitative form of what §129/§129a found qualitatively:
+sigma is close and rho is not.
+
+Caveat on reading the equivalence: it maps a scalar onto a scalar, so it is a
+reference point, not a decomposition. A method with 20% sigma error and perfect
+rho, and one with perfect sigma and badly wrong rho, can share a D_J.
