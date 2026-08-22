@@ -11299,3 +11299,39 @@ remembering before quoting a single D_J for it.
 Nothing in code. `score_vs_desi` still computes its Fisher rows at the fiducial;
 scoring both estimators from the JSONs is a scratch analysis. Wiring a
 `--cosmology` through `_cov_series_targets` would make `score` do this directly.
+
+### §130d — thecov's honest score is 1.325, not 1.080
+
+Two housekeeping conclusions, both from §130c's matched-cosmology numbers.
+
+**1. The `windowed` series is retired from method comparisons.** It is not a
+method, it is the §127c defect: a windowed covariance scored against
+UNCONVOLVED derivatives. Plotting it beside real candidates implies it is an
+option. Its numbers stay in this file as history -- §130's finding that the
+unwindowed Gaussian (1.448) beats it (2.684) is a real diagnostic of how much
+the missing window cost -- but it should not appear in a ranking figure again.
+
+**2. thecov + our window scores 1.325, and that is the number to quote.**
+At matched cosmology the MCMC moves it 1.080 -> 1.325, worse on 4 of 6 tracers.
+Since the MCMC is the more faithful estimator by construction -- DESI publish a
+Gaussian fit to a MARGINAL posterior, which chains estimate and a Fisher cannot
+-- the 1.080 is not a better answer, it is a flattering one. Quote 1.325
+(~49% equivalent uniform sigma error).
+
+The same logic does not rescue the Fisher anywhere else: on DESI's own
+covariance the MCMC moves 0.510 -> 0.308, i.e. the better estimator also gives
+the better score. The asymmetry is the diagnostic. Our covariance is wrong in a
+way whose error partially cancels against the Fisher's own approximation, so
+using the Fisher hides it.
+
+**Current standing, honest numbers:**
+
+```
+  DESI full syst bundle + its window, chains      0.308   (~21% equiv)
+  thecov windowed + our window, chains            1.325   (~49% equiv)
+  desilike no-window Gaussian, Fisher             1.448   (~51% equiv)
+```
+
+The first is the floor from everything that is neither covariance nor window.
+The gap between it and the second -- 0.308 to 1.325 -- is what our covariance
+construction still owes, and §130a says most of it is orientation, not scale.
