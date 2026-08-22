@@ -11335,3 +11335,41 @@ using the Fisher hides it.
 The first is the floor from everything that is neither covariance nor window.
 The gap between it and the second -- 0.308 to 1.325 -- is what our covariance
 construction still owes, and §130a says most of it is orientation, not scale.
+
+### §130e — correction to §130a: sigma dominates D_J, not orientation
+
+§130a concluded "the residual is now dominated by the shape of the 4-D
+ellipsoid, not its size" and later entries repeated it. **Wrong.** It was an
+inference, not a measurement, and the measurement says the opposite.
+
+Decomposing D_J by substituting one half of the 4x4 from DESI (MCMC, dr1_map):
+
+```
+  method                 full D_J   sigma only   rho only
+                                    (our sigma,  (DESI sigma,
+                                     DESI rho)    our rho)
+  DESI full bundle          0.308        0.230       0.092
+  thecov + our window       1.325        0.741       0.475
+```
+
+Sigma carries ~75% of the divergence for the bundle and ~61% for ours. The two
+halves do not sum to the full value (0.230 + 0.092 = 0.322 vs 0.308) because
+D_J is not additive -- there is cross-talk between a wrong scale and a wrong
+orientation -- but the ordering is unambiguous.
+
+**Where §130a went wrong.** It compared the equivalent uniform sigma error (21%)
+against the measured `mean |sigma/DESI-1|` (14%) and attributed the excess to
+rho. That does not follow: `mean |sigma/DESI-1|` is a mean of ABSOLUTE relative
+deviations, and per-target sigma SCATTER -- some targets too large, some too
+small -- costs much more in D_J than a uniform shift of the same mean magnitude.
+The excess was mostly sigma scatter, not orientation.
+
+The lesson generalises: do not infer a decomposition from a scalar equivalence.
+§130a said so about the equivalence itself ("a reference point, not a
+decomposition") and then did exactly that two sentences later.
+
+**Consequence.** Effort on the sigmas is worth MORE than §130a implied, not
+less. For thecov the sigma-only D_J alone (0.741) exceeds the entire DESI-bundle
+divergence (0.308), so per-target sigma accuracy is the largest single lever on
+the emulator's 4x4 -- and §128a's window fix, which was a sigma fix, was
+therefore attacking the right thing.
