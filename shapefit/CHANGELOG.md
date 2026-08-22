@@ -11239,3 +11239,63 @@ Consequences, in order of how much they should change behaviour:
 
 Not chased. Quantifying how much of the rho residual is non-Gaussianity would
 need the DESI chains, which are not public -- only their Gaussian summary is.
+
+### §130c — the cosmology confound removed, and it flips a conclusion
+
+§130's Fisher rows were at the FIDUCIAL and its MCMC rows at `dr1_map`, so
+Fisher-vs-MCMC within a method mixed estimator with cosmology. No recomputation
+was needed to fix it: each chain JSON already stores a `fisher` block evaluated
+at the chain's own cosmology. Scoring both from the JSONs:
+
+```
+  method                              est   |sig/DESI-1|   |drho|     D_J
+  DESI full syst bundle + its window  Fisher        0.149   0.1237   0.510
+  DESI full syst bundle + its window    MCMC        0.141   0.0768   0.308
+  thecov windowed + our window        Fisher        0.229   0.1412   1.080
+  thecov windowed + our window          MCMC        0.226   0.1238   1.325
+```
+
+Per tracer:
+
+```
+                DESI bundle              thecov + our window
+  tracer    Fisher    MCMC             Fisher    MCMC
+     BGS     0.916   0.434 better       1.295   1.584 WORSE
+    LRG1     0.381   0.351 better       1.320   1.218 better
+    LRG2     0.279   0.090 better       0.774   0.768 better
+    LRG3     0.565   0.346 better       0.574   0.830 WORSE
+    ELG2     0.565   0.214 better       1.834   2.493 WORSE
+     QSO     0.355   0.413 WORSE        0.687   1.054 WORSE
+    mean     0.510   0.308              1.080   1.325
+  median     0.473   0.349              1.034   1.136
+```
+
+**The conclusion flips for thecov.** §130 reported 1.381 -> 1.325 and called it a
+slight improvement. At matched cosmology it is **1.080 -> 1.325, a degradation**,
+on 4 of 6 tracers, with the median moving the same way. Not an outlier: the worst
+tracer contributes 31% of the mean, so no single case drives it.
+
+### What that means
+
+With DESI's covariance the MCMC IMPROVES the 4x4 match (5/6 tracers). With ours
+it DEGRADES it, while still improving rho (0.1412 -> 0.1238). The two facts
+together say the Fisher is FLATTERING our covariance: its Gaussian-at-the-peak
+approximation lands closer to DESI's Gaussian summary than the true marginal
+posterior of our own likelihood does. Two errors partially cancel -- structurally
+the same story as §130's finding that the unwindowed Gaussian beats old
+production.
+
+So **the MCMC is the better estimator and it EXPOSES our covariance's error
+rather than fixing it.** Quoting Fisher numbers for thecov overstates how well
+that covariance does. Any future comparison of our covariance against DESI should
+be run on chains, not on the Fisher.
+
+Note also that thecov's Fisher is much more cosmology-sensitive than the DESI
+bundle's: 1.381 (fiducial) vs 1.080 (dr1_map), against 0.478 vs 0.510. Worth
+remembering before quoting a single D_J for it.
+
+### What changed
+
+Nothing in code. `score_vs_desi` still computes its Fisher rows at the fiducial;
+scoring both estimators from the JSONs is a scratch analysis. Wiring a
+`--cosmology` through `_cov_series_targets` would make `score` do this directly.
