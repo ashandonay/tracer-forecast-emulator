@@ -11189,3 +11189,53 @@ sigma is close and rho is not.
 Caveat on reading the equivalence: it maps a scalar onto a scalar, so it is a
 reference point, not a decomposition. A method with 20% sigma error and perfect
 rho, and one with perfect sigma and badly wrong rho, can share a D_J.
+
+### §130b — the 4x4 is a Gaussian APPROXIMATION, and the posterior is not Gaussian
+
+`D_J` (§130) compares two 4-dimensional Gaussians. That is coherent only because
+all three sides make the same approximation: the Fisher can express nothing else
+(a quadratic `log L` IS a Gaussian), `mcmc.summarize` keeps only `np.cov` of the
+chain, and Appendix A opens "Here we report the **Gaussian approximation** of the
+ShapeFit covariances". Like-for-like -- but blind to whatever the approximation
+discards.
+
+Measured on the chains (4 seeds concatenated per tracer, 153,600 samples):
+
+```
+  target      mean |skew|   mean |excess kurtosis|
+  qiso              0.135                    0.103
+  qap               0.195                    0.300
+  f_sigmar          0.226                    0.147
+  m                 0.190                    0.482
+```
+
+`tau ~ 140`, so the effective n is ~1097 and the Gaussian null is skew rms
+0.074, excess-kurtosis rms 0.148. Against those, `qap`, `f_sigmar` and `m` are
+2.6-3.1 sigma non-Gaussian.
+
+**The signs are systematic across all six tracers**, which rules out scatter:
+`skew(m) < 0` on 6/6, `skew(f_sigmar) > 0` on 6/6, `skew(qiso) > 0` on 6/6,
+`excess kurtosis(m) > 0` on 6/6 (up to +0.799 on LRG1).
+
+### Why this matters beyond bookkeeping
+
+`m` is the most non-Gaussian target, and `m` plus `alpha_AP` are exactly the two
+DESI name in §5 as carrying the ShapeFit projection offset -- their stated reason
+for not using ShapeFit for cosmological inference. So the skew we measure is
+plausibly the same effect, seen directly rather than inferred.
+
+Consequences, in order of how much they should change behaviour:
+
+1. **The emulator's 4x4 target is a lossy summary of a skewed posterior.** Six of
+   ten targets are correlations of a distribution that is not elliptical. A
+   consumer drawing Gaussian samples from the emulated 4x4 gets the wrong tails
+   in `m` regardless of how well sigma and rho are reproduced.
+2. **`D_J` cannot see this**, and neither can any sigma/rho metric. §130a put the
+   residual in "orientation rather than scale"; part of that orientation residual
+   may BE the non-Gaussianity, since the covariance of a skewed distribution
+   depends on how it is summarised.
+3. It is NOT a reason to distrust §129/§130. Both sides are summarised the same
+   way, so the comparison stands. It bounds what the comparison can establish.
+
+Not chased. Quantifying how much of the rho residual is non-Gaussianity would
+need the DESI chains, which are not public -- only their Gaussian summary is.
