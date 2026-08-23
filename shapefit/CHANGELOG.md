@@ -11414,3 +11414,72 @@ BGS numbers carry this on top of everything else.
 Note the direction is systematic: `m` has CL half-width consistently BELOW the
 sample std (0.947-0.991 on 6/6 tracers), which is the signature of the negative
 skew and heavy tails §130b measured on that parameter.
+
+## §131 — ELG2: the failure is sigma, not rho, and it is not the covariance amplitude
+
+ELG2 is the worst tracer on three independent diagnostics -- worst sigma in
+§128a (0.231), sign-wrong `rho(qiso,qap)` in §127, and worst D_J in §130c, where
+it also degrades most under the MCMC (1.83 -> 2.49). Localising it.
+
+### It is sigma, and its rho is the BEST of the six
+
+Per-tracer D_J decomposition, thecov + our window, MCMC:
+
+```
+  tracer    full   sigma only   rho only     per-target sigma ratio to DESI
+     BGS   1.584        0.386      0.798     qiso 1.09  qap 1.02  fsr 0.98  m 0.68
+    LRG1   1.218        1.196      0.487     qiso 1.77  qap 1.45  fsr 1.24  m 1.19
+    LRG2   0.768        0.588      0.505     qiso 1.37  qap 1.39  fsr 1.22  m 0.87
+    LRG3   0.830        0.183      0.528     qiso 1.04  qap 1.01  fsr 0.98  m 0.75
+    ELG2   2.493        1.611      0.243     qiso 0.75  qap 0.70  fsr 0.62  m 0.58
+     QSO   1.054        0.480      0.291     qiso 1.01  qap 1.03  fsr 0.77  m 0.71
+```
+
+ELG2's rho-only term is the LOWEST of all six. Its problem is entirely scale,
+and the direction is coherent: **all four sigmas 25-42% too TIGHT**, the only
+tracer where all four move the same way.
+
+Note LRG1 fails in the OPPOSITE direction (20-77% too loose), so this is not a
+global calibration error. Sign tracks `<nP0>`: the dense LRGs (3.66-3.67) come
+out too loose, ELG2 (0.593, shot-noise dominated) too tight.
+
+### It is NOT the data-covariance amplitude
+
+Median ratio of DESI's full-bundle data covariance to our windowed one, same
+grid:
+
+```
+  tracer   nP0    DESI/ours    l=0 block   l=2 block
+     BGS  2.22         3.26        17.58        2.58
+    LRG1  3.66         1.65         4.54        1.47
+    LRG2  3.67         3.45        35.55        1.56
+    LRG3  2.58         4.03        63.33        1.43
+    ELG2  0.59         3.39        52.88        2.44
+```
+
+ELG2 sits mid-pack at 3.39. **LRG3 is further off (4.03) and its sigmas are
+fine** (1.04/1.01/0.98/0.75). So the data-covariance ratio does not predict the
+sigma ratio at all -- which is §123's result again: the Schur marginalisation
+over 7 nuisances absorbs most of a covariance change. Do not reason from these
+ratios to forecast accuracy.
+
+The failure therefore arises in the COMPRESSION, not in the covariance
+amplitude.
+
+### Leading candidate, untested: the theta-cut
+
+DESI's products are `thetacut0.05` -- small-angle pairs removed to mitigate
+fibre collisions. **Our thecov covariance models no theta-cut at all.** Fibre
+collisions are worst for ELGs, and the cut removes small-scale (high-k) pairs,
+which is where a Gaussian covariance is most shot-noise dominated -- exactly
+ELG2's regime at `nP0 = 0.593`. That would make our covariance too tight at high
+k for ELG2 specifically, and it is consistent with ELG2 and BGS having the
+largest `l=2` inflation in DESI's covariance (2.44 and 2.58 vs 1.43-1.56).
+
+Not tested. It is checkable: thecov can be run with the pair cut applied to the
+randoms, or the effect bounded by truncating our fit range and seeing whether
+ELG2's sigma ratio moves toward 1.
+
+Two candidates NOT separated from it: REPT derivative structure at `z~1.3` with
+ELG's low bias, and the `SN2` prior normalisation `fsat sigma_v^2 / nbar`, whose
+`fsat` for ELGs is the least well determined of the six.
