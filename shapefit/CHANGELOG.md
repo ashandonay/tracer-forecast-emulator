@@ -11582,6 +11582,10 @@ covariance -- not the full bundle, so the systematic matrices cannot contaminate
 the test):
 
 ```
+  cov ratio = ours / DESI STAT-ONLY   (NOT the full bundle -- see below)
+  r_shot    = Pshot_ours / Pshot_DESI, from --check shot
+  pred/meas < 1 means shot noise OVER-predicts the deficit
+
   tracer    nP0   r_shot   predicted   measured   pred/meas
     LRG1   3.66    0.534       0.810      1.024        0.79
     LRG2   3.67    0.525       0.807      0.934        0.86
@@ -11591,15 +11595,19 @@ the test):
      QSO   0.17    0.743       0.607      0.699        0.87
 ```
 
+`r_shot` is read from the bundle's OBSERVABLE group (`num_shotnoise/norm`), which
+is a property of the estimator and identical across bundle variants, so pairing
+it with a stat-only covariance comparison is consistent.
+
 The mechanism is real and points the right way: ELG2 has both the lowest
 predicted ratio (0.504) and, with QSO, the lowest measured one (0.704, 0.699),
 while the dense LRGs sit near 1. So the universal shot-noise offset IS part of
 why ELG2 is worst -- via the `nP0` weighting, not via anything wrong with ELG2's
 own shot noise.
 
-**It is a contributor, not the explanation.** The prediction under-shoots
-measurement by 2-29% with no clean structure, and mis-predicts LRG3 badly
-(0.763 against 1.079). Something else carries the rest.
+**It is a contributor, not the explanation.** Every `pred/meas` is below 1, i.e.
+shot noise OVER-predicts the deficit by 2-29%, with no clean structure and LRG3
+badly wrong (predicted 0.763, actually 1.079). Something else offsets it.
 
 ### Incidental, and useful
 
