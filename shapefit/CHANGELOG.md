@@ -11373,3 +11373,44 @@ less. For thecov the sigma-only D_J alone (0.741) exceeds the entire DESI-bundle
 divergence (0.308), so per-target sigma accuracy is the largest single lever on
 the emulator's 4x4 -- and §128a's window fix, which was a sigma fix, was
 therefore attacking the right thing.
+
+### §130f — what D_J actually compares, and the unstated summarisation convention
+
+The Jeffreys divergence is NOT restricted to Gaussians -- `D_J = int (p-q) ln(p/q)`
+is defined for any two distributions sharing support. Only the closed form used
+here is Gaussian-specific. The restriction in our case comes from the REFERENCE,
+not the metric:
+
+```
+  B (reference)  DESI Appendix A 4x4 -- explicitly "the Gaussian approximation"
+  A (ours)       Fisher 4x4 (a Gaussian by construction), or np.cov of our chains
+```
+
+We hold samples and could compute more than a second moment; DESI publish only
+the summary, so a sample-level comparison is impossible. That is why §130b's
+non-Gaussianity is a bound on what the comparison can establish rather than
+something fixable.
+
+### The convention is unstated, and it is worth ~2%
+
+The paper says "the Gaussian approximation" without saying how it was built.
+That is not idle: §2334 states their error bars are the **68.3% CL around the
+mean** while their central values are the **MAP**, and for a skewed posterior a
+CL half-width and a sample standard deviation are different numbers. Ours is
+`np.cov`.
+
+Measured on our own chains, half-width of the 68.3% CL divided by the sample std:
+
+```
+   qiso 0.9917   qap 1.0196   f_sigmar 1.0034   m 0.9717
+   mean |deviation| 2.3%,  max 10.8% (BGS qap)
+```
+
+A uniform 2.3% sigma error is `D_J ~ 0.004`, about 1% of the 0.308 floor. So the
+ambiguity is real, documented, and **not worth chasing** -- with one exception:
+BGS `qap` at 10.8%, which is the prior-dominated case §127 already flags, so its
+BGS numbers carry this on top of everything else.
+
+Note the direction is systematic: `m` has CL half-width consistently BELOW the
+sample std (0.947-0.991 on 6/6 tracers), which is the signature of the negative
+skew and heavy tails §130b measured on that parameter.
