@@ -11667,12 +11667,30 @@ ELG2 agrees as well as LRG2 (2.1% vs 2.2%). Whatever makes ELG2 the worst
 tracer, it is not the window. Running total for ELG2:
 
 ```
-   theta-cut                     eliminated, 0.6%          §131a
-   ELG2-specific shot noise      eliminated, mid-band      §131c
-   the window                    eliminated, 2%            §131d
-   universal shot-noise offset   CONTRIBUTOR via nP0       §131c
-                                 (predicts 0.504, is 0.704)
-   remainder                     unexplained, in the covariance
+   theta-cut                        eliminated, 0.6%        §131a
+   ELG2-specific shot noise         eliminated, mid-band    §131c
+   the window MATRIX (derivatives)  eliminated, D_J 0.017   §131d
+   universal shot-noise offset      CONTRIBUTOR via nP0     §131c
+                                    (predicts 0.504, is 0.704)
+   the window INSIDE the covariance NOT eliminated          <- still open
+   remainder                        unexplained, in the covariance
 ```
 
-The deficit is in the covariance construction itself, not in how it is applied.
+<callout icon="⚠️" color="yellow_bg">
+	**"The window" is two objects and only one is cleared.** The window MATRIX is
+	the first-moment operator `<P_hat> = W P_theory` applied to the derivatives --
+	that is what this section validates. The window inside thecov's COVARIANCE is
+	the second-moment object: the survey-geometry kernels that give the covariance
+	its bin-to-bin correlation structure. §131d's test held DESI's covariance fixed
+	on BOTH sides, so the covariance-side window was never exercised by it.
+
+	That one is only loosely validated -- §108/§109 got 3-14% against DESI's
+	bin-bin correlation, an order of magnitude looser than the 2% here, and
+	measured on correlation structure rather than amplitude. It sits exactly where
+	the ELG2 residual is, and §122 found the kernels' frame-fixing residual tracks
+	`w_FKP` dispersion with ELG2 among the two worst tracers at 13.7%. Do not read
+	§131d as clearing it.
+</callout>
+
+The deficit is in the covariance construction itself, not in how it is applied
+to the derivatives.
