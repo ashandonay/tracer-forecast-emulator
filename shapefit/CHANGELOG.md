@@ -11744,3 +11744,74 @@ correlation-structure error while unforgiving of amplitude error -- consistent
 with §122's finding that the Fisher compression is about twice as forgiving as
 the covariance, and a reason not to use nearest-neighbour correlation as the
 primary validation of a covariance destined for compression.
+
+## §132 — the windowed covariance's amplitude agreement is TWO LARGE ERRORS CANCELLING
+
+§108/§109 validated the windowed construction on nearest-neighbour CORRELATION
+(3-14%). §131e showed the Fisher compression is forgiving of structure error and
+unforgiving of amplitude error, so that was the wrong axis. Doing amplitude.
+
+A Gaussian covariance goes as `(P + Pshot)^2`, and our `Pshot` is a known ~0.54x
+of DESI's (§46 norm convention, §131c). Correcting our diagonal per k with the
+actual scale-dependent `P0`,
+
+```
+    c(k) = [ (P0(k) + Pshot_DESI) / (P0(k) + Pshot_ours) ]^2
+```
+
+removes that confound exactly rather than through §131c's `nP0` toy formula.
+What remains is the window's amplitude contribution plus any `P` difference:
+
+```
+  tracer   raw ratio   shot-corrected   low-k   high-k
+             (§131e)   <- window+P only
+    LRG1       0.952            1.237   1.185    1.342
+    LRG2       0.881            1.168   1.081    1.269
+    LRG3       1.039            1.499   1.433    1.554
+     BGS       0.708            0.929   0.762    1.234
+    ELG2       0.695            1.521   1.183    1.754
+     QSO       0.681            1.131   0.969    1.209
+```
+
+**Our windowed covariance is 13-52% TOO LARGE once shot noise is accounted for,
+not too small.** The raw agreement of 0.68-1.04 is two large errors partially
+cancelling:
+
+```
+   shot noise   0.54x   pulls the covariance DOWN
+   window + P   1.13-1.52x   pushes it UP
+   net          0.68-1.04
+```
+
+Structurally the same trap as §130's finding that the unwindowed Gaussian beats
+old production, and as §130c's finding that the Fisher flatters our covariance.
+Three separate cancellations now, all of which made a broken thing look better
+than it is.
+
+### ELG2 again
+
+ELG2 has the largest over-boost (1.521) AND is the most shot-noise dominated
+(`nP0 = 0.593`), so it has the most cancellation to do and the residual after it
+is worst. That is why it is the worst tracer -- not one defect but the two
+largest ones landing on the same sample.
+
+The over-boost also GROWS with k, most steeply for ELG2 (1.183 -> 1.754). §131a
+found the compressed sigma deficit is flat in k; that is the compression damping
+a k-dependent covariance error, not evidence the error is k-independent.
+
+### Caveats on these numbers
+
+- The correction assumes our `P0` matches DESI's measured `P0`. Any amplitude
+  difference in the theory contaminates it, and is not separated here.
+- `flattheory` is the UNCONVOLVED theory while the covariance is of the
+  CONVOLVED estimator, so `P0` in `c(k)` is slightly misstated -- worst at low k
+  where the window suppresses most. Indicative, not precise.
+- Both caveats affect the level, not the ordering or the sign of the conclusion.
+
+### What this changes
+
+§108/§109's validation should not be cited as establishing the windowed
+covariance. It measured the one axis the compression ignores, and the amplitude
+agreement it appeared to confirm is accidental. The construction needs
+revalidating on amplitude with shot noise held fixed -- which is what this
+section starts, and what the remaining `P0` caveats above would need to close.
