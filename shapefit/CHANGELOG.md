@@ -11531,3 +11531,45 @@ which redirects attention to:
 The two candidates §131 could not separate from the theta-cut -- REPT derivative
 structure at `z~1.3`, and the `SN2` prior's `fsat sigma_v^2 / nbar` -- survive
 untested, and both are broadband, so neither is eliminated by this.
+
+### §131b — correction: §131a's REASONING was wrong; the theta-cut is eliminated by direct measurement instead
+
+§131a inferred "the discrepancy is broadband, therefore not the theta-cut". That
+inference does not hold.
+
+**Why the premise was wrong.** A theta-cut removes pairs below an angular
+separation, i.e. it masks `xi` at small TRANSVERSE separation:
+`xi_cut(s) = xi(s) W(s_perp)`. A product in configuration space is a CONVOLUTION
+in Fourier space, `P_cut(k) = P(k) * W~(k_perp)`, and the transform of a step
+function has broad, slowly-decaying tails. So a theta-cut's imprint is spread
+across ALL k, not confined to high k. It is also transverse-only, and applied at
+fixed ANGLE, so it maps to a redshift-dependent comoving scale and mixes
+multipoles. Finding a broadband discrepancy is therefore consistent with a
+theta-cut, not evidence against one.
+
+**The direct test.** DESI ship both products, so the cut's effect can simply be
+measured rather than inferred. Ratio of DESI's `thetacut0.05` covariance
+diagonal to their non-cut one, same grid:
+
+```
+   BGS 0.999   LRG1 0.997   LRG2 0.995   LRG3 0.994   ELG2 0.994
+```
+
+**The theta-cut is worth 0.6% on ELG2**, against a 39% deficit. Eliminated, by
+four decimal places rather than by argument.
+
+### What survives from §131a
+
+The kmax scan still established something real and independent: our covariance
+deficit is FLAT IN K -- dropping 20 of 36 bins moves ELG2's ratio ~4%. That
+observation stands. What does not stand is reading it as evidence about the
+theta-cut specifically.
+
+So the standing picture is unchanged in substance -- broadband deficit, worst on
+ELG2, theta-cut ruled out -- but one of its two supports was rotten and has been
+replaced.
+
+**Method note worth keeping.** When a candidate systematic ships as two data
+products differing only in that systematic, measure the difference directly.
+Inferring it from a proxy (here, k-dependence) risks exactly this: an argument
+whose premise silently assumed the systematic's k-space signature.
