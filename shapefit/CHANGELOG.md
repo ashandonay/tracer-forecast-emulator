@@ -11483,3 +11483,51 @@ ELG2's sigma ratio moves toward 1.
 Two candidates NOT separated from it: REPT derivative structure at `z~1.3` with
 ELG's low bias, and the `SN2` prior normalisation `fsat sigma_v^2 / nbar`, whose
 `fsat` for ELGs is the least well determined of the six.
+
+### §131a — the theta-cut is eliminated: ELG2's discrepancy is BROADBAND
+
+§131's leading candidate was the `thetacut0.05` DESI apply and we do not model.
+Testable by truncating `kmax`: removing small-angle pairs is a small-separation
+operation, so its imprint on the covariance lives at high `k`.
+
+Method: build both covariances ONCE on the full grid and SLICE. The thecov
+kernels are only valid on the grid they were built for (`validate_kernel_grid`),
+so rebuilding at a shorter `kmax` is not available, and slicing an existing
+covariance to a bin subset is exact anyway. The diagnostic is our-covariance
+sigma over DESI-covariance sigma at MATCHED `kmax` -- comparing a truncated
+forecast against DESI's published `kmax=0.20` result would inflate our sigma
+purely from using less data, which is a different question.
+
+```
+  ELG2      kmax  nbins    qiso     qap     fsr       m
+           0.200     36   0.606   0.607   0.575   0.684
+           0.150     26   0.618   0.597   0.565   0.687
+           0.120     20   0.664   0.627   0.600   0.705
+           0.100     16   0.633   0.628   0.608   0.717
+
+  LRG3     0.200     36   0.826   0.878   0.797   0.882
+           0.100     16   0.851   0.937   0.826   0.885
+```
+
+**Dropping 20 of 36 bins moves ELG2's ratio by ~4%** (0.61 -> 0.63). A high-k
+effect would have largely vanished. The discrepancy is flat in `k`, so the
+theta-cut is not the explanation and should not be pursued on this evidence.
+LRG3 behaves the same way at a smaller amplitude, so this is not specific to
+ELG2 -- it is the same broadband offset, worst there.
+
+### What broadband points to
+
+A k-independent multiplicative deficit in our covariance is normalisation-like,
+which redirects attention to:
+
+- the shot-noise / `nbar` normalisation for ELG2 specifically (`nP0 = 0.593`, the
+  shot-noise-dominated regime, where the covariance is most sensitive to it);
+- DESI's added systematic matrices, which ARE broadband -- though Table 7 puts
+  imaging at ~0.2 sigma for ELG/QSO and <0.1 for BGS/LRG, and LRG3 shows the
+  same effect at 0.83, so this cannot be the whole story;
+- the FKP normalisation convention, which §46 already found was the source of a
+  spurious "universal n-bar deficit".
+
+The two candidates §131 could not separate from the theta-cut -- REPT derivative
+structure at `z~1.3`, and the `SN2` prior's `fsat sigma_v^2 / nbar` -- survive
+untested, and both are broadband, so neither is eliminated by this.
