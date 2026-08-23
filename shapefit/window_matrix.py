@@ -15,6 +15,13 @@ entire point, and the reason not to substitute DESI's shipped window here.
 Randoms-derived survey geometry, i.e. inside the no-fudge-factors carve-out: the
 selection function is an input, the results are not.
 
+VALIDATED against DESI's own window (S131d), not merely self-consistent. Using
+the rotation invariance of `F = D^T C^-1 D` (S127b), two self-consistent
+configurations built on DESI's covariance -- ours+unrotated vs DESI's
+rotated+rotated -- agree to 2.1-2.2% on the compressed sigmas for LRG2 and ELG2.
+Anything that changes this file should re-run that check
+(scratch: winval.py pattern).
+
 Build (~90 s/tracer, one-off, cached beside the kernels):
 
     python window_matrix.py --tracers LRG2

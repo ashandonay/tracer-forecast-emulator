@@ -11617,3 +11617,48 @@ in §131. Most of that earlier spread was DESI's added systematic matrices, not 
 failure of our construction. Use stat-only for any test of the covariance
 construction itself; use the full bundle only when comparing to DESI's published
 constraints.
+
+### §131d — the window matrix is VALIDATED against DESI's, to 2%
+
+§128 promised this check and did not run it. The window built in
+`window_matrix.py` had only internal checks -- normalisation, sane output
+amplitude, reproducibility -- none of which can catch a window that is
+self-consistently wrong.
+
+**The test uses the rotation invariance of §127b.** `F = D^T C^-1 D` is
+invariant under `D -> MD, C -> MCM^T`, so two SELF-CONSISTENT configurations
+built on the same underlying covariance must agree if their windows describe the
+same geometry:
+
+```
+   A   our (unrotated) window   +  DESI stat-only covariance, UNROTATED
+   B   DESI's rotated window    +  DESI stat-only covariance, ROTATED
+```
+
+Everything except the window is DESI's, so any disagreement is ours. Both
+stat-only products ship, rotated and not, which is what makes this possible.
+
+```
+   LRG2   qiso 0.981   qap 1.013   fsr 1.051   m 0.995     mean 2.2%
+   ELG2   qiso 0.970   qap 0.976   fsr 1.022   m 0.992     mean 2.1%
+```
+
+**Our window reproduces DESI's to 2%** on the compressed sigmas, worst single
+target 5.1% (LRG2 `f_sigmar`). The construction is correct, not merely
+internally consistent.
+
+### And it eliminates the window as ELG2's problem
+
+ELG2 agrees as well as LRG2 (2.1% vs 2.2%). Whatever makes ELG2 the worst
+tracer, it is not the window. Running total for ELG2:
+
+```
+   theta-cut                     eliminated, 0.6%          §131a
+   ELG2-specific shot noise      eliminated, mid-band      §131c
+   the window                    eliminated, 2%            §131d
+   universal shot-noise offset   CONTRIBUTOR via nP0       §131c
+                                 (predicts 0.504, is 0.704)
+   remainder                     unexplained, in the covariance
+```
+
+The deficit is in the covariance construction itself, not in how it is applied.
