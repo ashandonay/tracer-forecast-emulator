@@ -11554,3 +11554,58 @@ differing only in that systematic, measure the difference directly. Inferring it
 from a proxy -- here, k-dependence -- risks an argument whose premise silently
 assumes the systematic's k-space signature.
 </callout>
+
+### §131c — ELG2's shot noise is NOT anomalous, but the universal offset weights it hardest
+
+`--check shot`, ours vs DESI's `num_shotnoise/norm`:
+
+```
+   BGS 0.541   LRG1 0.534   LRG2 0.525   LRG3 0.547   ELG2 0.538   QSO 0.743
+```
+
+**ELG2 sits mid-band.** Five of six tracers agree to within 2% of each other on
+a ratio of ~0.54, which is §46's known MESH-based FKP norm convention, not
+physics and not ELG-specific. An ELG-specific shot-noise error is dead.
+
+### But a universal offset does not propagate uniformly
+
+A Gaussian covariance goes as `(P + 1/nbar)^2`. With `nP0 = nbar*P` and a
+shot-noise ratio `r`,
+
+```
+    cov_ours/cov_DESI = [ (1 + r/nP0) / (1 + 1/nP0) ]^2
+```
+
+so the SAME `r` costs a shot-noise-dominated tracer far more than a
+cosmic-variance one. Predicted against measured (ours vs DESI's STAT-ONLY
+covariance -- not the full bundle, so the systematic matrices cannot contaminate
+the test):
+
+```
+  tracer    nP0   r_shot   predicted   measured   pred/meas
+    LRG1   3.66    0.534       0.810      1.024        0.79
+    LRG2   3.67    0.525       0.807      0.934        0.86
+    LRG3   2.58    0.547       0.763      1.079        0.71
+     BGS   2.22    0.541       0.735      0.747        0.98
+    ELG2   0.59    0.538       0.504      0.704        0.72
+     QSO   0.17    0.743       0.607      0.699        0.87
+```
+
+The mechanism is real and points the right way: ELG2 has both the lowest
+predicted ratio (0.504) and, with QSO, the lowest measured one (0.704, 0.699),
+while the dense LRGs sit near 1. So the universal shot-noise offset IS part of
+why ELG2 is worst -- via the `nP0` weighting, not via anything wrong with ELG2's
+own shot noise.
+
+**It is a contributor, not the explanation.** The prediction under-shoots
+measurement by 2-29% with no clean structure, and mis-predicts LRG3 badly
+(0.763 against 1.079). Something else carries the rest.
+
+### Incidental, and useful
+
+Against DESI's **stat-only** covariance our windowed Gaussian sits at 0.70-1.08
+across all six -- far closer than the 1.65-4.03 spread against the full bundle
+in §131. Most of that earlier spread was DESI's added systematic matrices, not a
+failure of our construction. Use stat-only for any test of the covariance
+construction itself; use the full bundle only when comparing to DESI's published
+constraints.
