@@ -11476,27 +11476,45 @@ ELG2's regime at `nP0 = 0.593`. That would make our covariance too tight at high
 k for ELG2 specifically, and it is consistent with ELG2 and BGS having the
 largest `l=2` inflation in DESI's covariance (2.44 and 2.58 vs 1.43-1.56).
 
-Not tested. It is checkable: thecov can be run with the pair cut applied to the
-randoms, or the effect bounded by truncating our fit range and seeing whether
-ELG2's sigma ratio moves toward 1.
+**Tested and eliminated in §131a below** -- DESI ship both a `thetacut0.05` and a
+non-cut covariance, so the cut's effect is measurable rather than arguable, and
+it is 0.6%.
 
 Two candidates NOT separated from it: REPT derivative structure at `z~1.3` with
 ELG's low bias, and the `SN2` prior normalisation `fsat sigma_v^2 / nbar`, whose
 `fsat` for ELGs is the least well determined of the six.
 
-### §131a — the theta-cut is eliminated: ELG2's discrepancy is BROADBAND
+### §131a — the theta-cut is eliminated, and the deficit is broadband
 
 §131's leading candidate was the `thetacut0.05` DESI apply and we do not model.
-Testable by truncating `kmax`: removing small-angle pairs is a small-separation
-operation, so its imprint on the covariance lives at high `k`.
 
-Method: build both covariances ONCE on the full grid and SLICE. The thecov
-kernels are only valid on the grid they were built for (`validate_kernel_grid`),
-so rebuilding at a shorter `kmax` is not available, and slicing an existing
-covariance to a bin subset is exact anyway. The diagnostic is our-covariance
-sigma over DESI-covariance sigma at MATCHED `kmax` -- comparing a truncated
-forecast against DESI's published `kmax=0.20` result would inflate our sigma
-purely from using less data, which is a different question.
+**Measured directly, because DESI ship both products.** Ratio of their
+`thetacut0.05` covariance diagonal to their non-cut one, same grid:
+
+```
+   BGS 0.999   LRG1 0.997   LRG2 0.995   LRG3 0.994   ELG2 0.994
+```
+
+The theta-cut is worth **0.6% on ELG2**, against a 39% deficit. Eliminated.
+
+<!-- Do NOT re-derive this from k-dependence. A theta-cut masks `xi` at small
+TRANSVERSE separation, `xi_cut(s) = xi(s) W(s_perp)`, and a product in
+configuration space is a CONVOLUTION in Fourier space with the broad,
+slowly-decaying transform of a step function. Its imprint is spread over ALL k,
+not confined to high k -- it is also transverse-only and applied at fixed ANGLE,
+so it lands at a redshift-dependent comoving scale and mixes multipoles. An
+earlier draft of this section argued "broadband, therefore not the theta-cut",
+which has the implication backwards. -->
+
+### Separately: the deficit is flat in k
+
+Truncating `kmax` answers a different and still useful question -- is the
+discrepancy concentrated at small scales? Both covariances are built ONCE on the
+full grid and SLICED; the thecov kernels are only valid on the grid they were
+built for (`validate_kernel_grid`), and slicing to a bin subset is exact. The
+diagnostic is our-covariance sigma over DESI-covariance sigma at MATCHED `kmax`
+-- comparing a truncated forecast against DESI's published `kmax=0.20` result
+would inflate our sigma purely from using less data.
 
 ```
   ELG2      kmax  nbins    qiso     qap     fsr       m
@@ -11509,16 +11527,14 @@ purely from using less data, which is a different question.
            0.100     16   0.851   0.937   0.826   0.885
 ```
 
-**Dropping 20 of 36 bins moves ELG2's ratio by ~4%** (0.61 -> 0.63). A high-k
-effect would have largely vanished. The discrepancy is flat in `k`, so the
-theta-cut is not the explanation and should not be pursued on this evidence.
-LRG3 behaves the same way at a smaller amplitude, so this is not specific to
-ELG2 -- it is the same broadband offset, worst there.
+Dropping 20 of 36 bins moves ELG2's ratio ~4%. The deficit is flat in `k`, and
+LRG3 shows the same behaviour at smaller amplitude -- so this is one broadband
+offset across tracers, worst on ELG2, not an ELG-specific pathology.
 
 ### What broadband points to
 
-A k-independent multiplicative deficit in our covariance is normalisation-like,
-which redirects attention to:
+A k-independent multiplicative deficit is normalisation-like, which redirects
+attention to:
 
 - the shot-noise / `nbar` normalisation for ELG2 specifically (`nP0 = 0.593`, the
   shot-noise-dominated regime, where the covariance is most sensitive to it);
@@ -11530,46 +11546,11 @@ which redirects attention to:
 
 The two candidates §131 could not separate from the theta-cut -- REPT derivative
 structure at `z~1.3`, and the `SN2` prior's `fsat sigma_v^2 / nbar` -- survive
-untested, and both are broadband, so neither is eliminated by this.
+untested, and both are broadband, so neither is eliminated here.
 
-### §131b — correction: §131a's REASONING was wrong; the theta-cut is eliminated by direct measurement instead
-
-§131a inferred "the discrepancy is broadband, therefore not the theta-cut". That
-inference does not hold.
-
-**Why the premise was wrong.** A theta-cut removes pairs below an angular
-separation, i.e. it masks `xi` at small TRANSVERSE separation:
-`xi_cut(s) = xi(s) W(s_perp)`. A product in configuration space is a CONVOLUTION
-in Fourier space, `P_cut(k) = P(k) * W~(k_perp)`, and the transform of a step
-function has broad, slowly-decaying tails. So a theta-cut's imprint is spread
-across ALL k, not confined to high k. It is also transverse-only, and applied at
-fixed ANGLE, so it maps to a redshift-dependent comoving scale and mixes
-multipoles. Finding a broadband discrepancy is therefore consistent with a
-theta-cut, not evidence against one.
-
-**The direct test.** DESI ship both products, so the cut's effect can simply be
-measured rather than inferred. Ratio of DESI's `thetacut0.05` covariance
-diagonal to their non-cut one, same grid:
-
-```
-   BGS 0.999   LRG1 0.997   LRG2 0.995   LRG3 0.994   ELG2 0.994
-```
-
-**The theta-cut is worth 0.6% on ELG2**, against a 39% deficit. Eliminated, by
-four decimal places rather than by argument.
-
-### What survives from §131a
-
-The kmax scan still established something real and independent: our covariance
-deficit is FLAT IN K -- dropping 20 of 36 bins moves ELG2's ratio ~4%. That
-observation stands. What does not stand is reading it as evidence about the
-theta-cut specifically.
-
-So the standing picture is unchanged in substance -- broadband deficit, worst on
-ELG2, theta-cut ruled out -- but one of its two supports was rotten and has been
-replaced.
-
-**Method note worth keeping.** When a candidate systematic ships as two data
-products differing only in that systematic, measure the difference directly.
-Inferring it from a proxy (here, k-dependence) risks exactly this: an argument
-whose premise silently assumed the systematic's k-space signature.
+<callout>
+**Method note.** When a candidate systematic ships as two data products
+differing only in that systematic, measure the difference directly. Inferring it
+from a proxy -- here, k-dependence -- risks an argument whose premise silently
+assumes the systematic's k-space signature.
+</callout>
