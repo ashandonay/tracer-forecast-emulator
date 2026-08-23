@@ -11639,13 +11639,27 @@ Everything except the window is DESI's, so any disagreement is ours. Both
 stat-only products ship, rotated and not, which is what makes this possible.
 
 ```
-   LRG2   qiso 0.981   qap 1.013   fsr 1.051   m 0.995     mean 2.2%
-   ELG2   qiso 0.970   qap 0.976   fsr 1.022   m 0.992     mean 2.1%
+   LRG2   qiso 0.981   qap 1.013   fsr 1.051   m 0.995
+   ELG2   qiso 0.970   qap 0.976   fsr 1.022   m 0.992
+
+                    mean |A/B-1|   mean |drho|   D_J(A,B)   equiv sigma
+            LRG2            2.2%        0.0218     0.0099          3.6%
+            ELG2            2.1%        0.0101     0.0167          4.7%
 ```
 
-**Our window reproduces DESI's to 2%** on the compressed sigmas, worst single
-target 5.1% (LRG2 `f_sigmar`). The construction is correct, not merely
-internally consistent.
+**Our window reproduces DESI's to 2% on the sigmas and 0.01-0.02 on the rho**,
+worst single target 5.1% (LRG2 `f_sigmar`). The construction is correct, not
+merely internally consistent.
+
+`D_J(A,B) = 0.010-0.017` is the number to quote, because the sigma column alone
+misses orientation -- §130e's mistake -- and because it is directly comparable
+to the scale everything else is measured on: **0.308 for the best method against
+DESI**. The two windows therefore differ by 3-5% of the residual being chased,
+20-30x smaller than it. Note also that a sigma-level agreement is FLATTERING by
+construction: §122 measured the Fisher compression as roughly twice as forgiving
+as the covariance, so 2% on sigma admits a larger element-wise window
+difference. An element-wise comparison is blocked by the rotation, so `D_J` is
+the tightest bound available.
 
 ### And it eliminates the window as ELG2's problem
 
