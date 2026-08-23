@@ -11694,3 +11694,53 @@ tracer, it is not the window. Running total for ELG2:
 
 The deficit is in the covariance construction itself, not in how it is applied
 to the derivatives.
+
+### §131e — the covariance-side window is fine too: ELG2's structure is right, its AMPLITUDE is low
+
+§131d cleared the window MATRIX and explicitly left the window inside the
+covariance open. Measuring it, against DESI STAT-ONLY so the systematic matrices
+cannot contaminate:
+
+```
+  tracer    nP0 |  nn corr l=0            |  diag ratio ours/DESI, by k
+                |  ours   DESI    o/D     |  low-k     mid   high-k   hi/lo
+    LRG1   3.66 | 0.484  0.508   0.95     |  1.068   0.936    0.912    0.85
+    LRG2   3.67 | 0.486  0.503   0.97     |  0.967   0.870    0.836    0.86
+    LRG3   2.58 | 0.418  0.434   0.96     |  1.227   1.020    0.915    0.75
+     BGS   2.22 | 0.406  0.477   0.85     |  0.664   0.681    0.772    1.16
+    ELG2   0.59 | 0.334  0.345   0.97     |  0.748   0.701    0.671    0.90
+     QSO   0.17 | 0.169  0.188   0.90     |  0.658   0.697    0.702    1.07
+```
+
+**ELG2's window correlation structure is the joint best of the six** -- 0.97 of
+DESI's nearest-neighbour correlation, tied with LRG2 and well ahead of BGS
+(0.85) and QSO (0.90). Its amplitude is 25-33% low and roughly flat in k
+(hi/lo 0.90).
+
+So the covariance-side window is **not** ELG2's problem either. The window puts
+the right correlation between neighbouring bins; the covariance it correlates is
+simply too small. Structure right, amplitude wrong -- a clean separation.
+
+That closes every window-related suspect:
+
+```
+   window MATRIX (first moment)     eliminated, D_J 0.017     §131d
+   window in the COVARIANCE         eliminated, nn 0.97       §131e
+```
+
+### What is left is amplitude, and it is over-explained
+
+Covariance amplitude is set by `(P + 1/nbar)^2`. §131c showed the universal
+shot-noise offset predicts ELG2 at 0.504 where it measures 0.704 -- shot noise
+alone OVER-explains the deficit by ~40%, so something pushes back up. With the
+window now eliminated as the source of that push, the remaining candidates are
+the theory `P` amplitude at `z~1.3` and the interaction between the two terms
+that the toy `(P + 1/nbar)^2` scaling does not capture.
+
+**Incidental and worth chasing separately: BGS.** It has the WORST window
+correlation of the six (0.85) yet its compressed sigmas are among the better
+ones. That is the reverse of ELG2 and suggests the compression is forgiving of
+correlation-structure error while unforgiving of amplitude error -- consistent
+with §122's finding that the Fisher compression is about twice as forgiving as
+the covariance, and a reason not to use nearest-neighbour correlation as the
+primary validation of a covariance destined for compression.
