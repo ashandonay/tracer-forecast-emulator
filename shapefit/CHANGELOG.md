@@ -11929,3 +11929,45 @@ normalisation per bin, not in `V_survey`.
 **This supersedes §131's framing of ELG2 as needing its own explanation.** Every
 tracer carries the same mode-count deficit; ELG2 is worst because it has the
 largest deficit AND the most shot-noise domination to cancel it against.
+
+### §132c — a step at thecov's cube->shell transition, plus a baseline excess it cannot explain
+
+`thecov/math.sample_kmodes` samples k-modes two ways: EXACT enumeration from a
+cube below `k_shell_approx`, and a spherical-shell approximation above it with
+`Nmodes = nmodes(boxsize**3, ...) = boxsize^3/3/(2 pi^2) (kmax^3 - kmin^3)`.
+`geometry.py:782` passes **`k_shell_approx=0.1`**, which sits in the MIDDLE of
+our 0.02-0.20 fit range. (Note the function's own default is 0.05; the call site
+overrides it, and the assertion message on the next line hardcodes 0.1
+separately.)
+
+Shot-corrected diagonal ratio per k:
+
+```
+  LRG2   below k=0.1  1.094      above  1.222     step 1.118
+  ELG2   below k=0.1  1.270      above  1.659     step 1.306
+```
+
+**There is a step at exactly the transition**, and it is bigger for ELG2. So the
+shell approximation contributes 12-31% of the excess above k=0.1.
+
+**But it is not the whole story.** Below k=0.1, where the mode count is EXACT
+enumeration, our covariance is still 9% (LRG2) and 27% (ELG2) too large. Mode
+counting cannot explain that region. ELG2 also climbs steadily below the
+transition (1.14 at k=0.02 to 1.41 at k=0.09), so it has a second, smoother
+k-dependence on top of the step.
+
+So the 13-52% splits roughly into: a baseline excess present where the mode
+count is exact, plus a step where the shell approximation takes over.
+
+### ⚠️ We have only ever read the INSTALLED thecov, never upstream
+
+`thecov 0.3.0` from the conda env. Upstream `github.com/cosmodesi/thecov` has
+commits through **May 2026**, and carries a "Fixed normalization bug" (6363d91,
+Apr 2024) whose relevance is unknown. Nothing in the visible history mentions
+`nmodes`, `sample_kmodes`, `k_shell_approx` or the shell approximation, so the
+step above is not obviously a known-and-fixed bug -- but our copy could still be
+well behind.
+
+**Before investing in a fix, diff the installed 0.3.0 against upstream main.**
+Every thecov-side conclusion in §108-§132 rests on the installed copy, and none
+of it has been checked against the current source.
