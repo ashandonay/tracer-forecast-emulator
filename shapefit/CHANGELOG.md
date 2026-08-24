@@ -12039,3 +12039,53 @@ That is the second fix in this thread proposed from a wrong premise, after the
 theta-cut/kmax test (§131a/§131b). Both times the premise was an assumed
 mechanism that a cheap direct measurement refuted. Measure the mechanism before
 proposing the fix.
+
+### §132e — the "step at k_shell_approx" was an artifact of binning a smooth trend
+
+§132c reported a step at thecov's cube->shell transition (LRG2 1.118x, ELG2
+1.306x) by averaging the shot-corrected ratio either side of `k=0.1`. That was
+binning a monotonic trend, which always produces a step wherever you cut it.
+
+The bins actually straddling the transition:
+
+```
+   LRG2   k=0.0925  1.100  ->  k=0.1025  1.181     rise 0.081
+   ELG2   k=0.0925  1.410  ->  k=0.1025  1.378     FALL 0.032
+```
+
+**ELG2 DECREASES across the switch.** There is no discontinuity. LRG2 drifts up
+~0.02/bin throughout its range, and ELG2 climbs 1.14 -> 1.41 entirely BELOW the
+transition, where sampling is exact lattice enumeration.
+
+Two further arguments against `k_shell_approx`:
+
+- `kmodes_sampled = 5000` per bin, and §122 measured the Monte-Carlo floor at
+  0.7% on the diagonal. Random-direction sampling cannot produce a 12-31% BIAS
+  at that sample size.
+- At high k the lattice is nearly isotropic (millions of modes per shell), so
+  random sampling should APPROXIMATE it well, not badly. The approximation is
+  weakest at LOW k, which is where thecov correctly uses exact enumeration.
+
+**`k_shell_approx` is not the culprit**, and the kernel regeneration §132d
+priced at 1-8 h/tracer should not be spent on it.
+
+### What the shot-corrected ratio actually looks like
+
+A smooth monotonic rise in k, from ~1.1 to ~1.3 (LRG2) and ~1.14 to ~1.77
+(ELG2), with no feature at any thecov branch point. Whatever inflates our
+covariance does so progressively with k and much more steeply for the
+shot-noise-dominated tracer -- which is a shape, not a normalisation, and rules
+out anything applied per-bin as a constant.
+
+Note this also weakens §132b's framing further: a k-dependent inflation is not
+an "effective mode count deficit" in any clean sense, since a mode count is a
+per-bin scalar. The description was convenient shorthand and should not be read
+as a mechanism.
+
+### Method note, third occurrence
+
+§131a inferred the theta-cut from k-dependence; §132b/§132c inferred mode
+counting from a binned step. Both were mechanisms assumed from a summary
+statistic and refuted by a direct measurement costing minutes. When a candidate
+is a specific line of code, read what that line does before building an argument
+around it.
