@@ -11855,8 +11855,29 @@ NUMBERS should not be quoted.
 so does not carry this bias. That is why the two sections disagree about whether
 our covariance is too small (§131c) or too large (§132) -- §132 is right.
 
+### Scope: the PIPELINE is correct, only the diagnostic was wrong
+
+Checked, because "we passed the pivot instead of the theory" would be a
+production bug rather than a bookkeeping one. It is not:
+
+```python
+  shapefit/core.py:959     windowed_gaussian_cov(tracer_bin,
+                               np.asarray(_theory_ext.power), ...)
+  bao/windowed_cov.py:136  _load_randoms(..., fac.fkp_p0_for(tracer_bin), ...)
+```
+
+thecov receives `_theory_ext.power` -- the theory calculator's P0/P2/P4 on the
+kernel grid, i.e. the actual scale-dependent monopole. The pivot enters only
+through `_load_randoms`, where it builds `w_FKP = 1/(1 + n P0)`, which is
+exactly where Eq. (8.4) says it belongs. Same in `_shotnoise_ratio`.
+
+So the covariance construction has always used the right `P`. The conflation was
+confined to §131c's hand-written diagnostic formula, and its consequence is that
+§131c's numbers are wrong -- not that anything shipped is.
+
 <callout icon="⚠️" color="yellow_bg">
 	When reading or writing `nP0` in this file, state which `P0`. The randoms
 	loader prints `<nP0>` from the PIVOT; any covariance argument needs the
-	MONOPOLE at the relevant k.
+	MONOPOLE at the relevant k. The code gets this right; the prose has twice
+	not.
 </callout>
