@@ -11815,3 +11815,48 @@ covariance. It measured the one axis the compression ignores, and the amplitude
 agreement it appeared to confirm is accidental. The construction needs
 revalidating on amplitude with shot noise held fixed -- which is what this
 section starts, and what the remaining `P0` caveats above would need to close.
+
+### §132a — two different "P0", and it biased §131c
+
+`P0` names two unrelated objects in this codebase, and §131c conflated them.
+
+```
+  FKP PIVOT P0     one scalar per tracer, DESI 2024 II Eq. (8.4), back-solved
+                   from their weights (fkp_analytic_cov.fkp_p0_for). Used ONLY
+                   in w_FKP = 1/(1 + n P0). BGS 7000, LRG 10000, ELG 4000,
+                   QSO 6000.
+  MONOPOLE P0(k)   the theory power spectrum monopole, a FUNCTION of k. What
+                   enters a Gaussian covariance as (P + Pshot)^2.
+```
+
+They are far apart, and the gap is k-dependent:
+
+```
+  tracer   pivot   P0(k=0.02)   median   P0(k=0.20)   P0/pivot low -> high
+    LRG1   10000        63230    14380         7681       6.32 -> 0.77
+    LRG2   10000        61797    13921         7243       6.18 -> 0.72
+    LRG3   10000        71949    16167         8254       7.19 -> 0.83
+     BGS    7000        51348    11611         6302       7.34 -> 0.90
+    ELG2    4000        20221     4296         2014       5.06 -> 0.50
+```
+
+The pivot sits near the monopole at HIGH k (0.72-0.90) and is **5-7x too small
+at low k**. So `<nP0>` -- as printed by the randoms loader and used throughout
+§131 -- characterises a tracer near `k ~ 0.2`, not across the fit range.
+
+**This biased §131c.** Its prediction
+`[(1 + r/nP0)/(1 + 1/nP0)]^2` wants `n * P(k)`, but was fed `n * P0_pivot`.
+Understating `P` overstates shot-noise domination, which overstates the
+predicted deficit -- exactly the direction of its failure (predicted 0.504,
+measured 0.704, and every `pred/meas` below 1). §131c's mechanism is real; its
+NUMBERS should not be quoted.
+
+**§132 supersedes it**: the per-k correction there uses the actual monopole and
+so does not carry this bias. That is why the two sections disagree about whether
+our covariance is too small (§131c) or too large (§132) -- §132 is right.
+
+<callout icon="⚠️" color="yellow_bg">
+	When reading or writing `nP0` in this file, state which `P0`. The randoms
+	loader prints `<nP0>` from the PIVOT; any covariance argument needs the
+	MONOPOLE at the relevant k.
+</callout>
