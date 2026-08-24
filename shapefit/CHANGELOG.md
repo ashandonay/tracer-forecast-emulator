@@ -11986,3 +11986,56 @@ Upstream ships a `thecov/tests/` directory that the installed package omits, but
 it contains only `test_base.py` and **nothing referencing `nmodes`,
 `sample_kmodes` or `k_shell`** -- so the mode counting has no upstream test
 coverage, which is consistent with a discrepancy of this size going unnoticed.
+
+### §132d — mode COUNTING is correct; the k=0.1 step must be mode SAMPLING
+
+The proposed fix -- raise `k_shell_approx` above `kmax` so exact cube
+enumeration covers the fit range -- rests on the shell approximation
+under-counting modes. It does not.
+
+`thecov.math.nmodes(V, k1, k2) = V (k2^3 - k1^3) / (6 pi^2)` is exactly the
+continuum limit of the integer-lattice count. Counted directly against it:
+
+```
+   shell                exact lattice   thecov formula    ratio
+   k=0.0525 +- .0025          338292         338498.4   0.9994
+   k=0.1025 +- .0025         1292610        1289566.5   1.0024
+   k=0.1525 +- .0025         2852352        2854226.9   0.9993
+   k=0.1975 +- .0025         4781300        4787042.7   0.9988
+```
+
+**Accurate to 0.06-0.24%**, and it IMPROVES with k as the shells fill. Mode
+counting is eliminated -- it cannot carry a 12-31% step, and raising
+`k_shell_approx` would not fix one by that route.
+
+### What the transition actually changes
+
+`k_shell_approx` switches the mode SAMPLING, not the count:
+
+```
+   below   sample_from_cube    returns the ACTUAL lattice modes
+   above   sample_from_shell   draws RANDOM directions on the shell
+```
+
+The window kernels are averages over those sampled modes. Random directions and
+true lattice directions give different averages for anisotropic quantities --
+which the multipole kernels are. So the step is plausibly a kernel-VALUE effect
+from the sampling, not a normalisation effect from the count.
+
+Raising `k_shell_approx` is therefore still a valid EXPERIMENT -- it swaps
+random sampling for exact enumeration across the fit range -- but the motivation
+has changed and so has the expected mechanism. It costs a full kernel
+regeneration (1-8 h/tracer, Nmodes is divided into `WinKernel` at generation
+time, §110), so it should not be run on the strength of a guess again.
+
+### Correction to §132b
+
+§132b's DESCRIPTION stands: our covariance behaves as though the survey has
+13-52% fewer independent modes. Its ATTRIBUTION does not -- it pointed at
+thecov's mode counting, which is now measured correct to 0.24%. The effective
+deficit is real; the mode count is not its cause.
+
+That is the second fix in this thread proposed from a wrong premise, after the
+theta-cut/kmax test (§131a/§131b). Both times the premise was an assumed
+mechanism that a cheap direct measurement refuted. Measure the mechanism before
+proposing the fix.
