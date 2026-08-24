@@ -12402,3 +12402,183 @@ against the measured diagonal:
 
 Everything that remains is the theory amplitude. **The covariance construction
 is closed.**
+
+## §134 — the residual is the EFT PRIOR CENTRE, not the HOD bias
+
+§133 closed the covariance and left the fiducial theory as the leading term:
+P0 15-26% high for LRG1/LRG3, P2 5-50% high on all six, surviving convolution
+through DESI's own window. The obvious suspects were the HOD's `b1` and the
+FoG treatment. Neither is it.
+
+### §134a — the density fed to the HOD is NOT the cause
+
+`b1 = HOD(nbar_comoving, z_eff)` with `nbar_comoving = N_tracers / V_shell`, one
+sky-averaged number, while the randoms carry the real n(z) as NX. Those disagree
+badly for the two widest bins:
+
+```
+  tracer   N/V (ours)      <NX>   int n^2/int n   ours/<NX>   ours/n_clus
+    LRG1   3.6975e-04  3.8752e-04    4.0794e-04       0.954         0.906
+    LRG2   3.6341e-04  3.8829e-04    4.0947e-04       0.936         0.887
+    LRG3   1.9598e-04  2.7498e-04    3.3430e-04       0.713         0.586
+     BGS   3.1897e-04  3.3923e-04    3.6157e-04       0.940         0.882
+    ELG2   1.4464e-04  2.0019e-04    2.5588e-04       0.723         0.565
+     QSO   2.7445e-05  2.7852e-05    2.8444e-05       0.985         0.965
+```
+
+LRG3 and ELG2 sit 28% below `<NX>` and 41% below the clustering-weighted
+density. That looked like the answer. **It is not** -- b1 depends only
+logarithmically on n̄, because abundance matching moves `M_cut` slowly:
+
+```
+  tracer     b1_NV   b1_zeff   b1_fkp    zeff/NV   fkp/NV
+    LRG1     1.907     1.913    1.906      1.003    1.000
+    LRG2     2.080     2.095    2.073      1.007    0.997
+    LRG3     2.516     2.388    2.481      0.949    0.986
+     BGS     1.516     1.513    1.515      0.998    0.999
+    ELG2     1.440     1.374    1.398      0.954    0.971
+     QSO     2.054     2.014    2.052      0.981    0.999
+```
+
+`b1_zeff` = HOD at NX(z_eff), which `build_shapefit_likelihood` ALREADY computes
+for the V_eff -> n_eff inversion and then discards; `b1_fkp` = the FKP-weighted
+effective bias over the slices. **A 28% density change moves b1 by 5%.** The
+choice of density is worth at most that, against the 12% the P0 amplitude wants.
+Eliminated.
+
+### §134b — the excess is k^2-shaped, so it is not a bias error at all
+
+A wrong `b1` rescales P by a constant. Fit the convolved ratio to
+`r(k) = A (1 + a k^2)`:
+
+```
+  tracer ||  P0: A   a*kmax^2   r(0.02)  r(0.20) ||  P2: A   a*kmax^2   r(0.02)  r(0.20)
+    LRG1 ||  0.998      0.468     0.992    1.459 ||  0.823      2.445     1.312    3.325
+    LRG2 ||  0.915      0.358     0.876    1.224 ||  0.633      3.571     0.561    3.340
+    LRG3 ||  1.158      0.275     1.035    1.454 ||  0.982      1.466     1.044    2.337
+     BGS ||  0.810      0.581     0.732    1.305 ||  1.003      1.798     0.659    2.637
+    ELG2 ||  1.008      0.064     1.101    1.099 ||  0.949      0.338     0.897    1.374
+     QSO ||  0.832      0.338     0.941    1.174 ||  0.488      6.436     0.975    4.018
+```
+
+The k-independent part `A` is 0.81-1.16 -- **the bias is right to ~15%** -- and
+essentially the whole excess is the k^2 term. For the quadrupole it is enormous:
+QSO's P2 ratio runs 0.975 at k=0.02 to 4.018 at k=0.20.
+
+### §134c — because every EFT nuisance is at exactly ZERO
+
+```
+  b1p     1.173      <- the only one we set
+  b2p  bsp  b3p                        0.0    prior norm(0, 5)
+  alpha0p alpha2p alpha4p alpha6p      0.0    prior norm(0, 12.5)
+  sn0p                                 0.0    prior norm(0, 2)
+  sn2p sn4p                            0.0    prior norm(0, 5)
+```
+
+Our fiducial spectrum is pure linear bias: no quadratic bias, no counterterms,
+no stochastic term. That is a perfectly good PRIOR CENTRE and a poor SPECTRUM --
+the counterterms are exactly what makes one-loop PT match data at k ~ 0.2, and
+their absence is a k^2-growing excess concentrated in the quadrupole. Which is
+what §134b measured.
+
+Every one of those parameters enters the prediction LINEARLY at fixed `b1p`, so
+one evaluation per parameter gives an exact design matrix and the MAP is a
+linear solve with the prior rows appended. Fitting DESI's convolved P0 and P2,
+weighted by DESI's own errors:
+
+```
+  tracer   chi2 (72 bins) ->   worst nuisance     convolved P0 hi-k   P2 hi-k
+    LRG1   12318 ->  80        alpha0p +1.19s              1.000       0.965
+    LRG2    7343 -> 104        alpha2p +1.87s              0.997       0.996
+    LRG3   27276 ->  53        alpha2p -1.19s              1.000       1.009
+     BGS    2777 ->  97        alpha0p +0.42s              0.993       1.023
+    ELG2     329 ->  56        sn4p    -0.41s              1.002       1.006
+     QSO    1248 ->  75        alpha2p +0.94s              0.999       1.101
+```
+
+**DESI's measured multipoles are reproduced by our theory, at our fiducial b1p,
+with every nuisance inside 1.9 sigma of its own prior.** There is no bias bug
+and no theory bug. The fiducial is simply the prior centre and the data is not.
+
+### §134d — the HOD's sigma_v cannot supply the counterterm
+
+`build_shapefit_likelihood` computes `sigma_v_sq_eff` from the HOD and
+`sigma_fog` from it, and `theory_fiducial_params` then returns `{'b1p': ...}`
+alone for REPT, discarding it. Since an EFT counterterm has units of Mpc^2/h^2
+and is loosely ~sigma_v^2, the obvious first-principles route is to set the
+counterterm fiducial from the quantity already in hand. It does not work:
+
+```
+  tracer   sigma_v [km/s]   sigma_fog [Mpc/h]   sigma_fog^2   /12.5 (alpha prior)
+    LRG1            117.9               1.338          1.79                  0.14
+    LRG2            109.0               1.240          1.54                  0.12
+    LRG3             97.9               1.101          1.21                  0.10
+     BGS            176.4               1.953          3.81                  0.31
+    ELG2             55.5               0.599          0.36                  0.03
+     QSO            600.1               6.340         40.20                  3.22
+```
+
+The data wants |alpha| ~ 0.3-1.9 sigma, i.e. 4-24 Mpc^2/h^2; the HOD's
+sigma_fog^2 is 0.4-3.8. **An order of magnitude short.** The counterterm is a UV
+response, not the satellite virial dispersion, and the satellite dispersion is
+the only part the HOD knows about. (QSO's 40.2 is the 600 km/s redshift error,
+a different effect, and QSO's fitted alpha0p is negative anyway.)
+
+So there is no cheap first-principles fiducial for the counterterms sitting in
+the codebase. Do not build this.
+
+### §134e — and the cost is modest, ambiguous, and not worth a fix
+
+Rebuilding ONLY the covariance at the MAP spectrum (derivatives, data vector and
+marginalisation all left at the fiducial):
+
+```
+  tracer ||  sigma err %, prior centre    D_J ||  sigma err %, MAP      D_J
+    LRG1 ||  19.3  16.6  13.7  10.2     0.448 ||  35.0  25.5  22.6  15.9   0.602
+    LRG2 ||  -0.7  -0.1   6.4 -10.1     0.636 ||  17.0  12.6  19.2  -3.2   0.557
+    LRG3 || -11.8 -17.6  -3.9 -20.4     0.877 ||   9.1  -2.2  14.5  -8.9   0.473
+     BGS || -22.7  10.8   2.1 -33.5     1.668 || -12.7  20.1  13.6 -26.5   1.271
+    ELG2 ||  -7.3 -18.6  -8.0   5.0     0.857 ||  -3.9 -16.1  -5.7   6.7   0.776
+     QSO ||   1.7   2.7 -15.2   5.4     0.480 ||  16.8  16.9  -5.7  12.5   0.441
+
+  mean |sigma err|   11.0%  ->  14.3%       mean D_J   0.828  ->  0.687
+```
+
+**D_J improves, sigma gets worse.** The MAP covariance is larger (G is 1.08-1.54x
+the fiducial's), which pushes sigma up and away from DESI while improving the
+orientation. That is not a clean win, and it does not point at a change to make.
+
+It is also not a precise number. The MAP is fitted to the CONVOLVED spectrum,
+and the constant/stochastic direction is nearly degenerate with the window --
+the recovered UNCONVOLVED P0 runs 1.11-1.39x the fiducial (QSO 2.19x, 3.23x at
+high k, which is not credible). **Treat §134e as indicative and QSO's row as
+unusable.**
+
+### Where this leaves the forecast
+
+The fiducial-at-prior-centre choice is defensible: it is where DESI centres
+those parameters too, they are floated and marginalised, and no first-principles
+alternative exists (§134d). It costs the covariance ~0.14 in mean D_J with the
+sign of the sigma error flipping, which is smaller than the 0.55 §133 recovered
+and smaller than the 0.52 still separating us from DESI's own covariance.
+
+**So the theory amplitude is understood but not worth fixing, and it is not the
+next lever.** The remaining gap to DESI's 0.308 is orientation -- mean |drho|
+0.1288 against DESI's 0.1228 -- which is where §94/§95 already put projection
+effects.
+
+### 🔴 Two errors in this section's own measurements
+
+1. **The design matrix was corrupted.** `obs(**{**fid, {p: 1.0}})` leaves every
+   PREVIOUSLY set nuisance at its last value, so column j came out as the
+   cumulative sum of columns 1..j -- visible as b3p/alpha0p/alpha2p/alpha4p all
+   returning ~18700 for LRG2. The corruption is triangular and nonsingular, so
+   the column SPACE and the unregularised chi2 were unaffected, but every
+   per-parameter value and the whole PRIORED fit were meaningless. Set every
+   parameter explicitly on every call.
+2. **A covariance was built on the unregularised fit** before checking the
+   spectrum, and returned sigma errors of 10^4%. The unregularised solution runs
+   along the EFT degeneracy (bsp -6.9 sigma, alpha0p +7.1 sigma) and is fine on
+   the 36 fit bins and nonsense off them. **Print the substituted spectrum
+   before building anything on it** -- one look at "P0 MAP/fid = 6.7" would have
+   caught it before the forecast run, not after.
