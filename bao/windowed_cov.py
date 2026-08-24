@@ -41,6 +41,17 @@ between the design point and the fiducial, restores the density dependence
 exactly and leaves only the window SHAPE frozen. Randoms-derived, no free
 parameters, microseconds per design point.
 
+Normalisation (§133). thecov cannot know what normalisation the supplied `P` is
+on: it normalises the covariance by its own `I('22')`, a PARTICLE sum over the
+randoms, while DESI's estimator normalises by the MESH quantity of 2024 II
+Eq. (10.5). The package exposes `pk_renorm` for exactly this and sets it itself
+only via `load_pypower`; we set theory multipoles directly, so it sat at its
+default 1 and the covariance carried a shot noise 0.57-0.79x of DESI's -- worth
+0.5 in mean Jeffreys divergence. `_desi_shot_renorm` computes the correction
+from the random catalogues alone (norm to 1.5-3.1%, the product to 1.2-9.0%).
+The cosmic-variance term is untouched by it, which is why the effective volume
+was never the problem: ours/DESI is 0.92-1.14, mean 1.02.
+
 Residual after the rescale, against per-density kernels on all six tracers
 across their full boxes (§122), worst corner of each:
 
@@ -195,6 +206,87 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float) -> float:
     return _i22_over_i12(1.0) / _i22_over_i12(n_factor)
 
 
+_NORM_CELL = 10.0   # Mpc/h, FIXED by DESI 2024 II Eq. (10.5)
+
+
+def _desi_shot_renorm(g, tracer_bin: str, n_factor: float,
+                      geom_n_factor: float = 1.0) -> float:
+    """s such that thecov's FKP shot noise lands on DESI's normalisation (§133).
+
+    thecov cannot know what normalisation the supplied `P` is on, so it exposes
+    `pk_renorm` for exactly this and sets it automatically only when the
+    spectrum is loaded through `load_pypower` (`I('22')/pypower.wnorm`). We set
+    theory multipoles directly, so it stayed at its default 1 and the covariance
+    carried a shot noise 0.57-0.79x of DESI's. In thecov's own decomposition
+
+        C(s) = CV + s*MIX + s^2*SHOT
+
+    -- the cosmic-variance term is untouched because `P` is already physical --
+    so this is a shot-noise correction, not a covariance rescaling.
+
+    Two independent pieces, both pure random-catalogue geometry:
+
+      NORM       gamma = I22 / A_mesh.  thecov's I('22') is a PARTICLE sum, i.e.
+                 §46's A_naive; DESI normalises by the MESH quantity of
+                 Eq. (10.5). Reproduced here from the randoms alone as
+
+                     A = (alpha^2/dV) [ sum_cells (sum_R w)^2 - sum_j w_j^2 ]
+
+                 with dV^(1/3) = 10 Mpc/h and w = WEIGHT * WEIGHT_FKP. The
+                 self-pair subtraction is what makes it NRAN-independent (§47).
+
+      NUMERATOR  thecov's (1+alpha) I12 carries ONE power of the completeness
+                 weight; DESI's Eq. (10.6) numerator carries TWO. With
+                 sum_D f = alpha sum_R f the gap is the w_comp dispersion,
+                 sum_R w^2 w_fkp^2 / sum_R w w_fkp^2.
+
+    Measured against the published bundles (§133i): A to 1.5-3.1%, the product
+    to 1.2-9.0% (BGS worst, as it is in §46 too). No DESI product is read.
+
+    w_fkp is RECOMPUTED at the design density, so both pieces keep their
+    N-dependence -- freezing them is the failure mode §47 warns about.
+    """
+    import fkp_analytic_cov as fac
+    r = g._randoms
+    nx = np.asarray(r["NZ"], dtype=np.float64) / float(geom_n_factor)
+    w = np.asarray(r["WEIGHT"], dtype=np.float64)
+    p0 = float(fac.fkp_p0_for(tracer_bin))
+    wf = 1.0 / (1.0 + nx * float(n_factor) * p0)
+    wt = w * wf
+
+    # Cell assignment is density-independent, so it is built once and reused
+    # across every design point -- only the weights change with N. Stored
+    # compressed (occupied cells only) rather than as a dense grid: BGS's box
+    # is ~1.4e8 cells against 37M randoms.
+    if not hasattr(g, "_norm_cells"):
+        pos = np.asarray(r["POSITION"], dtype=np.float64)
+        idx = np.floor((pos - (pos.min(axis=0) - _NORM_CELL)) / _NORM_CELL
+                       ).astype(np.int64)
+        n = idx.max(axis=0) + 1
+        flat = (idx[:, 0] * n[1] + idx[:, 1]) * n[2] + idx[:, 2]
+        _, inv = np.unique(flat, return_inverse=True)
+        g._norm_cells = inv.astype(np.int32)
+    inv = g._norm_cells
+
+    cell = np.bincount(inv, weights=wt)
+    # Neither term carries an explicit factor of `n_factor`, and they must not:
+    # I22 = alpha sum_R NZ w_fkp^2 w has ONE explicit power of the scaled
+    # density, and Eq. (10.5)'s A = (alpha/dV) sum_cells n_D n_R has one too,
+    # through n_D. Putting it in I22 alone -- as the first cut of this did --
+    # makes s exactly proportional to N, turning a normalisation CONVENTION
+    # into a density rescale and double-counting the block rescale that already
+    # carries the density. Dropped from both, so what is left is the patchiness
+    # ratio, N-dependent only through w_fkp: measured -0.1% to -2.4% over
+    # N in [0.5, 1.5] on five tracers and -10.7% on ELG2, whose n(z) is the
+    # steepest -- the same ordering as §122's kernel-rescale residual.
+    A_mesh = (g.alpha ** 2 / _NORM_CELL ** 3) * (float((cell ** 2).sum())
+                                                 - float((wt * wt).sum()))
+    I22 = g.alpha * float((nx * wf * wf * w).sum())
+    wf2 = wf * wf
+    numerator = float((w * w * wf2).sum() / (w * wf2).sum())
+    return float(I22 / A_mesh * numerator)
+
+
 def windowed_gaussian_cov(
     tracer_bin: str,
     pk_ext: np.ndarray,
@@ -207,6 +299,7 @@ def windowed_gaussian_cov(
     n_factor: float = 1.0,
     frame_fixed: bool = True,
     analysis: str = "shapefit",
+    desi_shot_norm: bool = True,
 ) -> np.ndarray:
     """Windowed Gaussian covariance on the FIT grid.
 
@@ -226,6 +319,12 @@ def windowed_gaussian_cov(
     AT `n_factor`, which is exact but needs those kernels on disk (1-8 h each);
     it exists so the approximation can be scored against the real thing, and is
     what the §122 measurements used as their reference.
+
+    `desi_shot_norm` puts thecov's FKP shot noise on DESI's normalisation via
+    `pk_renorm` (§133). Leave it on: with it off the covariance carries a shot
+    noise 0.57-0.79x of DESI's, which is worth 0.5 in mean Jeffreys divergence
+    against DESI's published constraints. It exists only so that A/B is still
+    measurable.
     """
     import thecov.covariance as tc
 
@@ -255,6 +354,12 @@ def windowed_gaussian_cov(
                            analysis)
 
     c = tc.GaussianCovariance(g)
+    # BEFORE set_galaxy_pk_multipole: `pk_renorm` is what tells thecov which
+    # normalisation the supplied P is on, and get_pk divides by it (§133).
+    if desi_shot_norm:
+        c.pk_renorm = _desi_shot_renorm(
+            g, tracer_bin, n_factor,
+            geom_n_factor=1.0 if frame_fixed else n_factor)
     c.set_kbins(kernel_kmin, kmax, dk)
     # has_shotnoise=False: our P0 is the theory multipole WITHOUT the 1/n̄ term,
     # which thecov adds itself from the randoms.

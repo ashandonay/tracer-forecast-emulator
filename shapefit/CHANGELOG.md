@@ -12089,3 +12089,253 @@ counting from a binned step. Both were mechanisms assumed from a summary
 statistic and refuted by a direct measurement costing minutes. When a candidate
 is a specific line of code, read what that line does before building an argument
 around it.
+
+## §133 — the covariance gap is (P + Pshot)^2, not the geometry: settled
+
+§132 chased a "13-52% over-boost" through mode counting (§132b), a step at
+`k_shell_approx` (§132c), and a smooth k-rise with no branch-point feature
+(§132e), eliminating each in turn and ending with no mechanism. This section
+replaces the whole thread. Two structural mistakes ran through it:
+
+1. It corrected the shot noise with a **toy formula** `[(P0+Sd)/(P0+So)]^2`
+   rather than thecov's actual terms.
+2. It used the **wrong `Pshot_ours`** in that formula.
+
+Both are now fixed by measurement, and the answer changes sign and cause.
+
+### The decomposition thecov already gives you
+
+`_compute_covariance_survey` builds
+
+```
+   C = [ CV + (1+a) MIX + (1+a)^2 SHOT ] * (pk_renorm / I22)^2
+```
+
+and `get_pk` divides the supplied `P` by `pk_renorm`, so `pk_renorm = s` acts as
+
+```
+   C(s) = CV + s*MIX + s^2*SHOT
+```
+
+exactly -- the CV term is `s`-independent because `P` is physical, and the two
+shot terms carry one and two powers. Calling the three `_get_*_term` methods
+directly and reassembling reproduces the production covariance to **2.2e-16**,
+so this is the covariance itself, not a model of it.
+
+### §132's `Pshot_ours` was not the one in the covariance
+
+§132 used `1/n_eff` from the forecast. thecov uses `(1+alpha) I12/I22`. They are
+different objects and they differ by up to 24%:
+
+```
+  tracer   thecov (1+a)I12/I22   1/n_eff (§132)      DESI   thecov/DESI
+    LRG1               3041.2           2715.1    5081.5        0.5985
+    LRG2               3042.7           2748.0    5229.5        0.5818
+    LRG3               5995.5           5236.9    9573.5        0.6263
+     BGS               3261.1           3095.3    5723.1        0.5698
+    ELG2               7139.3           5754.2   10692.0        0.6677
+     QSO              37317.0          35208.0   47377.0        0.7877
+```
+
+The right-hand ratio is also **not** the uniform 0.54 §46/§131c quoted; it runs
+0.57-0.79 and varies per tracer. **§132's 1.13-1.52 "over-boost" numbers should
+not be quoted.**
+
+### The deficit does not track the shot fraction, so it is not only shot noise
+
+Over all 216 fit bins, with the shot fraction of our own covariance spanning a
+factor of **425** (0.002 for BGS at k=0.02 to 0.839 for QSO at k=0.20):
+
+```
+   ours/DESI = 0.834 +- 0.165
+   corr(ratio, shot fraction) = -0.543     slope -0.363
+```
+
+A pure shot-noise error of 0.6x would swing the ratio by a factor ~3 across that
+span. It swings by 1.4. Shot noise is part of it, not all of it.
+
+### What it IS: G = (P + Pshot)^2, with the geometry innocent
+
+Write the Gaussian monopole variance as `C00 = 2 G / N_k`,
+`N_k = V k^2 dk / (2 pi^2)`, `G = (P0+Ps)^2 + P2^2/5 + P4^2/9`, and invert for an
+effective volume on each side. Then `C_ours/C_DESI = (G_ours/G_DESI) x
+(V_DESI/V_ours)` by construction, and the question is which factor carries it:
+
+```
+  tracer   C ratio   G ratio   V ratio   product ||  Pshot only   P0 only
+    LRG1     0.952     1.034     0.924     0.955  ||      0.783     1.251
+    LRG2     0.881     0.858     1.036     0.888  ||      0.787     1.028
+    LRG3     1.039     0.984     1.029     1.012  ||      0.710     1.364
+     BGS     0.708     0.756     0.948     0.716  ||      0.743     0.962
+    ELG2     0.695     0.592     1.140     0.675  ||      0.582     1.019
+     QSO     0.681     0.650     1.045     0.680  ||      0.668     0.975
+```
+
+The product reproduces the measured ratio to 0.3-3% everywhere, and:
+
+- **V ratio is 0.92-1.14.** The window kernels, the mode counting, the survey
+  volume -- everything §132 spent four subsections on -- contribute at most 14%,
+  and with no consistent sign.
+- **G ratio carries the rest**, and splits into a shot-noise piece worth
+  **0.58-0.79 on every tracer** and a `P0` piece worth 0.96-1.36 that is large
+  only for LRG1 and LRG3.
+
+**The inputs to the Gaussian formula are wrong; the geometry is right.** That is
+the opposite of §132b's "effective mode-count deficit", which is now retired
+rather than merely re-attributed.
+
+### Where the shot noise goes wrong -- both pieces are §46, and both are geometry
+
+`s = S_DESI/S_ours` factorises exactly into two known, independently computable
+quantities:
+
+```
+  (a) NORM       gamma = I22 / A_DESI = 1.20-1.46
+      thecov's I('22') = alpha sum_R NZ w_fkp^2 w is a PARTICLE sum -- it is
+      §46's A_naive, confirmed here to 0.2% on all six. DESI normalises by the
+      MESH quantity of Eq. (10.5). §47 reproduced that from the RANDOMS ALONE
+      to 1.6%, NRAN-independent once self-pairs are removed.
+
+  (b) NUMERATOR  1.06-1.36
+      thecov: (1+alpha) I12 = (1+alpha) alpha sum_R w_fkp^2 w_comp -- ONE power
+      of w_comp. DESI Eq. (10.6): sum_D w_tot^2 + alpha^2 sum_R w_tot^2 -- TWO.
+      With sum_D f = alpha sum_R f the gap is sum_R w^2 w_fkp^2 / sum_R w w_fkp^2,
+      i.e. the completeness-weight dispersion §46 measured at CV(w) = 0.31-0.61.
+```
+
+Measured: I22 matches A_naive to 0.2%, and the bundle norms recover §46's
+A_DESI exactly (5.7022, 8.9003, 11.9881, 6.9746, 62.4599, 14.4095).
+
+Both pieces are properties of the random catalogues and the mask. Under the
+2026-08-11 amendment to the no-fudge rule -- selection function in, results out
+-- this is on the same footing as the window kernels themselves. It is not a
+covariance rescaling tuned to DESI's errors; it is thecov's own
+`set_shotnoise`/`pk_renorm` hook, which exists precisely because the package
+cannot know what normalisation the supplied `P` is on. `load_pypower` sets it
+automatically (`pk_renorm = I('22')/pypower.wnorm`); we set theory multipoles
+directly and so **never set it at all, leaving it at the default 1.**
+
+### A note on the residual P0 term
+
+The `P0 only` column is 1.25 (LRG1) and 1.36 (LRG3) -- our fiducial monopole
+enters the covariance ~12-17% high for those two bins, which squares into the CV
+term. That is our fiducial galaxy bias against DESI's fitted one, not a
+covariance bug, and it is the one part of the gap that a shot-noise fix cannot
+touch. It is also why LRG1/LRG3 currently look BEST (0.95, 1.04): a high `P0`
+was cancelling a low `Pshot`. **A fourth cancellation**, after §130, §130c and
+§132.
+
+### §133a — the fix, and what it is worth
+
+`pk_renorm` set to `s = S_DESI/S_ours`, everything else untouched, scored as the
+windowed+convolved Fisher series against DESI's published 4x4:
+
+```
+  tracer      s  || sigma error %  (qiso, qap, fsr, m)     ||     D_J
+                 ||         before        ->        after  || before  after
+    LRG1   1.671 ||   6.9  7.0  6.3  6.2   19.0 16.4 13.5 10.1 ||  0.445  0.446
+    LRG2   1.719 || -12.2 -9.5 -1.2 -13.5   -1.0 -0.3  6.2 -10.2 ||  0.882  0.640
+    LRG3   1.597 || -24.1 -27.5 -12.8 -24.2 -13.0 -18.6 -4.8 -20.8 ||  1.443  0.919
+     BGS   1.755 || -35.2 -3.3 -8.5 -37.6  -24.8  8.4  0.3 -34.2 ||  2.439  1.765
+    ELG2   1.498 || -28.8 -35.6 -22.0 -5.9   -9.2 -20.1 -9.2  4.1 ||  1.915  0.909
+     QSO   1.270 || -20.8 -19.0 -30.6 -7.8   -3.6 -2.4 -18.8  2.4 ||  1.164  0.559
+
+  mean |sigma error|   16.9%  ->  11.3%
+  mean D_J             1.381  ->   0.873
+```
+
+**ELG2 -- the tracer that started this whole thread -- halves, 1.915 -> 0.909.**
+QSO more than halves. Five of six improve.
+
+LRG1 is the exception and its regression is diagnostic, not a counterexample: it
+is the tracer whose `P0 only` factor is 1.251, so its 22% shot-noise deficit was
+being cancelled by a 25% `P0` excess. Removing one half of a cancellation makes
+the number worse while making the pipeline more correct. This is the **fourth**
+cancellation in this thread and the first one we broke deliberately.
+
+### §133b — the correction is computable from the RANDOMS ALONE
+
+Shipping `s` read off a DESI bundle would be a fudge factor by policy. It does
+not have to be. Both pieces come from the random catalogues:
+
+```
+  A_mesh from randoms, Eq. (10.5) with the S47 self-pair subtraction:
+    tracer   A_ran     A_DESI    ratio        s_randoms   s_true   ratio
+      LRG1   5.8276    5.7022   1.0220           1.6906   1.6709   1.0118
+      LRG2   9.0874    8.9003   1.0210           1.7383   1.7187   1.0114
+      LRG3  12.2129   11.9881   1.0188           1.6626   1.5968   1.0412
+       BGS   7.1937    6.9746   1.0314           1.9131   1.7549   1.0901
+      ELG2  63.4289   62.4599   1.0155           1.5448   1.4976   1.0315
+       QSO  14.6212   14.4095   1.0147           1.3522   1.2696   1.0651
+```
+
+**Norm to 1.5-3.1%, the full correction to 1.2-9.0%** (BGS worst, as it is in
+§46's table too). And the numerator piece, predicted from the w_comp dispersion
+alone, lands within 3.4-12.4% of the measured gap, with `CV(w) = 0.36-1.04`.
+
+Shipped as `bao/windowed_cov._desi_shot_renorm`, on by default, with
+`desi_shot_norm=False` retained so the A/B stays measurable. Production result,
+end to end through `our_forecast`: **mean D_J 0.828, mean |sigma error| 11.0%**.
+
+### 🔴 The N-scaling, got wrong once
+
+The first cut put the explicit factor of `n_factor` in `I22` but not in
+`A_mesh`, which made `s` exactly proportional to N (0.847 / 1.691 / 2.534 at
+N = 0.5 / 1.0 / 1.5) -- a normalisation CONVENTION masquerading as a density
+rescale, on top of the block rescale that already carries the density. Both
+Eq. (10.5) and `I22` carry one power of the scaled density, so it belongs in
+neither. After the fix `s` is N-stable at -0.1% to -2.4% for five tracers and
+-10.7% for ELG2, the steepest n(z) -- the same ordering as §122's kernel
+rescale, and the physical `w_fkp` dependence rather than a frozen constant.
+
+Caught only because the N sweep was printed. **Print s(N), not s.**
+
+### §133c — what is left, and what it is not
+
+After the fix the covariance diagonal sits at 0.95-1.41 of DESI's, and the
+residual is `P0`, not geometry:
+
+```
+  our theory / DESI measured     P0 median    P0 convolved    P2 convolved
+    LRG1                             1.150           1.148           1.353
+    LRG2                             1.012           1.010           1.242
+    LRG3                             1.263           1.258           1.397
+     BGS                             0.961           0.951           1.413
+    ELG2                             1.033           1.030           1.048
+     QSO                             0.906           0.911           1.188
+```
+
+Convolving through the §131d window matrix moves the median by **<1%**, so the
+"ours is unconvolved, theirs is not" caveat that hedged §132b and §133e is worth
+nothing at the median (it is worth 5-10% at the lowest two bins only). The gap
+is real and it is in the theory: our fiducial monopole is 26% high for LRG3 and
+15% high for LRG1, and our quadrupole is 5-41% high everywhere.
+
+That is the HOD's `b1` and the RSD treatment against DESI's fitted values -- a
+forecast INPUT, not a covariance defect. It is the correct next target, and it
+is a different piece of the pipeline from anything §131-§133 touched.
+
+### Sections this retires
+
+- **§132b's "effective mode-count deficit"** -- withdrawn, not re-attributed.
+  The effective volume ours/DESI is 0.92-1.14, mean 1.02, scatter 8%. There is
+  no deficit to explain.
+- **§132's 1.13-1.52 over-boost table** -- built on `1/n_eff`, which is not the
+  shot noise in the covariance. Do not quote the numbers.
+- **§131c's `nP0` prediction** -- already flagged in §132a; the mechanism it
+  names is right and is now measured properly here.
+- **§108/§109 as validation of the windowed covariance** -- §132 said they
+  measured the wrong axis. The right axis now says the construction is sound,
+  so they were right by luck; cite §133e for the amplitude instead.
+
+### Method note, and it is the one that mattered
+
+Three sections (§131a, §132b, §132c) proposed a mechanism from a summary
+statistic and were refuted by a direct measurement costing minutes. What finally
+worked was neither a better hypothesis nor a bigger computation: it was calling
+thecov's own `_get_cosmic_variance_term` / `_get_mixed_term` /
+`_get_shotnoise_term` and reassembling them, which reproduces the production
+covariance to 2.2e-16 and turns every "is it X?" into arithmetic.
+
+**The decomposition was available from the first day of §131.** Read what the
+code computes before modelling what it computes.
