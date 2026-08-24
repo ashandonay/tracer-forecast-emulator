@@ -11959,15 +11959,30 @@ k-dependence on top of the step.
 So the 13-52% splits roughly into: a baseline excess present where the mode
 count is exact, plus a step where the shell approximation takes over.
 
-### ⚠️ We have only ever read the INSTALLED thecov, never upstream
+### Our installed thecov IS upstream main -- checked, byte-identical
 
-`thecov 0.3.0` from the conda env. Upstream `github.com/cosmodesi/thecov` has
-commits through **May 2026**, and carries a "Fixed normalization bug" (6363d91,
-Apr 2024) whose relevance is unknown. Nothing in the visible history mentions
-`nmodes`, `sample_kmodes`, `k_shell_approx` or the shell approximation, so the
-step above is not obviously a known-and-fixed bug -- but our copy could still be
-well behind.
+The obvious worry was that `thecov 0.3.0` from the conda env lagged upstream,
+which has commits through May 2026 including a "Fixed normalization bug"
+(6363d91, Apr 2024). Diffed against `github.com/cosmodesi/thecov` main:
 
-**Before investing in a fix, diff the installed 0.3.0 against upstream main.**
-Every thecov-side conclusion in §108-§132 rests on the installed copy, and none
-of it has been checked against the current source.
+```
+   base.py        0 changed lines (911)     IDENTICAL by md5
+   covariance.py  0 changed lines (796)     IDENTICAL
+   geometry.py    0 changed lines (1245)    IDENTICAL
+   math.py        0 changed lines (302)     IDENTICAL
+   utils.py       0 changed lines (76)      IDENTICAL
+```
+
+Upstream `setup.py` still declares `version='0.3.0'`, so the version string has
+simply not moved while commits landed. **Every thecov-side conclusion in
+§108-§132 rests on current source**, and the Apr 2024 normalization fix is
+already in what we run.
+
+So `k_shell_approx=0.1` and the shell approximation are current upstream
+behaviour, not a stale copy. The step measured above is a live property of the
+package.
+
+Upstream ships a `thecov/tests/` directory that the installed package omits, but
+it contains only `test_base.py` and **nothing referencing `nmodes`,
+`sample_kmodes` or `k_shell`** -- so the mode counting has no upstream test
+coverage, which is consistent with a discrepancy of this size going unnoticed.
