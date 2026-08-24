@@ -11881,3 +11881,51 @@ confined to §131c's hand-written diagnostic formula, and its consequence is tha
 	MONOPOLE at the relevant k. The code gets this right; the prose has twice
 	not.
 </callout>
+
+### §132b — the over-boost is an effective MODE-COUNT deficit, not P and not the window
+
+§132 found our windowed covariance 13-52% too large once shot noise is divided
+out. A Gaussian covariance is `2(P + Pshot)^2 / N_modes`, so with `(P + Pshot)^2`
+already corrected, only `P` itself, `N_modes`, or the window's boost can carry
+it. Taking them in turn:
+
+**P is correct.** `--check pk`, our theory against DESI's measured multipoles:
+
+```
+   LRG2   P0 ratio median 0.950, range [0.869, 1.028]
+   ELG2   P0 ratio median 0.990, range [0.918, 1.176]
+```
+
+Ours is if anything slightly LOW at high k. A 15-25% amplitude excess -- what
+would be needed -- is not there. (Ours is unconvolved and DESI's is convolved,
+so exact agreement is not expected; a systematic excess of that size would still
+show.) **Eliminated.**
+
+**The window is not over-coupling.** §131e measured our nearest-neighbour
+correlation at 0.85-0.97 of DESI's, i.e. slightly LESS coupled, which is the
+wrong direction for an over-boost. **Argues against.**
+
+**So it is `N_modes`.** With `(P + Pshot)^2` divided out, §132's 1.13-1.52 ratio
+IS `N_desi / N_ours`: our covariance behaves as though the survey contains
+13-52% FEWER independent modes than DESI's does. ELG2 is worst at 1.52 and it
+grows with k (1.18 -> 1.75), so the deficit is scale-dependent, not a constant
+volume factor.
+
+### Where to look
+
+`N_modes` is set by the survey volume and thecov's mode counting, both of which
+have prior form in this file:
+
+- §110: thecov's `math.sample_kmodes` returns a WRONG `Nmodes` for the FIRST bin
+  of its enumeration (1.607x high for LRG1). `validate_kernel_grid` exists to
+  keep that bin outside the fit range -- but that is a first-bin fix, and this
+  deficit grows with k, so it is a different problem.
+- §45a: an unresolved `V_eff/V_geom` anomaly, quarantined rather than closed.
+
+The k-growth is the discriminating clue: a volume error is k-independent, so
+whatever this is, it is in the mode counting or in the window kernels'
+normalisation per bin, not in `V_survey`.
+
+**This supersedes §131's framing of ELG2 as needing its own explanation.** Every
+tracer carries the same mode-count deficit; ELG2 is worst because it has the
+largest deficit AND the most shot-noise domination to cancel it against.
