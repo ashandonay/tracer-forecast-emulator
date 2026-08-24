@@ -12339,3 +12339,66 @@ covariance to 2.2e-16 and turns every "is it X?" into arithmetic.
 
 **The decomposition was available from the first day of §131.** Read what the
 code computes before modelling what it computes.
+
+### §133k — the P0/P2 excess is the THEORY, not our missing theta-cut
+
+`build_window` applies no theta-cut while DESI's spectra are `thetacut0.05`
+products whose window encodes that treatment, so the obvious reading of §133c
+was that our forward model is missing it. Convolving the SAME theory through
+DESI's OWN rotated window separates the two:
+
+```
+  tracer ||    OUR window    ||   DESI's window   ||  P2/P0 excess
+         ||     P0       P2  ||     P0       P2   ||  ours   DESI
+    LRG1 ||  1.148    1.353  ||  1.107    1.437   || 1.178  1.298
+    LRG2 ||  1.010    1.242  ||  1.043    1.327   || 1.230  1.272
+    LRG3 ||  1.258    1.397  ||  1.277    1.501   || 1.110  1.176
+     BGS ||  0.951    1.413  ||  0.899    1.429   || 1.486  1.590
+    ELG2 ||  1.030    1.048  ||  1.014    1.129   || 1.018  1.113
+     QSO ||  0.911    1.188  ||  0.899    1.153   || 1.305  1.282
+```
+
+The excess **survives, and slightly grows**, under DESI's own window. So it is
+not the theta-cut and not our window: the theory itself predicts a quadrupole
+5-50% high and, for LRG1/LRG3, a monopole 15-26% high.
+
+Note the two go in OPPOSITE directions for b1: P0 high wants b1 lower, P2/P0
+high wants b1 higher (beta = f/b1). So it is not b1 alone -- the small-scale
+damping is the other half, and that is the FoG/velocity-dispersion treatment,
+not the covariance.
+
+### §133l — the renormalisation costs nothing on the correlation axis
+
+The shot terms are windowed too, so reweighting them moves the off-diagonal
+structure §131e measured. It barely does:
+
+```
+  tracer   nn DESI   before/DESI   after/DESI
+    LRG1    0.5473        0.9693       0.9579
+    LRG2    0.5443        0.9822       0.9668
+    LRG3    0.4745        0.9734       0.9457
+     BGS    0.5126        0.8625       0.8586
+    ELG2    0.3746        0.9663       0.9381
+     QSO    0.1932        0.9006       0.8995
+```
+
+Worst case 2.8 percentage points (LRG3), against 0.55 gained in mean D_J. No
+hidden cost.
+
+### Closing the thread: the model is now predictive
+
+`C_ours/C_DESI` after the fix, predicted as `(P0 part) x (V ratio)` from §133e
+against the measured diagonal:
+
+```
+  tracer   predicted   measured
+    LRG1       1.156      1.186
+    LRG2       1.065      1.126
+    LRG3       1.403      1.410
+     BGS       0.912      0.946
+    ELG2       1.162      1.168
+     QSO       1.019      1.142   (QSO's P2 excess, not in the P0 part)
+```
+
+Everything that remains is the theory amplitude. **The covariance construction
+is closed.**
