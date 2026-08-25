@@ -104,7 +104,7 @@ chains     $RUNDIR/chain_${CONFIG}_<tracer>.npz
 Progress:  tail -f $RUNDIR/LRG2_seed42.log
 Summary:   grep -h 'tau_max' $RUNDIR/*.log
 Converged: grep -c CONVERGED $RUNDIR/*.log
-Plot:      python comparison_plots.py forecast
+Plot:      python comparison_plots.py sigma
 
 Partial chains land at $LOGDIR/shapefit_mcmc_<tracer>_seed<seed>_partial.npz
 every $((2 * (NITER / 40 > 50 ? NITER / 40 : 50))) iterations and are deleted once the seed finishes, so an

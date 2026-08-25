@@ -1,9 +1,9 @@
 """ShapeFit comparison plots — forecast sigma, correlations, and mean values
 against DESI DR1's published compressed constraints.
 
-Plots, selected by a positional subcommand (default: forecast):
+Plots, selected by a positional subcommand (default: sigma):
 
-  comparison_plots.py [forecast]  our sigma(qiso, qap, f_sigmar/f_sigmar, m) vs
+  comparison_plots.py [sigma]     our sigma(qiso, qap, f_sigmar/f_sigmar, m) vs
                                 DESI, 4 stacked panels, with the MCMC estimator
                                 alongside the Fisher one and both ratios to
                                 DESI printed per point.
@@ -534,15 +534,22 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
 
 
 def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
-             theory="rept"):
+             theory="rept", relative=False):
     """The six pairwise correlations vs DESI, one panel each.
 
     With `cov_series` this uses the same encoding as the forecast plot -- COLOUR
     is the covariance, SHAPE is the estimator (open circle Fisher, filled
     diamond MCMC with seed-rms bars). Differences are shown as they are, NOT as
     ratios: rho can sit near zero or take either sign, so a ratio is
-    meaningless, which is why this plot has no residual row unlike its sigma
-    counterpart.
+    meaningless.
+
+    `relative` plots the RESIDUAL `rho - rho_DESI` instead. That is not a ratio
+    and is not subject to the objection above: it is bounded on [-2, 2], stable
+    through zero and either sign, and it is exactly the quantity `score` already
+    reduces to `mean |drho|`. Earlier revisions of this docstring treated
+    "no ratio" as "no residual row", which conflated the two. In relative mode
+    DESI is the zero line and the dashed line per series is its signed mean,
+    matching the sigma plot's `--relative`.
 
     These are six of the ten emulator targets and they agree with DESI far worse
     than the four sigmas do -- though far less than S124 recorded, once the
@@ -563,16 +570,25 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
                for nm, d in cov_series] if cov_series else [])
     for ax, name in zip(axes.ravel(), _RHO_NAMES):
         d = [data[t]["desi"][name] for t in tracers]
-        ax.plot(x, d, "s", ms=10, mfc="none", color="k", label="DESI DR1")
+        ref = np.asarray(d, dtype=float) if relative else np.zeros(len(tracers))
+        if relative:
+            ax.axhline(0.0, color="k", lw=1.4, zorder=6)
+            ax.axhspan(-0.05, 0.05, color="gray", alpha=0.12, zorder=0)
+        else:
+            ax.plot(x, d, "s", ms=10, mfc="none", color="k", label="DESI DR1")
         for si, ((nm, mcmc), (_, _dir)) in enumerate(zip(loaded, cov_series or [])):
             colour = _COV_SERIES[nm][1]
-            yf = [(_cov_series_targets(nm, t, theory) or {}).get(name, np.nan)
-                  for t in tracers]
+            yf = np.asarray(
+                [(_cov_series_targets(nm, t, theory) or {}).get(name, np.nan)
+                 for t in tracers], dtype=float) - ref
             ax.plot(x, yf, ls="none", marker="o", ms=8, mfc="none",
                     mec=colour, mew=1.5)
+            if relative and np.isfinite(yf).any():
+                ax.axhline(float(np.nanmean(yf)), color=colour, lw=1.1,
+                           ls="--", alpha=0.55, zorder=1)
             if mcmc:
                 xm = [i for i, t in enumerate(tracers) if name in mcmc.get(t, {})]
-                ym = [mcmc[tracers[i]][name][0] for i in xm]
+                ym = [mcmc[tracers[i]][name][0] - ref[i] for i in xm]
                 em = [mcmc[tracers[i]][name][1] for i in xm]
                 if any(e > 0 for e in em):
                     ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=colour,
@@ -582,17 +598,25 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
         for th, st in ({} if cov_series else _THEORY_STYLE).items():
             if th not in data[tracers[0]]["theories"]:
                 continue
-            y = [data[t]["theories"][th]["targets"][name] for t in tracers]
+            y = np.asarray([data[t]["theories"][th]["targets"][name]
+                            for t in tracers], dtype=float) - ref
             ax.plot(x, y, ls="none", ms=7, **st)
-        ax.axhline(0.0, color="k", lw=0.8, ls=":")
-        ax.set_title(_rho_label(name), fontsize=11)
-        ax.set_ylim(-1.05, 1.05)
+        if not relative:
+            ax.axhline(0.0, color="k", lw=0.8, ls=":")
+        ax.set_title((r"$\Delta$" if relative else "") + _rho_label(name),
+                     fontsize=11)
+        ax.set_ylim((-0.85, 0.85) if relative else (-1.05, 1.05))
         ax.grid(alpha=0.3)
         _xticks(ax, tracers)
     if cov_series:
-        handles = [Line2D([0], [0], marker="s", linestyle="", markersize=9,
-                          markerfacecolor="none", markeredgecolor="k",
-                          label="DESI DR1")]
+        handles = ([Line2D([0], [0], color="k", lw=1.4,
+                           label="DESI DR1 (zero line)"),
+                    Line2D([0], [0], color="gray", lw=6, alpha=0.35,
+                           label=r"$|\Delta\rho| < 0.05$")]
+                   if relative else
+                   [Line2D([0], [0], marker="s", linestyle="", markersize=9,
+                           markerfacecolor="none", markeredgecolor="k",
+                           label="DESI DR1")])
         for (nm, _), (_, mcmc) in zip(cov_series, loaded):
             label, colour = _COV_SERIES[nm]
             handles.append(Line2D([0], [0], marker="o", linestyle="", markersize=8,
@@ -606,7 +630,14 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
         axes[0][0].legend(handles=handles, fontsize=7, loc="best")
     else:
         axes[0][0].legend(fontsize=8)
-    fig.suptitle("ShapeFit correlations vs DESI DR1 — 6 of the 10 emulator targets"
+    if cov_series and relative:
+        handles.append(Line2D([0], [0], ls="--", color="black", alpha=0.55,
+                              label="signed mean"))
+        axes[0][0].legend(handles=handles, fontsize=7, loc="best")
+    fig.suptitle(("ShapeFit correlation RESIDUALS vs DESI DR1 — "
+                  r"$\rho-\rho_{\rm DESI}$, 6 of the 10 emulator targets"
+                  if relative else
+                  "ShapeFit correlations vs DESI DR1 — 6 of the 10 emulator targets")
                  + ("  --  colour = covariance, shape = estimator" if cov_series
                     else ", with no external check before this"), fontsize=11)
     fig.tight_layout()
@@ -1527,9 +1558,14 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("plot", nargs="?", default="forecast",
+    # `sigma`, not `forecast`: rho is a forecast too, so the old name named the
+    # whole family after one of its members. `forecast` still resolves, so
+    # existing notes and shell history keep working.
+    p.add_argument("plot", nargs="?", default="sigma",
                    choices=["rho", "targetcov", "targetcorr", "mean",
-                            "forecast", "score", "all"])
+                            "sigma", "forecast", "score", "all"],
+                   help="which plot to draw (default: sigma). 'forecast' is a "
+                        "deprecated alias for 'sigma'.")
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
                    choices=["kaiser", "rept", "kaiser+windowed", "rept+windowed"],
@@ -1557,10 +1593,10 @@ def main() -> int:
                         "The run's basename is appended to the filename so "
                         "runs cannot overwrite each other.")
     p.add_argument("--mcmc-config", default="marg", choices=["marg", "plain"],
-                   help="forecast plot: which --mcmc-dir config to read.")
+                   help="sigma plot: which --mcmc-dir config to read.")
     p.add_argument("--cov-series", nargs="+", default=None,
                    metavar="NAME[=MCMC_DIR]",
-                   help="forecast plot: draw one Fisher circle and one MCMC "
+                   help="sigma plot: draw one Fisher circle and one MCMC "
                         "diamond per covariance, COLOUR = covariance and SHAPE "
                         "= estimator. NAME is one of "
                         f"{sorted(_COV_SERIES)}; append =DIR to attach that "
@@ -1571,14 +1607,18 @@ def main() -> int:
                         "and so confound a covariance change with an estimator "
                         "change when their MCMC and Fisher use different C.")
     p.add_argument("--relative", action="store_true",
-                   help="forecast plot with --cov-series: plot "
+                   help="sigma and rho plots with --cov-series: plot "
                         "sigma/sigma_DESI - 1 in percent instead of sigma. "
                         "Same numbers; the absolute view cannot be read as an "
                         "error because each panel's marker gap is in its own "
                         "units. Adds a dashed signed-mean per series, which is "
-                        "the `bias` column of `score`.")
+                        "the `bias` column of `score`. For rho it plots the "
+                        "RESIDUAL rho - rho_DESI, not a ratio -- rho crosses "
+                        "zero and changes sign, so a ratio is meaningless "
+                        "(S124), but the difference is exactly what `score` "
+                        "reduces to mean|drho|.")
     p.add_argument("--desi-cov", action="store_true",
-                   help="forecast plot only: add the CHANGELOG S94 swap series "
+                   help="sigma plot only: add the CHANGELOG S94 swap series "
                         "(our Fisher with DESI's covariance substituted, theory "
                         "and marginalization held fixed). Writes a separate "
                         "file so the canonical plot is not overwritten.")
@@ -1594,6 +1634,11 @@ def main() -> int:
     tracers = [t for t in args.tracers if t in data]
     # S101: a subset run writes to its own file so a smoke test cannot destroy
     # the canonical six-tracer figure.
+    if args.plot == "forecast":
+        print("  note: 'forecast' is deprecated, use 'sigma' (rho is a "
+              "forecast too). Drawing the sigma plot.")
+        args.plot = "sigma"
+
     tag = subset_tag(tracers, _TRACERS)
 
     if args.plot == "score":
@@ -1612,9 +1657,11 @@ def main() -> int:
         _stem = ("shapefit_rho_vs_desi_by-cov_"
                  + "_".join(n for n, _ in _series) if _series
                  else "shapefit_rho_vs_desi")
-        plot_rho(data, tracers, plots_dir() / f"{_stem}{tag}.png",
+        plot_rho(data, tracers,
+                 plots_dir() / f"{_stem}{'_relative' if args.relative else ''}{tag}.png",
                  cov_series=_series, mcmc_config=args.mcmc_config,
-                 theory="rept" if "rept" in args.theory else args.theory[0])
+                 theory="rept" if "rept" in args.theory else args.theory[0],
+                 relative=args.relative)
     if args.plot in ("targetcov", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         _rtag = {"published": "", "desicov": "_vsdesicov",
@@ -1639,7 +1686,7 @@ def main() -> int:
                               plots_dir() / f"shapefit_targetcov_corr_vs_desi_windowed{_rtag}{tag}.png",
                               kind="corr", theory="rept+windowed",
                               reference=args.matrix_reference)
-    if args.plot in ("forecast", "all"):
+    if args.plot in ("sigma", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
                 else "shapefit_forecast_comparison_dr1")
