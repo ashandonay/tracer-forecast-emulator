@@ -59,6 +59,14 @@ _FID = {"Om": 0.3152, "hrdrag": 99.08}          # single fiducial: Fisher, Grieb
 # remove different sky per sample (DESI 2024 II Table 2: BGS 7473, LRG 5740,
 # ELG 5924, QSO 7249). Use `_tracer_area(tracer)`; this remains only for call
 # sites with no tracer in hand. See shapefit CHANGELOG S54.
+#
+# S55 (e77905b) moved this module's n(z)/covariance geometry onto
+# `_tracer_area` and left the three `build_bao_likelihood` calls on the uniform
+# value, so one sigma evaluation carried per-tracer volumes in its covariance
+# and 7500 in the nuisance fiducials that set Sigma_nl and sigma_s. Measured
+# cost of that seam: +0.02% (BGS) to +3.5% (ELG2 DM). Closed 2026-08-25 -- every
+# call site here has the tracer in hand, which is exactly the condition the
+# comment above names. Kept as the documented nominal footprint only.
 _AREA = 7500.0
 
 
@@ -578,7 +586,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None, data
         info = core.build_bao_likelihood(
             N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
             tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-            area=_AREA, apmode=apmode, lean=True,
+            area=_tracer_area(tracer), apmode=apmode, lean=True,
         )
     if "likelihood" in info:  # full build only; template self-initializes
         info["likelihood"](**info["params"])
@@ -800,8 +808,8 @@ class XiSigmaGenerator:
         info = core.build_bao_likelihood(
             N_tracers=N, theta_cosmo=theta_cosmo,
             hrdrag=hrdrag, tracer_bin=self.tracer, zrange=self.cfg["zrange"],
-            z_eff=float(self.cfg["z_eff"]), area=_AREA, apmode=self.apmode,
-            lean=True)
+            z_eff=float(self.cfg["z_eff"]), area=_tracer_area(self.tracer),
+            apmode=self.apmode, lean=True)
         cov = self.windowed_cov(info, N_tracers=N)
         return bundle_fisher_sigmas(self.tracer, cov_override=cov,
                                     info=info, bundle=self.bundle, data_release=self.data_release)
@@ -854,7 +862,7 @@ def build_native_theory_mcmc(tracer, apmode):
     info = core.build_bao_likelihood(
         N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag_eff,
         tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=_AREA, apmode=apmode,
+        area=_tracer_area(tracer), apmode=apmode,
     )
     info["likelihood"](**info["params"])
     template = info["template"]

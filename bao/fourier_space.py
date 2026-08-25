@@ -62,6 +62,7 @@ from util import (
     ntracers_range,
     parse_priors,
     save_dataset,
+    tracer_area,
 )
 
 # Fourier cov-triplet target: upper triangle of the 2x2 (DH/rd, DM/rd) covariance.
@@ -152,6 +153,29 @@ def _q_fisher_from_bao_likelihood_info(info: Dict) -> np.ndarray:
     return F_q
 
 
+def _resolve_area(area, tracer_bin: str, data_release: str = "dr1") -> float:
+    """Per-tracer effective footprint in deg^2; `area=None` means "look it up".
+
+    The default used to be a hard-coded 14000.0 -- not any DESI number, and
+    ~2.4x the LRG footprint (DESI 2024 II Table 2: BGS 7473, LRG 5740, ELG 5924,
+    QSO 7249). S53/S55 routed the per-tracer areas into `config_space` (e77905b)
+    and stopped there, so this path kept a uniform area while config did not.
+
+    That asymmetry was INVISIBLE until S85-S91: with n-bar = N*frac/V the area
+    cancels in the FKP integrals (n^a scales as V^-a and the weight carries V^a),
+    so both frames agreed to ~1-2% by construction. Once the covariance density
+    moved onto DESI's NX -- fixed, and area-independent -- the cancellation
+    stopped and the two frames split by 12-13% at the fiducial on every
+    anisotropic tracer, with only the footprint responsible (the pivot accounts
+    for <=0.3%). Measured 2026-08-25; see `regress_sigmas.compare_frames`.
+
+    Explicit `area` is still honoured, for the diagnostics that deliberately
+    sweep it. Passing None is what production should do."""
+    if area is None:
+        return float(tracer_area(tracer_bin, data_release))
+    return float(area)
+
+
 # ===========================================================================
 # Covariance → distance errors
 # ===========================================================================
@@ -162,7 +186,7 @@ def get_bao_fisher_covariance(
     tracer_bin: str = "LRG2",
     zrange: Tuple[float, float] | None = None,
     z_eff: float | None = None,
-    area: float = 14000.0,
+    area: float | None = None,
     resolution: int = 3,
     tracer_config: Dict[str, float] | None = None,
     override_sigmas: Tuple[float, float] | None = None,
@@ -177,6 +201,7 @@ def get_bao_fisher_covariance(
     Isotropic tracer bins (data_release-dependent; see core.is_iso_tracer_bin) use a
     qiso fit; all others use qpar/qper.
     """
+    area = _resolve_area(area, tracer_bin, data_release)
     apmode = "qiso" if core.is_iso_tracer_bin(tracer_bin, data_release) else "qparqper"
     info = build_bao_likelihood(
         N_tracers=N_tracers,
@@ -243,7 +268,7 @@ def get_bao_fisher_covariance_sliced_nz(
     nz_slices_path: str | Path,
     tracer_bin: str = "LRG2",
     z_eff_bin: float | None = None,
-    area: float = 14000.0,
+    area: float | None = None,
     resolution: int = 3,
     tracer_config: Dict[str, float] | None = None,
     override_sigmas: Tuple[float, float] | None = None,
@@ -261,6 +286,7 @@ def get_bao_fisher_covariance_sliced_nz(
     We marginalize each slice over its own nuisance parameters and sum only
     the BAO (qpar/qper, or qiso for isotropic tracers) Fisher information.
     """
+    area = _resolve_area(area, tracer_bin, data_release)
     slices = _load_nz_slices(nz_slices_path)
 
     cfg = get_tracer_config(tracer_bin, data_release=data_release)
@@ -347,7 +373,7 @@ def run_fisher(
     zrange: Tuple[float, float] | None = None,
     z_eff: float | None = None,
     param_defaults: Dict[str, float] | None = None,
-    area: float = 14000.0,
+    area: float | None = None,
     override_sigmas: Tuple[float, float] | None = None,
     n_iter: int = 1,
     include_fog: bool = True,
@@ -362,6 +388,7 @@ def run_fisher(
 
     N_tracers = sample["N_tracers"]
     theta_cosmo, hrdrag = _to_bao_cosmo_params(sample)
+    area = _resolve_area(area, tracer_bin, data_release)
 
     if nz_slices_path is not None:
         return get_bao_fisher_covariance_sliced_nz(
@@ -579,8 +606,9 @@ def main() -> None:
     parser.add_argument(
         "--area",
         type=float,
-        default=14000.0,
-        help="Effective survey area in deg^2 used by CutskyFootprint.",
+        default=None,
+        help="Effective survey area in deg^2 used by CutskyFootprint. Default: "
+             "resolved per tracer from tracers.yaml (see _resolve_area).",
     )
     parser.add_argument(
         "--nz-slices-path",
@@ -642,7 +670,8 @@ def main() -> None:
     print(f"Active constraints: {list(constraints.keys())}")
     print(f"Redshift range: {zrange}, z_eff = {z_eff:.3f}")
     print("Writing dataset to:", save_path)
-    print(f"Area: {args.area:.3f} deg^2")
+    print(f"Area: "
+          f"{'per-tracer from tracers.yaml' if args.area is None else f'{args.area:.3f} deg^2'}")
     if args.nz_slices_path:
         print(f"Using n(z) slices: {args.nz_slices_path}")
 

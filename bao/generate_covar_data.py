@@ -131,9 +131,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Cosmology model determining which params are varied (default: base).",
     )
     p.add_argument(
-        "--area", type=float, default=14000.0,
+        "--area", type=float, default=None,
         help="Effective survey area in deg^2 (fourier only; config is fixed by "
-             "the DR1 bundle footprint).",
+             "the DR1 bundle footprint). Default: resolved PER TRACER from "
+             "tracers.yaml (DESI 2024 II Table 2). The old hard-coded 14000.0 "
+             "was ~2.4x the LRG footprint and split the two frames by 12-13%.",
     )
     p.add_argument(
         "--nz-slices-path", type=str, default=None,
@@ -212,7 +214,8 @@ def main() -> None:
     print(f"Active constraints: {list(constraints.keys())}")
     if args.space == "fourier":
         print(f"Redshift range: {zrange}, z_eff = {z_eff:.3f}")
-        print(f"Area: {args.area:.3f} deg^2")
+        print(f"Area: "
+          f"{'per-tracer from tracers.yaml' if args.area is None else f'{args.area:.3f} deg^2'}")
         if args.nz_slices_path:
             print(f"Using n(z) slices: {args.nz_slices_path}")
     else:
