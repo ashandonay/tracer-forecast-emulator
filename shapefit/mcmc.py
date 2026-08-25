@@ -160,6 +160,31 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
         cov_override=cov_override,
         windowed_cov=bool(windowed_cov) and cov_override is None,
     )
+    # S135: `windowed_cov` reached argparse but not `sweep()` for one run, and
+    # the only symptom was a rerun that reproduced the previous numbers exactly
+    # -- 5.7 h of sampling on the wrong likelihood, twice. Verify the covariance
+    # that came back IS the one asked for, from the object rather than the flag.
+    comps = set(info.get("cov_components", {}))
+    if cov_override is not None:
+        info["cov_label"] = "override"
+    elif windowed_cov:
+        # The windowed path drops SSC (S112); its presence means the unwindowed
+        # ObservablesCovarianceMatrix was built instead.
+        if "C_SSC" in comps:
+            raise RuntimeError(
+                "windowed_cov=True but the likelihood carries C_SSC, so the "
+                "UNWINDOWED ObservablesCovarianceMatrix was built. The flag did "
+                "not reach build_shapefit_likelihood (S135).")
+        info["cov_label"] = "thecov-windowed"
+    else:
+        if "C_SSC" not in comps:
+            raise RuntimeError(
+                "windowed_cov=False but the likelihood has no C_SSC; the "
+                "unwindowed path should always carry it (S112).")
+        info["cov_label"] = "desilike-unwindowed+ssc"
+    print(f"  covariance: {info['cov_label']}  (components: "
+          f"{', '.join(sorted(comps))})", flush=True)
+
     if marg_linear:
         n = 0
         for prm in info["likelihood"].all_params:
@@ -510,7 +535,7 @@ def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
     # key predate S126d and are in the old m-independent basis; comparison_plots
     # shears those on load and leaves stamped ones alone.
     return {"fisher": fisher, "mcmc": runs, "desi": ref, "diag": diag,
-            "basis": "sigma_s8"}
+            "basis": "sigma_s8", "cov": info.get("cov_label", "unknown")}
 
 
 def main():
@@ -606,7 +631,8 @@ def main():
                        a.burnin_frac, a.theory, a.save_chain,
                        cov_override=cov, pool_size=a.pool,
                        marg_linear=a.marg_linear,
-                       cosmo=a.cosmology, moves=a.moves, wmatrix=wm)
+                       cosmo=a.cosmology, moves=a.moves, wmatrix=wm,
+                       windowed_cov=a.windowed_cov)
     if a.json:
         import json
         ser = {t: {"fisher": v["fisher"],
@@ -614,7 +640,11 @@ def main():
                    "desi": v["desi"],
                    "diag": {str(s): d for s, d in v["diag"].items()},
                    # S126d convention stamp -- readers shear files WITHOUT it.
-                   "basis": v.get("basis", "sigma_s8")}
+                   "basis": v.get("basis", "sigma_s8"),
+                   # S135 provenance: WHICH covariance this chain sampled.
+                   # Files without it predate the stamp and, if they came from
+                   # a thecov-series run, sampled the unwindowed one.
+                   "cov": v.get("cov", "unknown")}
                for t, v in out.items()}
         a.json.write_text(json.dumps(ser, indent=2, default=float))
         print(f"\nwrote {a.json}")
