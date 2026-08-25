@@ -23,6 +23,7 @@ if os.environ.get("_PREP_COVAR_WORKER") == "1":
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import numpy as np
+from functools import lru_cache as _lru_cache
 
 # velocileptors uses np.trapezoid (numpy >= 2.0); shim for numpy 1.x.
 if not hasattr(np, "trapezoid"):
@@ -708,6 +709,65 @@ def _fkp_band_weight_sq(nbar_3d: float, P_gk: np.ndarray) -> float:
     nP = nbar_3d * np.asarray(P_gk, dtype=np.float64)
     fkp_sq = (nP / (1.0 + nP)) ** 2
     return float(np.trapezoid(_BAO_W_K2 * fkp_sq, _BAO_K_GRID) / _BAO_W_K2_NORM)
+
+
+@_lru_cache(maxsize=None)
+def _slice_nx_hist(tracer_bin: str, data_release: str = "dr1"):
+    """Per-slice (NX, sum WEIGHT) histograms from `data/{release}/fkp_moments/`.
+
+    Cached: `build_bao_likelihood` runs once per sampled cosmology, and this is
+    a fixed property of the randoms.
+    """
+    from util import reference_table_path
+    from pathlib import Path as _P
+    d = np.load(_P(reference_table_path(data_release, "desi_data.csv")).parent
+                / "fkp_moments" / f"{tracer_bin}_fkp_moments.npz")
+    return (np.asarray(d["slice_nx"], dtype=np.float64),
+            np.asarray(d["slice_wsum"], dtype=np.float64),
+            np.asarray(d["slice_offsets"], dtype=np.int64))
+
+
+def _fkp_band_weight_sq_randoms(tracer_bin: str, i_slice: int,
+                                nbar_3d: float, P_gk, *,
+                                data_release: str = "dr1") -> float | None:
+    """`_fkp_band_weight_sq` averaged over the slice's REAL density distribution.
+
+    The scalar form evaluates f(<n>) where the integral wants <f(n)> -- the same
+    Jensen approximation S121 fixes for the config path's FKP moments, in the
+    Fourier path's variable. Since f is concave in n over the relevant range, a
+    slice mean biases V_eff HIGH and so sigma low, worst where the selection
+    function is patchiest (ELG2, lowest fibre priority).
+
+    The histogram supplies the SHAPE only: it is rescaled so its weighted mean is
+    exactly the `nbar_3d` the caller already computed, which keeps every existing
+    density correction (alpha(N), the S92 volume ratio, NX vs nbar_file) intact
+    and makes this a pure variance restoration. If the distribution is a delta
+    function the result is the scalar form EXACTLY, which is the regression test.
+
+    Returns None when the bin has no usable table, so the caller keeps the
+    scalar form rather than silently getting a different quantity.
+    """
+    from fkp_analytic_cov import _S121_COMBINED_BINS
+    if tracer_bin in _S121_COMBINED_BINS:
+        return None                      # same variance objection as the I integrals
+    try:
+        nx_all, w_all, offs = _slice_nx_hist(tracer_bin, data_release)
+    except FileNotFoundError:
+        return None
+    if i_slice + 1 >= offs.size:
+        return None
+    lo, hi = int(offs[i_slice]), int(offs[i_slice + 1])
+    if hi <= lo:
+        return None
+    nx, w = nx_all[lo:hi], w_all[lo:hi]
+    mean = float(np.sum(w * nx) / np.sum(w))
+    if not (mean > 0):
+        return None
+    n = nx * (float(nbar_3d) / mean)
+    nP = n[:, None] * np.asarray(P_gk, dtype=np.float64)[None, :]
+    fkp_sq = (nP / (1.0 + nP)) ** 2
+    band = np.trapezoid(_BAO_W_K2[None, :] * fkp_sq, _BAO_K_GRID, axis=1) / _BAO_W_K2_NORM
+    return float(np.sum(w * band) / np.sum(w))
 
 
 def _compute_v_eff_fkp(
@@ -1756,7 +1816,13 @@ def build_bao_likelihood(
                 kaiser = 1.0 + 2.0 / 3.0 * beta + beta * beta / 5.0
                 P_gk = (b1_i ** 2) * np.asarray(
                     _linear_pk_1d(fo, z=zi)(_BAO_K_GRID)) * kaiser
-                fkp_wsq_list.append(_fkp_band_weight_sq(float(ni), P_gk))
+                # <f(n)> over the slice's real density distribution when the
+                # randoms table has it, else f(<n>) -- see the docstring.
+                _bw = _fkp_band_weight_sq_randoms(
+                    tracer_bin, len(fkp_wsq_list), float(ni), P_gk,
+                    data_release=data_release)
+                fkp_wsq_list.append(_bw if _bw is not None
+                                    else _fkp_band_weight_sq(float(ni), P_gk))
                 slice_b1_list.append(float(b1_i))
                 P_g_per_slice.append(P_gk)
             fkp_wsq_per_bin = np.asarray(fkp_wsq_list, dtype=np.float64)

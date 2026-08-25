@@ -251,6 +251,8 @@ def per_mode_sigma2(
     P_FKP: float = P_FKP_DEFAULT,
     n_mu: int = 64,
     return_channels: bool = False,
+    tracer_bin: str | None = None,
+    n_factor: float = 1.0,
 ):
     """Per-mode multipole variance sigma^2_{l,l'}(k) (Grieb Eq. 19).
 
@@ -267,7 +269,16 @@ def per_mode_sigma2(
     P_ells_in = np.asarray(P_ells_in, dtype=np.float64)
     Nk = k.size
 
-    I22, I44, I34, I24 = _fkp_integrals(slices, P_FKP=P_FKP)
+    # `tracer_bin` sources the moments from the randoms instead of the slice
+    # sum (S121). The slice sum evaluates sum_i V_i n_i^a w_i^b with n_i a
+    # per-slice MEAN, where the integrals want int dV n^a; since <n>^a != <n^a>
+    # that biases every moment low, in proportion to how patchy the selection
+    # function is -- 1-3% for five tracers, 29% on ELG2's I22, whose fibre
+    # priority is lowest. Worth +1.5% on sigma for BGS and +13-14% for ELG2.
+    # `n_factor` keeps the N_tracers dependence: w_fkp is recomputed at the
+    # design density, never frozen.
+    I22, I44, I34, I24 = _fkp_integrals(
+        slices, P_FKP=P_FKP, tracer_bin=tracer_bin, n_factor=n_factor)
 
     mu, mu_w = leggauss(n_mu)  # nodes in [-1,1], weights sum to 2
     L = {}
@@ -338,6 +349,8 @@ def gaussian_xi_multipole_cov(
     n_mu: int = 64,
     ds: float | np.ndarray | None = None,
     jbar_cache: Dict[int, np.ndarray] | None = None,
+    tracer_bin: str | None = None,
+    n_factor: float = 1.0,
 ) -> np.ndarray:
     """Full Gaussian xi-multipole covariance on the s-grid.
 
@@ -364,7 +377,8 @@ def gaussian_xi_multipole_cov(
     desilike / bundle xi data-vector stacking: all s for l=0, then l=2, ...).
     """
     sigma2 = per_mode_sigma2(k, P_ells_in, ells_in, ells_obs, slices,
-                             P_FKP=P_FKP, n_mu=n_mu)
+                             P_FKP=P_FKP, n_mu=n_mu,
+                             tracer_bin=tracer_bin, n_factor=n_factor)
     return xi_cov_from_sigma2(s, ells_obs, k, sigma2, ds=ds, jbar_cache=jbar_cache)
 
 
@@ -491,7 +505,7 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle):
     C_obsgrid = gaussian_xi_multipole_cov(
         s=s_grid, ells_obs=tuple(obs_ells),
         k=K_WIDE, P_ells_in=P_wide, ells_in=(0, 2, 4),
-        slices=slices, ds=ds_obs, P_FKP=_pivot(tracer),
+        slices=slices, ds=ds_obs, P_FKP=_pivot(tracer), tracer_bin=tracer,
     )
 
     # Windowed variant: build on the THEORY s-grid (th_s, th_ells) then convolve
@@ -507,7 +521,7 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle):
     C_theory = gaussian_xi_multipole_cov(
         s=s_th, ells_obs=tuple(th_ells),
         k=K_WIDE, P_ells_in=P_wide, ells_in=(0, 2, 4),
-        slices=slices, ds=ds_th, P_FKP=_pivot(tracer),
+        slices=slices, ds=ds_th, P_FKP=_pivot(tracer), tracer_bin=tracer,
     )
     W = bundle["W"]
     if W.shape[1] != C_theory.shape[0]:
@@ -792,7 +806,13 @@ class XiSigmaGenerator:
             s=self.s_th, ells_obs=tuple(self.th_ells), k=K_WIDE,
             P_ells_in=P_wide, ells_in=(0, 2, 4), slices=self._slices_for_N(N_tracers),
             ds=self.ds_th, jbar_cache=self.jbar_cache,
-            P_FKP=_pivot(self.tracer))
+            P_FKP=_pivot(self.tracer),
+            # S121: randoms-derived FKP moments. n_factor is the sampled density
+            # relative to DR1, which is what keeps w_fkp -- and so the moments --
+            # moving with N_tracers instead of frozen at the fiducial.
+            tracer_bin=self.tracer,
+            n_factor=(float(N_tracers) / self._N_fid
+                      if N_tracers is not None else 1.0))
         C = self.W @ C_theory @ self.W.T
         return 0.5 * (C + C.T)
 

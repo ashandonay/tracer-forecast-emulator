@@ -1,0 +1,306 @@
+#!/usr/bin/env python
+"""Vendor the FKP normalisation moments as per-tracer NX histograms (S121-bao).
+
+WHY THIS EXISTS
+---------------
+`gaussian_xi_multipole_cov` normalises the Grieb ξ-covariance with the four FKP
+integrals I_22, I_44, I_34, I_24. It computes them as a SLICE SUM,
+`sum_i V_i n_i^a w_i^b` with `n_i` a per-slice mean density -- but the integrals
+want `int dV n^a`, and `<n>^a != <n^a>`. By Jensen that biases every moment low,
+worse for higher `a` and for a patchier selection function (S121). Measured
+against the randoms: QSO 1.011, LRG 1.020, BGS 1.028, **ELG2 1.291** on I_22 --
+the ordering is fibre-assignment completeness, not anything about the tables.
+
+S121 fixed this for shapefit by sourcing the moments from thecov's geometry, and
+deliberately did NOT wire it into `config_space` because it moves the BAO
+emulator's labels. Measured 2026-08-25, at the fiducial: BGS +1.48%,
+LRG1/LRG2 +1.0-1.4%, QSO +0.57%, **ELG2 +13.3-14.1%** on sigma.
+
+WHY A HISTOGRAM AND NOT thecov
+------------------------------
+`SurveyGeometry.I(ij)` is `alpha * sum_randoms NZ^(i-1) WEIGHT_FKP^j WEIGHT` --
+a catalogue reduction that never touches `WinKernel`. Going through
+`windowed_cov._load_geometry` loads a 16-590 MB kernel pickle to obtain one
+float (`g.alpha`), and thecov's kernels do not exist for LRG3_ELG1 and never
+will on the BAO grid. So this reduces the randoms directly.
+
+The integrand depends on a random ONLY through its NX:
+
+    I_ij(n) = alpha * sum_obj  (NX*n)^(i-1) * [1/(1 + NX*n*P0)]^j * WEIGHT
+
+so binning objects by NX and carrying `sum(WEIGHT)` per bin makes I_ij(n) an
+exact-up-to-binning sum over ~2000 bins -- microseconds at runtime, no randoms
+read, and it keeps the N_tracers dependence that matters for the emulator
+(freezing w_fkp would make the moments N-independent by construction, the trap
+`thecov_kernels._load_randoms` documents). Same trick as `_NX_HIST_BINS` in
+windowed_cov.py. `--check` reports the binning error against the direct sum.
+
+THE COMBINED BIN
+----------------
+For LRG3_ELG1 the catalogue's `NX` is each object's PARENT-sample density, while
+the covariance needs the TOTAL (S85's mixed-bin trap). Measured:
+`<nbar_total>/<NX from randoms> = 1.9997`, so using NX raw inflates I_24 by 4.25x
+and is an ARTEFACT, not a correction. `WEIGHT_RF` splits the parents (finite for
+ELG rows, NaN for LRG), so each parent's NX(z) profile is built and every object
+is assigned `NX_own + NX_other(z)`. Validated per slice against `nbar_total` in
+`LRG3_ELG1_desi_nx.csv`, which is the authoritative total.
+
+Usage (from bao/, emulator env):
+    python make_fkp_moments.py --tracers LRG2 --check
+    python make_fkp_moments.py --install          # all six -> data/dr1/fkp_moments/
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+from pathlib import Path
+
+for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+    os.environ.setdefault(_v, "4")
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+_LSS = Path.home() / "data" / "desi" / "lss_dr1"
+_NBINS = 2000
+_ZPROFILE_BINS = 200
+
+# (parent catalogue stem, zmin, zmax) per BAO bin -- config_space._BUNDLES.
+SAMPLES = {
+    "BGS":       ("BGS_BRIGHT-21.5", 0.1, 0.4),
+    "LRG1":      ("LRG", 0.4, 0.6),
+    "LRG2":      ("LRG", 0.6, 0.8),
+    "LRG3_ELG1": ("LRG+ELG_LOPnotqso", 0.8, 1.1),
+    "ELG2":      ("ELG_LOPnotqso", 1.1, 1.6),
+    "QSO":       ("QSO", 0.8, 2.1),
+}
+
+
+def moments_dir() -> Path:
+    from util import reference_table_path
+    return Path(reference_table_path("dr1", "desi_data.csv")).parent / "fkp_moments"
+
+
+def _read_randoms(stem: str, zmin: float, zmax: float, want_rf: bool):
+    """(NX, WEIGHT, Z, WEIGHT_RF|None) for the in-bin randoms, all four files."""
+    import fitsio
+    cols = ["Z", "WEIGHT", "NX"] + (["WEIGHT_RF", "WEIGHT_FKP"] if want_rf else [])
+    out = {c: [] for c in cols}
+    for cap in ("NGC", "SGC"):
+        for i in (0, 1):
+            p = _LSS / f"{stem}_{cap}_{i}_clustering.ran.fits"
+            if not p.exists():
+                raise FileNotFoundError(p)
+            print(f"  reading {p.name} ({p.stat().st_size / 1e9:.1f} GB) ...", flush=True)
+            d = fitsio.read(str(p), columns=cols)
+            m = (d["Z"] > zmin) & (d["Z"] < zmax)
+            for c in cols:
+                out[c].append(d[c][m])
+    r = {c: np.concatenate(v).astype("f8") for c, v in out.items()}
+    print(f"  in-bin randoms: {r['Z'].size:,}", flush=True)
+    return r
+
+
+def _alpha(stem: str, zmin: float, zmax: float, w_ran_sum: float) -> float:
+    """sum(data WEIGHT) / sum(randoms WEIGHT), over the same bin."""
+    import fitsio
+    tot = 0.0
+    for cap in ("NGC", "SGC"):
+        p = _LSS / f"{stem}_{cap}_clustering.dat.fits"
+        d = fitsio.read(str(p), columns=["Z", "WEIGHT"])
+        m = (d["Z"] > zmin) & (d["Z"] < zmax)
+        tot += float(d["WEIGHT"][m].sum())
+    a = tot / w_ran_sum
+    print(f"  alpha = {tot:,.0f} / {w_ran_sum:,.0f} = {a:.6f}", flush=True)
+    return a
+
+
+def _total_density_combined(r) -> np.ndarray:
+    """NX_own + NX_other(z) for a two-parent catalogue (LRG3_ELG1).
+
+    `NX` is the object's PARENT density; the covariance needs the sum. WEIGHT_RF
+    is finite for ELG rows and NaN for LRG rows, so each parent's WEIGHT-weighted
+    NX(z) profile is built and added to the other parent's objects.
+    """
+    nx, z, w, rf = r["NX"], r["Z"], r["WEIGHT"], r["WEIGHT_RF"]
+    # `nbar_total` sums each parent's WEIGHT*WEIGHT_FKP-weighted mean NX
+    # (make_desi_nx.py:199), so the profiles must carry the SAME weight or the
+    # reconstruction lands ~14% off -- the catalogue's w_fkp differs sharply
+    # between the halves (the LRG rows' back-solved pivot runs 11298->51652
+    # across the bin, PROVENANCE S88), so WEIGHT alone is not a proxy for it.
+    u = w * r["WEIGHT_FKP"]
+    is_elg = np.isfinite(rf)
+    print(f"  parent split: ELG {is_elg.sum():,}  LRG {(~is_elg).sum():,}", flush=True)
+    if is_elg.sum() == 0 or (~is_elg).sum() == 0:
+        raise ValueError("WEIGHT_RF did not split the catalogue into two parents")
+    edges = np.linspace(z.min(), z.max(), _ZPROFILE_BINS + 1)
+    idx = np.clip(np.digitize(z, edges) - 1, 0, _ZPROFILE_BINS - 1)
+
+    def profile(mask):
+        num = np.bincount(idx[mask], weights=(nx * u)[mask], minlength=_ZPROFILE_BINS)
+        den = np.bincount(idx[mask], weights=u[mask], minlength=_ZPROFILE_BINS)
+        prof = np.divide(num, den, out=np.zeros_like(num), where=den > 0)
+        if (den <= 0).any():                       # fill empty bins by interpolation
+            good = den > 0
+            xs = 0.5 * (edges[:-1] + edges[1:])
+            prof[~good] = np.interp(xs[~good], xs[good], prof[good])
+        return prof
+
+    p_elg, p_lrg = profile(is_elg), profile(~is_elg)
+    other = np.where(is_elg, p_lrg[idx], p_elg[idx])
+    return nx + other
+
+
+def _validate_combined(tracer, z, w, nx_tot):
+    """`w` here must be WEIGHT*WEIGHT_FKP, matching make_desi_nx.py:199."""
+    """Per-slice weighted mean of the reconstructed total vs `nbar_total`."""
+    import pandas as pd
+    from util import nz_slices_path
+    tab = pd.read_csv(nz_slices_path(f"{tracer}_desi_nx.csv", "dr1"))
+    edges = np.append(tab["zlow"].to_numpy(), tab["zhigh"].to_numpy()[-1])
+    idx = np.clip(np.digitize(z, edges) - 1, 0, len(tab) - 1)
+    num = np.bincount(idx, weights=nx_tot * w, minlength=len(tab))
+    den = np.bincount(idx, weights=w, minlength=len(tab))
+    got = np.divide(num, den, out=np.zeros_like(num), where=den > 0)
+    ref = tab["nbar_total"].to_numpy()
+    ok = den > 0
+    sig = got[ok] / ref[ok] - 1.0
+    dev = np.abs(sig)
+    print(f"  reconstructed total vs nbar_total: median {np.median(sig):+.3%}  "
+          f"max|dev| {dev.max():.3%}  ({ok.sum()}/{len(tab)} slices)", flush=True)
+    return float(np.median(dev)), float(dev.max())
+
+
+def build(tracer: str, check: bool = False):
+    stem, zmin, zmax = SAMPLES[tracer]
+    from fkp_analytic_cov import fkp_p0_for
+    p0 = float(fkp_p0_for(tracer))
+    combined = tracer == "LRG3_ELG1"
+    print(f"\n=== {tracer} (parent {stem}, {zmin}<z<{zmax}, P0={p0:.0f}) ===", flush=True)
+
+    r = _read_randoms(stem, zmin, zmax, want_rf=combined)
+    alpha = _alpha(stem, zmin, zmax, float(r["WEIGHT"].sum()))
+    nx = _total_density_combined(r) if combined else r["NX"]
+    med = mx = 0.0
+    if combined:
+        med, mx = _validate_combined(
+            tracer, r["Z"], r["WEIGHT"] * r["WEIGHT_FKP"], nx)
+
+    w = r["WEIGHT"]
+    lo, hi = float(nx.min()), float(nx.max())
+    edges = np.linspace(lo, hi, _NBINS + 1)
+    idx = np.clip(np.digitize(nx, edges) - 1, 0, _NBINS - 1)
+    # Carry the WEIGHT-weighted MEAN NX per bin, not the bin centre: the bin's
+    # own first moment is what the integrand wants, and it makes the histogram
+    # exact whenever NX is constant within a bin (single-slice tracers) instead
+    # of merely close.
+    wsum = np.bincount(idx, weights=w, minlength=_NBINS)
+    nxsum = np.bincount(idx, weights=nx * w, minlength=_NBINS)
+    keep = wsum > 0
+    nx_b = (nxsum[keep] / wsum[keep])
+    w_b = wsum[keep]
+    print(f"  histogram: {keep.sum()} occupied bins of {_NBINS}", flush=True)
+
+    if check:
+        for n in (0.35, 1.0, 1.6):
+            exact = _I_direct(nx, w, alpha, p0, n)
+            approx = I_from_hist(nx_b, w_b, alpha, p0, n)
+            dev = max(abs(a / e - 1.0) for a, e in zip(approx, exact))
+            print(f"  n={n:.2f}  binning error vs direct sum: {dev:.3e}", flush=True)
+
+    # PER-SLICE histograms, for the Fourier path's band-averaged FKP weight.
+    # `core._fkp_band_weight_sq` evaluates <(nP/(1+nP))^2> at the slice MEAN
+    # density -- f(<n>) where the integral wants <f(n)>, the same Jensen
+    # approximation S121 fixes for the config path's I integrals. Restoring it
+    # needs the NX distribution WITHIN each slice, on the slice edges the
+    # pipeline actually uses.
+    sl_nx, sl_w, sl_off = _per_slice_hist(tracer, r["Z"], nx, w)
+
+    return dict(nx=nx_b, wsum=w_b, alpha=alpha, p0=p0, tracer=tracer,
+                zmin=zmin, zmax=zmax, n_randoms=nx.size,
+                combined_med_dev=med, combined_max_dev=mx,
+                slice_nx=sl_nx, slice_wsum=sl_w, slice_offsets=sl_off)
+
+
+_SLICE_BINS = 200
+
+
+def _per_slice_hist(tracer, z, nx, w):
+    """Ragged per-slice (NX, sum WEIGHT) histograms, flattened with offsets.
+
+    Slice edges come from `core._load_nz_slice_fractions`, so the arrays line up
+    element-wise with the `nbar_slice` the Fourier path builds -- the shape check
+    in `config_space._nz_slices_nx` is the guard if that ever drifts.
+    """
+    import core
+    _, z_edges, _, _ = core._load_nz_slice_fractions(tracer, data_release="dr1")
+    edges = np.append(z_edges[:, 0], z_edges[-1, 1])
+    idx = np.digitize(z, edges) - 1
+    nx_out, w_out, offs = [], [], [0]
+    for i in range(len(edges) - 1):
+        m = idx == i
+        if not m.any():
+            offs.append(offs[-1]); continue
+        nxi, wi = nx[m], w[m]
+        e = np.linspace(nxi.min(), nxi.max(), _SLICE_BINS + 1)
+        j = np.clip(np.digitize(nxi, e) - 1, 0, _SLICE_BINS - 1)
+        ws = np.bincount(j, weights=wi, minlength=_SLICE_BINS)
+        ns = np.bincount(j, weights=nxi * wi, minlength=_SLICE_BINS)
+        keep = ws > 0
+        nx_out.append(ns[keep] / ws[keep]); w_out.append(ws[keep])
+        offs.append(offs[-1] + int(keep.sum()))
+    print(f"  per-slice: {len(edges) - 1} slices, "
+          f"{offs[-1]} occupied bins total", flush=True)
+    return (np.concatenate(nx_out) if nx_out else np.zeros(0),
+            np.concatenate(w_out) if w_out else np.zeros(0),
+            np.array(offs, dtype=np.int64))
+
+
+def _I_direct(nx, w, alpha, p0, n_factor):
+    nz = nx * float(n_factor)
+    wf = 1.0 / (1.0 + nz * p0)
+    return tuple(float(alpha * np.sum(nz ** (int(ij[0]) - 1) * wf ** int(ij[1]) * w))
+                 for ij in ("22", "44", "34", "24"))
+
+
+def I_from_hist(nx_b, w_b, alpha, p0, n_factor):
+    """(I22, I44, I34, I24) at `n_factor` from a vendored NX histogram."""
+    nz = np.asarray(nx_b, dtype=np.float64) * float(n_factor)
+    wf = 1.0 / (1.0 + nz * float(p0))
+    w = np.asarray(w_b, dtype=np.float64)
+    a = float(alpha)
+    return (float(a * np.sum(nz * wf ** 2 * w)),          # I22 = n^1 w^2
+            float(a * np.sum(nz ** 3 * wf ** 4 * w)),     # I44 = n^3 w^4
+            float(a * np.sum(nz ** 2 * wf ** 4 * w)),     # I34 = n^2 w^4
+            float(a * np.sum(nz * wf ** 4 * w)))          # I24 = n^1 w^4
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--tracers", nargs="*", default=list(SAMPLES))
+    ap.add_argument("--check", action="store_true",
+                    help="report the binning error against the direct randoms sum")
+    ap.add_argument("--install", action="store_true",
+                    help="write into data/dr1/fkp_moments/ (else a dry run)")
+    a = ap.parse_args()
+
+    out_dir = moments_dir()
+    if a.install:
+        out_dir.mkdir(parents=True, exist_ok=True)
+    for tracer in a.tracers:
+        if tracer not in SAMPLES:
+            print(f"skip unknown tracer {tracer!r}", file=sys.stderr); continue
+        d = build(tracer, check=a.check)
+        if a.install:
+            p = out_dir / f"{tracer}_fkp_moments.npz"
+            np.savez(p, **d)
+            print(f"  wrote {p} ({p.stat().st_size / 1e3:.1f} kB)", flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

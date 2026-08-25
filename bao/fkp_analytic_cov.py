@@ -199,6 +199,77 @@ def _fkp_integrals_from_randoms(tracer_bin: str, n_factor: float = 1.0,
     return tuple(float(g.I(ij)) for ij in ("22", "44", "34", "24"))
 
 
+_S121_WARNED: set = set()
+
+
+class _CombinedBinUnverified(RuntimeError):
+    """Raised when a bin's randoms-derived moments are built but not trusted."""
+
+
+# Bins whose randoms reduction is NOT trusted for the FKP moments, and why.
+# These keep the slice sum; the table is still built, because its slice-level
+# validation is worth having and because settling this needs it.
+_S121_COMBINED_BINS = {
+    "LRG3_ELG1": (
+        "combined bin: `NX` is each object's PARENT density, so a per-object "
+        "TOTAL has to be reconstructed. `make_fkp_moments.py` does that from the "
+        "WEIGHT_RF split and reproduces the authoritative per-slice `nbar_total` "
+        "to 0.02% median / 0.2% max -- the MEAN is right. But the moments are "
+        "sensitive to the VARIANCE of n within a slice, and the reconstruction "
+        "gives two objects at the same position different totals (an ELG object "
+        "gets ELG(x) + <LRG>(z), an LRG object gets LRG(x) + <ELG>(z)). That is "
+        "unphysical scatter, and by Jensen it inflates exactly the higher moments "
+        "S121 is about: I22/I44/I34/I24 ratios come out 1.41-1.47 against "
+        "0.775-1.04 for the five single-parent bins, and sigma moves -16%, the "
+        "opposite sign to every other tracer. A correct total needs both parents' "
+        "density fields at a COMMON set of positions, which the catalogue does not "
+        "directly provide. Until that exists this bin keeps the slice sum."),
+}
+
+
+def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
+                              ) -> Tuple[float, float, float, float]:
+    """(I_22, I_44, I_34, I_24) from the vendored NX histogram (S121-bao).
+
+    Same quantity as `_fkp_integrals_from_randoms`, reached without thecov: the
+    integrand depends on a random only through its NX, so a per-tracer
+    (NX, sum WEIGHT) histogram evaluates it exactly (binning error <=2.2e-7) in
+    microseconds, keeps the N_tracers dependence through w_fkp, and needs no
+    kernels. That last point is what makes it usable at all here -- thecov has
+    no LRG3_ELG1 kernels, and none of the cached sets are on the BAO Fourier
+    grid (kmax 0.30 vs the shapefit 0.20 they were built for).
+
+    Build with `bao/make_fkp_moments.py --install`.
+
+    NOT USED FOR COMBINED BINS -- see `_S121_COMBINED_BINS`.
+    """
+    if tracer_bin in _S121_COMBINED_BINS:
+        raise _CombinedBinUnverified(_S121_COMBINED_BINS[tracer_bin])
+    import numpy as _np
+    from pathlib import Path as _Path
+    from util import reference_table_path
+    d = _np.load(_Path(reference_table_path("dr1", "desi_data.csv")).parent
+                 / "fkp_moments" / f"{tracer_bin}_fkp_moments.npz")
+    nz = _np.asarray(d["nx"], dtype=_np.float64) * float(n_factor)
+    wf = 1.0 / (1.0 + nz * float(d["p0"]))
+    w = _np.asarray(d["wsum"], dtype=_np.float64)
+    # BOTH powers of the galaxy density must scale with n_factor, not one.
+    # I_ij = alpha * sum_R NZ^(i-1) w^j WEIGHT carries one power in the NZ
+    # column and one in `alpha`, which is what converts a randoms sum into a
+    # galaxy sum (alpha * sum_R f -> int n_gal f dV). At a design density the
+    # sample really has n_factor x as many galaxies, so alpha scales too.
+    # Scaling NZ alone gives I22 ~ n w^2 where the slice sum gives n^2 w^2, and
+    # since n P0 ~ 3.7 for the LRGs the two then move in OPPOSITE directions in
+    # N -- measured: sigma rising with N_tracers, which would invert the one
+    # axis the emulator exists to model. (`_shotnoise_ratio` never hit this: it
+    # uses I12/I22, where a common alpha cancels.)
+    a = float(d["alpha"]) * float(n_factor)
+    return (float(a * _np.sum(nz * wf ** 2 * w)),
+            float(a * _np.sum(nz ** 3 * wf ** 4 * w)),
+            float(a * _np.sum(nz ** 2 * wf ** 4 * w)),
+            float(a * _np.sum(nz * wf ** 4 * w)))
+
+
 def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT,
                    tracer_bin: str | None = None, n_factor: float = 1.0,
                    kernel_kmin: float = 0.01, strict: bool = False
@@ -236,6 +307,21 @@ def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT,
     turns that into an error for callers that must not degrade silently.
     """
     if tracer_bin is not None:
+        try:
+            # Vendored histogram first: exact, kernel-free, and the only path
+            # that covers LRG3_ELG1. Falls through to thecov's geometry so the
+            # shapefit callers keep working if the tables are ever absent.
+            return _fkp_integrals_from_table(tracer_bin, n_factor)
+        except _CombinedBinUnverified as exc:
+            if strict:
+                raise
+            if tracer_bin not in _S121_WARNED:
+                _S121_WARNED.add(tracer_bin)
+                print(f"NOTE {tracer_bin}: FKP moments stay on the SKY-AVERAGED "
+                      f"slice sum -- {exc}", file=_sys.stderr, flush=True)
+            return _fkp_integrals(slices, P_FKP=P_FKP)
+        except FileNotFoundError:
+            pass
         try:
             return _fkp_integrals_from_randoms(tracer_bin, n_factor, kernel_kmin)
         except Exception as exc:
