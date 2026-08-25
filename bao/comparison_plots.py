@@ -377,8 +377,9 @@ def _plot_forecast(data, out_path, space, relative=False):
     absolute panels cannot be read as an error -- each panel's marker gap is in
     its own units, so equal gaps mean different percentages and the panels are
     not comparable by eye. DESI becomes the zero line, every scale panel shares
-    one axis, and the dashed line per series is its signed mean, drawn where the
-    points are so it is visible how much of it comes from one or two tracers.
+    one axis. No per-series mean is drawn: these bins differ in density and
+    redshift, so an average over them can sit near zero purely by cancellation
+    between tracer types and reads as agreement that no bin actually has.
 
     Scale and correlation are handled differently on purpose: sigma is shown as
     a percentage of DESI, rho as a plain difference. A ratio for rho would be
@@ -474,14 +475,6 @@ def _plot_forecast(data, out_path, space, relative=False):
                        linewidth=0, zorder=4)
 
         if relative:
-            _means = [("fisher_ana", c_ana), ("fisher_bun", c_bun)]
-            if has_kcov:
-                _means.append(("fisher_kcov", c_kcov))
-            for src, col in _means:
-                _, ys = _xy(src)
-                if ys:
-                    ax.axhline(float(np.nanmean(ys)), color=col, lw=1.1,
-                               ls="--", alpha=0.55, zorder=1)
             ax.set_ylabel(ylabel + (r"  $-$ DESI" if corr
                                     else r"  $/\,$DESI $-1$  [%]"))
         else:
@@ -489,6 +482,12 @@ def _plot_forecast(data, out_path, space, relative=False):
             ax.set_ylim(0.0, None)
         ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
 
+    # The same series is a DIFFERENT object in the two frames, so the label has
+    # to say which. In config it is DESI's covariance read straight out of the
+    # bundle, in the space it was measured. In fourier it can only be reached
+    # through M^T cov_xi^-1 M, and that transform is most of what the series
+    # then shows -- 64-80% against DESI at a matched kmax.
+    _bun_tag = "" if space == "config" else " (M-projected)"
     _mk = lambda mk, col, lab: Line2D([0], [0], marker=mk, linestyle="",
                                       markersize=7, markerfacecolor=col,
                                       markeredgecolor="none", label=lab)
@@ -501,8 +500,8 @@ def _plot_forecast(data, out_path, space, relative=False):
     for src, mk, col, lab in (
             ("fisher_ana", m_fisher, c_ana, "Fisher · analytic cov"),
             ("mcmc_ana", m_mcmc, c_ana, "MCMC · analytic cov"),
-            ("fisher_bun", m_fisher, c_bun, "Fisher · bundle cov (M-projected)"),
-            ("mcmc_bun", m_mcmc, c_bun, "MCMC · bundle cov (M-projected)")):
+            ("fisher_bun", m_fisher, c_bun, f"Fisher · bundle cov{_bun_tag}"),
+            ("mcmc_bun", m_mcmc, c_bun, f"MCMC · bundle cov{_bun_tag}")):
         if live[src]:
             handles.append(_mk(mk, col, lab))
     if has_kcov and live["fisher_kcov"]:
@@ -515,8 +514,6 @@ def _plot_forecast(data, out_path, space, relative=False):
     if relative:
         handles.append(Line2D([0], [0], color="gray", lw=6, alpha=0.35,
                               label=r"$\pm$10% ($\pm$0.05 on $\rho$)"))
-        handles.append(Line2D([0], [0], ls="--", color="black", alpha=0.55,
-                              label="signed mean per covariance"))
     axes[0].set_title(
         f"{space.capitalize()}-space BAO — Fisher + MCMC vs DESI bao-recon"
         + ("  (RELATIVE)" if relative else "")

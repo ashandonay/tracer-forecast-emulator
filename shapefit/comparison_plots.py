@@ -579,7 +579,9 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
     through zero and either sign, and it is exactly the quantity `score` already
     reduces to `mean |drho|`. Earlier revisions of this docstring treated
     "no ratio" as "no residual row", which conflated the two. In relative mode
-    DESI is the zero line and the dashed line per series is its signed mean,
+    DESI is the zero line. No per-series mean is drawn: the bins differ in
+    density and redshift, so an average over them can sit near zero purely by
+    cancellation between tracer types,
     matching the sigma plot's `--relative`.
 
     These are six of the ten emulator targets and they agree with DESI far worse
@@ -614,9 +616,6 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
                  for t in tracers], dtype=float) - ref
             ax.plot(x, yf, ls="none", marker="o", ms=8, mfc="none",
                     mec=colour, mew=1.5)
-            if relative and np.isfinite(yf).any():
-                ax.axhline(float(np.nanmean(yf)), color=colour, lw=1.1,
-                           ls="--", alpha=0.55, zorder=1)
             if mcmc:
                 xm = [i for i, t in enumerate(tracers) if name in mcmc.get(t, {})]
                 ym = [mcmc[tracers[i]][name][0] - ref[i] for i in xm]
@@ -662,8 +661,6 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
     else:
         axes[0][0].legend(fontsize=8)
     if cov_series and relative:
-        handles.append(Line2D([0], [0], ls="--", color="black", alpha=0.55,
-                              label="signed mean"))
         axes[0][0].legend(handles=handles, fontsize=7, loc="best")
     fig.suptitle(("ShapeFit correlation RESIDUALS vs DESI DR1 — "
                   r"$\rho-\rho_{\rm DESI}$, 6 of the 10 emulator targets"
@@ -1408,9 +1405,6 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
             # labels collide however they are offset. The comparison this plot
             # is for -- colour gaps against shape gaps -- is read off the
             # marker positions; the numbers live in the CHANGELOG.
-            if relative and yf:
-                ax.axhline(float(np.nanmean(yf)), color=colour, lw=1.1,
-                           ls="--", alpha=0.55, zorder=1)
         ax.set_ylabel((ylabel + r"  $/\,$DESI $-1$  [%]") if relative else ylabel)
         if not relative:
             ax.set_ylim(0.0, None)
@@ -1440,9 +1434,6 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
                        label=f"MCMC, {label} (error bar = seed rms)"))
     axes[0].legend(handles=handles, fontsize=7, loc="upper right")
     _xticks(axes[-1], tracers)
-    if relative:
-        handles.append(Line2D([0], [0], ls="--", color="black", alpha=0.55,
-                              label="signed mean (= `score` bias)"))
     axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
                       + ("  --  RELATIVE, colour = covariance, shape = estimator"
                          if relative else
