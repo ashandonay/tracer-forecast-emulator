@@ -12690,3 +12690,82 @@ at the time, and this section is the later half of that story.
 `bao/comparison_plots.py` keeps its own `forecast` subcommand: bao/ is
 regression-frozen and its plot is a different object (sigma of DH/DM/DV, no rho
 counterpart), so the ambiguity this fixes does not arise there.
+
+## §139 — the chains land, and the estimator moves the two covariances OPPOSITE ways
+
+First sweep whose covariance is verifiably thecov's (§135a stamp: all 24 JSONs
+carry `"cov": "thecov-windowed"`, components `C_gauss, C_total`, no `C_SSC`).
+The §135 null test passes -- the stored Fisher blocks now differ from
+`run_ours_win` on all six tracers, ratios 0.79-1.28.
+
+```
+  method                                    est      |sigma|   |drho|     D_J
+  desilike no-window Gaussian            Fisher        0.188   0.1363   1.448
+  thecov windowed cov [no window deriv]  Fisher        0.212   0.1370   1.572
+  thecov windowed cov + our window       Fisher        0.110   0.1288   0.828
+  thecov windowed cov + our window         MCMC        0.153   0.1366   1.201
+  DESI full syst bundle + its window     Fisher        0.140   0.1228   0.478
+  DESI full syst bundle + its window       MCMC        0.141   0.0768   0.308
+```
+
+**Marginalising helps DESI's covariance and hurts ours.**
+
+```
+  shift (MCMC - Fisher), per tracer
+  ours     BGS +1.206  LRG1 +0.269  LRG2 +0.388  LRG3 +0.589  ELG2 +0.673  QSO +0.340
+  DESI's   BGS -0.414  LRG1 +0.027  LRG2 -0.149  LRG3 -0.142  ELG2 -0.294  QSO +0.102
+```
+
+Ours is positive on **6/6** at 1.2-2.8x the per-seed rms -- sign alone gives
+p ~ 1.6%. DESI's is negative on 4/6. Mean shift +0.578 against -0.145. (Not
+"opposite on every tracer": LRG1 and QSO drift up for DESI too.)
+
+That is the wrong direction for us. DESI's published 4x4 IS an MCMC result, so
+replacing our Fisher with an actual marginal posterior should move us TOWARD it.
+For their covariance it does. For ours it moves away.
+
+### It is not under-convergence inflating the recovered 4x4
+
+```
+  sigma_MCMC / sigma_Fisher     qiso     qap     fsr       m     all
+  ours (thecov)                1.097   1.008   0.890   0.744   0.935
+  DESI bundle                  1.110   1.047   0.949   0.919   1.006
+```
+
+Ours come out SMALLER, not larger. And the effect is confined to the two
+ShapeFit directions: `qiso`/`qap` behave the same under both covariances, while
+marginalising shrinks our `sigma(m)` by 26% and `sigma(f_sigma_r)` by 11%,
+against DESI's 8% and 5%. Meanwhile `mean|drho|` goes 0.1330 -> 0.1366 for us
+(away) and 0.1237 -> 0.0768 for them (toward).
+
+### Leading hypothesis: the covariance's OFF-DIAGONAL structure
+
+§133 fixed the amplitude and did not touch the bin-bin correlations. §131e
+measured our nearest-neighbour correlation at **0.86-0.97 of DESI's** -- our
+bins are slightly LESS correlated. Less correlated bins carry more
+effectively-independent information about broadband shape, and `m` is the
+broadband-tilt parameter, so an under-coupled covariance should give a too-tight
+`sigma(m)` on marginalisation while barely touching `qiso`/`qap`, which are set
+by the BAO feature. That is exactly the pattern above.
+
+The Fisher cannot see it: curvature at the peak does not care how the nuisance
+directions integrate out; the marginal posterior does.
+
+**This inverts §131e.** Its conclusion -- "the compression is forgiving of
+structure error and unforgiving of amplitude error" -- was measured on the
+Fisher and does not survive the chains. With the amplitude fixed by §133, the
+off-diagonal structure is now the leading term.
+
+### Caveats to attach to the 1.201
+
+- **Our chains are 3-6x noisier seed-to-seed than DESI's** (D_J rms 0.14-0.61
+  against 0.018-0.171). BGS alone spans 1.87-3.48 over four seeds and dominates
+  the mean. Same sampler, same iterations, similar acceptance and tau -- so the
+  instability is the posterior shape our covariance produces, which is itself
+  consistent with the hypothesis above.
+- **The summarisation convention is worth 15% here**, not §130f's ~2%: D_J of
+  the seed-averaged parameters is 1.201, the mean of per-seed D_J is 1.383. The
+  `score` table uses the former.
+- Neither sweep reaches emcee's `niter > 50 tau` criterion (both sit at
+  niter/tau ~ 10-12 at the 2000 ceiling). Equal for both series, so the
+  comparison is fair, but neither is a converged posterior.
