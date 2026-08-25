@@ -271,7 +271,7 @@ def _gather_config():
     return out
 
 
-def _gather_fourier(desi_kcov=False):
+def _gather_fourier(desi_kcov=False, m_projected=False):
     mcmc_raw = _load_mcmc("mcmc_fourier.json")
     out = {}
     for t in _TRACERS:
@@ -287,15 +287,30 @@ def _gather_fourier(desi_kcov=False):
         fisher_ana = desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax)
         recon = desi_ref._recon_sigmas(t, fisher_ana)
         recon["rho_DH_DM"] = desi_ref._recon_rho(t)
-        fisher_bun = _fourier_bundle_fisher(t, kmax_cov=_kmax)
+        # The `bundle` series is DESI's covariance, but DESI measured BAO in
+        # CONFIGURATION space -- there is no post-recon P(k) bundle to
+        # substitute. Reaching the Fourier frame at all needs
+        # M^T cov_xi^-1 M, and that projection is not a small correction:
+        # measured at a matched kmax=0.20 it overshoots DESI by 64-80% on every
+        # sigma and distorts rho by +0.084, where either real covariance lands
+        # within 25%. So it is off by default here and the plot carries only
+        # what it can defend. `--m-projected` restores it for reproducing the
+        # earlier view. The CONFIG frame keeps its bundle series unconditionally:
+        # `bundle_fisher_sigmas` reads bundle["cov"] directly, in the space it
+        # was measured, with no transform at all.
+        fisher_bun = (_fourier_bundle_fisher(t, kmax_cov=_kmax) if m_projected
+                      else {q: float("nan") for q in ("DH_over_rs", "DM_over_rs",
+                                                      "DV_over_rs", "rho_DH_DM")})
+        _nan = {q: float("nan") for q in ("DH_over_rs", "DM_over_rs",
+                                         "DV_over_rs", "rho_DH_DM")}
         if desi_kcov:
-            _nan = {q: float("nan") for q in ("DH_over_rs", "DM_over_rs",
-                                             "DV_over_rs", "rho_DH_DM")}
             mcmc_ana, mcmc_ana_err = dict(_nan), {k: 0.0 for k in _nan}
             mcmc_bun, mcmc_bun_err = dict(_nan), {k: 0.0 for k in _nan}
         else:
             mcmc_ana, mcmc_ana_err = _mcmc_sweep(t, mcmc_raw, "analytic")
-            mcmc_bun, mcmc_bun_err = _mcmc_sweep(t, mcmc_raw, "bundle")
+            mcmc_bun, mcmc_bun_err = (_mcmc_sweep(t, mcmc_raw, "bundle")
+                                      if m_projected
+                                      else (dict(_nan), {k: 0.0 for k in _nan}))
         out[t] = _assemble(t, recon, fisher_ana, mcmc_ana, fisher_bun,
                            mcmc_bun, mcmc_ana_err, mcmc_bun_err)
         if desi_kcov:
@@ -377,6 +392,18 @@ def _plot_forecast(data, out_path, space, relative=False):
     c_ana, c_bun, c_kcov = "tab:blue", "tab:orange", "tab:green"
     m_fisher, m_mcmc = "o", "D"
     has_kcov = any("fisher_kcov" in d for d in data.values())
+
+    def _live(src):
+        """True if any tracer has a finite value for this source.
+
+        Guards the legend: a series that was gathered as all-NaN (the
+        M-projected bundle in the Fourier frame, the MCMC series under
+        --desi-kcov) must not appear in the key, or the plot advertises data it
+        is not showing."""
+        return any(np.isfinite(d.get(src, {}).get(q, np.nan))
+                   for d in data.values() for q, _ in _FORECAST_PANELS)
+    live = {k: _live(k) for k in ("fisher_ana", "mcmc_ana", "fisher_bun",
+                                  "mcmc_bun", "fisher_kcov")}
 
     panels = list(_FORECAST_PANELS)
     fig, axes = plt.subplots(len(panels), 1, figsize=(11, 3.7 * len(panels)),
@@ -462,25 +489,25 @@ def _plot_forecast(data, out_path, space, relative=False):
             ax.set_ylim(0.0, None)
         ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
 
+    _mk = lambda mk, col, lab: Line2D([0], [0], marker=mk, linestyle="",
+                                      markersize=7, markerfacecolor=col,
+                                      markeredgecolor="none", label=lab)
     handles = [
         Line2D([0], [0], color="black", lw=1.4, label="DESI (bao-recon), zero line")
         if relative else
         Line2D([0], [0], marker="x", linestyle="", markersize=6, markeredgewidth=1.5,
                color="black", label="DESI (bao-recon)"),
-        Line2D([0], [0], marker=m_fisher, linestyle="", markersize=7,
-               markerfacecolor=c_ana, markeredgecolor="none", label="Fisher · analytic cov"),
-        Line2D([0], [0], marker=m_mcmc, linestyle="", markersize=7,
-               markerfacecolor=c_ana, markeredgecolor="none", label="MCMC · analytic cov"),
-        Line2D([0], [0], marker=m_fisher, linestyle="", markersize=7,
-               markerfacecolor=c_bun, markeredgecolor="none", label="Fisher · bundle cov"),
-        Line2D([0], [0], marker=m_mcmc, linestyle="", markersize=7,
-               markerfacecolor=c_bun, markeredgecolor="none", label="MCMC · bundle cov"),
     ]
-    if has_kcov:
-        handles.append(
-            Line2D([0], [0], marker=m_fisher, linestyle="", markersize=7,
-                   markerfacecolor=c_kcov, markeredgecolor="none",
-                   label="Fisher · DESI k-space cov (PRE-recon, k<0.2)"))
+    for src, mk, col, lab in (
+            ("fisher_ana", m_fisher, c_ana, "Fisher · analytic cov"),
+            ("mcmc_ana", m_mcmc, c_ana, "MCMC · analytic cov"),
+            ("fisher_bun", m_fisher, c_bun, "Fisher · bundle cov (M-projected)"),
+            ("mcmc_bun", m_mcmc, c_bun, "MCMC · bundle cov (M-projected)")):
+        if live[src]:
+            handles.append(_mk(mk, col, lab))
+    if has_kcov and live["fisher_kcov"]:
+        handles.append(_mk(m_fisher, c_kcov,
+                           "Fisher · DESI k-space cov (PRE-recon, k<0.2)"))
     axes[0].legend(handles=handles, loc="upper left", bbox_to_anchor=(1.01, 1.0),
                    title=f"Source ({space}-space)", fontsize=9, title_fontsize=10)
     axes[-1].set_xticks(x); axes[-1].set_xticklabels(display, rotation=20)
@@ -500,17 +527,18 @@ def _plot_forecast(data, out_path, space, relative=False):
     print(f"\nSaved plot to: {out_path}")
 
 
-def run_forecast(space, relative=False, desi_kcov=False):
+def run_forecast(space, relative=False, desi_kcov=False, m_projected=False):
     if desi_kcov and space != "fourier":
         raise SystemExit("--desi-kcov is fourier-only: it substitutes DESI's "
                          "full-shape P(k) covariance, which has no config-space "
                          "counterpart (config already uses DESI's own xi cov).")
     data = (_gather_config() if space == "config"
-            else _gather_fourier(desi_kcov=desi_kcov))
+            else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected))
     _print_table(data, space)
     stem = (f"bao_forecast_comparison_{space}_dr1"
             + ("_relative" if relative else "")
-            + ("_desikcov" if desi_kcov else ""))
+            + ("_desikcov" if desi_kcov else "")
+            + ("_mproj" if m_projected else ""))
     _plot_forecast(data, plots_dir() / f"{stem}.png", space, relative=relative)
 
 
@@ -674,6 +702,15 @@ def main():
     pf = sub.add_parser("forecast", help="Fisher + MCMC σ vs DESI bao-recon (default)")
     pf.add_argument("--space", choices=["config", "fourier"], default="config",
                     help="Covariance frame for the four model series.")
+    pf.add_argument("--m-projected", action="store_true",
+                    help="fourier only: restore the `bundle` series, DESI's xi "
+                         "covariance pushed into k as M^T cov^-1 M. Off by "
+                         "default because DESI measured BAO in CONFIGURATION "
+                         "space -- there is no post-recon P(k) bundle -- and the "
+                         "projection overshoots DESI by 64-80% on every sigma at "
+                         "a matched kmax, against <=25% for either real "
+                         "covariance. The config frame needs no such flag: its "
+                         "bundle series reads bundle[\'cov\'] directly.")
     pf.add_argument("--desi-kcov", action="store_true",
                     help="fourier only: add a third series using DESI's own "
                          "full-shape P(k) covariance instead of the xi cov "
@@ -704,7 +741,8 @@ def main():
     if cmd == "forecast":
         run_forecast(getattr(args, "space", "config"),
                      relative=getattr(args, "relative", False),
-                     desi_kcov=getattr(args, "desi_kcov", False))
+                     desi_kcov=getattr(args, "desi_kcov", False),
+                     m_projected=getattr(args, "m_projected", False))
     elif cmd == "cov":
         run_cov(args.matrix, args.tracers)
     elif cmd == "theory":
