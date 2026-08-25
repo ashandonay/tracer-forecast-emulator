@@ -58,6 +58,18 @@ def build_window(tracer_bin: str, out: Path | None = None) -> Path:
     from thecov_kernels import _load_randoms
     from windowed_cov import _LSS_DIR
     from compare_to_desi import _DESI_SAMPLE
+    from windowed_cov import _BAO_SAMPLE
+    # The two analyses do not share 0.8<z<1.1: shapefit fits LRG3 (LRG only),
+    # BAO fits the combined LRG3_ELG1 (LRG+ELG_LOPnotqso). DESI split them
+    # deliberately -- ELG1 failed the pre-unblinding fibre-collision tests for
+    # growth-rate measurements while staying harmless for BAO (DESI 2024 V
+    # Sec 2) -- so this map has a bin BAO must not use and lacks the one it
+    # needs. shapefit's entries win where both define a key; the BAO-only bins
+    # fill in. The window itself is analysis-independent (built on a fixed
+    # Hankel grid from the randoms alone, with no fit-range dependence), which
+    # is why one shared tree of window matrices is correct here where the
+    # kernels needed per-analysis scoping.
+    _DESI_SAMPLE = {**_BAO_SAMPLE, **_DESI_SAMPLE}
     import fkp_analytic_cov as fac
     from pypower import CatalogSmoothWindow, PowerSpectrumSmoothWindow
 
