@@ -75,14 +75,25 @@ def main() -> int:
                    help="tracers to omit (e.g. --skip LRG2 if you already have "
                         "its kernels ON THE CURRENT GRID -- check the kmin in "
                         "the filename before assuming you do)")
+    p.add_argument("--analysis", choices=("shapefit", "bao"), default="shapefit",
+                   help="which analysis's tracer bins to emit; they differ at "
+                        "0.8<z<1.1 (bao: LRG3_ELG1, shapefit: LRG3)")
     p.add_argument("--out", default="scripts/nersc_joblist.tsv")
     args = p.parse_args()
 
     import fkp_analytic_cov as fac
-    from compare_to_desi import _DESI_SAMPLE
+
+    # shapefit and BAO do NOT share the 0.8<z<1.1 bin: BAO fits the combined
+    # LRG3_ELG1, shapefit fits LRG3 alone (DESI 2024 V Sec 2). Emitting
+    # shapefit's map for a BAO run would build a kernel for a bin BAO never
+    # uses and skip the one it does.
+    if args.analysis == "bao":
+        from windowed_cov import _BAO_SAMPLE as _SAMPLE
+    else:
+        from compare_to_desi import _DESI_SAMPLE as _SAMPLE
 
     rows = []
-    for tracer, sample in _DESI_SAMPLE.items():
+    for tracer, sample in _SAMPLE.items():
         if tracer in (args.skip or []):
             continue
         # e.g. "LRG_GCcomb_z0.6-0.8" -> parent "LRG", z (0.6, 0.8).

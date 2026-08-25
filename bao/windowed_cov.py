@@ -91,11 +91,30 @@ def clear_cache() -> None:
     _GEOM_CACHE.clear()
 
 
+# BAO sample names, for the bins shapefit does not carry (LRG3_ELG1 is BAO-only,
+# and shapefit bins 0.8<z<1.1 as LRG3 instead). Kept here rather than imported
+# from config_space to avoid a circular import through core.
+_BAO_SAMPLE = {
+    "BGS":       "BGS_BRIGHT-21.5_GCcomb_z0.1-0.4",
+    "LRG1":      "LRG_GCcomb_z0.4-0.6",
+    "LRG2":      "LRG_GCcomb_z0.6-0.8",
+    "LRG3_ELG1": "LRG+ELG_LOPnotqso_GCcomb_z0.8-1.1",
+    "ELG2":      "ELG_LOPnotqso_GCcomb_z1.1-1.6",
+    "QSO":       "QSO_GCcomb_z0.8-2.1",
+}
+
+
 def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
                    fit_kmin: float, kmax: float, dk: float,
                    analysis: str = "shapefit"):
     """Cached SurveyGeometry with randoms reattached and the grid verified."""
-    key = (tracer_bin, float(n_factor), float(kernel_kmin))
+    # `analysis` and the GRID belong in the key. Without them a second request
+    # for the same tracer from a different analysis or kmax is served the first
+    # cached geometry -- which produced a false "identical covariance" result
+    # when the bao kmax=0.30 kernel was compared against the shapefit kmax=0.20
+    # one in the same process.
+    key = (tracer_bin, float(n_factor), float(kernel_kmin), str(analysis),
+           float(fit_kmin), float(kmax), float(dk))
     if key in _GEOM_CACHE:
         return _GEOM_CACHE[key]
 
@@ -109,7 +128,7 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     from util import thecov_kernel_path
     from thecov_kernels import _load_randoms, validate_kernel_grid
 
-    path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis)
+    path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis, kmax)
     if not path.exists():
         raise FileNotFoundError(
             f"no window kernels for {tracer_bin} at N={n_factor} on the "
@@ -139,7 +158,16 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
             f"checkpoint, not finished kernels.")
 
     if not hasattr(g, "_randoms"):
-        from compare_to_desi import _DESI_SAMPLE
+        # shapefit's `compare_to_desi` cannot be imported from bao/ (its
+        # `fourier_space` resolves to bao's, S-note in shapefit/core.py) and has
+        # no LRG3_ELG1 entry -- that bin is BAO-only. Fall back to the BAO
+        # sample map, which config_space._BUNDLES already defines.
+        try:
+            from compare_to_desi import _DESI_SAMPLE
+        except Exception:
+            _DESI_SAMPLE = _BAO_SAMPLE
+        if tracer_bin not in _DESI_SAMPLE:
+            _DESI_SAMPLE = {**_BAO_SAMPLE, **_DESI_SAMPLE}
         import re
         import fkp_analytic_cov as fac
         m = re.match(r"(.+)_GCcomb_z([\d.]+)-([\d.]+)$", _DESI_SAMPLE[tracer_bin])

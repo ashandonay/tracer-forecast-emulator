@@ -821,7 +821,8 @@ def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
 
 def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
                        kernel_kmin: float = 0.01,
-                       analysis: str = "shapefit") -> Path:
+                       analysis: str = "shapefit",
+                       kmax: float = 0.2) -> Path:
     """Path of one cached kernel set.
 
     The kernel-grid kmin is IN THE FILENAME and is correctness-critical, not
@@ -833,10 +834,30 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
 
     `n_factor` is formatted the way the joblist writes it (1.0, not 1), so the
     names round-trip between the SLURM script and here.
+
+    `kmax` joins it for exactly the same reason. `validate_kernel_grid` requires
+    an EXACT kmax match, and shapefit fits to 0.2 while the BAO Fourier path fits
+    to 0.30 (`core.py`'s `kmax_cov` default), so the two analyses need different
+    kernels for the same tracer at the same n and kmin. Without kmax in the name
+    they collide on one path, and the staleness guard in
+    `scripts/nersc_thecov_kernels.sh` responds to a grid mismatch by RECOMPUTING
+    -- i.e. a BAO run would silently overwrite shapefit's production set.
+
+    Legacy files predate this and carry no kmax. They were all built on
+    shapefit's 0.2 grid, so a kmax=0.2 request falls back to the old name when
+    the new one is absent; nothing on disk has to move, and a wrong fallback
+    still fails loudly, because `validate_kernel_grid` checks the grid recorded
+    on the geometry itself rather than trusting the filename.
     """
-    name = (f"kernels_{tracer_bin}_n{float(n_factor)!s}"
-            f"_kmin{kernel_kmin:g}.npz")
-    return thecov_kernels_dir(analysis) / name
+    d = thecov_kernels_dir(analysis)
+    stem = f"kernels_{tracer_bin}_n{float(n_factor)!s}_kmin{kernel_kmin:g}"
+    canonical = d / f"{stem}_kmax{float(kmax):g}.npz"
+    if canonical.exists():
+        return canonical
+    legacy = d / f"{stem}.npz"
+    if legacy.exists() and float(kmax) == 0.2:
+        return legacy
+    return canonical
 
 
 def get_default_save_path(analysis: str = "shapefit", quantity: str = "mean",

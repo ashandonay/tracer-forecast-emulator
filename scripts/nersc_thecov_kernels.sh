@@ -66,7 +66,19 @@ LSS_DIR="${LSS_DIR:-/global/cfs/cdirs/desi/public/dr1/survey/catalogs/dr1/LSS/ir
 # work (CHANGELOG S94-S107) even though the entry point lives in bao/ next to
 # the covariance engine it validates. The script mkdir -p's this, so nothing
 # needs creating by hand.
-OUTDIR="${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/shapefit/thecov_kernels}"
+# ANALYSIS picks the output tree. This is load-bearing, not cosmetic: the
+# filename below encodes kmin but NOT kmax, so a BAO-grid run (kmax=0.30)
+# left on the shapefit default would land on
+# kernels_<T>_n1.0_kmin0.01.npz -- the SAME path as shapefit's validated
+# kmax=0.20 production kernels -- and the staleness guard below, finding a grid
+# mismatch, would RECOMPUTE over them. Set ANALYSIS=bao for BAO grids.
+ANALYSIS="${ANALYSIS:-shapefit}"
+case "$ANALYSIS" in
+    shapefit|bao) ;;
+    *) echo "ERROR: ANALYSIS must be 'shapefit' or 'bao' (got '$ANALYSIS')" >&2
+       exit 2 ;;
+esac
+OUTDIR="${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/$ANALYSIS/thecov_kernels}"
 KMODES="${KMODES:-5000}"
 # Kernel k-grid. KMIN sits a bin below FIT_KMIN on purpose: thecov miscounts
 # Nmodes in the first bin of its enumeration, so building on the fit's own
@@ -75,6 +87,15 @@ KMIN="${KMIN:-0.01}"
 KMAX="${KMAX:-0.2}"
 DK="${DK:-0.005}"
 FIT_KMIN="${FIT_KMIN:-0.02}"
+
+# Refuse the combination that silently destroys the shapefit set.
+if [[ "$OUTDIR" == *"/shapefit/thecov_kernels" && "$KMAX" != "0.2" ]]; then
+    echo "ERROR: KMAX=$KMAX writing into the shapefit kernel tree would overwrite" >&2
+    echo "       its kmax=0.2 production kernels (the filename carries no kmax)." >&2
+    echo "       Set ANALYSIS=bao, or OUTDIR explicitly." >&2
+    exit 2
+fi
+
 
 # One node per task, so give thecov the whole node. The generation ops note a
 # 128-worker ceiling (256 stalls), and 128 is exactly --cpus-per-task here.
@@ -165,7 +186,9 @@ read -r LABEL PARENT ZMIN ZMAX P0 NF <<< "$ROW"
 # pickle, finds every row complete, skips them all and rewrites the same
 # wrong file. The job then "succeeds" having done nothing, and the guard
 # flags it again on the next run, forever.
-OUT="$OUTDIR/kernels_${LABEL}_n${NF}_kmin${KMIN}.npz"
+# kmax is in the name so a BAO grid cannot land on a shapefit kernel; see
+# util.thecov_kernel_path, which resolves the same convention.
+OUT="$OUTDIR/kernels_${LABEL}_n${NF}_kmin${KMIN}_kmax${KMAX}.npz"
 # Skip only if the kernels are COMPLETE. Size is not enough: set_resume_file
 # writes a 387-byte stub at startup, and a job killed midway leaves a partial
 # checkpoint that is comfortably over any size threshold. Resuming is the whole
