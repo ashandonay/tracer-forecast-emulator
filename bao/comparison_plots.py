@@ -42,7 +42,7 @@ import core
 import config_space as cc
 import fourier_space
 import desi_reference as desi_ref
-from util import TRACER_CONFIGS, get_tracer_config, plots_dir
+from util import TRACER_CONFIGS, get_tracer_config, plots_dir, tracer_area
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _HERE = Path(__file__).resolve().parent
@@ -119,7 +119,7 @@ def _fourier_bundle_fisher(tracer):
     info = core.build_bao_likelihood(
         N_tracers=desi_ref._get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
         tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=cc._AREA, apmode=apmode)
+        area=tracer_area(tracer, "dr1"), apmode=apmode)
     lik = info["likelihood"]
     lik(**info["params"])
 
@@ -147,12 +147,18 @@ def _fourier_bundle_fisher(tracer):
                   float(tmpl.DV_over_rd_fid))
     J = np.array([[DH], [DM]]) if apmode == "qiso" else np.diag([DH, DM])
     cov_phys = J @ cov_q @ J.T
+    # rho travels with the sigmas here too, from the same 2x2. Undefined for a
+    # qiso fit, whose cov_phys is rank one (DH and DM are one parameter).
+    _dd = np.sqrt(max(cov_phys[0, 0], 0.0) * max(cov_phys[1, 1], 0.0)) \
+        if cov_phys.shape == (2, 2) else 0.0
+    _rho = float(cov_phys[0, 1] / _dd) if (apmode != "qiso" and _dd > 0) else float("nan")
     s = fourier_space._cov_to_sigma_triplet({
         "cov_DH_over_rd_DH_over_rd": cov_phys[0, 0],
         "cov_DH_over_rd_DM_over_rd": cov_phys[0, 1],
         "cov_DM_over_rd_DM_over_rd": cov_phys[1, 1],
         "DH_over_rd_fid": DH, "DM_over_rd_fid": DM, "DV_over_rd_fid": DV})
     return {"DH_over_rs": s[0], "DM_over_rs": s[1], "DV_over_rs": s[2],
+            "rho_DH_DM": _rho,
             "DH_over_rd_fid": DH, "DM_over_rd_fid": DM, "DV_over_rd_fid": DV}
 
 

@@ -28,13 +28,20 @@ warnings.filterwarnings("ignore")
 
 import core
 import fourier_space
-from util import TRACER_CONFIGS, get_tracer_config
+from util import TRACER_CONFIGS, get_tracer_config, tracer_area
 
 # ---------------------------------------------------------------------------
 # Fixed analysis settings
 # ---------------------------------------------------------------------------
 _FID = {"Om": 0.3152, "hrdrag": 99.08}
+# Per-tracer footprint, resolved by `fourier_space._resolve_area`. This module
+# passed a uniform 7500 until 2026-08-25, which is the same bug `e77905b` left in
+# the Fourier path: config space moved onto `util.tracer_area` (DESI 2024 II
+# Table 2: BGS 7473, LRG 5740, ELG 5924, QSO 7249) and the Fourier reference did
+# not, so the two frames described different surveys. Kept as the documented
+# nominal value; `None` is what the call sites pass.
 _AREA = 7500.0
+_PER_TRACER_AREA = None   # sentinel: resolve from tracers.yaml per tracer
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 
 # Not the vendored data/dr1/ tables: this is the DESI likelihood bundle tree,
@@ -99,7 +106,7 @@ def _prod_fisher_sigmas(tracer):
     res = fourier_space.run_fisher(
         sample, tracer_bin=tracer,
         zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=_AREA,
+        area=_PER_TRACER_AREA,
     )
     # res is a dict with cov_DH/DH, cov_DH/DM, cov_DM/DM (cosmology units).
     var_DH = res["cov_DH_over_rd_DH_over_rd"]
@@ -107,6 +114,8 @@ def _prod_fisher_sigmas(tracer):
     cov_DHDM = res["cov_DH_over_rd_DM_over_rd"]
     sig_DH = float(np.sqrt(max(var_DH, 0.0)))
     sig_DM = float(np.sqrt(max(var_DM, 0.0)))
+    _den = sig_DH * sig_DM
+    rho_DH_DM = float(cov_DHDM / _den) if _den > 0 else float("nan")
 
     # Compute σ(DV/rd) from (DH/rd, DM/rd) cov via AP transform.
     # DV/rd = (z · (DM/rd)² · (DH/rd))^(1/3)
@@ -119,7 +128,7 @@ def _prod_fisher_sigmas(tracer):
     info = core.build_bao_likelihood(
         N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
         tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=_AREA, apmode=apmode,
+        area=tracer_area(tracer, "dr1"), apmode=apmode,
     )
     tmpl = info["template"]
     DH = float(tmpl.DH_over_rd_fid)
@@ -130,6 +139,7 @@ def _prod_fisher_sigmas(tracer):
     var_DV = (DV ** 2) * (a * a * var_DH + b * b * var_DM + 2.0 * a * b * cov_DHDM)
     sig_DV = float(np.sqrt(max(var_DV, 0.0)))
     return {"DH_over_rs": sig_DH, "DM_over_rs": sig_DM, "DV_over_rs": sig_DV,
+            "rho_DH_DM": rho_DH_DM,
             "DH_over_rd_fid": DH, "DM_over_rd_fid": DM, "DV_over_rd_fid": DV}
 
 
