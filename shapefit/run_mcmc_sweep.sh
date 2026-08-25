@@ -42,6 +42,11 @@ COSMO="${COSMO:-dr1_map}"    # S70/S71: DESI's published ShapeFit-alone MAP
 # inconsistent, 30.6%% vs 16.9%% against DESI on sigma. Use "ours" for the
 # thecov series, "desi" alongside the bundle covariance.
 WINDOW="${WINDOW:-none}"
+# S135: the thecov series needs BOTH. --window only convolves the derivatives;
+# until S135 there was no way to ask for the windowed COVARIANCE at all, so
+# every chain before it sampled desilike's unwindowed Gaussian+SSC.
+#   WINDOW=ours WINDOWED_COV=1 ./run_mcmc_sweep.sh
+WINDOWED_COV="${WINDOWED_COV:-0}"
 # DESI-bundle series: covariance AND window from the same bundle variant.
 #   DESI_COV=1 WINDOW=desi BUNDLE=full ./run_mcmc_sweep.sh
 DESI_COV="${DESI_COV:-0}"
@@ -54,6 +59,7 @@ BUNDLE="${BUNDLE:-full}"
 CONFIG="${CONFIG:-marg}"
 COVARGS=""
 [ "$DESI_COV" = "1" ] && COVARGS="--desi-cov --bundle $BUNDLE"
+[ "$WINDOWED_COV" = "1" ] && COVARGS="$COVARGS --windowed-cov"
 
 LOGDIR="$("$PY" -c "import sys; sys.path.insert(0, '$HERE/..'); from util import logs_dir; print(logs_dir('shapefit'))")"
 RUNDIR="$LOGDIR/mcmc_sweep_$(date +%Y%m%d_%H%M%S)"
@@ -86,6 +92,7 @@ started    $(date)
 tracers    $TRACERS
 window     $WINDOW
 desi-cov   $DESI_COV (bundle $BUNDLE)
+windowedC  $WINDOWED_COV
 seeds      $SEEDS
 iterations <=$NITER  (CEILING; stops early on convergence, burn-in $BURN)
 theory     $THEORY

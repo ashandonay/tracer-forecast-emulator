@@ -112,7 +112,8 @@ def _np_k(fc):
 
 
 def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
-          cov_override=None, marg_linear: bool = False, wmatrix=None):
+          cov_override=None, marg_linear: bool = False, wmatrix=None,
+          windowed_cov: bool = False):
     """Likelihood at the chosen cosmology (see `cosmology`) and this tracer's
     DR1 N.
 
@@ -122,10 +123,18 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
     when the covariance is WINDOWED, which cannot be answered by importing the
     uplift measured on the unwindowed one.
 
+    `windowed_cov` swaps desilike's UNWINDOWED ObservablesCovarianceMatrix
+    (Gaussian + SSC) for the thecov kernel construction. It did not exist until
+    S135 and its absence is why every chain written before then -- run_s117,
+    run_ours_win, run_s123_bundle -- sampled the UNWINDOWED covariance, however
+    the surrounding prose described them. Ignored when `cov_override` is given,
+    since the override IS the covariance.
+
     `wmatrix` convolves the DERIVATIVES, which every chain written before S128a
-    did not do -- so all existing runs (run_s117, run_s123_bundle) sample a
-    likelihood whose covariance is windowed and whose theory is not. S128a put
-    that at 30.6% vs 16.9% on sigma. Pass `window_matrix.load_wmatrix(...)` for
+    did not do. S128a put that at 30.6% vs 16.9% on sigma. Note it is
+    INDEPENDENT of `windowed_cov`: one windows the theory, the other the
+    covariance, and passing `--window ours` alone gives a windowed theory
+    against an unwindowed covariance. Pass `window_matrix.load_wmatrix(...)` for
     the thecov series, or `compare_to_desi.rotated_window(bundle)` alongside the
     bundle covariance for the DESI one.
 
@@ -149,6 +158,7 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
         theory_kwargs=sf_core.default_theory_kwargs(cls, tracer),
         wmatrix=wmatrix,
         cov_override=cov_override,
+        windowed_cov=bool(windowed_cov) and cov_override is None,
     )
     if marg_linear:
         n = 0
@@ -421,9 +431,10 @@ def summarize(samples, fsr_fid):
 def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
          marg_linear=False,
           cov_override=None, pool_size=None,
-          cosmo="dr1_map", moves=None, wmatrix=None):
+          cosmo="dr1_map", moves=None, wmatrix=None, windowed_cov=False):
     info = build(tracer, theory, cosmo=cosmo, cov_override=cov_override,
-                 marg_linear=marg_linear, wmatrix=wmatrix)
+                 marg_linear=marg_linear, wmatrix=wmatrix,
+                 windowed_cov=windowed_cov)
     fsr = float(info["f_sigmar_fid"])
 
     cov_f, F_full, f_names = fs._sf_fisher_reduction(info, return_full=True)
@@ -533,6 +544,13 @@ def main():
                     help="Input cosmology. dr1_map (default) is DESI's "
                          "published ShapeFit-alone MAP (S70/S71); fiducial is "
                          "AbacusSummit c000, what S57/S63 ran at.")
+    ap.add_argument("--windowed-cov", action="store_true",
+                    help="Sample thecov's WINDOWED covariance instead of "
+                         "desilike's unwindowed Gaussian+SSC. Off by "
+                         "default for continuity with every pre-S135 "
+                         "chain, all of which sampled the unwindowed one. "
+                         "Independent of --window, which convolves the "
+                         "DERIVATIVES; the thecov series wants both.")
     ap.add_argument("--desi-cov", action="store_true",
                     help="Use the DESI bundle covariance for this tracer "
                          "(paired with --window desi and the same --bundle).")
