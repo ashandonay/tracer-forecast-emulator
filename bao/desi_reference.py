@@ -99,14 +99,14 @@ def _read_bao_recon(tracer):
 # ---------------------------------------------------------------------------
 # Production Fisher (Fourier; analytic cov, no substitution)
 # ---------------------------------------------------------------------------
-def _prod_fisher_sigmas(tracer):
+def _prod_fisher_sigmas(tracer, kmax_cov=None):
     """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from production Fisher."""
     cfg = get_tracer_config(tracer, data_release="dr1")
     sample = {**core.PARAM_DEFAULTS, **_FID, "N_tracers": _get_ntracers(tracer)}
     res = fourier_space.run_fisher(
         sample, tracer_bin=tracer,
         zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=_PER_TRACER_AREA,
+        area=_PER_TRACER_AREA, kmax_cov=kmax_cov,
     )
     # res is a dict with cov_DH/DH, cov_DH/DM, cov_DM/DM (cosmology units).
     var_DH = res["cov_DH_over_rd_DH_over_rd"]
