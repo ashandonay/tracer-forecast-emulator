@@ -543,6 +543,113 @@ def run_forecast(space, relative=False, desi_kcov=False, m_projected=False):
 
 
 # ===========================================================================
+# score — Jeffreys divergence against DESI's published target covariance
+# ===========================================================================
+_SCORE_SERIES = [("fisher_ana", "Fisher · analytic cov"),
+                 ("mcmc_ana", "MCMC · analytic cov"),
+                 ("fisher_bun", "Fisher · bundle cov"),
+                 ("mcmc_bun", "MCMC · bundle cov"),
+                 ("fisher_kcov", "Fisher · DESI k-space cov")]
+
+
+def _bao_target_cov(src):
+    """The bin's TARGET covariance, as the emulator consumer draws from it.
+
+    Anisotropic bins are a 2x2 in (D_H/r_d, D_M/r_d) with rho; isotropic bins a
+    1x1 in D_V/r_d. That asymmetry is DESI's, not ours -- a qiso fit constrains
+    one dilation, so there is no second axis and no correlation to carry.
+    Returns None if the source does not have the bin's quantities.
+    """
+    dh, dm = src.get("DH_over_rs", np.nan), src.get("DM_over_rs", np.nan)
+    dv, rho = src.get("DV_over_rs", np.nan), src.get("rho_DH_DM", np.nan)
+    if np.isfinite(dh) and np.isfinite(dm) and np.isfinite(rho):
+        return np.array([[dh * dh, rho * dh * dm], [rho * dh * dm, dm * dm]])
+    if np.isfinite(dv):
+        return np.array([[dv * dv]])
+    return None
+
+
+def _jeffreys(A, B):
+    """KL(A||B) + KL(B||A) for zero-mean Gaussians: 0.5[tr(B^-1 A)+tr(A^-1 B)-2k].
+
+    0 is identical, and it grows quadratically in the mismatch, so it ranks
+    methods rather than reading as a percentage. It is the only summary that
+    sees SCALE and ORIENTATION together -- an emulator consumer draws from the
+    full matrix, not from sigmas and a rho separately (shapefit S130/S124).
+    """
+    if A is None or B is None or A.shape != B.shape:
+        return float("nan")
+    try:
+        return float(0.5 * (np.trace(np.linalg.solve(B, A))
+                            + np.trace(np.linalg.solve(A, B)) - 2 * A.shape[0]))
+    except np.linalg.LinAlgError:
+        return float("nan")
+
+
+def _dj_equiv_sigma(dj, k):
+    """D_J -> the uniform sigma error that alone would produce it.
+
+    Inverts D_J = 0.5 k (c^2 + 1/c^2 - 2). A reference point only: it maps a
+    scalar to a scalar, so it cannot say how much of a D_J is scale and how much
+    is orientation."""
+    if not np.isfinite(dj) or dj <= 0:
+        return 0.0
+    u = 1.0 + dj / k + np.sqrt((1.0 + dj / k) ** 2 - 1.0)
+    return float(np.sqrt(u) - 1.0)
+
+
+def run_score(space, desi_kcov=False, m_projected=False):
+    data = (_gather_config() if space == "config"
+            else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected))
+    print(f"\n=== DR1 {space}-space: agreement with DESI's target covariance ===")
+    print("  sigma  mean |sigma/DESI - 1| over the bin's quantities (scale only)")
+    print("  rho    mean |rho - rho_DESI|, anisotropic bins only (orientation only)")
+    print("  D_J    Jeffreys divergence on the FULL target covariance "
+          "(2x2 aniso, 1x1 iso)")
+    print("         -- the only column that sees scale and orientation together.\n")
+    hdr = (f"  {'series':26s} {'bins':>5s} {'sigma':>8s} {'rho':>8s} {'D_J':>9s} "
+           f"{'~unif sigma err':>16s}   per-tracer D_J")
+    print(hdr); print("  " + "-" * (len(hdr) - 2))
+    for key, label in _SCORE_SERIES:
+        rows, sig_err, rho_err, per = [], [], [], []
+        for t in _TRACERS:
+            src = data[t].get(key)
+            if src is None:
+                continue
+            B = _bao_target_cov(data[t]["recon"])
+            A = _bao_target_cov(src)
+            dj = _jeffreys(A, B)
+            if not np.isfinite(dj):
+                continue
+            rows.append(dj); per.append(f"{t}:{dj:.3f}")
+            for q in ("DH_over_rs", "DM_over_rs", "DV_over_rs"):
+                a, b = src.get(q, np.nan), data[t]["recon"].get(q, np.nan)
+                if np.isfinite(a) and np.isfinite(b) and b:
+                    sig_err.append(abs(a / b - 1.0))
+            ra, rb = src.get("rho_DH_DM", np.nan), data[t]["recon"].get("rho_DH_DM", np.nan)
+            if np.isfinite(ra) and np.isfinite(rb):
+                rho_err.append(abs(ra - rb))
+        if not rows:
+            continue
+        dj_mean = float(np.mean(rows))
+        # k=2 for the aniso bins, which dominate the average
+        # The bin count is load-bearing, not decoration. The MCMC sweeps read
+        # DH/DM/DV and no rho, so an anisotropic bin has no 2x2 to compare and
+        # drops out -- those rows score the two ISOTROPIC bins only. Without
+        # this column a D_J of 0.009 over 2 bins reads as though it beat one of
+        # 0.057 over 6.
+        print(f"  {label:26s} {len(rows):5d} {np.mean(sig_err):8.3f} "
+              f"{(np.mean(rho_err) if rho_err else float('nan')):8.3f} "
+              f"{dj_mean:9.3f} {_dj_equiv_sigma(dj_mean, 2):15.1%}   "
+              + "  ".join(per))
+        if len(rows) < len(_TRACERS):
+            print(f"  {'':26s} {'':5s} ^ {len(_TRACERS) - len(rows)} bin(s) absent: "
+                  f"no rho in this source, so anisotropic bins have no 2x2 "
+                  f"-- NOT comparable to a full-coverage row")
+    print()
+
+
+# ===========================================================================
 # cov — analytic Grieb Gaussian vs DESI bundle (RascalC) covariance
 # ===========================================================================
 def _corr(C):
@@ -728,6 +835,14 @@ def main():
                          "because each panel's marker gap is in its own units. "
                          "Adds a dashed signed-mean per covariance.")
 
+    ps = sub.add_parser("score", help="Jeffreys divergence vs DESI's target covariance")
+    ps.add_argument("--space", choices=["config", "fourier"], default="config")
+    ps.add_argument("--desi-kcov", action="store_true",
+                    help="fourier only: include DESI's k-space covariance series "
+                         "(pre-recon, forces kmax=0.20 on every series)")
+    ps.add_argument("--m-projected", action="store_true",
+                    help="fourier only: include the M-projected bundle series")
+
     pc = sub.add_parser("cov", help="Grieb Gaussian vs bundle RascalC covariance")
     pc.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     pc.add_argument("--matrix", choices=["corr", "cov", "both"], default="corr",
@@ -738,7 +853,11 @@ def main():
 
     args = ap.parse_args()
     cmd = args.command or "forecast"
-    if cmd == "forecast":
+    if cmd == "score":
+        run_score(getattr(args, "space", "config"),
+                  desi_kcov=getattr(args, "desi_kcov", False),
+                  m_projected=getattr(args, "m_projected", False))
+    elif cmd == "forecast":
         run_forecast(getattr(args, "space", "config"),
                      relative=getattr(args, "relative", False),
                      desi_kcov=getattr(args, "desi_kcov", False),
