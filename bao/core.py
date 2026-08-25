@@ -1689,6 +1689,9 @@ def build_bao_likelihood(
     kmax_cov: float | None = None,
     apmode: str = "qparqper",
     lean: bool = False,
+    wmatrix=None,
+    windowed_cov: bool = False,
+    kernel_kmin: float = 0.01,
 ) -> Dict:
     """Build the BAO Gaussian likelihood and return it with the fiducial-value bookkeeping
     needed by downstream consumers (Fisher, MCMC, profile likelihood).
@@ -2249,22 +2252,76 @@ def build_bao_likelihood(
     klim = {0: [kmin_eff, _kmax, 0.005]}
     if apmode != "qiso":
         klim[2] = [kmin_eff, _kmax, 0.005]
-    observable = TracerPowerSpectrumMultipolesObservable(
-        data=params,
-        klim=klim,
-        theory=theory,
-    )
+    # `wmatrix` + `windowed_cov` must move TOGETHER (S127g, and the capitalised
+    # warning in shapefit/core.py). The Fisher is F = D^T C^-1 D and needs D and
+    # C to describe the SAME observable:
+    #
+    #   wmatrix alone  -> smoothed derivatives, UNSMOOTHED covariance. desilike's
+    #                     ObservablesCovarianceMatrix has no window handling at
+    #                     all, so it double-counts the window's information loss
+    #                     and INFLATES sigma (shapefit LRG2: 1.38x qiso, 1.30x qap).
+    #   windowed_cov alone -> the mirror image: the covariance of the convolved
+    #                     band powers against derivatives of the unconvolved
+    #                     ones, which makes sigma too TIGHT (BAO LRG1, measured
+    #                     2026-08-25: -19.7% qpar, -13.6% qper).
+    #
+    # Neither is a windowed answer. Default is BOTH off, which is what this path
+    # has always been -- self-consistent, with the `kmin_eff` cutoff standing in
+    # for the window (see its note above).
+    if bool(wmatrix is not None) != bool(windowed_cov):
+        raise ValueError(
+            "wmatrix and windowed_cov must be set together: "
+            f"wmatrix={'set' if wmatrix is not None else 'None'}, "
+            f"windowed_cov={windowed_cov}. Either combination alone pairs a "
+            "covariance with derivatives describing a different observable, "
+            "and biases sigma in a known direction (see the note above).")
+    obs_kwargs = dict(data=params, klim=klim, theory=theory)
+    if wmatrix is not None:
+        obs_kwargs["wmatrix"] = wmatrix
+    observable = TracerPowerSpectrumMultipolesObservable(**obs_kwargs)
 
     # Gaussian covariance matrix model.
-    covariance = ObservablesCovarianceMatrix(
-        observable,
-        footprints=footprint,
-        resolution=resolution,
-    )
-    C_gauss_arr = _cov_to_array(covariance(**params))
+    if windowed_cov:
+        # thecov's windowed Gaussian, from the same randoms the window matrix is
+        # built from, so the two sides match by construction. Its kernels are
+        # grid-specific: kmax and dk must equal the fit grid exactly, which is
+        # why the BAO kernels are built at kmax=0.30 rather than reusing
+        # shapefit's 0.20 set (util.thecov_kernel_path).
+        import windowed_cov as _wc
+        _dk = 0.005
+        _k_ext = np.arange(kernel_kmin + _dk / 2.0, _kmax, _dk)
+        _theory_ext = DampedBAOWigglesTracerPowerSpectrumMultipoles(
+            template=template, k=_k_ext, ells=(0, 2, 4), mode="recsym",
+            smoothing_radius=float(cfg["smoothing_scale"]), model="fog-damping",
+        )
+        _theory_ext(**{k: v for k, v in params.items()
+                       if k in {str(q) for q in _theory_ext.all_params}})
+        # n_factor is this design point's density relative to DR1: the frozen
+        # kernels carry DR1's shot noise otherwise (S122, worth -67% on QSO at
+        # its sparse edge).
+        C_gauss_arr = np.asarray(_wc.windowed_gaussian_cov(
+            tracer_bin, np.asarray(_theory_ext.power),
+            ells=tuple(int(l) for l in observable.ells),
+            fit_kmin=kmin_eff, kmax=_kmax, dk=_dk, kernel_kmin=kernel_kmin,
+            n_factor=_nz_scale_factor(tracer_bin, N_tracers, data_release),
+            analysis="bao"))
+        C_gauss_arr = 0.5 * (C_gauss_arr + C_gauss_arr.T)
+    else:
+        covariance = ObservablesCovarianceMatrix(
+            observable,
+            footprints=footprint,
+            resolution=resolution,
+        )
+        C_gauss_arr = _cov_to_array(covariance(**params))
 
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}
+    if windowed_cov:
+        # Keys kept, values zero -- see the S112 note at the `if not is_lya`
+        # block below for why the non-Gaussian terms are dropped when windowed.
+        _z = np.zeros_like(C_gauss_arr)
+        cov_components["C_SSC"] = _z.copy()
+        cov_components["C_recon_shot"] = _z.copy()
 
     # ------------------------------------------------------------------
     # NON-GAUSSIAN COVARIANCE ADDITIONS (Tier-1: bias-only, no HOD)
@@ -2275,7 +2332,24 @@ def build_bao_likelihood(
     # boost replaces 1/nbar with (1 + 1/alpha)/nbar. Lyα skips this block
     # (not halo-based).
     # ------------------------------------------------------------------
-    if not is_lya:
+    # `windowed_cov` supplies the Gaussian term ALREADY convolved, and the two
+    # non-Gaussian additions below are built on the UNCONVOLVED observable grid
+    # -- with `wmatrix` set, `observable.k` is the window's input grid, so they
+    # do not even conform (the `_ssc_cov` assertion fires). Dropping them is not
+    # a shape workaround: S112 measured all four choices through the same Fisher
+    # on LRG1 and found SSC does not survive windowing --
+    #
+    #     windowed Gaussian only        diag/DESI 0.936
+    #     + thecov SSC (b2=g2=0)                  0.937
+    #     ours unwindowed (production)            3.965
+    #     DESI                                    1.000
+    #
+    # -- i.e. the windowed Gaussian alone is within 7% of DESI's covariance
+    # while the unwindowed one is ~4x too large, and SSC moves it by 0.001.
+    # `_shifted_random_noise_cov` is 0.90% of the unwindowed total on LRG1, the
+    # same order. Both are recorded as zeros rather than omitted so
+    # `cov_components` keeps a stable set of keys for the regress harness.
+    if not is_lya and not windowed_cov:
 
         ell_tuple = tuple(int(ell) for ell in observable.ells)
         k_centers = np.asarray(observable.k[0], dtype=np.float64)
@@ -2352,6 +2426,49 @@ def build_bao_likelihood(
         observables=observable,
         covariance=C_full,
     )
+
+    if wmatrix is not None:
+        # PIN THE BROADBAND BASIS TO THE OBSERVABLE BINS.
+        #
+        # desilike places `pcs` broadband nodes across the theory's OWN k-grid
+        # and keeps a node only where its kernel has support there ("only keep
+        # those terms that change the power spectrum", bao.py set_params). With
+        # a wmatrix the theory is evaluated on the WINDOW's input grid --
+        # ~1e-4 to 0.5 instead of the fit range -- and on projsin=(0, 2, 4)
+        # rather than the observed ells. LRG1 measured: 16 broadband parameters
+        # windowless, 33 windowed. The 17 extras are al0_7-9 and al2_7-9, whose
+        # nodes sit above kmax, plus the ENTIRE al4_* family (11 of the 17) --
+        # broadband for a hexadecapole the observable never fits.
+        #
+        # None of those is constrained by the data vector, but every one is
+        # marginalised over, so they cost information: sigma inflated 1.48x /
+        # 1.63x at kmax=0.30 and 1.91x / 2.08x at 0.20 (worse, since the same
+        # inflated basis eats a shorter data vector), with rho(qpar, qper)
+        # driven from -0.42 to -0.11 and to +0.32 respectively -- against DESI's
+        # -0.461. That is what made the windowed Fourier path disagree with the
+        # two independently-validated configurations (config on DESI's own xi
+        # window, and unwindowed Fourier) which agree with each other to 1%.
+        #
+        # The reference set is taken from the same theory built on the FIT grid,
+        # so desilike's own support test decides it rather than a reimplementation
+        # of the node arithmetic here.
+        _k_fit = np.arange(kmin_eff + 0.0025, _kmax, 0.005)
+        _ref_theory = DampedBAOWigglesTracerPowerSpectrumMultipoles(
+            template=template, k=_k_fit, ells=tuple(sorted(klim)),
+            **({} if is_lya else dict(mode="recsym",
+                                      smoothing_radius=float(cfg["smoothing_scale"]))),
+            model="fog-damping", **bb_kwargs,
+        )
+        _keep = {str(q) for q in _ref_theory.all_params if str(q)[:2] in ("al", "bl")}
+        _fixed = []
+        for _p in likelihood.all_params:
+            if str(_p)[:2] in ("al", "bl") and str(_p) not in _keep:
+                _p.update(fixed=True)
+                _fixed.append(str(_p))
+        if _fixed:
+            print(f"NOTE {tracer_bin}: pinned {len(_fixed)} broadband nodes with no "
+                  f"support on the fit grid ({', '.join(_fixed[:4])}"
+                  f"{', ...' if len(_fixed) > 4 else ''})", file=sys.stderr, flush=True)
 
     # Float Sigma_s (Lorentzian FoG/streaming) with a Gaussian prior centered
     # on the analytically-computed value (Tinker virial dispersion) so the
