@@ -85,17 +85,31 @@ _COVS = {"config": ["gaussxi", "bundle"], "fourier": ["analytic", "bundle"]}
 # shared
 # ===========================================================================
 def _reduce_sigmas(samples, apmode, DH, DM, DV):
-    """σ(DH/rd), σ(DM/rd), σ(DV/rd) from per-parameter sample arrays. `samples`
-    maps param name → 1-D chain (post burn-in). qiso reports DH/DM as NaN."""
+    """σ(DH/rd), σ(DM/rd), σ(DV/rd) and ρ(DH,DM) from per-parameter sample
+    arrays. `samples` maps param name → 1-D chain (post burn-in). qiso reports
+    DH/DM/rho as NaN: a one-parameter fit has no second axis to correlate with.
+
+    rho is recorded because the sigmas alone do not describe the posterior --
+    `comparison_plots.py score` compares the FULL 2x2 target covariance against
+    DESI's, and a source without rho has no 2x2, so its anisotropic bins drop
+    out of the ranking entirely. The matrix was already being built here for the
+    D_V combination; only its off-diagonal was being discarded.
+
+    rho(DH, DM) == rho(qpar, qper): DH = qpar*DH_fid and DM = qper*DM_fid are
+    POSITIVE rescalings, so the correlation is identical in either basis -- the
+    same argument `desi_reference._recon_rho` makes for DESI's side."""
     if apmode == "qiso":
         sq = float(np.asarray(samples["qiso"]).std(ddof=1))
-        return {"DH": float("nan"), "DM": float("nan"), "DV": sq * DV}
+        return {"DH": float("nan"), "DM": float("nan"), "DV": sq * DV,
+                "rho": float("nan")}
     qp = np.asarray(samples["qpar"])
     qq = np.asarray(samples["qper"])
     cov = np.cov(qp, qq, ddof=1)
     g = np.array([1.0 / 3.0, 2.0 / 3.0])
+    _den = np.sqrt(max(cov[0, 0], 0.0) * max(cov[1, 1], 0.0))
     return {"DH": float(qp.std(ddof=1) * DH), "DM": float(qq.std(ddof=1) * DM),
-            "DV": float(np.sqrt(max(g @ cov @ g, 0.0)) * DV)}
+            "DV": float(np.sqrt(max(g @ cov @ g, 0.0)) * DV),
+            "rho": float(cov[0, 1] / _den) if _den > 0 else float("nan")}
 
 
 def _recon_ref(tracer, DH, DM, DV):

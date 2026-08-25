@@ -95,12 +95,12 @@ def _load_mcmc(name):
 
 def _mcmc_sweep(tracer, mcmc_raw, which):
     """MCMC σ as mean ± σ-of-σ over the seed sweep stored in the combined json.
-    mcmc_raw[tracer][which] = {seed: {DH,DM,DV}}. `which` is the cov label
+    mcmc_raw[tracer][which] = {seed: {DH,DM,DV,rho}}. `which` is the cov label
     (config: gaussxi/bundle; fourier: analytic/bundle). Same schema for both
     spaces, so one helper serves both."""
     per_seed = mcmc_raw.get(tracer, {}).get(which, {})
     point, err = {}, {}
-    for q, _ in _QUANTITIES:
+    for q in _MCMC_KEY:
         vals = [s[_MCMC_KEY[q]] for s in per_seed.values()
                 if s.get(_MCMC_KEY[q]) is not None and np.isfinite(s.get(_MCMC_KEY[q]))]
         point[q] = float(np.mean(vals)) if vals else float("nan")
