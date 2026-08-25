@@ -1712,8 +1712,8 @@ def main() -> int:
                               reference=args.matrix_reference)
     if args.plot in ("sigma", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
-        stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
-                else "shapefit_forecast_comparison_dr1")
+        stem = ("shapefit_sigma_comparison_dr1_desicov" if args.desi_cov
+                else "shapefit_sigma_comparison_dr1")
         stem += "_windowed" if args.windowed else ""
         # Provenance in the filename: the MCMC series is the one thing here
         # that comes from a chain rather than being recomputed, so two runs
@@ -1726,7 +1726,7 @@ def main() -> int:
                     raise SystemExit(f"--cov-series: unknown covariance {name!r}; "
                                      f"choose from {sorted(_COV_SERIES)}")
                 series.append((name, d or None))
-            stem = ("shapefit_forecast_comparison_dr1_by-cov_"
+            stem = ("shapefit_sigma_comparison_dr1_by-cov_"
                     + "_".join(n for n, _ in series)
                     + ("_relative" if args.relative else ""))
             plot_forecast_cov_series(data, tracers,

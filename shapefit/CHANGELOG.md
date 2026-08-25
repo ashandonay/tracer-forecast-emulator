@@ -7019,7 +7019,7 @@ trustworthy part of this comparison, level is the contaminated one.
 
 ### `comparison_plots.py`: `sigma` folded into `forecast`
 
-`shapefit_sigma_vs_desi.png` and `shapefit_forecast_comparison_dr1.png` drew
+`shapefit_sigma_vs_desi.png` and `shapefit_sigma_comparison_dr1.png` drew
 the same Fisher and DESI points from one `_gather` call. `forecast` also
 carries the MCMC estimator — the §94 comparison — so it absorbed `sigma`'s only
 unique content, the printed ratio-to-DESI, and `plot_sigma` is gone. Both
@@ -7264,7 +7264,7 @@ decomposition is then readable off one figure: blue → green is what the
 covariance accounts for, green → black × is what survives it, and blue → orange
 is what the estimator contributes.
 
-Written to `shapefit_forecast_comparison_dr1_desicov.png`, a **separate file**,
+Written to `shapefit_sigma_comparison_dr1_desicov.png`, a **separate file**,
 following the precedent `plot_mean` set for its two `--reference` modes: a
 variant does not silently overwrite the canonical plot.
 
@@ -12664,3 +12664,29 @@ should have differed and didn't. Diff the artefact, not just the answer.
 	A rerun that reproduces the previous numbers exactly is EVIDENCE, not
 	reassurance. Check that the input you changed actually reached the code.
 </callout>
+
+
+## §138 — `forecast` renamed to `sigma`, subcommand and output stem
+
+rho is a forecast too, so `forecast` named the whole family after one of its
+members. It became visible once `plot_rho` gained the same `--relative` option
+the sigma plot had.
+
+```
+  subcommand    comparison_plots.py forecast   ->  comparison_plots.py sigma
+  output stem   shapefit_forecast_comparison_dr1*  ->  shapefit_sigma_comparison_dr1*
+```
+
+No alias: `forecast` now errors with the valid choices listed, which is clearer
+than a silent redirect. Documented in `--help`, the module docstring (which also
+gained the `score` and `all` subcommands, previously listed nowhere) and
+`shapefit/README.md`.
+
+**Older entries in this file were updated in place** so their filenames still
+resolve, and the 14 existing PNGs were renamed to match. The prose of §75's
+"`sigma` folded into `forecast`" is left as written -- it records what happened
+at the time, and this section is the later half of that story.
+
+`bao/comparison_plots.py` keeps its own `forecast` subcommand: bao/ is
+regression-frozen and its plot is a different object (sigma of DH/DM/DV, no rho
+counterpart), so the ambiguity this fixes does not arise there.
