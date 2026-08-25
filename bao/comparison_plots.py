@@ -54,6 +54,23 @@ _QUANTITIES = [
     ("DM_over_rs", r"$\sigma(D_M/r_d)$"),
     ("DV_over_rs", r"$\sigma(D_V/r_d)$"),
 ]
+# Panels of the forecast plot. DV is the ONLY quantity the isotropic bins carry
+# (BGS and QSO are fit with a single qiso, so `_assemble` NaNs their DH/DM), and
+# rho is the only one they cannot carry at all -- there is no DH-DM correlation
+# in a one-parameter fit. So DH/DM/rho covers the four anisotropic bins and DV
+# covers all six; `--with-dv` adds it back as a fourth panel.
+_FORECAST_PANELS = [
+    ("DH_over_rs", r"$\sigma(D_H/r_d)$"),
+    ("DM_over_rs", r"$\sigma(D_M/r_d)$"),
+    ("rho_DH_DM", r"$\rho(D_H, D_M)$"),
+]
+_DV_PANEL = ("DV_over_rs", r"$\sigma(D_V/r_d)$")
+# rho is a CORRELATION, not a scale: a ratio to DESI is meaningless for it
+# (DESI's is -0.461, so "10%" is 0.046 and the sign flips the interpretation).
+# Relative mode therefore plots sigma as a percentage of DESI and rho as a plain
+# difference, with its own band. Anything not listed here is treated as a scale.
+_CORRELATION_KEYS = {"rho_DH_DM"}
+_REL_BAND = {"scale": 10.0, "corr": 0.05}
 _QUANT_SHORT = {"DH_over_rs": "DH/rd", "DM_over_rs": "DM/rd", "DV_over_rs": "DV/rd"}
 _MCMC_KEY = {"DH_over_rs": "DH", "DM_over_rs": "DM", "DV_over_rs": "DV"}
 # theory
@@ -156,6 +173,10 @@ def _gather_config():
         _, Cg = cc.gaussxi_cov_on_bundle_grid(t, info, bundle)
         fisher_ana = cc.bundle_fisher_sigmas(t, cov_override=Cg)
         recon = desi_ref._recon_sigmas(t, fisher_bun)
+        # rho travels with the sigmas: `bundle_fisher_sigmas` already returns it
+        # and DESI's comes from the same bao-recon 2x2 the sigmas do, so the
+        # panel has the same provenance as the other two.
+        recon["rho_DH_DM"] = desi_ref._recon_rho(t)
         mcmc_ana, mcmc_ana_err = _mcmc_sweep(t, mcmc_raw, "gaussxi")
         mcmc_bun, mcmc_bun_err = _mcmc_sweep(t, mcmc_raw, "bundle")
         out[t] = _assemble(t, recon, fisher_ana, mcmc_ana, fisher_bun,
@@ -170,6 +191,7 @@ def _gather_fourier():
         print(f"== {t} (fourier) ==", flush=True)
         fisher_ana = desi_ref._prod_fisher_sigmas(t)
         recon = desi_ref._recon_sigmas(t, fisher_ana)
+        recon["rho_DH_DM"] = desi_ref._recon_rho(t)
         fisher_bun = _fourier_bundle_fisher(t)
         mcmc_ana, mcmc_ana_err = _mcmc_sweep(t, mcmc_raw, "analytic")
         mcmc_bun, mcmc_bun_err = _mcmc_sweep(t, mcmc_raw, "bundle")
@@ -181,11 +203,17 @@ def _gather_fourier():
 def _assemble(t, recon, fisher_ana, mcmc_ana, fisher_bun, mcmc_bun,
               mcmc_ana_err, mcmc_bun_err):
     sparse = _is_sparse(t)
-    mask = ["DH_over_rs", "DM_over_rs"] if sparse else ["DV_over_rs"]
+    # A qiso fit has no DH-DM correlation to report, so rho joins DH/DM in the
+    # isotropic mask rather than being silently absent.
+    mask = (["DH_over_rs", "DM_over_rs", "rho_DH_DM"] if sparse
+            else ["DV_over_rs"])
     for src in (recon, fisher_ana, mcmc_ana, fisher_bun, mcmc_bun,
                 mcmc_ana_err, mcmc_bun_err):
         for q in mask:
             src[q] = float("nan")
+        # Sources that never carried rho (the MCMC sweeps read DH/DM/DV only)
+        # get NaN rather than a KeyError at plot time.
+        src.setdefault("rho_DH_DM", float("nan"))
     d = {"recon": recon, "fisher_ana": fisher_ana, "mcmc_ana": mcmc_ana,
          "fisher_bun": fisher_bun, "mcmc_bun": mcmc_bun,
          "mcmc_ana_err": mcmc_ana_err, "mcmc_bun_err": mcmc_bun_err,
@@ -215,7 +243,21 @@ def _print_table(data, space):
                   f"{r(sFa):>6.3f} {r(sMa):>6.3f} {r(sFb):>6.3f} {r(sMb):>6.3f}")
 
 
-def _plot_forecast(data, out_path, space):
+def _plot_forecast(data, out_path, space, relative=False, with_dv=False):
+    """Fisher + MCMC against DESI bao-recon: colour = covariance, shape = estimator.
+
+    `relative` plots the deviation from DESI instead of the value, because the
+    absolute panels cannot be read as an error -- each panel's marker gap is in
+    its own units, so equal gaps mean different percentages and the panels are
+    not comparable by eye. DESI becomes the zero line, every scale panel shares
+    one axis, and the dashed line per series is its signed mean, drawn where the
+    points are so it is visible how much of it comes from one or two tracers.
+
+    Scale and correlation are handled differently on purpose: sigma is shown as
+    a percentage of DESI, rho as a plain difference. A ratio for rho would be
+    meaningless -- DESI's is -0.461, so "10%" is 0.046 and a sign flip inverts
+    the reading.
+    """
     tracers = list(_TRACERS)
     display = [_DISPLAY.get(t, t) for t in tracers]
     x = np.arange(len(tracers), dtype=float)
@@ -223,27 +265,56 @@ def _plot_forecast(data, out_path, space):
     c_ana, c_bun = "tab:blue", "tab:orange"
     m_fisher, m_mcmc = "o", "D"
 
-    fig, axes = plt.subplots(3, 1, figsize=(11, 11), sharex=True,
-                             constrained_layout=True)
-    for ax, (q, ylabel) in zip(axes, _QUANTITIES):
+    panels = list(_FORECAST_PANELS) + ([_DV_PANEL] if with_dv else [])
+    fig, axes = plt.subplots(len(panels), 1, figsize=(11, 3.7 * len(panels)),
+                             sharex=True, constrained_layout=True)
+    axes = np.atleast_1d(axes)
+    for ax, (q, ylabel) in zip(axes, panels):
+        corr = q in _CORRELATION_KEYS
         for xi in x:
             ax.axvline(xi, color="gray", alpha=0.25, linewidth=0.6)
+
+        def _rel(v, t):
+            """Deviation from DESI: percent for a scale, difference for rho."""
+            if not relative:
+                return v
+            d = data[t]["recon"].get(q, np.nan)
+            if not np.isfinite(d):
+                return np.nan
+            if corr:
+                return v - d
+            return 100.0 * (v / d - 1.0) if d else np.nan
 
         def _xy(src):
             xs, ys = [], []
             for i, t in enumerate(tracers):
                 v = data[t][src][q]
                 if np.isfinite(v):
-                    xs.append(i); ys.append(v)
+                    xs.append(i); ys.append(_rel(v, t))
             return xs, ys
 
         def _err(src, xs):
             ek = src + "_err"
-            return [data[tracers[i]][ek][q] for i in xs]
+            out = []
+            for i in xs:
+                t = tracers[i]
+                e = data[t][ek][q]
+                if relative and not corr:
+                    d = data[t]["recon"].get(q, np.nan)
+                    # Rescale the seed rms too, or the bar is in sigma units on
+                    # a percent axis.
+                    e = 100.0 * e / d if np.isfinite(d) and d else np.nan
+                out.append(e)
+            return out
 
         # color = cov (analytic/bundle); shape = estimator (o Fisher, D MCMC).
-        ax.scatter(*_xy("recon"), marker="x", s=40, color="black",
-                   linewidths=1.5, zorder=5)
+        if relative:
+            ax.axhline(0.0, color="black", lw=1.4, zorder=6)
+            b = _REL_BAND["corr" if corr else "scale"]
+            ax.axhspan(-b, b, color="gray", alpha=0.12, zorder=0)
+        else:
+            ax.scatter(*_xy("recon"), marker="x", s=40, color="black",
+                       linewidths=1.5, zorder=5)
         ax.scatter(*_xy("fisher_ana"), marker=m_fisher, s=28, color=c_ana,
                    linewidth=0, zorder=4)
         ax.scatter(*_xy("fisher_bun"), marker=m_fisher, s=28, color=c_bun,
@@ -259,11 +330,22 @@ def _plot_forecast(data, out_path, space):
                        color=col,
                        linewidth=0, zorder=4)
 
-        ax.set_ylabel(ylabel)
-        ax.set_ylim(0.0, None)
+        if relative:
+            for src, col in (("fisher_ana", c_ana), ("fisher_bun", c_bun)):
+                _, ys = _xy(src)
+                if ys:
+                    ax.axhline(float(np.nanmean(ys)), color=col, lw=1.1,
+                               ls="--", alpha=0.55, zorder=1)
+            ax.set_ylabel(ylabel + (r"  $-$ DESI" if corr
+                                    else r"  $/\,$DESI $-1$  [%]"))
+        else:
+            ax.set_ylabel(ylabel)
+            ax.set_ylim(0.0, None)
         ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
 
     handles = [
+        Line2D([0], [0], color="black", lw=1.4, label="DESI (bao-recon), zero line")
+        if relative else
         Line2D([0], [0], marker="x", linestyle="", markersize=6, markeredgewidth=1.5,
                color="black", label="DESI (bao-recon)"),
         Line2D([0], [0], marker=m_fisher, linestyle="", markersize=7,
@@ -279,18 +361,27 @@ def _plot_forecast(data, out_path, space):
                    title=f"Source ({space}-space)", fontsize=9, title_fontsize=10)
     axes[-1].set_xticks(x); axes[-1].set_xticklabels(display, rotation=20)
     axes[-1].set_xlabel("Tracer bin")
+    if relative:
+        handles.append(Line2D([0], [0], color="gray", lw=6, alpha=0.35,
+                              label=r"$\pm$10% ($\pm$0.05 on $\rho$)"))
+        handles.append(Line2D([0], [0], ls="--", color="black", alpha=0.55,
+                              label="signed mean per covariance"))
     axes[0].set_title(
-        f"{space.capitalize()}-space BAO σ — Fisher + MCMC, analytic vs bundle cov, "
-        f"vs DESI bao-recon  |  DR1", fontsize=12)
+        f"{space.capitalize()}-space BAO — Fisher + MCMC vs DESI bao-recon"
+        + ("  (RELATIVE)" if relative else "")
+        + f"  |  DR1", fontsize=12)
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"\nSaved plot to: {out_path}")
 
 
-def run_forecast(space):
+def run_forecast(space, relative=False, with_dv=False):
     data = _gather_config() if space == "config" else _gather_fourier()
     _print_table(data, space)
-    _plot_forecast(data, plots_dir() / f"bao_forecast_comparison_{space}_dr1.png", space)
+    stem = (f"bao_forecast_comparison_{space}_dr1"
+            + ("_relative" if relative else "") + ("_withdv" if with_dv else ""))
+    _plot_forecast(data, plots_dir() / f"{stem}.png", space,
+                   relative=relative, with_dv=with_dv)
 
 
 # ===========================================================================
@@ -453,6 +544,18 @@ def main():
     pf = sub.add_parser("forecast", help="Fisher + MCMC σ vs DESI bao-recon (default)")
     pf.add_argument("--space", choices=["config", "fourier"], default="config",
                     help="Covariance frame for the four model series.")
+    pf.add_argument("--relative", action="store_true",
+                    help="plot the deviation FROM DESI instead of the value: "
+                         "sigma as a percentage, rho as a difference. Same "
+                         "numbers; the absolute view cannot be read as an error "
+                         "because each panel's marker gap is in its own units. "
+                         "Adds a dashed signed-mean per covariance.")
+    pf.add_argument("--with-dv", action="store_true",
+                    help="add sigma(D_V/r_d) as a fourth panel. The default "
+                         "three (D_H, D_M, rho) exist only for the four "
+                         "ANISOTROPIC bins -- BGS and QSO are fit with a single "
+                         "qiso, so they carry D_V alone and no DH-DM "
+                         "correlation. Use this to see them.")
 
     pc = sub.add_parser("cov", help="Grieb Gaussian vs bundle RascalC covariance")
     pc.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
@@ -465,7 +568,9 @@ def main():
     args = ap.parse_args()
     cmd = args.command or "forecast"
     if cmd == "forecast":
-        run_forecast(getattr(args, "space", "config"))
+        run_forecast(getattr(args, "space", "config"),
+                     relative=getattr(args, "relative", False),
+                     with_dv=getattr(args, "with_dv", False))
     elif cmd == "cov":
         run_cov(args.matrix, args.tracers)
     elif cmd == "theory":
