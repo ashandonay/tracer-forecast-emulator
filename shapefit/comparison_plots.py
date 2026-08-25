@@ -1058,6 +1058,7 @@ def _dj_pair(sig, rho, dsig, drho):
         return float("nan")
 
 
+
 def plot_score(data, tracers, out_path, series, theory="rept",
                mcmc_config="marg"):
     """D_J per method, split into the two questions it answers.
@@ -1263,7 +1264,7 @@ def score_vs_desi(data, tracers, series, theory="rept", mcmc_config="marg"):
 
 
 def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
-                             mcmc_config="marg"):
+                             mcmc_config="marg", relative=False):
     """One point per (covariance, estimator): COLOUR = covariance, SHAPE = estimator.
 
     `series` is [(name, mcmc_dir or None)] with name a key of `_COV_SERIES`.
@@ -1279,6 +1280,15 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
     diamond on top: coincident points then read as a diamond inside a ring
     instead of the diamond simply hiding the circle, which is the common case
     here since the estimator moves sigma far less than the covariance does.
+
+    `relative` plots `sigma/sigma_DESI - 1` in percent instead of sigma itself.
+    Same 24 numbers, different vertical coordinate, and it exists because the
+    absolute view cannot be read as an error: the marker gap is in the panel's
+    own units, so a given gap means a different percentage in each panel and
+    the four are not comparable by eye. In relative mode DESI is the zero line,
+    every panel shares one scale, and the dashed line per series is its SIGNED
+    MEAN -- the `bias` column of `score`, drawn where the points are so it is
+    visible how much of it is a few tracers.
     """
     fig, axes = _forecast_axes(tracers)
     n = len(series)
@@ -1286,14 +1296,25 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
     loaded = [(name, _load_mcmc(tracers, run_dir=d, config=mcmc_config) if d else {})
               for name, d in series]
 
+    def _rel(v, t, key):
+        """sigma -> percent error against DESI, or sigma unchanged."""
+        if not relative:
+            return v
+        d = data[t]["desi"].get(key, np.nan)
+        return 100.0 * (v / d - 1.0) if np.isfinite(d) and d else np.nan
+
     for ax, (key, ylabel) in zip(axes, _FORECAST_PANELS):
-        xd, yd = [], []
-        for i, t in enumerate(tracers):
-            d = data[t]["desi"].get(key, np.nan)
-            if np.isfinite(d):
-                xd.append(i); yd.append(d)
-        ax.scatter(xd, yd, marker="x", s=55, color="black", linewidths=1.6,
-                   zorder=6, label="DESI published")
+        if relative:
+            ax.axhline(0.0, color="black", lw=1.4, zorder=6)
+            ax.axhspan(-10.0, 10.0, color="gray", alpha=0.12, zorder=0)
+        else:
+            xd, yd = [], []
+            for i, t in enumerate(tracers):
+                d = data[t]["desi"].get(key, np.nan)
+                if np.isfinite(d):
+                    xd.append(i); yd.append(d)
+            ax.scatter(xd, yd, marker="x", s=55, color="black", linewidths=1.6,
+                       zorder=6, label="DESI published")
         for si, ((name, mcmc), off) in enumerate(zip(loaded, dodge)):
             colour = _COV_SERIES[name][1]
             xf, yf, xm, ym, em = [], [], [], [], []
@@ -1302,10 +1323,15 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
                 if tg is not None:
                     v = tg["fsr_frac"] if key == "sigma_f_sigmar_frac" else tg.get(key, np.nan)
                     if np.isfinite(v):
-                        xf.append(i + off); yf.append(v)
+                        xf.append(i + off); yf.append(_rel(v, t, key))
                 if t in mcmc and key in mcmc[t]:
                     mu, sd = mcmc[t][key]
-                    xm.append(i + off); ym.append(mu); em.append(sd)
+                    xm.append(i + off); ym.append(_rel(mu, t, key))
+                    # In relative mode the seed rms has to be rescaled too, or
+                    # the bar is in sigma units on a percent axis.
+                    d = data[t]["desi"].get(key, np.nan)
+                    em.append(100.0 * sd / d if relative and np.isfinite(d) and d
+                              else sd)
             ax.scatter(xf, yf, marker="o", s=64, facecolors="none",
                        edgecolors=colour, linewidth=1.5, zorder=4)
             if xm:
@@ -1320,13 +1346,22 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
             # labels collide however they are offset. The comparison this plot
             # is for -- colour gaps against shape gaps -- is read off the
             # marker positions; the numbers live in the CHANGELOG.
-        ax.set_ylabel(ylabel)
-        ax.set_ylim(0.0, None)
+            if relative and yf:
+                ax.axhline(float(np.nanmean(yf)), color=colour, lw=1.1,
+                           ls="--", alpha=0.55, zorder=1)
+        ax.set_ylabel((ylabel + r"  $/\,$DESI $-1$  [%]") if relative else ylabel)
+        if not relative:
+            ax.set_ylim(0.0, None)
         ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
 
     handles = [Line2D([0], [0], marker="x", linestyle="", markersize=7,
                       markeredgewidth=1.6, color="black",
                       label="DESI published, 2411.12021 App. A")]
+    if relative:
+        handles = [Line2D([0], [0], color="black", lw=1.4,
+                          label="DESI published, 2411.12021 App. A (zero line)"),
+                   Line2D([0], [0], color="gray", lw=6, alpha=0.35,
+                          label=r"$\pm$10%")]
     for (name, _), (_, mcmc) in zip(series, loaded):
         label, colour = _COV_SERIES[name]
         handles.append(
@@ -1343,8 +1378,13 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
                        label=f"MCMC, {label} (error bar = seed rms)"))
     axes[0].legend(handles=handles, fontsize=7, loc="upper right")
     _xticks(axes[-1], tracers)
+    if relative:
+        handles.append(Line2D([0], [0], ls="--", color="black", alpha=0.55,
+                              label="signed mean (= `score` bias)"))
     axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
-                      "  --  colour = covariance, shape = estimator")
+                      + ("  --  RELATIVE, colour = covariance, shape = estimator"
+                         if relative else
+                         "  --  colour = covariance, shape = estimator"))
     fig.savefig(out_path, dpi=160)
     plt.close(fig)
     print(f"  wrote {out_path}")
@@ -1530,6 +1570,13 @@ def main() -> int:
                         "--desi-cov / --mcmc-dir, which colour by ESTIMATOR "
                         "and so confound a covariance change with an estimator "
                         "change when their MCMC and Fisher use different C.")
+    p.add_argument("--relative", action="store_true",
+                   help="forecast plot with --cov-series: plot "
+                        "sigma/sigma_DESI - 1 in percent instead of sigma. "
+                        "Same numbers; the absolute view cannot be read as an "
+                        "error because each panel's marker gap is in its own "
+                        "units. Adds a dashed signed-mean per series, which is "
+                        "the `bias` column of `score`.")
     p.add_argument("--desi-cov", action="store_true",
                    help="forecast plot only: add the CHANGELOG S94 swap series "
                         "(our Fisher with DESI's covariance substituted, theory "
@@ -1609,11 +1656,13 @@ def main() -> int:
                                      f"choose from {sorted(_COV_SERIES)}")
                 series.append((name, d or None))
             stem = ("shapefit_forecast_comparison_dr1_by-cov_"
-                    + "_".join(n for n, _ in series))
+                    + "_".join(n for n, _ in series)
+                    + ("_relative" if args.relative else ""))
             plot_forecast_cov_series(data, tracers,
                                      plots_dir() / f"{stem}{tag}.png",
                                      series, theory=th,
-                                     mcmc_config=args.mcmc_config)
+                                     mcmc_config=args.mcmc_config,
+                                     relative=args.relative)
         else:
             if args.mcmc_dir:
                 stem += f"_{Path(args.mcmc_dir).name}"
