@@ -15,6 +15,12 @@ Plots, selected by a positional subcommand (default: sigma):
   comparison_plots.py rho       the 6 pairwise correlations vs DESI, 6 panels.
                                 These are 6 of the 10 emulator targets and had
                                 no external check at all before desi_reference.
+  comparison_plots.py score     Jeffreys divergence per covariance choice --
+                                the single joint number, since sigma and rho
+                                separately can disagree about the ranking.
+                                Needs --cov-series. Also prints the
+                                bias/scatter/D_J table.
+  comparison_plots.py all       everything except score.
   comparison_plots.py mean      mean-pipeline values vs a DESI reference,
                                 chosen with --reference:
                                   fiducial (default) Table 11 / Appendix C.
@@ -23,6 +29,31 @@ Plots, selected by a positional subcommand (default: sigma):
                                     best-fit LCDM vs the App. A measurement,
                                     with its 1-sigma band. The one PREDICTIVE
                                     mode -- see below.
+
+Getting the sigma forecast
+--------------------------
+
+    python comparison_plots.py                       # sigma, the default
+    python comparison_plots.py sigma
+    python comparison_plots.py sigma --relative      # sigma/sigma_DESI - 1, %
+
+`--cov-series NAME[=MCMC_DIR] ...` is what makes it a COVARIANCE comparison:
+colour becomes the covariance choice and shape the estimator (open circle
+Fisher, filled diamond MCMC). Attaching `=MCMC_DIR` to a name draws that
+series' chains; without it the series is Fisher-only.
+
+    python comparison_plots.py sigma --relative \
+        --cov-series windowed_conv bundle_full=/path/to/run_desi_full
+
+`--relative` applies to `rho` on the same terms, where it plots the RESIDUAL
+`rho - rho_DESI` rather than a ratio -- rho crosses zero and changes sign, so a
+ratio is meaningless (S124), while the difference is exactly what `score`
+reduces to mean|drho|:
+
+    python comparison_plots.py rho --relative --cov-series windowed_conv
+
+Names available to --cov-series are the keys of `_COV_SERIES`; `score --help`
+lists them on error.
 
 Reference is desi_reference.py: DESI 2024 V (arXiv:2411.12021) Appendix A,
 ShapeFit-ALONE fits (not the tighter ShapeFit+BAO), transcribed per tracer with
@@ -1559,13 +1590,11 @@ def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                formatter_class=argparse.RawDescriptionHelpFormatter)
     # `sigma`, not `forecast`: rho is a forecast too, so the old name named the
-    # whole family after one of its members. `forecast` still resolves, so
-    # existing notes and shell history keep working.
+    # whole family after one of its members.
     p.add_argument("plot", nargs="?", default="sigma",
                    choices=["rho", "targetcov", "targetcorr", "mean",
-                            "sigma", "forecast", "score", "all"],
-                   help="which plot to draw (default: sigma). 'forecast' is a "
-                        "deprecated alias for 'sigma'.")
+                            "sigma", "score", "all"],
+                   help="which plot to draw (default: sigma)")
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
                    choices=["kaiser", "rept", "kaiser+windowed", "rept+windowed"],
@@ -1634,11 +1663,6 @@ def main() -> int:
     tracers = [t for t in args.tracers if t in data]
     # S101: a subset run writes to its own file so a smoke test cannot destroy
     # the canonical six-tracer figure.
-    if args.plot == "forecast":
-        print("  note: 'forecast' is deprecated, use 'sigma' (rho is a "
-              "forecast too). Drawing the sigma plot.")
-        args.plot = "sigma"
-
     tag = subset_tag(tracers, _TRACERS)
 
     if args.plot == "score":
