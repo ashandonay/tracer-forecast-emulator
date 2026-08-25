@@ -12582,3 +12582,85 @@ effects.
    the 36 fit bins and nonsense off them. **Print the substituted spectrum
    before building anything on it** -- one look at "P0 MAP/fid = 6.7" would have
    caught it before the forecast run, not after.
+
+## §135 — 🔴 the chains never sampled the windowed covariance, and never have
+
+§133 changed the windowed covariance by up to 41% on the diagonal, so the
+thecov chains were rerun. They came back with **stored Fisher blocks identical
+to the previous run, to three decimals, on all six tracers**:
+
+```
+  tracer   Fisher D_J old   new     change
+    BGS             1.295  1.295     -0.00
+   LRG1             1.320  1.320     -0.00
+   LRG2             0.774  0.774     +0.00
+   LRG3             0.574  0.574     +0.00
+   ELG2             1.834  1.834     +0.00
+    QSO             0.687  0.687     +0.00
+```
+
+A covariance change cannot leave a Fisher matrix untouched. The covariance was
+not there.
+
+### What the likelihood actually contains
+
+`mcmc.build()` calls `sf_core.build_shapefit_likelihood(...)` and **never passes
+`windowed_cov=`**, whose default is `False`. Measured on LRG2 at dr1_map:
+
+```
+  diag(MCMC likelihood) / diag(thecov windowed)     3.3434
+  diag(MCMC likelihood) / diag(desilike unwindowed) 1.0279   <- the 2.8% is
+                                                                fiducial vs dr1_map
+  cov_components present:  C_gauss, C_SSC, C_total  <- SSC, which the windowed
+                                                       path drops (§112)
+```
+
+**Every chain ever written -- `run_s117`, `run_ours_win`, `run_s123_bundle`, and
+the rerun -- sampled desilike's unwindowed `ObservablesCovarianceMatrix`,
+Gaussian + SSC.** `--window` convolves the DERIVATIVES only; there was no way to
+ask for the windowed COVARIANCE at all, and `build()`'s own docstring asserted
+the opposite ("a likelihood whose covariance is windowed and whose theory is
+not"). That claim has been false since §108 introduced the windowed
+construction.
+
+### What this retracts
+
+- **§130d's "thecov's honest score is 1.325"** — not thecov's covariance. The
+  number is real but it describes desilike's unwindowed Gaussian+SSC with our
+  window on the derivatives, which is not a series anyone meant to run.
+- **The `windowed_conv` MCMC row** in every `score` table and the blue diamonds
+  in every forecast plot, for the same reason. The Fisher row is unaffected --
+  `_cov_series_targets` builds it through `our_forecast(windowed=True)`, which
+  does set the flag.
+- **§128a's chain-side claims** in so far as they compare covariances; its
+  derivative-side result (30.6% vs 16.9% on sigma) is Fisher and stands.
+
+`bundle_full` is **not** affected: `--desi-cov` passes `cov_override`, which
+`build()` does forward, so DESI's covariance genuinely reached those chains and
+its MCMC D_J of 0.308 stands.
+
+### The fix
+
+`windowed_cov=` threaded through `build()` and `sweep()`, `--windowed-cov` on
+the CLI, `WINDOWED_COV=` in `run_mcmc_sweep.sh`. Default OFF, so every pre-§135
+chain stays reproducible. Ignored when `cov_override` is given, since the
+override IS the covariance. Verified:
+
+```
+  windowed_cov=False : diag / thecov-windowed = 3.3434
+  windowed_cov=True  : diag / thecov-windowed = 1.0342   <- cosmology only
+  components         : C_gauss, C_total       (SSC correctly dropped)
+```
+
+### Method note
+
+This is the same failure as §133's: a capability that the prose described, that
+the flag name implied, and that no measurement had ever confirmed. It survived
+§108-§134 because every check compared chains to OTHER chains, where the missing
+window cancels. **The thing that caught it was a null result** -- two runs that
+should have differed and didn't. Diff the artefact, not just the answer.
+
+<callout icon="⚠️" color="yellow_bg">
+	A rerun that reproduces the previous numbers exactly is EVIDENCE, not
+	reassurance. Check that the input you changed actually reached the code.
+</callout>
