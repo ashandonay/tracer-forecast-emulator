@@ -54,17 +54,19 @@ _QUANTITIES = [
     ("DM_over_rs", r"$\sigma(D_M/r_d)$"),
     ("DV_over_rs", r"$\sigma(D_V/r_d)$"),
 ]
-# Panels of the forecast plot. DV is the ONLY quantity the isotropic bins carry
-# (BGS and QSO are fit with a single qiso, so `_assemble` NaNs their DH/DM), and
-# rho is the only one they cannot carry at all -- there is no DH-DM correlation
-# in a one-parameter fit. So DH/DM/rho covers the four anisotropic bins and DV
-# covers all six; `--with-dv` adds it back as a fourth panel.
+# Panels of the forecast plot. The four are DISJOINT by construction, not
+# redundant: DESI publishes D_H and D_M for the anisotropic bins and D_V for the
+# isotropic ones, and `_assemble` masks each source to the set its fit actually
+# constrains. So D_H/D_M/rho carry LRG1, LRG2, LRG3+ELG1 and ELG2, while D_V
+# carries BGS and QSO -- which are fit with a single qiso and have no DH-DM
+# correlation at all. All four panels are needed for every tracer bin to appear
+# somewhere; dropping D_V would silently omit the two sparse bins.
 _FORECAST_PANELS = [
     ("DH_over_rs", r"$\sigma(D_H/r_d)$"),
     ("DM_over_rs", r"$\sigma(D_M/r_d)$"),
+    ("DV_over_rs", r"$\sigma(D_V/r_d)$"),
     ("rho_DH_DM", r"$\rho(D_H, D_M)$"),
 ]
-_DV_PANEL = ("DV_over_rs", r"$\sigma(D_V/r_d)$")
 # rho is a CORRELATION, not a scale: a ratio to DESI is meaningless for it
 # (DESI's is -0.461, so "10%" is 0.046 and the sign flips the interpretation).
 # Relative mode therefore plots sigma as a percentage of DESI and rho as a plain
@@ -243,7 +245,7 @@ def _print_table(data, space):
                   f"{r(sFa):>6.3f} {r(sMa):>6.3f} {r(sFb):>6.3f} {r(sMb):>6.3f}")
 
 
-def _plot_forecast(data, out_path, space, relative=False, with_dv=False):
+def _plot_forecast(data, out_path, space, relative=False):
     """Fisher + MCMC against DESI bao-recon: colour = covariance, shape = estimator.
 
     `relative` plots the deviation from DESI instead of the value, because the
@@ -265,7 +267,7 @@ def _plot_forecast(data, out_path, space, relative=False, with_dv=False):
     c_ana, c_bun = "tab:blue", "tab:orange"
     m_fisher, m_mcmc = "o", "D"
 
-    panels = list(_FORECAST_PANELS) + ([_DV_PANEL] if with_dv else [])
+    panels = list(_FORECAST_PANELS)
     fig, axes = plt.subplots(len(panels), 1, figsize=(11, 3.7 * len(panels)),
                              sharex=True, constrained_layout=True)
     axes = np.atleast_1d(axes)
@@ -375,13 +377,12 @@ def _plot_forecast(data, out_path, space, relative=False, with_dv=False):
     print(f"\nSaved plot to: {out_path}")
 
 
-def run_forecast(space, relative=False, with_dv=False):
+def run_forecast(space, relative=False):
     data = _gather_config() if space == "config" else _gather_fourier()
     _print_table(data, space)
     stem = (f"bao_forecast_comparison_{space}_dr1"
-            + ("_relative" if relative else "") + ("_withdv" if with_dv else ""))
-    _plot_forecast(data, plots_dir() / f"{stem}.png", space,
-                   relative=relative, with_dv=with_dv)
+            + ("_relative" if relative else ""))
+    _plot_forecast(data, plots_dir() / f"{stem}.png", space, relative=relative)
 
 
 # ===========================================================================
@@ -550,12 +551,6 @@ def main():
                          "numbers; the absolute view cannot be read as an error "
                          "because each panel's marker gap is in its own units. "
                          "Adds a dashed signed-mean per covariance.")
-    pf.add_argument("--with-dv", action="store_true",
-                    help="add sigma(D_V/r_d) as a fourth panel. The default "
-                         "three (D_H, D_M, rho) exist only for the four "
-                         "ANISOTROPIC bins -- BGS and QSO are fit with a single "
-                         "qiso, so they carry D_V alone and no DH-DM "
-                         "correlation. Use this to see them.")
 
     pc = sub.add_parser("cov", help="Grieb Gaussian vs bundle RascalC covariance")
     pc.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
@@ -569,8 +564,7 @@ def main():
     cmd = args.command or "forecast"
     if cmd == "forecast":
         run_forecast(getattr(args, "space", "config"),
-                     relative=getattr(args, "relative", False),
-                     with_dv=getattr(args, "with_dv", False))
+                     relative=getattr(args, "relative", False))
     elif cmd == "cov":
         run_cov(args.matrix, args.tracers)
     elif cmd == "theory":
