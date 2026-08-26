@@ -12886,3 +12886,91 @@ The structure hypothesis is refuted, twice: the full R-swap is worth 0.029 and
 its specific missing piece, SSC, is worth 0.003. The correlation deficit is now
 UNDERSTOOD (missing rank-one broadband term) and shown NOT to be the cause of
 the MCMC degradation. That remains unexplained.
+
+## §140 — 🔴 the MCMC "degradation" is a SAMPLER ARTEFACT, not physics
+
+§139 found the marginal posterior scoring WORSE against DESI than the Fisher
+(0.805 -> 1.201) while DESI's own covariance improves (0.478 -> 0.308). A
+posterior cannot be a worse estimator of a posterior. It is not.
+
+### Eliminated first
+
+- **Prior-boundary railing.** Fraction of post-burn samples within 1% of a hard
+  bound: `qap` 1.00% on BGS, everything else < 0.15%, `qiso`/`dm`/`df`/`b1p`
+  ~0.00% on all six. Not truncation.
+- **Stuck or outlier walkers.** Per-walker mean `qiso` spread: max |z| = 1.84-2.29
+  across all 24 chains, zero walkers beyond 3 sigma.
+- **A prior mismatch between the two estimators.** `make_log_prob` adds `pr(xi)`
+  for every parameter, so the chain samples a posterior; the question was
+  whether desilike's Fisher carries the same prior curvature. It does: the
+  Fisher's marginal `alpha2p`/`alpha4p` sigma is 0.99x the prior width (they are
+  entirely prior-dominated, which is only possible if the prior is in there), and
+  ADDING the curvature a second time double-counts -- D_J goes 1.560 -> 1.811 on
+  BGS, 0.607 -> 0.710 on LRG2, with sigma(m) shrinking 9%. Same posterior, both
+  sides.
+
+### The chains are not converged, and that alone is worth ~0.3
+
+Split-half D_J between the two halves of each post-burn chain: **0.076-0.397**.
+And D_J vs DESI recomputed at increasing burn-in does not settle:
+
+```
+  tracer     JSON   burn40   burn50   burn60   burn75   burn85
+    BGS     2.766    2.766    2.706    2.547    2.551    2.444
+   LRG1     0.763    0.763    0.784    0.754    0.783    0.805
+   LRG2     0.995    0.995    1.032    1.141    1.288    1.374
+   LRG3     1.380    1.380    1.471    1.558    1.643    1.579
+   ELG2     1.526    1.526    1.514    1.438    1.364    1.360
+    QSO     0.867    0.867    0.877    0.946    1.056    1.176
+```
+
+10-40% drift, different directions per tracer. (The reconstruction is validated:
+rebuilding each seed's 4x4 from the saved chain reproduces the JSON to 1.0000 and
+rho to 5 decimals. `samples[:,2]` carries ABSOLUTE f_sigmar -- dividing by
+`f_sigmar_fid` is required, and not doing so inflates D_J 5-10x.)
+
+### 🔴 The anomaly: the sampler does not explore the linear nuisances
+
+§134c established that `b2p, bsp, alpha0p, alpha2p, alpha4p, sn0p, sn2p, sn4p`
+enter the prediction **linearly** at fixed `b1p`. For linear parameters in a
+Gaussian likelihood the posterior is EXACTLY Gaussian and the Fisher is EXACT,
+so chain sigma / Fisher sigma must be 1 up to sampling noise. It is not:
+
+```
+  chain sd / Fisher sd
+  tracer    b2p    bsp  alpha0p alpha2p alpha4p  sn0p   sn2p   sn4p   mean
+    BGS   0.207  0.108  0.714  0.671  0.675  0.482  0.609  0.872   0.542
+   LRG1   0.170  0.087  0.803  0.686  0.729  0.568  0.543  0.791   0.547
+   LRG2   0.138  0.075  0.812  0.724  0.720  0.546  0.634  0.878   0.566
+    QSO   0.148  0.073  0.780  0.648  0.704  0.615  0.581  0.758   0.538
+```
+
+**The chain recovers ~55% of the correct nuisance width, and 8-21% for
+`b2p`/`bsp`.** Under-exploring the nuisance subspace UNDER-marginalises the
+targets, which is exactly the measured signature: sigma_MCMC/sigma_Fisher =
+0.744 on `m` and 0.890 on `f_sigma_r` -- the two broadband directions the
+nuisances soak up -- against 1.10 and 1.01 on `qiso`/`qap`, which they do not.
+
+§134c also measured the column correlation among those parameters at **0.994**.
+A near-degenerate 9-dimensional block is precisely where emcee's StretchMove
+fails, and §118 wrote that down: its scale `z` has no `ndim` dependence and pays
+for dimension through the `(ndim-1)log z` Jacobian, so in high dimension only
+tiny steps survive.
+
+### Three fixes were implemented and never used
+
+```
+  --windowed-cov   the covariance itself          never passed  -> §135
+  --marg-linear    solves 6 of the linear nuisances analytically, EXACTLY
+  --moves de       §118's DEMove, written as the fix for the above
+```
+
+`--marg-linear` measured on LRG2: 13 -> 7 sampled dimensions, acceptance
+0.334 -> 0.438, 15% more wall per iteration. It is not an approximation -- the
+parameters it removes are the ones whose posterior is exactly Gaussian.
+
+**So the honest reading of §139 is that its central number is not a measurement
+of the covariance.** 1.201 is what an under-converged sampler that cannot explore
+a degenerate 9-dimensional nuisance block reports. The Fisher, which
+marginalises those directions exactly, is the more trustworthy estimator here --
+the reverse of the usual ordering, and only because the nuisances are linear.
