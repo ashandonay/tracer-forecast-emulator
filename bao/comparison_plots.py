@@ -98,30 +98,48 @@ _MCMC_VALID_FROM = (
 
 
 def _load_mcmc(name):
-    """Load a combined MCMC seed-sweep json ({tracer: {cov: {seed: {...}}}}),
-    returning {} if it hasn't been generated yet.
+    """Load a combined MCMC seed-sweep json, returning {} if absent.
 
-    Warns when the cache predates a correction it should have been resampled
-    after. It is a WARNING and not a refusal because a stale sweep is still the
-    only MCMC we have, but it must not be read as a check on the Fisher series:
-    the two would be different pipelines wearing the same axis.
+    Reports staleness PER (tracer, cov) from the `_meta` each sweep stamps,
+    not from the file's mtime. A partial re-run merges into an existing cache,
+    so one file-level date would claim currency over entries it never touched --
+    and after such a merge an mtime check goes quiet precisely when the file has
+    become MORE mixed, which is the wrong way round.
+
+    Warns rather than refuses: a stale sweep is still the only MCMC available
+    for that cell. It just must not be read as a check on the Fisher beside it.
     """
     p = _HERE / name
     if not p.exists():
         return {}
+    raw = json.loads(p.read_text())
     import datetime as _dt
-    mtime = _dt.date.fromtimestamp(p.stat().st_mtime)
-    stale = [(d, why) for d, why in _MCMC_VALID_FROM
-             if mtime < _dt.date.fromisoformat(d)]
-    if stale:
-        print(f"WARNING {name} is STALE ({mtime}): sampled before "
-              f"{len(stale)} pipeline correction(s) --", flush=True)
-        for d, why in stale:
+    newest = max(_dt.date.fromisoformat(d) for d, _ in _MCMC_VALID_FROM)
+    stale, undated = [], []
+    for t, covs in raw.items():
+        if t == "_meta" or not isinstance(covs, dict):
+            continue
+        for cov, entry in covs.items():
+            if not isinstance(entry, dict):
+                continue
+            gen = (entry.get("_meta") or {}).get("generated")
+            if gen is None:
+                undated.append(f"{t}/{cov}")
+            elif _dt.date.fromisoformat(gen) < newest:
+                stale.append(f"{t}/{cov} ({gen})")
+    if stale or undated:
+        print(f"WARNING {name}: entries predating a pipeline correction "
+              f"(newest {newest}):", flush=True)
+        for d, why in _MCMC_VALID_FROM:
             print(f"          {d}  {why}", flush=True)
-        print(f"          Re-run `mcmc.py --space "
-              f"{'fourier' if 'fourier' in name else 'config'}` before treating "
-              f"these markers as a cross-check.", flush=True)
-    return json.loads(p.read_text())
+        if stale:
+            print(f"          STALE   : {', '.join(stale)}", flush=True)
+        if undated:
+            print(f"          UNDATED : {', '.join(undated)}  "
+                  f"(pre-provenance; re-run to stamp)", flush=True)
+        print(f"          Re-run those cells before treating them as a "
+              f"cross-check on the Fisher series.", flush=True)
+    return raw
 
 
 def _mcmc_sweep(tracer, mcmc_raw, which):
@@ -129,7 +147,8 @@ def _mcmc_sweep(tracer, mcmc_raw, which):
     mcmc_raw[tracer][which] = {seed: {DH,DM,DV,rho}}. `which` is the cov label
     (config: gaussxi/bundle; fourier: analytic/bundle). Same schema for both
     spaces, so one helper serves both."""
-    per_seed = mcmc_raw.get(tracer, {}).get(which, {})
+    per_seed = {k: v for k, v in mcmc_raw.get(tracer, {}).get(which, {}).items()
+                if k != "_meta"}
     point, err = {}, {}
     for q in _MCMC_KEY:
         vals = [s[_MCMC_KEY[q]] for s in per_seed.values()

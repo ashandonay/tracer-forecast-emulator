@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import datetime as _dt
 import json
 import os
 import sys
@@ -450,7 +451,7 @@ def main():
                   + (" --windowed" if getattr(args, "windowed", False) else "")
                   + " (full seed sweep)",
         "windowed": bool(getattr(args, "windowed", False)),
-        "generated": __import__("datetime").date.today().isoformat(),
+        "generated": _dt.date.today().isoformat(),
         "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                     f"max_iter={args.max_iterations}, burnin={args.burnin_frac}"
                     + (f", bb_basis={_BB_BASIS}" if args.space == "config" else ""),
@@ -474,6 +475,23 @@ def main():
                                    windowed=args.windowed)
         # merge per cov so a partial --cov run doesn't wipe the other cov's sweep
         combined.setdefault(t, {}).update(sweep)
+        # Provenance PER (tracer, cov), not just in the file-level `_meta`.
+        # A partial re-run (`--cov bundle` alone, one tracer) merges into an
+        # existing cache, so a single file-level date asserts "generated today"
+        # over entries that may be months old -- worse than no claim at all,
+        # because it is an affirmative one. Seed keys are numeric strings, so
+        # "_meta" cannot collide with them.
+        for _cov in sweep:
+            combined[t][_cov]["_meta"] = {
+                "generated": _dt.date.today().isoformat(),
+                "windowed": bool(getattr(args, "windowed", False)),
+                "space": args.space,
+                "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
+                            f"max_iter={args.max_iterations}, "
+                            f"burnin={args.burnin_frac}"
+                            + (f", bb_basis={_BB_BASIS}"
+                               if args.space == "config" else ""),
+            }
         out_path.write_text(json.dumps(combined, indent=2))
         print(f"wrote {t} -> {out_path.name}")
 
