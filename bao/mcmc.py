@@ -4,7 +4,7 @@ forecasts. Pick the frame with ``--space {config,fourier}``.
   config  : native ξ-theory + Grieb/bundle covariance, sampled with raw emcee on
             the log-prob from config_space.make_log_prob.  --cov gaussxi|bundle|both.
   fourier : the desilike P-likelihood from core.build_bao_likelihood, sampled with
-            desilike's EmceeSampler; bundle cov is substituted as the precision via
+            raw emcee (see `_sweep_fourier`); bundle cov is substituted as the precision via
             precision = Mᵀ cov_ξ⁻¹ M, M = W·H_Hankel.  --cov analytic|bundle|both.
 
 Both frames reduce each chain to σ(DH/rd), σ(DM/rd), σ(DV/rd) and write the same
@@ -250,10 +250,9 @@ def _precision_from_cov_xi(cov_xi, M, regularize=1e-10):
 
 def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                    data_release, omega_m, hrdrag, alpha_low, alpha_high, apmode_arg,
-                   save_chain, windowed=False):
+                   save_chain, windowed=False, marg_linear=False):
     """{cov: {seed: {DH,DM,DV}}} for the Fourier-space (desilike-P) frame."""
     import core as pc
-    from desilike.samplers import EmceeSampler
 
     apmode = ("qiso" if tracer in _ISO else "qparqper") if apmode_arg == "auto" else apmode_arg
     out = {}
@@ -321,6 +320,15 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                 likelihood.all_params[p].update(
                     prior={"dist": "uniform", "limits": [alpha_low, alpha_high]},
                     ref={"dist": "norm", "loc": 1.0, "scale": 0.02})
+            if marg_linear:
+                _n = 0
+                for prm in likelihood.all_params:
+                    if (str(prm.name)[:2] in ("al", "bl")
+                            and prm.varied and not prm.derived):
+                        prm.update(derived=".marg")
+                        _n += 1
+                print(f"  analytic marginalisation: {_n} linear broadband "
+                      f"solved", flush=True)
             return info, likelihood, template, ap_params
 
         info, likelihood, template, ap_params = _fresh()
@@ -331,52 +339,61 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
 
         out[cov] = {}
         for seed in seeds:
-            # desilike's sampler API changed in the 2026-07-26 env upgrade:
-            # nwalkers -> n_walkers, seed -> rng, save_fn -> directory, and
-            # run(max_iterations=, check=) -> run(max_steps=, burn_in=, ...).
-            # The old names fell through **kwargs into emcee.EnsembleSampler,
-            # which raised on `seed` -- so this path had been dead since that
-            # upgrade, silently, because comparison_plots kept reading the
-            # cached June json instead.
+            # Drive RAW emcee, exactly as `_sweep_config` and shapefit's
+            # `mcmc.py` do, instead of desilike's EmceeSampler.
+            #
+            # desilike's sampler assembles chains that carry every parameter
+            # including the SOLVED ones, and that assembly is what breaks under
+            # `derived='.marg'`: parameter.py:2123 fails reshaping the solved
+            # array (al2_6 unwindowed, al2_7 windowed). shapefit marginalises
+            # the same way and never hits it, because it only ever asks the
+            # likelihood for a scalar. Going through the likelihood directly
+            # also retires the API churn that killed this path from
+            # 2026-07-26 (n_walkers/rng/max_steps) and the JAX chain-assembly
+            # tracer leak, both of which lived in the sampler wrapper.
             if seed != seeds[0]:
                 info, likelihood, template, ap_params = _fresh()
-            sampler_kwargs = dict(n_walkers=nwalkers, rng=seed)
-            if save_chain:
-                _CHAIN_DIR.mkdir(exist_ok=True)
-                sampler_kwargs["directory"] = str(
-                    _CHAIN_DIR / f"{tracer}_{data_release}_{cov}_seed{seed}")
-            sampler = EmceeSampler(likelihood, **sampler_kwargs)
-            print(f"  emcee: {nwalkers} walkers × {niter} iter, seed={seed}")
-            # `burn_in` is applied by the sampler now, so do NOT burn again here.
-            # Gelman-Rubin is left ON: it is the convergence diagnostic this path
-            # never had, and a chain that stops early on GR is better evidence
-            # than one that merely ran to a fixed step count.
-            # emcee raises "Probability function returned NaN" when a walker's
-            # INITIAL draw lands somewhere pathological. It is intermittent --
-            # the same tracer/seed fails and then succeeds -- and the likelihood
-            # itself is finite everywhere probed (64 ref draws, and every varied
-            # parameter swept to +/-1e4). So retry with a perturbed rng rather
-            # than lose a 15-chain sweep to one bad draw. The rng offset changes
-            # only the START point, not the target distribution.
-            chain = None
-            for _attempt in range(5):
+            names = [str(q) for q in likelihood.varied_params]
+            priors = [q.prior for q in likelihood.varied_params]
+            fid = {str(q): float(q.value) for q in likelihood.varied_params}
+
+            def _log_prob(x, _names=names, _priors=priors, _lik=likelihood):
+                lp = 0.0
+                for xi, pr in zip(x, _priors):
+                    try:
+                        lpi = pr(xi)
+                    except Exception:
+                        return -np.inf
+                    if not np.isfinite(lpi):
+                        return -np.inf
+                    lp += lpi
                 try:
-                    chain = sampler.run(max_steps=niter, burn_in=burn,
-                                        concatenate=True)
-                    break
-                except ValueError as _exc:
-                    if "NaN" not in str(_exc) or _attempt == 4:
-                        raise
-                    print(f"    init NaN (attempt {_attempt + 1}/5); "
-                          f"retrying with rng={seed + 1000 * (_attempt + 1)}",
-                          flush=True)
-                    info, likelihood, template, ap_params = _fresh()
-                    sampler = EmceeSampler(
-                        likelihood, **{**sampler_kwargs,
-                                       "rng": seed + 1000 * (_attempt + 1)})
-            if isinstance(chain, (list, tuple)):
-                chain = chain[0]
-            samples = {p: np.asarray(chain[p]).ravel() for p in ap_params}
+                    ll = float(_lik(**dict(zip(_names, x))))
+                except Exception:
+                    return -np.inf
+                if not np.isfinite(ll):
+                    return -np.inf
+                return lp + ll
+
+            print(f"  emcee: {nwalkers} walkers × {niter} iter, seed={seed}, "
+                  f"{len(names)} sampled dims", flush=True)
+            flat = _run_emcee(_log_prob, names, fid, seed, nwalkers, niter, burn)
+            if save_chain:
+                # Moving off desilike's sampler orphaned this flag -- it was
+                # accepted and wrote nothing, the same silent no-op the
+                # --marg-linear guard below refuses. Raw emcee hands back the
+                # burned flat chain, so save that plus the column names; the
+                # summarised triplet cannot answer per-parameter questions
+                # (recovery ratios, tau) and those are the whole point of
+                # keeping chains.
+                _CHAIN_DIR.mkdir(exist_ok=True)
+                _tag = ("_win" if windowed else "") + ("_marg" if marg_linear else "")
+                _cp = (_CHAIN_DIR /
+                       f"{tracer}_{data_release}_{cov}{_tag}_seed{seed}.npz")
+                np.savez_compressed(_cp, chain=flat, names=np.array(names),
+                                    burn=burn, niter=niter, nwalkers=nwalkers)
+                print(f"    saved chain -> {_cp.name}  {flat.shape}", flush=True)
+            samples = {p: flat[:, names.index(p)] for p in ap_params}
             sig = _reduce_sigmas(samples, apmode, DH, DM, DV)
             out[cov][str(seed)] = sig
             _print_seed(tracer, cov, seed, sig, ref)
@@ -409,6 +426,18 @@ def main():
     ap.add_argument("--hrdrag", type=float, default=_FID["hrdrag"], help="[fourier]")
     ap.add_argument("--alpha-low", type=float, default=0.8, help="[fourier] AP prior.")
     ap.add_argument("--alpha-high", type=float, default=1.2, help="[fourier] AP prior.")
+    ap.add_argument("--marg-linear", action="store_true",
+                    help="[fourier] solve the LINEAR broadband (al*/bl*) "
+                         "analytically via desilike `derived='.marg'` instead of "
+                         "sampling them, as shapefit S142 does for its EFT "
+                         "nuisances. They enter the model linearly, so their "
+                         "posterior is exactly Gaussian and the marginalisation "
+                         "is exact -- and here they are 18 of 25 sampled "
+                         "dimensions, which emcee's stretch move explores badly. "
+                         "The config path has always done this (config_space."
+                         "_chi2_marg), which is why it converges and this does "
+                         "not. Validation: for linear parameters the Fisher is "
+                         "EXACT, so sigma_MCMC/sigma_Fisher must be 1.")
     ap.add_argument("--out", default=None,
                     help="Write to this path instead of mcmc_<space>[_windowed].json. "
                          "Use it for smoke tests -- short chains are unconverged and "
@@ -424,9 +453,23 @@ def main():
                          "Incompatible with --cov bundle, which replaces the "
                          "covariance wholesale.")
     ap.add_argument("--save-chain", action="store_true",
-                    help="[fourier] dump chains to chains_fourier/{tracer}_{data_release}_{cov}_seed{seed}.h5.")
+                    help="[fourier] save the burned flat chain + column names to "
+                         "chains_fourier/{tracer}_{release}_{cov}[_win][_marg]_seed{seed}.npz. "
+                         "Per-parameter widths are needed for recovery ratios and tau; "
+                         "the summarised triplet cannot give them.")
     args = ap.parse_args()
 
+    # A flag that is accepted and does nothing is the failure mode shapefit's
+    # CHANGELOG calls out by name (--windowed-cov, --moves, --pool: "fails
+    # silently, looks configured, and burns the run"). Config marginalises its
+    # broadband unconditionally in `config_space._chi2_marg`, so there is
+    # nothing here for --marg-linear to switch on, and accepting it would
+    # imply the run differed from one without it.
+    if args.marg_linear and args.space != "fourier":
+        raise SystemExit(
+            "--marg-linear is fourier-only. The config path ALREADY solves its "
+            "broadband analytically (config_space._chi2_marg, unconditional), "
+            "so this flag would change nothing while implying it had.")
     valid = _COVS[args.space]
     covs = list(valid) if args.cov == "both" else [args.cov]
     bad = [c for c in covs if c not in valid]
@@ -472,7 +515,8 @@ def main():
                                    hrdrag=args.hrdrag, alpha_low=args.alpha_low,
                                    alpha_high=args.alpha_high, apmode_arg=args.apmode,
                                    save_chain=args.save_chain,
-                                   windowed=args.windowed)
+                                   windowed=args.windowed,
+                                   marg_linear=args.marg_linear)
         # merge per cov so a partial --cov run doesn't wipe the other cov's sweep
         combined.setdefault(t, {}).update(sweep)
         # Provenance PER (tracer, cov), not just in the file-level `_meta`.
