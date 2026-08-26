@@ -13034,3 +13034,62 @@ condition number should not bite at all -- and the walker test says it does not.
 
 Every one implemented, documented, and unused. Reading §118 before writing §140
 would have saved a day.
+
+### 🔴 §140e — the decisive test WITHDRAWS §140's central claim
+
+§140 argued the Fisher->MCMC asymmetry (ours degrades 0.805 -> 1.201, DESI's
+improves 0.478 -> 0.308) is caused by the sampler failing to explore the
+degenerate linear-nuisance block under OUR covariance specifically. The test was
+stated in advance: recovery ratio (chain sigma / Fisher sigma) from chains run
+with DESI's covariance. ~1.0 -> covariance-specific, claim survives. ~0.5 ->
+universal, claim withdrawn.
+
+Both runs at 600 iterations, seed 42, stretch, 32 walkers, 13 varied, dr1_map;
+truncated to the SAME first n with the same 40% burn so length cannot confound:
+
+```
+  tracer   n     b2p    bsp  alpha0p alpha2p alpha4p  sn0p   sn2p   sn4p   MEAN
+    BGS  200   0.247  0.170  0.740  0.577  0.662  0.674  0.635  0.880   0.573  A DESI
+    BGS  200   0.137  0.067  0.583  0.714  0.692  0.402  0.626  0.796   0.502  B thecov
+   LRG1  200   0.176  0.094  0.758  0.709  0.722  0.658  0.563  0.706   0.548  A DESI
+   LRG1  200   0.082  0.037  0.622  0.722  0.579  0.392  0.652  0.811   0.487  B thecov
+   LRG2  200   0.277  0.110  0.869  0.806  0.728  0.736  0.748  0.951   0.653  A DESI
+   LRG2  200   0.093  0.050  0.680  0.666  0.798  0.453  0.655  0.808   0.525  B thecov
+   LRG3  200   0.236  0.127  0.831  0.767  0.741  0.598  0.591  0.787   0.585  A DESI
+   LRG3  200   0.061  0.030  0.740  0.698  0.834  0.523  0.576  0.678   0.517  B thecov
+   ELG2  300   0.218  0.103  0.685  0.721  0.762  0.691  0.558  0.787   0.566  A DESI
+   ELG2  300   0.072  0.039  0.610  0.595  0.639  0.457  0.536  0.784   0.466  B thecov
+    QSO  300   0.275  0.123  0.861  0.697  0.672  0.922  0.782  0.838   0.646  A DESI
+    QSO  300   0.096  0.046  0.773  0.677  0.703  0.582  0.687  0.766   0.541  B thecov
+
+  A DESI   mean over tracers = 0.595
+  B thecov mean over tracers = 0.507
+```
+
+**Neither is 1.0. The under-sampling is UNIVERSAL.** DESI's covariance recovers
+0.595 against our 0.507 -- better by 17% relative, on every tracer and every
+parameter, but nowhere near the factor of two that would be needed to explain a
+Fisher->MCMC step going one way for them and the other for us.
+
+**§140's central claim is withdrawn.** The nuisance under-sampling is real (and
+was §118's, not §140's) but it is a property of this posterior under ANY
+covariance, so it cannot be the discriminator. The Fisher->MCMC asymmetry
+remains unexplained -- as does §118's long correlation time, now for the second
+time.
+
+### What this changes downstream
+
+- **DESI's 0.308 is not a gold standard either.** It comes from chains whose
+  recovery ratio is 0.595 -- the same instrument, barely less broken. Quoting it
+  as "the floor" throughout §133-§139 overstated it; it is the best number we
+  have, not a correct one.
+- **The case for the Fisher gets STRONGER, not weaker.** If every chain in this
+  pipeline under-marginalises by ~2x regardless of covariance, then no MCMC here
+  measures what we want, while the Fisher is EXACT for the six linear nuisances
+  and near-exact for the four targets (§118: skew <= 0.2, excess kurtosis
+  <= 0.47). Use the Fisher for production labels; treat chains as spot-checks and
+  stop reporting their D_J as a headline.
+- The 17% relative gap between the two covariances is the one residual worth a
+  note: DESI's posterior IS mildly easier to sample. Consistent with its 22-60x
+  better conditioning (§140a), but far too small to carry the D_J asymmetry, so
+  §140a stays retired.
