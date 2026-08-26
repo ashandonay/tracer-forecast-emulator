@@ -38,7 +38,7 @@ warnings.filterwarnings("ignore")
 import core
 import config_space as cc
 import desi_reference as desi_ref
-from util import TRACER_CONFIGS, get_tracer_config, plots_dir
+from util import TRACER_CONFIGS, get_tracer_config, plots_dir, tracer_area
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _QS = [("DH_over_rs", "DH/rd"), ("DM_over_rs", "DM/rd"), ("DV_over_rs", "DV/rd")]
@@ -55,14 +55,14 @@ def _analyze(tracer):
     info = core.build_bao_likelihood(
         N_tracers=cc._get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
         tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=cc._AREA, apmode=apmode, lean=True)
+        area=tracer_area(tracer, "dr1"), apmode=apmode, lean=True)
 
     cosmo = core.get_cosmo(("DESI", dict(theta)))
     # DESI NX density, same as the production covariance (S90). A diagnostic on
     # a different n-bar than the pipeline it audits measures nothing.
-    slices, _ = cc._nz_slices_nx(tracer, cosmo, cc._AREA,
+    slices, _ = cc._nz_slices_nx(tracer, cosmo, tracer_area(tracer, "dr1"),
                                  float(cc._get_ntracers(tracer)),
-                                 data_release="dr1")  # cc._AREA is DR1
+                                 data_release="dr1")
     P_wide = cc._wide_Pell(tracer, info)
 
     bundle = cc.load_bundle(tracer)

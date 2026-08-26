@@ -1678,7 +1678,7 @@ def build_bao_likelihood(
     tracer_bin: str = "LRG2",
     zrange: Tuple[float, float] | None = None,
     z_eff: float | None = None,
-    area: float = 14000.0,
+    area: float | None = None,
     resolution: int = 3,
     tracer_config: Dict[str, float] | None = None,
     data_release: str = "dr1",
@@ -1713,6 +1713,13 @@ def build_bao_likelihood(
         observable : TracerPowerSpectrumMultipolesObservable
         is_lya     : bool
     """
+    # `area=None` means "look it up", matching `fourier_space._resolve_area`.
+    # The old default was a hard-coded 14000.0 -- not any DESI number and ~2.4x
+    # the LRG footprint. Every one of the 15 call sites overrode it, so it was a
+    # trap for the next caller rather than a live bug; resolving here removes it.
+    if area is None:
+        from util import tracer_area as _tracer_area_lookup
+        area = float(_tracer_area_lookup(tracer_bin, data_release))
 
     # Load tracer-specific configuration from tracers.yaml
     # (bias, smoothing scale, z-bin, fiducial number-density range, etc.)
@@ -2554,7 +2561,7 @@ def compute_pipeline_sigmas(
     zrange: Tuple[float, float] | None = None,
     z_eff: float | None = None,
     param_defaults: Dict[str, float] | None = None,
-    area: float = 14000.0,
+    area: float | None = None,     # None -> per-tracer, resolved below
     n_iter: int = 1,
     include_fog: bool = True,
     data_release: str = "dr1",
@@ -2562,6 +2569,12 @@ def compute_pipeline_sigmas(
     """Return (sigma_perp_post, sigma_par_post) computed by the pipeline for this sample."""
     if param_defaults:
         sample = {**param_defaults, **sample}
+    # This function uses `area` arithmetically (nbar_ang = N/area, CutskyFootprint)
+    # rather than delegating to build_bao_likelihood, so it must resolve None
+    # itself -- it cannot be left to a downstream lookup.
+    if area is None:
+        from util import tracer_area as _tracer_area_lookup
+        area = float(_tracer_area_lookup(tracer_bin, data_release))
 
     N_tracers = float(sample["N_tracers"])
     theta_cosmo, _hrdrag = _to_bao_cosmo_params(sample)
@@ -2660,7 +2673,7 @@ def generate_dataset(
     workers: int = 1,
     param_defaults: Dict[str, float] | None = None,
     constraints: Dict[str, Dict] | None = None,
-    area: float = 14000.0,
+    area: float | None = None,     # None -> per-tracer, resolved downstream
     nz_slices_path: str | Path | None = None,
     worker_fn=None,
     make_task=None,

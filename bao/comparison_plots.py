@@ -86,11 +86,42 @@ def _is_sparse(tracer):
 # ===========================================================================
 # forecast — Fisher + MCMC σ vs DESI bao-recon (config or fourier frame)
 # ===========================================================================
+# Corrections the BAO pipeline received that a chain sweep must post-date to be
+# comparable. A cached json older than the newest of these was sampled from a
+# likelihood the plot no longer builds, so its markers are not the same
+# experiment as the Fisher markers beside them.
+_MCMC_VALID_FROM = (
+    ("2026-07-16", "de-wiggling engine: peakaverage -> wallish2018"),
+    ("2026-08-25", "per-tracer footprint in the Fourier sweep (was a flat 7500)"),
+    ("2026-08-25", "n(z)/NX randoms rework + FKP moment vendoring"),
+)
+
+
 def _load_mcmc(name):
     """Load a combined MCMC seed-sweep json ({tracer: {cov: {seed: {...}}}}),
-    returning {} if it hasn't been generated yet."""
+    returning {} if it hasn't been generated yet.
+
+    Warns when the cache predates a correction it should have been resampled
+    after. It is a WARNING and not a refusal because a stale sweep is still the
+    only MCMC we have, but it must not be read as a check on the Fisher series:
+    the two would be different pipelines wearing the same axis.
+    """
     p = _HERE / name
-    return json.loads(p.read_text()) if p.exists() else {}
+    if not p.exists():
+        return {}
+    import datetime as _dt
+    mtime = _dt.date.fromtimestamp(p.stat().st_mtime)
+    stale = [(d, why) for d, why in _MCMC_VALID_FROM
+             if mtime < _dt.date.fromisoformat(d)]
+    if stale:
+        print(f"WARNING {name} is STALE ({mtime}): sampled before "
+              f"{len(stale)} pipeline correction(s) --", flush=True)
+        for d, why in stale:
+            print(f"          {d}  {why}", flush=True)
+        print(f"          Re-run `mcmc.py --space "
+              f"{'fourier' if 'fourier' in name else 'config'}` before treating "
+              f"these markers as a cross-check.", flush=True)
+    return json.loads(p.read_text())
 
 
 def _mcmc_sweep(tracer, mcmc_raw, which):
@@ -252,7 +283,7 @@ def _gather_config():
         info = core.build_bao_likelihood(
             N_tracers=cc._get_ntracers(t), theta_cosmo=theta, hrdrag=hrdrag,
             tracer_bin=t, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-            area=cc._AREA, apmode=apmode)
+            area=tracer_area(t, "dr1"), apmode=apmode)
         info["likelihood"](**info["params"])
         bundle = cc.load_bundle(t)
 
@@ -702,7 +733,7 @@ def _covs(tracer):
     info = core.build_bao_likelihood(
         N_tracers=cc._get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
         tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=cc._AREA, apmode=apmode, lean=True)
+        area=tracer_area(tracer, "dr1"), apmode=apmode, lean=True)
     bundle = cc.load_bundle(tracer)
     Cb = 0.5 * (np.asarray(bundle["cov"]) + np.asarray(bundle["cov"]).T)
     _, Cg = cc.gaussxi_cov_on_bundle_grid(tracer, info, bundle)  # windowed, matches Cb grid

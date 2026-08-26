@@ -52,7 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
 from desi_reference import _recon_sigmas
-from util import TRACER_CONFIGS, get_tracer_config
+from util import TRACER_CONFIGS, get_tracer_config, tracer_area
 
 _HERE = Path(__file__).resolve().parent
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
@@ -63,6 +63,11 @@ _BB_BASIS = "desi_adame24"
 
 # fourier-space constants
 _FID = {"Om": 0.3152, "hrdrag": 99.08}            # canonical fiducial (reconciled)
+# Nominal footprints, kept for --data-release validation ONLY. They are NOT
+# the per-tracer areas: priority and imaging vetoes remove different sky per
+# sample (DESI 2024 II Table 2). `_sweep_fourier` passed the uniform dr1 value
+# to every tracer until 2026-08-25 -- the same seam `e77905b` left in
+# config_space, closed there but missed here, so the Fourier chains carry it.
 _DATASET_AREAS = {"dr1": 7500.0, "dr2": 14000.0}
 _DR1_DIR = Path.home() / "data" / "desi" / "bao_dr1"
 _LIK_DIR = _DR1_DIR / "likelihoods"
@@ -252,7 +257,9 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
     apmode = ("qiso" if tracer in _ISO else "qparqper") if apmode_arg == "auto" else apmode_arg
     out = {}
     for cov in covs:
-        area = _DATASET_AREAS["dr1"] if cov == "bundle" else _DATASET_AREAS[data_release]
+        # The bundle cov is DESI's own DR1 measurement, so its geometry is DR1
+        # regardless of what release the analytic side is asked for.
+        area = tracer_area(tracer, "dr1" if cov == "bundle" else data_release)
         print(f"\n{'=' * 70}\n  {tracer}  (fourier, cov={cov}, apmode={apmode}, "
               f"area={area:.0f})\n{'=' * 70}")
 
