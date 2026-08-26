@@ -2280,6 +2280,23 @@ def build_bao_likelihood(
         obs_kwargs["wmatrix"] = wmatrix
     observable = TracerPowerSpectrumMultipolesObservable(**obs_kwargs)
 
+    if wmatrix is not None:
+        # The window's OUT grid must equal the fit grid bin for bin. A caller
+        # builds the wmatrix BEFORE this function exists to define that grid
+        # (windowed_cov.bao_fit_wmatrix), so the two carry independent copies of
+        # (fit_kmin, kmax, dk) -- and a mismatch does NOT raise anywhere
+        # downstream: it convolves onto the wrong k and silently rescales sigma.
+        # Check it here, the one place that holds both.
+        _xout = np.asarray(getattr(wmatrix, "xout", [None])[0], dtype=float)
+        _kfit = np.arange(kmin_eff + 0.0025, _kmax, 0.005)
+        if _xout.shape != _kfit.shape or not np.allclose(_xout, _kfit, atol=1e-9):
+            raise ValueError(
+                f"wmatrix out-grid does not match the fit grid: window has "
+                f"{_xout.shape[0]} bins ({_xout[0]:.4f}..{_xout[-1]:.4f}), fit "
+                f"has {_kfit.shape[0]} ({_kfit[0]:.4f}..{_kfit[-1]:.4f}). Build "
+                f"it with windowed_cov.bao_fit_wmatrix(tracer, kmax={_kmax:g}) "
+                f"so both sides come from the same (fit_kmin, kmax, dk).")
+
     # Gaussian covariance matrix model.
     if windowed_cov:
         # thecov's windowed Gaussian, from the same randoms the window matrix is

@@ -195,6 +195,9 @@ def get_bao_fisher_covariance(
     float_sigma_bao: bool = True,
     kmax_cov: float | None = None,
     data_release: str = "dr1",
+    wmatrix=None,
+    windowed_cov: bool = False,
+    kernel_kmin: float = 0.01,
 ) -> Dict[str, float]:
     """Compute the 2x2 BAO covariance matrix from a single-bin Fisher forecast.
 
@@ -224,6 +227,12 @@ def get_bao_fisher_covariance(
         float_sigma_bao=float_sigma_bao,
         kmax_cov=kmax_cov,
         apmode=apmode,
+        # The window travels with the forecast or not at all. core.py refuses
+        # the half-set combinations (S127g), so passing both through as one
+        # unit is the only way a caller can ask for a windowed sigma.
+        wmatrix=wmatrix,
+        windowed_cov=windowed_cov,
+        kernel_kmin=kernel_kmin,
     )
 
     F_q = _q_fisher_from_bao_likelihood_info(info)
@@ -381,6 +390,9 @@ def run_fisher(
     nz_slices_path: str | Path | None = None,
     kmax_cov: float | None = None,
     data_release: str = "dr1",
+    wmatrix=None,
+    windowed_cov: bool = False,
+    kernel_kmin: float = 0.01,
 ) -> Dict[str, float]:
     """Convert a sample dict (with N_tracers + cosmo params) to Fisher covariance elements."""
     if param_defaults:
@@ -391,6 +403,11 @@ def run_fisher(
     area = _resolve_area(area, tracer_bin, data_release)
 
     if nz_slices_path is not None:
+        if windowed_cov or wmatrix is not None:
+            raise NotImplementedError(
+                "the sliced-n(z) path has no windowing support; passing "
+                "wmatrix/windowed_cov here would silently return an "
+                "UNWINDOWED forecast under a windowed-looking call.")
         return get_bao_fisher_covariance_sliced_nz(
             N_tracers=N_tracers,
             theta_cosmo=theta_cosmo,
@@ -420,6 +437,9 @@ def run_fisher(
         float_sigma_bao=float_sigma_bao,
         kmax_cov=kmax_cov,
         data_release=data_release,
+        wmatrix=wmatrix,
+        windowed_cov=windowed_cov,
+        kernel_kmin=kernel_kmin,
     )
 
 

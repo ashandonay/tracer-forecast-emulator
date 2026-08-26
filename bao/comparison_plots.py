@@ -271,7 +271,15 @@ def _gather_config():
     return out
 
 
-def _gather_fourier(desi_kcov=False, m_projected=False):
+def _has_bao_kernel(tracer, kmax_cov=None):
+    """Is there a cached thecov kernel for this tracer on the BAO fit grid?"""
+    from util import thecov_kernel_path
+    return thecov_kernel_path(
+        tracer, 1.0, 0.01, "bao",
+        0.30 if kmax_cov is None else float(kmax_cov)).exists()
+
+
+def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False):
     mcmc_raw = _load_mcmc("mcmc_fourier.json")
     out = {}
     for t in _TRACERS:
@@ -284,8 +292,30 @@ def _gather_fourier(desi_kcov=False, m_projected=False):
         # exists to show. The MCMC series cannot follow, its chains being run
         # at the default range, so they are dropped rather than mixed in.
         _kmax = _FS_KCOV_KMAX if desi_kcov else None
-        fisher_ana = desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax)
-        recon = desi_ref._recon_sigmas(t, fisher_ana)
+        # `--windowed` convolves the analytic series with DESI's window. It is
+        # opt-in and hard-fails on a missing kernel: the default series is
+        # UNWINDOWED, and for a long time this plot showed it while the numbers
+        # quoted alongside it came from a separate windowed probe.
+        _nanq = ("DH_over_rs", "DM_over_rs", "DV_over_rs", "rho_DH_DM")
+        _nan = {q: float("nan") for q in _nanq}
+        if windowed and not _has_bao_kernel(t, _kmax):
+            # DROPPED, not downgraded. Falling back to the unwindowed forecast
+            # here is precisely the failure this flag exists to prevent: it
+            # would put an unwindowed marker in a plot labelled windowed.
+            print(f"   no thecov kernel -- {t} DROPPED from the windowed "
+                  f"series (build it to include it)", flush=True)
+            fisher_ana = {q: float("nan") for q in _nanq}
+            fisher_ana.update({"DH_over_rd_fid": float("nan"),
+                               "DM_over_rd_fid": float("nan"),
+                               "DV_over_rd_fid": float("nan")})
+        else:
+            fisher_ana = desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax,
+                                                      windowed=windowed)
+        # `_recon_sigmas` reads DESI's own covariance and only borrows the
+        # fiducial distances, so a dropped tracer still gets its DESI row.
+        recon = desi_ref._recon_sigmas(
+            t, fisher_ana if np.isfinite(fisher_ana.get("DH_over_rd_fid", np.nan))
+            else desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax))
         recon["rho_DH_DM"] = desi_ref._recon_rho(t)
         # The `bundle` series is DESI's covariance, but DESI measured BAO in
         # CONFIGURATION space -- there is no post-recon P(k) bundle to
@@ -301,13 +331,17 @@ def _gather_fourier(desi_kcov=False, m_projected=False):
         fisher_bun = (_fourier_bundle_fisher(t, kmax_cov=_kmax) if m_projected
                       else {q: float("nan") for q in ("DH_over_rs", "DM_over_rs",
                                                       "DV_over_rs", "rho_DH_DM")})
-        _nan = {q: float("nan") for q in ("DH_over_rs", "DM_over_rs",
-                                         "DV_over_rs", "rho_DH_DM")}
         if desi_kcov:
             mcmc_ana, mcmc_ana_err = dict(_nan), {k: 0.0 for k in _nan}
             mcmc_bun, mcmc_bun_err = dict(_nan), {k: 0.0 for k in _nan}
         else:
-            mcmc_ana, mcmc_ana_err = _mcmc_sweep(t, mcmc_raw, "analytic")
+            # The chains in mcmc_fourier.json were run WITHOUT the window
+            # (`mcmc.py` has no windowing path at all), so under --windowed
+            # they would sit in a windowed plot as an unwindowed series. Drop
+            # them until the sweeps are re-run.
+            mcmc_ana, mcmc_ana_err = (
+                (dict(_nan), {k: 0.0 for k in _nan}) if windowed
+                else _mcmc_sweep(t, mcmc_raw, "analytic"))
             mcmc_bun, mcmc_bun_err = (_mcmc_sweep(t, mcmc_raw, "bundle")
                                       if m_projected
                                       else (dict(_nan), {k: 0.0 for k in _nan}))
@@ -524,13 +558,18 @@ def _plot_forecast(data, out_path, space, relative=False):
     print(f"\nSaved plot to: {out_path}")
 
 
-def run_forecast(space, relative=False, desi_kcov=False, m_projected=False):
+def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
+                 windowed=False):
+    if windowed and space != "fourier":
+        raise SystemExit("--windowed is fourier-only: the config path convolves "
+                         "with DESI's window already (gaussxi_cov_on_bundle_grid).")
     if desi_kcov and space != "fourier":
         raise SystemExit("--desi-kcov is fourier-only: it substitutes DESI's "
                          "full-shape P(k) covariance, which has no config-space "
                          "counterpart (config already uses DESI's own xi cov).")
     data = (_gather_config() if space == "config"
-            else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected))
+            else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected,
+                                 windowed=windowed))
     _print_table(data, space)
     stem = (f"bao_forecast_comparison_{space}_dr1"
             + ("_relative" if relative else "")
@@ -595,9 +634,10 @@ def _dj_equiv_sigma(dj, k):
     return float(np.sqrt(u) - 1.0)
 
 
-def run_score(space, desi_kcov=False, m_projected=False):
+def run_score(space, desi_kcov=False, m_projected=False, windowed=False):
     data = (_gather_config() if space == "config"
-            else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected))
+            else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected,
+                                 windowed=windowed))
     print(f"\n=== DR1 {space}-space: agreement with DESI's target covariance ===")
     print("  sigma  mean |sigma/DESI - 1| over the bin's quantities (scale only)")
     print("  rho    mean |rho - rho_DESI|, anisotropic bins only (orientation only)")
@@ -798,6 +838,15 @@ def run_theory(tracers):
     print(f"wrote {out}")
 
 
+_WINDOWED_HELP = (
+    "fourier only: convolve the analytic series with DESI's survey window -- "
+    "thecov kernels for the covariance, pypower wmatrix for the derivatives, "
+    "which core.py requires as a pair. OFF by default, and it raises rather "
+    "than falls back when a tracer has no cached kernel, so an unwindowed "
+    "forecast can never be mistaken for a windowed one. Only tracers with a "
+    "built kernel can be plotted.")
+
+
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -811,8 +860,8 @@ def main():
                          "covariance pushed into k as M^T cov^-1 M. Off by "
                          "default because DESI measured BAO in CONFIGURATION "
                          "space -- there is no post-recon P(k) bundle -- and the "
-                         "projection overshoots DESI by 64-80% on every sigma at "
-                         "a matched kmax, against <=25% for either real "
+                         "projection overshoots DESI by 64-80%% on every sigma at "
+                         "a matched kmax, against <=25%% for either real "
                          "covariance. The config frame needs no such flag: its "
                          "bundle series reads bundle[\'cov\'] directly.")
     pf.add_argument("--desi-kcov", action="store_true",
@@ -821,16 +870,16 @@ def main():
                          "projected through M^T cov^-1 M. The projection is "
                          "lossy (README.md:230) and measurably so -- it pins "
                          "rho at -0.34 for every tracer and overshoots DESI by "
-                         "55-90%. The substitute is PRE-RECONSTRUCTION and only "
+                         "55-90%%. The substitute is PRE-RECONSTRUCTION and only "
                          "reaches k=0.1975, so this series is a diagnostic of "
                          "the projection, not a forecast. No combined LRG+ELG "
                          "bundle exists, so LRG3+ELG1 is absent from it.")
+    pf.add_argument("--windowed", action="store_true", help=_WINDOWED_HELP)
     pf.add_argument("--relative", action="store_true",
                     help="plot the deviation FROM DESI instead of the value: "
                          "sigma as a percentage, rho as a difference. Same "
                          "numbers; the absolute view cannot be read as an error "
-                         "because each panel's marker gap is in its own units. "
-                         "Adds a dashed signed-mean per covariance.")
+                         "because each panel's marker gap is in its own units.")
 
     ps = sub.add_parser("score", help="Jeffreys divergence vs DESI's target covariance")
     ps.add_argument("--space", choices=["config", "fourier"], default="config")
@@ -839,6 +888,7 @@ def main():
                          "(pre-recon, forces kmax=0.20 on every series)")
     ps.add_argument("--m-projected", action="store_true",
                     help="fourier only: include the M-projected bundle series")
+    ps.add_argument("--windowed", action="store_true", help=_WINDOWED_HELP)
 
     pc = sub.add_parser("cov", help="Grieb Gaussian vs bundle RascalC covariance")
     pc.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
@@ -853,12 +903,14 @@ def main():
     if cmd == "score":
         run_score(getattr(args, "space", "config"),
                   desi_kcov=getattr(args, "desi_kcov", False),
-                  m_projected=getattr(args, "m_projected", False))
+                  m_projected=getattr(args, "m_projected", False),
+                  windowed=getattr(args, "windowed", False))
     elif cmd == "forecast":
         run_forecast(getattr(args, "space", "config"),
                      relative=getattr(args, "relative", False),
                      desi_kcov=getattr(args, "desi_kcov", False),
-                     m_projected=getattr(args, "m_projected", False))
+                     m_projected=getattr(args, "m_projected", False),
+                     windowed=getattr(args, "windowed", False))
     elif cmd == "cov":
         run_cov(args.matrix, args.tracers)
     elif cmd == "theory":

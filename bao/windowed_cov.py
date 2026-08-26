@@ -416,3 +416,27 @@ def windowed_gaussian_cov(
     idx = np.concatenate([np.arange(off, off + n_fit) + b * n_ext
                           for b in range(len(ells))])
     return C[np.ix_(idx, idx)]
+
+
+def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
+                    fit_kmin: float = 0.02, apmode: str = "qparqper"):
+    """DESI's window matrix on the BAO Fourier fit grid, ready for `wmatrix=`.
+
+    `core.build_bao_likelihood` takes a wmatrix object rather than a tracer, so
+    something has to know what the fit grid is before the likelihood that
+    defines it exists. That grid is fixed by (fit_kmin, kmax, dk) and matches
+    `observable.k` bin for bin -- the mismatch would not raise, it would
+    convolve onto the wrong k and quietly rescale sigma.
+
+    `projsout` follows the fit, not the tracer's window: an isotropic (qiso)
+    bin fits the monopole alone, so asking for (0, 2) would build a matrix
+    whose second half has no data vector to land on.
+    """
+    import sys as _sys
+    from pathlib import Path as _P
+    _sys.path.insert(0, str(_P(__file__).resolve().parent.parent / "shapefit"))
+    from window_matrix import load_wmatrix
+
+    kout = np.arange(fit_kmin + dk / 2.0, kmax, dk)
+    projsout = (0,) if apmode == "qiso" else (0, 2)
+    return load_wmatrix(tracer_bin, kout, projsin=(0, 2, 4), projsout=projsout)

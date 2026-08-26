@@ -111,10 +111,6 @@ export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1
-# CPU nodes have no GPU, and nothing on this path uses jax or cupy. Without
-# this, jax's CUDA plugin probe prints a full RuntimeError traceback that reads
-# as a crash while the job is running perfectly.
-export JAX_PLATFORMS=cpu
 
 # Environment. The remote entry point imports NO desilike and NO torch, so it
 # does not need the emulator env -- only numpy, fitsio, mockfactory, pypower,
@@ -148,6 +144,15 @@ case "${THECOV_ENV:-cosmodesi}" in
   *)     echo "unknown THECOV_ENV=$THECOV_ENV (desi|conda|none)" >&2; exit 1 ;;
 esac
 set -eu
+
+# CPU nodes have no GPU, and nothing on this path uses jax or cupy. Without
+# this, jax's CUDA plugin probe prints a full RuntimeError traceback that reads
+# as a crash while the job is running perfectly.
+#
+# This MUST come after the environment sourcing above: cosmodesi_environment.sh
+# sets its own JAX_PLATFORMS, so exporting before it is silently overwritten --
+# which is why the traceback kept appearing despite this being set.
+export JAX_PLATFORMS=cpu
 
 # Report EVERY missing module, not just the first. A one-at-a-time preflight
 # turns a wrong-env diagnosis into several round trips, and on NERSC each one

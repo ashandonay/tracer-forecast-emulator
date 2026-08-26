@@ -99,14 +99,38 @@ def _read_bao_recon(tracer):
 # ---------------------------------------------------------------------------
 # Production Fisher (Fourier; analytic cov, no substitution)
 # ---------------------------------------------------------------------------
-def _prod_fisher_sigmas(tracer, kmax_cov=None):
-    """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from production Fisher."""
+def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False):
+    """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from production Fisher.
+
+    `windowed=True` convolves both the derivatives and the Gaussian covariance
+    with DESI's survey window (thecov kernels + pypower wmatrix). It needs a
+    cached kernel set for the tracer and raises if one is absent, rather than
+    falling back -- a silent fallback is what made the unwindowed forecast look
+    like a windowed one.
+    """
     cfg = get_tracer_config(tracer, data_release="dr1")
     sample = {**core.PARAM_DEFAULTS, **_FID, "N_tracers": _get_ntracers(tracer)}
+    _wm = None
+    if windowed:
+        import windowed_cov as _wc
+        from util import thecov_kernel_path
+        _apm = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
+        _kx = 0.30 if kmax_cov is None else float(kmax_cov)
+        _kp = thecov_kernel_path(tracer, 1.0, 0.01, "bao", _kx)
+        if not _kp.exists():
+            raise FileNotFoundError(
+                f"no thecov kernel for {tracer} at kmax={_kx:g}: {_kp}. "
+                f"Build it with\n"
+                f"  ANALYSIS=bao KMAX={_kx:g} JOBLIST=scripts/joblist_bao.tsv "
+                f"./scripts/submit_nersc_kernels.sh --array=<i> --time=12:00:00\n"
+                f"(ANALYSIS/KMAX are environment variables, not flags -- extra "
+                f"arguments go straight to sbatch).")
+        _wm = _wc.bao_fit_wmatrix(tracer, kmax=_kx, apmode=_apm)
     res = fourier_space.run_fisher(
         sample, tracer_bin=tracer,
         zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
         area=_PER_TRACER_AREA, kmax_cov=kmax_cov,
+        wmatrix=_wm, windowed_cov=bool(windowed),
     )
     # res is a dict with cov_DH/DH, cov_DH/DM, cov_DM/DM (cosmology units).
     var_DH = res["cov_DH_over_rd_DH_over_rd"]
