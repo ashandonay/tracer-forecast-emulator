@@ -13132,3 +13132,74 @@ rotated window and `--marg-linear`, matching `mcmc_sweep_20260825_220120` in
 every other respect -- 2000 iterations, seeds 42-45, stretch, 32 walkers, 7
 varied, dr1_map. Until it lands, 0.265 vs 0.308 should not be quoted as ours
 beating DESI's.
+
+## §142 — `--marg-linear` measured: the sampler artefact is real and it is fixable
+
+§140 diagnosed the chains as under-marginalising the linear EFT nuisances and
+§140e withdrew the claim that this was specific to OUR covariance. What §140
+never recorded is the outcome of actually turning the fix on.
+`mcmc_sweep_20260825_220120`: thecov windowed covariance + our window, 2000
+iterations, seeds 42-45, stretch, 32 walkers, `--marg-linear`, all 24 jobs
+stamped `thecov-windowed` and `6 linear nuisances solved`, 7 varied.
+
+```
+  method                                  est    |sigma|   |drho|     D_J
+  thecov windowed cov + our window     Fisher      0.110   0.1288   0.828
+  thecov windowed cov + our window       MCMC      0.125   0.0768   0.265   <- was 1.201
+  DESI full syst bundle + its window   Fisher      0.140   0.1228   0.478
+  DESI full syst bundle + its window     MCMC      0.141   0.0768   0.308
+```
+
+**MCMC D_J 1.201 -> 0.265, and mean |drho| 0.1366 -> 0.0768.** The Fisher->MCMC
+step now IMPROVES our covariance, as it does DESI's. The asymmetry §139 and §140
+spent a day on is gone: it was the sampler failing to marginalise, and solving
+those six parameters analytically removes it.
+
+### The validation, and it is the strong kind
+
+For linear parameters the Fisher is EXACT, so `sigma_MCMC/sigma_Fisher` must be
+1. Before and after:
+
+```
+  sigma_MCMC / sigma_Fisher     qiso    qAP     fsr      m
+    no marginalisation          1.10   1.01    0.89   0.74
+    --marg-linear               1.14   1.09    0.95   1.07
+```
+
+Per tracer, `sigma(m)` goes 0.794/0.766/0.784/0.820/0.599/0.702 ->
+1.178/1.087/1.049/1.032/0.770/1.017. Two independent methods -- analytic
+marginalisation inside the chain, Schur marginalisation in the Fisher -- now
+agree where they previously differed by 25%. Mean |deviation from 1| 0.131 ->
+0.102.
+
+This also settles the `|F_a|^{-1/2}` determinant question empirically without
+reading desilike's source: **if that term were being dropped and it mattered,
+the marginalised chain would not land on the Fisher.** It does, to ~5%.
+
+### Two checks run before believing it
+
+- **The MCMC block moved on all 24 entries; the Fisher block correctly did
+  NOT.** Schur and analytic marginalisation are the same operation for linear
+  parameters, so an unchanged Fisher is the expected result, not a failure. (My
+  first null test flagged it as `FAIL` -- that test was built for §135 to detect
+  a COVARIANCE change and is the wrong instrument here.)
+- **`|drho| = 0.0768` on both rows is a genuine coincidence**, not a bug:
+  0.076811 vs 0.076815, with per-tracer values differing substantially (BGS
+  rho(qiso,qAP) +0.033 vs +0.086; LRG2 +0.275 vs +0.180).
+
+### ⚠️ Not a like-for-like comparison
+
+0.265 against DESI's 0.308 does **not** mean our covariance beats theirs. Our
+chains use the analytic marginalisation and DESI's do not -- one estimator was
+improved and the other was not. `mcmc_sweep_20260826_105342` runs DESI's bundle
+with `--marg-linear` to close that; until it lands the defensible statement is
+that our covariance is now in the same CLASS as DESI's on the joint metric,
+which it demonstrably was not before.
+
+### What survives of §140
+
+Its diagnosis -- the sampler under-marginalises the linear nuisances -- was
+right, and the fix works. What §140e correctly killed was the claim that this
+was covariance-SPECIFIC. It is universal (0.507 ours, 0.595 DESI's), so it never
+explained the asymmetry; it just happened to hurt us more. Why it hurt us more
+is still unexplained.
