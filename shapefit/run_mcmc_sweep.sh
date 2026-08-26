@@ -47,6 +47,18 @@ WINDOW="${WINDOW:-none}"
 # every chain before it sampled desilike's unwindowed Gaussian+SSC.
 #   WINDOW=ours WINDOWED_COV=1 ./run_mcmc_sweep.sh
 WINDOWED_COV="${WINDOWED_COV:-0}"
+# S140: solve the 6 LINEAR EFT nuisances analytically instead of sampling them.
+# They enter the prediction linearly, so their posterior is exactly Gaussian and
+# the marginalisation is EXACT -- and they are the near-degenerate block (column
+# correlation 0.994, S134c) that emcee's stretch move cannot explore: the
+# un-marginalised chains recover only 54-57% of the correct nuisance width, and
+# 8-21% for b2p/bsp. Costs 15% per iteration, drops 6 of 13 dimensions.
+MARG_LINEAR="${MARG_LINEAR:-0}"
+# emcee evaluates half the ensemble per step, so useful POOL caps at nwalkers/2
+# = 16. With 24 jobs on a 64-core box, 1 worker each leaves 40 cores idle; 2
+# each uses 48. Results are unchanged -- the pool only parallelises the map,
+# the proposals are generated identically.
+POOL="${POOL:-0}"
 # DESI-bundle series: covariance AND window from the same bundle variant.
 #   DESI_COV=1 WINDOW=desi BUNDLE=full ./run_mcmc_sweep.sh
 DESI_COV="${DESI_COV:-0}"
@@ -60,6 +72,8 @@ CONFIG="${CONFIG:-marg}"
 COVARGS=""
 [ "$DESI_COV" = "1" ] && COVARGS="--desi-cov --bundle $BUNDLE"
 [ "$WINDOWED_COV" = "1" ] && COVARGS="$COVARGS --windowed-cov"
+[ "$MARG_LINEAR" = "1" ] && COVARGS="$COVARGS --marg-linear"
+[ "$POOL" -gt 1 ] 2>/dev/null && COVARGS="$COVARGS --pool $POOL"
 
 LOGDIR="$("$PY" -c "import sys; sys.path.insert(0, '$HERE/..'); from util import logs_dir; print(logs_dir('shapefit'))")"
 RUNDIR="$LOGDIR/mcmc_sweep_$(date +%Y%m%d_%H%M%S)"
@@ -93,6 +107,8 @@ tracers    $TRACERS
 window     $WINDOW
 desi-cov   $DESI_COV (bundle $BUNDLE)
 windowedC  $WINDOWED_COV
+marglinear $MARG_LINEAR
+pool       $POOL
 seeds      $SEEDS
 iterations <=$NITER  (CEILING; stops early on convergence, burn-in $BURN)
 theory     $THEORY

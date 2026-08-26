@@ -13093,3 +13093,42 @@ time.
   note: DESI's posterior IS mildly easier to sample. Consistent with its 22-60x
   better conditioning (§140a), but far too small to carry the D_J asymmetry, so
   §140a stays retired.
+
+### §141 — 🔴 `--pool` DEADLOCKS; and the fair DESI comparison
+
+`run_emcee` has taken a `pool_size` since S108 and the sweep never passed it, so
+24 jobs use 24 of 64 cores. Wiring `POOL=` into `run_mcmc_sweep.sh` and
+launching at `POOL=2` produced 24 jobs that started cleanly --
+
+```
+  24  covariance: override  (components: C_SSC, C_analytic, C_gauss, C_total)
+  24  analytic marginalisation: 6 linear nuisances solved
+  24  varied: qiso, qap, dm, df, b1p, b2p, bsp
+  24    emcee pool: 2 workers
+```
+
+-- and then **hung**. 78 processes alive, zero tracebacks, load average 1.44,
+every job stopped at the line immediately before sampling. That is a
+fork-after-threads deadlock: `multiprocessing.Pool` forks a parent that has
+already initialised CLASS/cosmoprimo and their thread pools, and the child
+inherits a lock held by a thread that does not exist in it. `OMP_NUM_THREADS=1`
+does not prevent it.
+
+**This is the worst of the four unused options.** `--windowed-cov`,
+`--marg-linear` and `--moves de` did nothing when unused; `--pool` fails
+silently, looks configured, and burns the run. It should either be fixed
+(spawn/forkserver start method, or build the likelihood INSIDE each worker) or
+removed. Until then do not pass it.
+
+So the throughput problem is still open: 24 of 64 cores, and the one mechanism
+for using the rest does not work.
+
+### The fair comparison, now running
+
+S140's `--marg-linear` result (thecov MCMC D_J 1.201 -> 0.265) was NOT
+like-for-like: our chains used the analytic marginalisation and DESI's did not.
+`mcmc_sweep_20260826_105342` runs DESI's full-syst bundle covariance with its
+rotated window and `--marg-linear`, matching `mcmc_sweep_20260825_220120` in
+every other respect -- 2000 iterations, seeds 42-45, stretch, 32 walkers, 7
+varied, dr1_map. Until it lands, 0.265 vs 0.308 should not be quoted as ours
+beating DESI's.
