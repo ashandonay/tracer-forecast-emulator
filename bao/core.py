@@ -2487,10 +2487,30 @@ def build_bao_likelihood(
         # two independently-validated configurations (config on DESI's own xi
         # window, and unwindowed Fourier) which agree with each other to 1%.
         #
-        # The reference set is taken from the same theory built on the FIT grid,
-        # so desilike's own support test decides it rather than a reimplementation
-        # of the node arithmetic here.
-        _k_fit = np.arange(kmin_eff + 0.0025, _kmax, 0.005)
+        # The reference set is taken from the same theory built on DESI's own
+        # CONVOLUTION grid, so desilike's support test decides it rather than a
+        # reimplementation of the node arithmetic here.
+        #
+        # That grid -- not the fit grid -- is the right reference. DESI 2024 III
+        # §4.3.1 evaluates the unconvolved model on 0.001 < k < 0.35 h/Mpc at
+        # dk=0.001 and convolves it down to the data bins, so a spline node whose
+        # support lies above kmax still reaches the data through the window. Node
+        # n=7 (centred 7*kp ~ 0.42, support ~[0.30, 0.54]) is exactly such a node:
+        # pinning against the fit grid dropped al0_7/al2_7 and left 8 nodes per
+        # multipole, where DESI carries 9.
+        #
+        # Verified against the paper's own parameter count: 25 free parameters for
+        # the 2D P(k) fit, of which 7 are physical (alpha_iso, alpha_AP, Sigma_perp,
+        # Sigma_par, Sigma_s, b1, dbeta -- the same 7 varied here), leaving 18
+        # broadband = 9 per multipole for ells (0, 2). This grid reproduces 18.
+        #
+        # Worth 0.1% on sigma(DH) and 2.4% on sigma(DM) for LRG1; the latter moves
+        # sigma(DM) onto DESI's 0.2495 to within 0.1%.
+        #
+        # NB the UNWINDOWED path keeps 8 per multipole and must: with no window
+        # there is no leakage from k > kmax, so node 7's kernel is identically
+        # zero on the data grid and varying it would be a null direction.
+        _k_fit = np.arange(0.001, 0.35, 0.001)
         _ref_theory = DampedBAOWigglesTracerPowerSpectrumMultipoles(
             template=template, k=_k_fit, ells=tuple(sorted(klim)),
             **({} if is_lya else dict(mode="recsym",
@@ -2505,7 +2525,7 @@ def build_bao_likelihood(
                 _fixed.append(str(_p))
         if _fixed:
             print(f"NOTE {tracer_bin}: pinned {len(_fixed)} broadband nodes with no "
-                  f"support on the fit grid ({', '.join(_fixed[:4])}"
+                  f"support on DESI's convolution grid ({', '.join(_fixed[:4])}"
                   f"{', ...' if len(_fixed) > 4 else ''})", file=sys.stderr, flush=True)
 
     # Float Sigma_s (Lorentzian FoG/streaming) with a Gaussian prior centered
