@@ -12769,3 +12769,120 @@ off-diagonal structure is now the leading term.
 - Neither sweep reaches emcee's `niter > 50 tau` criterion (both sit at
   niter/tau ~ 10-12 at the 2000 ceiling). Equal for both series, so the
   comparison is fair, but neither is a converged posterior.
+
+### §139a — the correlation deficit is real and much larger than §131e said, and it costs almost nothing
+
+§131e's "0.85-0.97 of DESI's" is right for the NEAREST NEIGHBOUR and badly
+understates the rest. Mean |R| per lag, ours/DESI, both unrotated on the same
+grid:
+
+```
+  ours/DESI      lag1    lag2    lag3    lag4   l0xl2
+    BGS         0.844   0.546   0.300   0.103   0.503
+    LRG1        0.939   0.612   0.255   0.110   0.549
+    LRG2        0.951   0.634   0.229   0.119   0.537
+    LRG3        0.935   0.575   0.241   0.091   0.408
+    ELG2        0.940   0.635   0.407   0.162   0.326
+    QSO         0.899   0.458   0.185   0.079   0.125
+```
+
+Half of DESI's at lag 2, a quarter at lag 3, a TENTH at lag 4; the l0xl2 block
+2-8x too weak. Our covariance is far closer to diagonal than DESI's.
+
+**But it is worth 0.03.** Every covariance factorises as `C = sqrt(D) R sqrt(D)`,
+so swapping D and R between ours and DESI's separates amplitude from structure
+exactly:
+
+```
+  MEAN over 6 tracers        qiso    qap    fsr      m     D_J
+    our D, our R             -3.6   -1.0   -0.8   -7.2   0.828
+    our D, DESI R            -8.2   -6.0   -2.7   -9.7   0.799
+    DESI D, our R           -10.3   -9.3   -6.8   -9.9   1.032
+    DESI D, DESI R          -14.7  -13.9   -8.5  -12.2   1.019
+```
+
+Replacing our correlation matrix wholesale with DESI's moves D_J by **0.029**.
+So §139's hypothesis fails its first test: off-diagonal structure is not the
+leading term on the Fisher.
+
+The `DESI D` rows being WORSE is the expected control, not a puzzle: the only
+basis-matched DESI covariance is the stat-only unrotated product, which §46 puts
+at 1.22-1.43x too small, so its diagonal drives every sigma negative. The R-swap
+is unaffected -- a correlation matrix is amplitude-free by construction.
+
+### §139b — `kmax_window` is not truncating the kernel
+
+`kmax_window=0.02` sets `cellsize = pi/kmax_window`, so the window FFT's Nyquist
+IS 0.02 = four bins at dk=0.005, which would explain a correlation dying at lag
+4. It does not:
+
+```
+  LRG2  boxsize 7854  nmesh 50  delta_k_max 24 bins  knyquist 0.0200
+        |kernel| vs lag  0:1.000 1:0.403 2:0.075 3:0.012 4:0.005 5:0.001 6:0.000
+        last lag with any weight: 7  (dk 0.035)
+```
+
+Weight extends to lag 7, past the Nyquist, and the decay is smooth. That is a
+narrow PHYSICAL window width, not a clipped one. Eliminated.
+
+### §139c — what is missing is the SSC term §112 dropped
+
+The right question was not "why does ours decay too fast" but "why does DESI's
+not decay at all". Out to lag 8:
+
+```
+  ours/DESI      lag1        lag2        lag3        lag4        lag6        lag8
+    BGS     0.403/0.477 0.107/0.196 0.034/0.114 0.010/0.094 0.000/0.092 0.000/0.076
+    LRG1    0.477/0.508 0.105/0.171 0.027/0.106 0.011/0.103 0.000/0.095 0.000/0.091
+    LRG2    0.478/0.503 0.105/0.166 0.023/0.101 0.011/0.092 0.000/0.086 0.000/0.084
+    LRG3    0.405/0.434 0.067/0.116 0.019/0.079 0.006/0.070 0.000/0.064 0.000/0.062
+    ELG2    0.324/0.345 0.043/0.067 0.015/0.037* 0.004/0.026* 0.000/0.026* 0.000/0.021*
+    QSO     0.169/0.188 0.022/0.048* 0.009/0.049* 0.003/0.041* 0.000/0.037* 0.000/0.027*
+                                    (* within 2x the N=1000 mock noise floor, 0.050)
+```
+
+**Ours reaches exactly 0.000 by lag 5. DESI's plateaus at 0.06-0.10 forever.** A
+window gives a DECAYING kernel, which ours correctly has. A flat floor is a
+rank-low broadband mode. §112 drops exactly such a term.
+
+Adding it back reproduces the shape:
+
+```
+  MEAN               lag1    lag2    lag3    lag4    lag6    lag8     D_J
+    gauss only      0.376   0.075   0.021   0.008   0.000   0.000   0.828
+    gauss + SSC     0.439   0.176   0.130   0.119   0.112   0.111   0.825
+    DESI            0.409   0.128   0.081   0.071   0.067   0.060   1.019
+```
+
+Right shape, ~1.9x too much at long lag on the dense tracers, about right on
+LRG3 (0.077 vs 0.062), too LITTLE on ELG2/QSO (0.007 vs 0.021, 0.001 vs 0.027)
+-- where DESI's floor is itself near the mock noise. The ordering follows the
+cosmic-variance fraction, which is what SSC scales with.
+
+**And D_J moves 0.828 -> 0.825.** §112 predicted this exactly: C_SSC is rank one
+and broadband, so the Schur marginalisation absorbs it. Explaining the
+correlation deficit and fixing the forecast turn out to be different problems.
+
+### §139d — 🔴 §112's SSC weights do not reproduce
+
+The externally computed `C_SSC` matches the pipeline's own to **2.6e-07**, so
+the computation is right. The weights are not what §112 records:
+
+```
+  LRG1   SSC / unwindowed Gauss   0.0113   (§112: 0.093)
+         SSC / windowed Gauss     0.0364   (§112: 0.357)
+         unwindowed / windowed    3.323    (§112: 3.8 -- §133 explains this one)
+```
+
+The 3.8 -> 3.32 is §133's amplitude fix. The factor **8** on the SSC weight is
+not, since §133 never touched the unwindowed path. **§112's premise for dropping
+SSC -- "35.7% where DESI implies at most 6.8%, so ~5x too large" -- does not hold
+today**: it is 3.6% against that same 6.8%. Whatever changed is not identified
+here, and §112's decision should be re-derived rather than inherited.
+
+### Where this leaves §139
+
+The structure hypothesis is refuted, twice: the full R-swap is worth 0.029 and
+its specific missing piece, SSC, is worth 0.003. The correlation deficit is now
+UNDERSTOOD (missing rank-one broadband term) and shown NOT to be the cause of
+the MCMC degradation. That remains unexplained.
