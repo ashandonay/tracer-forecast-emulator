@@ -36,6 +36,11 @@ from pathlib import Path
 import numpy as np
 
 
+def _is_combined_parent(parent):
+    """Is this a multi-parent catalogue whose `NX` is per-parent, not the total?"""
+    return "+" in str(parent)
+
+
 def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data):
     """Randoms in the bin as a mockfactory Catalog, plus alpha.
 
@@ -51,7 +56,7 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     cosmo = DESI()
     files = [f"{parent}_{cap}_{i}_clustering.ran.fits"
              for cap in ("NGC", "SGC") for i in (0, 1)]
-    cols = ["RA", "DEC", "Z", "WEIGHT", "NX"]
+    cols = ["RA", "DEC", "Z", "WEIGHT", "NX", "WEIGHT_FKP"]
     chunks, n_tot = {c: [] for c in cols}, 0
     for fn in files:
         p = Path(lss_dir) / fn
@@ -77,7 +82,39 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     pos = np.column_stack([dist * np.cos(dec) * np.cos(ra),
                            dist * np.cos(dec) * np.sin(ra),
                            dist * np.sin(dec)])
-    nz = r["NX"].astype("f8") * n_factor
+    # Take the density from DESI's OWN FKP weight, not from the `NX` column.
+    #
+    # w_FKP = 1/(1 + n P0) by definition, so n = (1/w_FKP - 1)/P0 recovers
+    # exactly the density DESI weighted with -- whatever that density is and
+    # however it was constructed. That matters for COMBINED bins: LRG3_ELG1's
+    # `NX` is each object's PARENT-sample density, so reading it raw builds the
+    # kernel at ~half the truth (<nP0> 1.480 against 2.82), while its WEIGHT_FKP
+    # was built from the bias-weighted effective density of Valcin et al. 2025
+    # (arXiv:2508.05467) Eq. 4.11-4.13. Inverting the weight sidesteps needing
+    # b_L, b_E or the tile completeness <C_assign> at all.
+    #
+    # Verified against the catalogue: for all four single-parent tracers this
+    # reproduces `NX` to <=9.2e-16, so it is not a combined-bin special case --
+    # it is the same expression everywhere, exact where NX was already right.
+    # For LRG3_ELG1 it lands 1.9x NX, and its per-slice profile tracks
+    # `nbar_total` to 1% with an implied P0 of 6245 against the 6243.51 that
+    # `fkp_p0_for` back-solves independently.
+    nz_raw = (1.0 / r["WEIGHT_FKP"].astype("f8") - 1.0) / fkp_p0
+    _dev = np.abs(nz_raw - r["NX"].astype("f8")) / np.maximum(
+        r["NX"].astype("f8"), 1e-30)
+    if _is_combined_parent(parent):
+        print(f"  combined bin: density from WEIGHT_FKP, not NX "
+              f"(x{np.mean(nz_raw) / np.mean(r['NX']):.3f})", flush=True)
+    elif np.median(_dev) > 1e-6:
+        # A single-parent bin whose weight does not invert to its own NX means
+        # the pivot is wrong for this tracer; that would silently rescale the
+        # whole covariance, so stop rather than build on it.
+        raise ValueError(
+            f"{parent}: (1/WEIGHT_FKP - 1)/P0 disagrees with NX by "
+            f"{np.median(_dev):.2e} (median) at P0={fkp_p0:g}. For a "
+            f"single-parent bin these are the same quantity, so the pivot is "
+            f"wrong -- check `fkp_analytic_cov.fkp_p0_for`.")
+    nz = nz_raw * n_factor
     wfkp = 1.0 / (1.0 + nz * fkp_p0)
     print(f"  <nP0> {np.mean(nz) * fkp_p0:.3f}   <w_fkp> {wfkp.mean():.4f}",
           flush=True)

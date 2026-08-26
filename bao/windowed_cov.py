@@ -104,6 +104,20 @@ _BAO_SAMPLE = {
 }
 
 
+_COMBINED_BIN_KERNEL_WRONG = {
+    "LRG3_ELG1": (
+        "the LRG3_ELG1 kernel on disk was built from the raw `NX` column. For a "
+        "combined bin that is each object's PARENT-sample density, so the kernel "
+        "carries <nP0> = 1.480 where DESI's own weights imply 2.823 -- a factor "
+        "1.91 in the density, baked into both WEIGHT_FKP and the NZ shot-noise "
+        "column and not rescalable after the fact.\n\n"
+        "This is FIXED in `thecov_kernels._load_randoms`, which now takes the "
+        "density from DESI's WEIGHT_FKP (n = (1/w_FKP - 1)/P0) instead of NX. "
+        "REBUILD the kernel and delete this entry -- do not just delete it, the "
+        "file on disk is still the old one.")
+}
+
+
 def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
                    fit_kmin: float, kmax: float, dk: float,
                    analysis: str = "shapefit"):
@@ -113,6 +127,20 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     # cached geometry -- which produced a false "identical covariance" result
     # when the bao kmax=0.30 kernel was compared against the shapefit kmax=0.20
     # one in the same process.
+    # Combined bins carry a kernel built on the WRONG density. thecov_kernels
+    # `_load_randoms` sets NZ from the raw `NX` column, but for LRG3_ELG1 that
+    # is each object's PARENT-sample density, not the sum over both parents.
+    # Measured on the DR1 randoms: <NX_own + NX_other>/<NX> = 1.80 weighted,
+    # so the shipped kernel was built at <nP0> = 1.480 where the truth is 2.864.
+    # That is baked into WEIGHT_FKP = 1/(1 + nz*P0) AND the NZ column thecov
+    # uses for shot noise, so it cannot be corrected after the fact -- the
+    # kernel has to be rebuilt once `_load_randoms` reconstructs the total.
+    #
+    # This refuses rather than warns because the failure is silent otherwise:
+    # the file is COMPLETE by every structural check (58/58 rows, right grid,
+    # kmodes=5000) and returns plausible sigmas.
+    if tracer_bin in _COMBINED_BIN_KERNEL_WRONG:
+        raise ValueError(_COMBINED_BIN_KERNEL_WRONG[tracer_bin])
     key = (tracer_bin, float(n_factor), float(kernel_kmin), str(analysis),
            float(fit_kmin), float(kmax), float(dk))
     if key in _GEOM_CACHE:
