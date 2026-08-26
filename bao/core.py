@@ -2255,6 +2255,20 @@ def build_bao_likelihood(
     # Observable power-spectrum multipoles used in the Fisher forecast. An
     # isotropic (qiso) fit uses the monopole only (DESI's BGS/QSO convention);
     # the anisotropic (qparqper) fit uses the monopole + quadrupole.
+    # DESI 2024 III (arXiv:2404.03000) Table 5, "Fitting range" column for the
+    # Fourier-space (FS) BAO analysis: [0.02, 0.3] h/Mpc, "Data binning"
+    # 0.005 h/Mpc. Those are MEASUREMENT BIN EDGES, so the bin centres run
+    # 0.0225..0.2975 -- 56 bins, which is exactly `observable.k` here.
+    #
+    # Cross-checked against the paper's own degrees of freedom: it quotes 15/25
+    # free parameters and 41/87 dof for the 1D/2D P(k) fits, i.e. 56 and 112
+    # data points. 56 = the monopole alone, 112 = monopole + quadrupole on the
+    # same grid. Our fit grid matches DESI's bin for bin.
+    #
+    # NOT a free knob: sigma is strongly kmax-dependent (LRG1 sigma_DH runs
+    # 0.8492 / 0.7278 / 0.6637 at kmax 0.20 / 0.25 / 0.30), so a different value
+    # would silently rescale every forecast. It is also baked into the thecov
+    # kernels, whose filenames carry kmax for that reason (util.thecov_kernel_path).
     _kmax = kmax_cov if kmax_cov is not None else 0.30
     klim = {0: [kmin_eff, _kmax, 0.005]}
     if apmode != "qiso":
