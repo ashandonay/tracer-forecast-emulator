@@ -249,7 +249,7 @@ def _precision_from_cov_xi(cov_xi, M, regularize=1e-10):
 
 def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                    data_release, omega_m, hrdrag, alpha_low, alpha_high, apmode_arg,
-                   save_chain):
+                   save_chain, windowed=False):
     """{cov: {seed: {DH,DM,DV}}} for the Fourier-space (desilike-P) frame."""
     import core as pc
     from desilike.samplers import EmceeSampler
@@ -266,35 +266,63 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
         theta, hrdrag_eff = pc._to_bao_cosmo_params(
             {**pc.PARAM_DEFAULTS, "Om": omega_m, "hrdrag": hrdrag})
         cfg = get_tracer_config(tracer, data_release=data_release)
-        info = pc.build_bao_likelihood(
-            N_tracers=_get_ntracers("dr1" if cov == "bundle" else data_release, tracer),
-            theta_cosmo=theta, hrdrag=hrdrag_eff, tracer_bin=tracer,
-            zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]), area=area, apmode=apmode)
-        likelihood = info["likelihood"]
-        template = info["template"]
+        _wm = None
+        if windowed:
+            if cov == "bundle":
+                raise SystemExit(
+                    "--windowed is incompatible with --cov bundle: the bundle path "
+                    "REPLACES the covariance with M^T cov_xi^-1 M, so a windowed "
+                    "Gaussian would be built and then discarded, leaving only "
+                    "windowed derivatives -- the half-set core.py refuses.")
+            import windowed_cov as _wc
+            from util import thecov_kernel_path
+            _kp = thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30)
+            if not _kp.exists():
+                raise FileNotFoundError(
+                    f"no thecov kernel for {tracer} at kmax=0.3: {_kp}. Build it "
+                    f"before running a windowed chain; this refuses to fall back "
+                    f"to an unwindowed likelihood.")
+            _wm = _wc.bao_fit_wmatrix(tracer, kmax=0.30, apmode=apmode)
+        # Rebuild the likelihood FOR EVERY SEED. desilike's pipeline is
+        # JAX-traced, and reusing one likelihood across successive samplers
+        # leaks a tracer out of its transformation scope --
+        # jax.errors.UnexpectedTracerError on the second chain, after the first
+        # one has already succeeded. Rebuilding is the only reliable reset; the
+        # window kernels and randoms are cached in-process, so it is cheap after
+        # the first call.
+        def _fresh():
+            info = pc.build_bao_likelihood(
+                N_tracers=_get_ntracers("dr1" if cov == "bundle" else data_release, tracer),
+                theta_cosmo=theta, hrdrag=hrdrag_eff, tracer_bin=tracer,
+                zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]), area=area, apmode=apmode,
+                wmatrix=_wm, windowed_cov=bool(windowed))
+            likelihood = info["likelihood"]
+            template = info["template"]
 
-        if cov == "bundle":
-            obs = info["observable"]
-            cov_xi, W, th_ells, th_s = _load_bundle(tracer)
-            k = np.asarray(obs.k[0], dtype=np.float64)
-            dk = float(np.mean(np.diff(k)))
-            pipe_ells = [int(l) for l in obs.ells]
-            M = _build_M(W, th_ells, th_s, pipe_ells, k, dk)
-            prec = _precision_from_cov_xi(cov_xi, M)
-            print(f"  M {M.shape}, cov_ξ {cov_xi.shape}, precision {prec.shape}; "
-                  f"bundle ells {th_ells}, pipe ells {pipe_ells}")
-            likelihood.precision = np.asarray(prec, dtype=np.float64)
-            if hasattr(likelihood, "_precision_input"):
-                likelihood._precision_input = likelihood.precision.copy()
-            if hasattr(likelihood, "precision_hartlap2007"):
-                likelihood.precision_hartlap2007 = likelihood.precision.copy()
+            if cov == "bundle":
+                obs = info["observable"]
+                cov_xi, W, th_ells, th_s = _load_bundle(tracer)
+                k = np.asarray(obs.k[0], dtype=np.float64)
+                dk = float(np.mean(np.diff(k)))
+                pipe_ells = [int(l) for l in obs.ells]
+                M = _build_M(W, th_ells, th_s, pipe_ells, k, dk)
+                prec = _precision_from_cov_xi(cov_xi, M)
+                print(f"  M {M.shape}, cov_ξ {cov_xi.shape}, precision {prec.shape}; "
+                      f"bundle ells {th_ells}, pipe ells {pipe_ells}")
+                likelihood.precision = np.asarray(prec, dtype=np.float64)
+                if hasattr(likelihood, "_precision_input"):
+                    likelihood._precision_input = likelihood.precision.copy()
+                if hasattr(likelihood, "precision_hartlap2007"):
+                    likelihood.precision_hartlap2007 = likelihood.precision.copy()
 
-        ap_params = ["qiso"] if apmode == "qiso" else ["qpar", "qper"]
-        for p in ap_params:
-            likelihood.all_params[p].update(
-                prior={"dist": "uniform", "limits": [alpha_low, alpha_high]},
-                ref={"dist": "norm", "loc": 1.0, "scale": 0.02})
+            ap_params = ["qiso"] if apmode == "qiso" else ["qpar", "qper"]
+            for p in ap_params:
+                likelihood.all_params[p].update(
+                    prior={"dist": "uniform", "limits": [alpha_low, alpha_high]},
+                    ref={"dist": "norm", "loc": 1.0, "scale": 0.02})
+            return info, likelihood, template, ap_params
 
+        info, likelihood, template, ap_params = _fresh()
         DH = float(template.DH_over_rd_fid)
         DM = float(template.DM_over_rd_fid)
         DV = float(template.DV_over_rd_fid)
@@ -302,15 +330,52 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
 
         out[cov] = {}
         for seed in seeds:
-            sampler_kwargs = dict(nwalkers=nwalkers, seed=seed)
+            # desilike's sampler API changed in the 2026-07-26 env upgrade:
+            # nwalkers -> n_walkers, seed -> rng, save_fn -> directory, and
+            # run(max_iterations=, check=) -> run(max_steps=, burn_in=, ...).
+            # The old names fell through **kwargs into emcee.EnsembleSampler,
+            # which raised on `seed` -- so this path had been dead since that
+            # upgrade, silently, because comparison_plots kept reading the
+            # cached June json instead.
+            if seed != seeds[0]:
+                info, likelihood, template, ap_params = _fresh()
+            sampler_kwargs = dict(n_walkers=nwalkers, rng=seed)
             if save_chain:
                 _CHAIN_DIR.mkdir(exist_ok=True)
-                sampler_kwargs["save_fn"] = str(_CHAIN_DIR / f"{tracer}_{data_release}_{cov}_seed{seed}.h5")
+                sampler_kwargs["directory"] = str(
+                    _CHAIN_DIR / f"{tracer}_{data_release}_{cov}_seed{seed}")
             sampler = EmceeSampler(likelihood, **sampler_kwargs)
             print(f"  emcee: {nwalkers} walkers × {niter} iter, seed={seed}")
-            chain = sampler.run(max_iterations=niter, check=False)[0]
-            n_burn = int(burn * chain.shape[0])
-            samples = {p: np.asarray(chain[p][n_burn:]).ravel() for p in ap_params}
+            # `burn_in` is applied by the sampler now, so do NOT burn again here.
+            # Gelman-Rubin is left ON: it is the convergence diagnostic this path
+            # never had, and a chain that stops early on GR is better evidence
+            # than one that merely ran to a fixed step count.
+            # emcee raises "Probability function returned NaN" when a walker's
+            # INITIAL draw lands somewhere pathological. It is intermittent --
+            # the same tracer/seed fails and then succeeds -- and the likelihood
+            # itself is finite everywhere probed (64 ref draws, and every varied
+            # parameter swept to +/-1e4). So retry with a perturbed rng rather
+            # than lose a 15-chain sweep to one bad draw. The rng offset changes
+            # only the START point, not the target distribution.
+            chain = None
+            for _attempt in range(5):
+                try:
+                    chain = sampler.run(max_steps=niter, burn_in=burn,
+                                        concatenate=True)
+                    break
+                except ValueError as _exc:
+                    if "NaN" not in str(_exc) or _attempt == 4:
+                        raise
+                    print(f"    init NaN (attempt {_attempt + 1}/5); "
+                          f"retrying with rng={seed + 1000 * (_attempt + 1)}",
+                          flush=True)
+                    info, likelihood, template, ap_params = _fresh()
+                    sampler = EmceeSampler(
+                        likelihood, **{**sampler_kwargs,
+                                       "rng": seed + 1000 * (_attempt + 1)})
+            if isinstance(chain, (list, tuple)):
+                chain = chain[0]
+            samples = {p: np.asarray(chain[p]).ravel() for p in ap_params}
             sig = _reduce_sigmas(samples, apmode, DH, DM, DV)
             out[cov][str(seed)] = sig
             _print_seed(tracer, cov, seed, sig, ref)
@@ -343,6 +408,20 @@ def main():
     ap.add_argument("--hrdrag", type=float, default=_FID["hrdrag"], help="[fourier]")
     ap.add_argument("--alpha-low", type=float, default=0.8, help="[fourier] AP prior.")
     ap.add_argument("--alpha-high", type=float, default=1.2, help="[fourier] AP prior.")
+    ap.add_argument("--out", default=None,
+                    help="Write to this path instead of mcmc_<space>[_windowed].json. "
+                         "Use it for smoke tests -- short chains are unconverged and "
+                         "must never land in a production cache.")
+    ap.add_argument("--windowed", action="store_true",
+                    help="[fourier] convolve BOTH the derivatives and the Gaussian "
+                         "covariance with DESI's survey window (pypower wmatrix + "
+                         "thecov kernels), matching `comparison_plots --windowed`. "
+                         "Requires a cached kernel per tracer and RAISES if absent, "
+                         "so an unwindowed chain can never be mislabelled as "
+                         "windowed. Writes mcmc_fourier_windowed.json, NOT the "
+                         "unwindowed file -- the two must never share a cache. "
+                         "Incompatible with --cov bundle, which replaces the "
+                         "covariance wholesale.")
     ap.add_argument("--save-chain", action="store_true",
                     help="[fourier] dump chains to chains_fourier/{tracer}_{data_release}_{cov}_seed{seed}.h5.")
     args = ap.parse_args()
@@ -355,10 +434,23 @@ def main():
                  f"(choose from {valid + ['both']}).")
     nwalkers = args.nwalkers if args.nwalkers is not None else (48 if args.space == "config" else 64)
 
-    out_path = _HERE / f"mcmc_{args.space}.json"
+    # Windowed chains get their OWN file. Merging them into mcmc_fourier.json
+    # would leave a cache whose entries were sampled from different likelihoods
+    # with nothing on the record to say which -- the exact confusion the
+    # `--windowed` guards exist to prevent.
+    _suffix = "_windowed" if getattr(args, "windowed", False) else ""
+    # `--out` exists because a short smoke run silently overwrote the production
+    # mcmc_fourier.json with an unconverged 400-iteration value (recovered from
+    # git). Tests should point somewhere else rather than rely on that luck.
+    out_path = (Path(args.out) if getattr(args, "out", None)
+                else _HERE / f"mcmc_{args.space}{_suffix}.json")
     combined = json.loads(out_path.read_text()) if out_path.exists() else {}
     combined["_meta"] = {
-        "source": f"mcmc.py --space {args.space} (full seed sweep)",
+        "source": f"mcmc.py --space {args.space}"
+                  + (" --windowed" if getattr(args, "windowed", False) else "")
+                  + " (full seed sweep)",
+        "windowed": bool(getattr(args, "windowed", False)),
+        "generated": __import__("datetime").date.today().isoformat(),
         "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                     f"max_iter={args.max_iterations}, burnin={args.burnin_frac}"
                     + (f", bb_basis={_BB_BASIS}" if args.space == "config" else ""),
@@ -378,11 +470,12 @@ def main():
                                    data_release=args.data_release, omega_m=args.omega_m,
                                    hrdrag=args.hrdrag, alpha_low=args.alpha_low,
                                    alpha_high=args.alpha_high, apmode_arg=args.apmode,
-                                   save_chain=args.save_chain)
+                                   save_chain=args.save_chain,
+                                   windowed=args.windowed)
         # merge per cov so a partial --cov run doesn't wipe the other cov's sweep
         combined.setdefault(t, {}).update(sweep)
         out_path.write_text(json.dumps(combined, indent=2))
-        print(f"wrote {t} -> mcmc_{args.space}.json")
+        print(f"wrote {t} -> {out_path.name}")
 
 
 if __name__ == "__main__":
