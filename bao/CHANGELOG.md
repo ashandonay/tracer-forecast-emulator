@@ -4578,3 +4578,89 @@ differs from the baseline both endpoints share -- consistent with a transient
 mid-series state, since `d3920f7` moved the N_tracers box before §95/§96
 finished wiring `data_release` through `shapefit/core.py`. The endpoints match,
 so it does not gate the merge, and it is recorded rather than assumed away.
+
+## §100 — the kernel density comes from WEIGHT_FKP, not NX
+
+`thecov_kernels._load_randoms` set `NZ` from the raw `NX` column. For a
+COMBINED bin that is each object's **parent-sample** density rather than the
+sample's, so the LRG3_ELG1 kernel was built at `<nP0> = 1.480` where DESI's own
+weights imply **2.823** — a factor 1.91 in the density.
+
+The error lands in both `WEIGHT_FKP = 1/(1 + nz P0)` and the `NZ` column thecov
+uses for shot noise, and `_build_covariance_survey` normalises by `I('22')**2`,
+so it enters the covariance **squared**. It is not rescalable after the fact:
+the kernel has to be rebuilt.
+
+It was silent. The shipped file passes every structural check the build script
+makes — 58/58 rows, grid `(0.01, 0.3, 0.005)`, `kmodes=5000` — and returned
+plausible sigmas (`DH/rd` 0.380, `DM/rd` 0.318) with nothing to flag them.
+
+### The fix needs no reconstruction
+
+`w_FKP = 1/(1 + n P0)` **by definition**, so
+
+    n = (1 / w_FKP - 1) / P0
+
+returns exactly the density DESI weighted with — whatever that density is and
+however it was constructed. That is the whole point: for LRG3_ELG1 it is the
+bias-weighted effective density
+
+    n_eff(z) = [b_L n_L + b_E n_E]^2 / [b_L^2 n_L + b_E^2 n_E]
+
+of **Valcin et al. 2025, "Combined tracer analysis for DESI 2024 BAO"**
+([arXiv:2508.05467](https://arxiv.org/abs/2508.05467)) Eq. 4.11–4.13, with
+`b_LRG = 2`, `b_ELG = 1.2`. DESI 2024 III §7.5 defers the construction of this
+sample to that paper (its ref. [47], "in preparation" at the time) and never
+states it. Inverting the weight avoids needing `b_L`, `b_E`, or the tile
+completeness `<C_assign>(n_tile)` at all.
+
+**Not a combined-bin special case.** The same expression is exact everywhere —
+verified to reproduce `NX` to `<=9.2e-16` for all four single-parent tracers,
+and LRG2 rebuilds bit-identical at `<nP0> 3.668 / <w_fkp> 0.2222`. The five
+existing kernels stay valid. A single-parent bin whose weight does *not* invert
+to its own `NX` now raises, since for those they are the same quantity and a
+mismatch means a wrong pivot silently rescaling the covariance.
+
+### Three independent cross-checks on the combined bin
+
+| route | result |
+|---|---|
+| invert `WEIGHT_FKP` | 1.91x `NX` |
+| per-slice profile vs `nbar_total` | tracks to 1%, implied `P0` **6245** |
+| direct parent-sum from the randoms | 1.94x `NX` |
+
+The implied 6245 matches the **6243.51** that `fkp_p0_for` back-solves
+independently, to 0.03%. So the joblist pivot is right, and DESI 2024 III's
+quoted `P0 = 6000` for LRG+ELG is the rounded design value (chosen from
+`b_eff = 1.6`), not what the shipped weights encode.
+
+### Dead ends, recorded so they are not re-run
+
+Three reconstructions of the combined total were built and rejected before the
+inversion, all of them solving the wrong problem with increasing precision:
+
+- **parent sum from the `WEIGHT_RF` split.** Right mean (0.02% against
+  `nbar_total`) but assigns two objects at the same position different totals.
+- **exact per-cell.** `NX` *is* exactly determined by
+  `(CAP, PHOTSYS, NTILE, z)` — constant to `8e-16`, 630 cells, none missing a
+  parent. Note **CAP is required**: keyed on `(PHOTSYS, NTILE, z)` alone the
+  scatter is 7e-2, and an early measurement that looked exact had used a single
+  file, where cap is implicitly fixed. Still did not improve the `I_ij`.
+- **applying Eq. 4.11–4.12 directly.** Gives `b_eff = 1.680` against the
+  paper's ~1.6, but `<nP0> = 2.529` — 12% low, because those equations want the
+  *expected* densities while `NX` is the *observed* `n(z) x <C_assign>`.
+
+`WEIGHT_RF` is worth recording as a reliable parent discriminant: it is an
+ELG-only column (random-forest imaging systematics), absent from the LRG
+catalogue, so concatenation NaN-fills LRG rows **by construction**. The split
+reproduces the standalone catalogue counts exactly (4,100,184 ELG /
+3,774,024 LRG in NGC_0), not approximately.
+
+### Still open
+
+`windowed_cov._COMBINED_BIN_KERNEL_WRONG` refuses the LRG3_ELG1 kernel because
+the file on disk is still the old one. Rebuild it, verify its windowed-Fourier
+sigma against the config-space sigma (which never touches thecov), then delete
+that entry. `fkp_analytic_cov._S121_COMBINED_BINS` gates the same bin on the
+analytic side for want of a per-object total, and should be revisited now that
+one is available.
