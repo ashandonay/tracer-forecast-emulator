@@ -465,6 +465,10 @@ def main():
     # broadband unconditionally in `config_space._chi2_marg`, so there is
     # nothing here for --marg-linear to switch on, and accepting it would
     # imply the run differed from one without it.
+    if args.save_chain and args.space != "fourier":
+        raise SystemExit(
+            "--save-chain is fourier-only: `_sweep_config` does not save chains, "
+            "so passing it here writes nothing while implying a chain was kept.")
     if args.marg_linear and args.space != "fourier":
         raise SystemExit(
             "--marg-linear is fourier-only. The config path ALREADY solves its "
