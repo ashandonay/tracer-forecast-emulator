@@ -12974,3 +12974,63 @@ of the covariance.** 1.201 is what an under-converged sampler that cannot explor
 a degenerate 9-dimensional nuisance block reports. The Fisher, which
 marginalises those directions exactly, is the more trustworthy estimator here --
 the reverse of the usual ordering, and only because the nuisances are linear.
+
+### 🔴 §140 correction — §118 already found this, and already falsified my mechanism
+
+§140 presented the nuisance under-sampling as a new anomaly. It is not. §118
+records it directly:
+
+> *"an under-explored chain reports widths that are too small, which is what
+> `bsp` at 0.07 of its Fisher width and `dm` at 0.76 are showing"*
+
+§140 measured `bsp` at 0.073-0.108 and `dm` is the target `m`, whose
+sigma_MCMC/sigma_Fisher is 0.744. Same numbers, rediscovered.
+
+**And §118 already tested the mechanisms §140 proposed**, at matched n, with the
+32-walker chains as controls:
+
+```
+  config  walkers    n=150     n=300     n=450     acceptance
+  plain      32     tau  8    tau 23    tau 37     0.359 / 0.322
+  plain      64                         tau 35     0.315
+  plain     128     tau  8                         0.357
+  marg       32     tau  7    tau 22    tau 33     0.410
+  marg       64               tau 21               0.421
+  marg      128     tau  8                         0.427
+```
+
+tau within ~5% across 32/64/128 on both configs, acceptance flat. Together with
+the §117 walker ball and the DEMove proposal that is **three hypotheses and
+three negatives**, plus a check that the posterior is not a banana (skew <= 0.2,
+excess kurtosis <= 0.47 in principal coordinates). §118's verdict stands: *"No
+mechanism is identified."*
+
+**This falsifies §140a's conditioning story as stated.** If the 22-60x stiffer
+posterior mattered through finite-ensemble collapse along a stiff direction,
+128 walkers would have helped. They did not. emcee's StretchMove is affine
+invariant and §117 already starts the ensemble in the Fisher's shape, so the
+condition number should not bite at all -- and the walker test says it does not.
+
+### What §140 does add
+
+1. **A differential.** §118 studied our covariance alone. §140 has the SAME
+   sampler, parameters and priors producing Fisher->MCMC IMPROVEMENT on DESI's
+   covariance (0.478 -> 0.308) and DEGRADATION on ours (0.805 -> 1.201). That
+   comparison did not exist before.
+2. **The decisive test it implies**, now running: the recovery ratio computed
+   from chains that used DESI's covariance, same sampler configuration.
+   - ~1.0 -> the under-sampling is covariance-specific and §140's claim survives.
+   - ~0.5 -> it is universal, cannot explain the D_J difference, and §140's
+     central claim must be withdrawn.
+
+### The standing theme, now at four
+
+```
+  --windowed-cov   never passed until §135        the covariance itself
+  --marg-linear    §118 called it production      never passed since
+  --moves de       §118 wrote it as the fix       never passed
+  --pool           implemented, correct           never passed; 24 of 64 cores idle
+```
+
+Every one implemented, documented, and unused. Reading §118 before writing §140
+would have saved a day.
