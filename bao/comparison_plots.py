@@ -74,7 +74,12 @@ _FORECAST_PANELS = [
 _CORRELATION_KEYS = {"rho_DH_DM"}
 _REL_BAND = {"scale": 10.0, "corr": 0.05}
 _QUANT_SHORT = {"DH_over_rs": "DH/rd", "DM_over_rs": "DM/rd", "DV_over_rs": "DV/rd"}
-_MCMC_KEY = {"DH_over_rs": "DH", "DM_over_rs": "DM", "DV_over_rs": "DV"}
+# `rho` joined the chain output when `_reduce_sigmas` started returning it;
+# without a mapping here the rho panel's MCMC points were silently NaN while
+# the value sat unread in the json. Isotropic bins store nan for it (a qiso fit
+# has no DH-DM correlation), which `_assemble`'s mask independently enforces.
+_MCMC_KEY = {"DH_over_rs": "DH", "DM_over_rs": "DM", "DV_over_rs": "DV",
+             "rho_DH_DM": "rho"}
 # theory
 _BB_POWERS = (0, 2)  # DESI Adame+24 broadband basis (matches the forecast BB)
 
@@ -563,7 +568,12 @@ def _plot_forecast(data, out_path, space, relative=False):
                                     else r"  $/\,$DESI $-1$  [%]"))
         else:
             ax.set_ylabel(ylabel)
-            ax.set_ylim(0.0, None)
+            # Anchor at zero for a SCALE only. rho is negative (~-0.44), so
+            # forcing the bottom to 0 gave matplotlib an inverted range that
+            # put every point outside the axis -- an empty panel, with the
+            # values present in the data and silently unplottable.
+            if not corr:
+                ax.set_ylim(0.0, None)
         ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
 
     # The same series is a DIFFERENT object in the two frames, so the label has
@@ -684,6 +694,87 @@ def _dj_equiv_sigma(dj, k):
     return float(np.sqrt(u) - 1.0)
 
 
+def _plot_score(rows, per_tracer, out_path, space):
+    """D_J split into the two questions it answers, following shapefit's
+    `plot_score` layout.
+
+    LEFT: the covariance CHOICE, with BOTH estimators shown per series rather
+    than ranked as one flat list -- the point is the Fisher/MCMC pair within a
+    covariance, which a ranked list hides by interleaving them.
+
+    RIGHT: the estimator effect per tracer, drawn as Fisher (open circle) ->
+    MCMC (filled diamond) joined by a line. The LENGTH of that connector is the
+    estimator effect, which is the quantity of interest; bars would show two
+    values and leave the reader to difference them by eye. Kept separate from
+    the left panel because a mean over bins hides one tracer carrying a series.
+    """
+    if not rows:
+        print("  (nothing to plot)")
+        return
+    # rows: (label, dj_mean, nbins) with label "<Estimator> . <cov>"
+    groups, order = {}, []
+    for lab, v, n in rows:
+        est, cov = lab.split(" \u00b7 ", 1)
+        if cov not in groups:
+            groups[cov] = {}; order.append(cov)
+        groups[cov][est] = (v, n, lab)
+    C = {"analytic cov": "tab:blue", "bundle cov": "tab:orange",
+         "DESI k-space cov": "tab:green"}
+
+    fig, (axL, axR) = plt.subplots(1, 2, figsize=(16, 4.6),
+                                   gridspec_kw={"width_ratios": [1.0, 1.25]},
+                                   constrained_layout=True)
+
+    yt, ytl, h = [], [], 0.38
+    for gi, cov in enumerate(order):
+        base = -gi * 1.2
+        ests = [e for e in ("Fisher", "MCMC") if e in groups[cov]]
+        for k, est in enumerate(ests):
+            v, n, _ = groups[cov][est]
+            y = base + (0.5 - k) * h * 1.05
+            axL.barh(y, v, height=h, color=C.get(cov, "gray"),
+                     alpha=0.45 if est == "Fisher" else 1.0,
+                     edgecolor="white")
+            axL.text(v, y, f"  {v:.3f}  {est}  ({n})", va="center", fontsize=9)
+        yt.append(base); ytl.append(cov)
+    axL.set_yticks(yt); axL.set_yticklabels(ytl, fontsize=10)
+    axL.set_xlabel(r"$D_J$ vs DESI DR1   (0 = identical, lower is better)")
+    axL.set_title("Covariance choice, both estimators", fontsize=11)
+    axL.grid(alpha=0.25, axis="x", linestyle="--", linewidth=0.7)
+    axL.set_xlim(0, max(v for _, v, _ in rows) * 1.45)
+
+    tr = [t for t in _TRACERS
+          if any(t in per_tracer.get(l, {}) for l, _, _ in rows)]
+    x = np.arange(len(tr))
+    for gi, cov in enumerate(order):
+        col = C.get(cov, "gray")
+        off = (gi - (len(order) - 1) / 2) * 0.16
+        fl = groups[cov].get("Fisher", (None, None, None))[2]
+        ml = groups[cov].get("MCMC", (None, None, None))[2]
+        fv = [per_tracer.get(fl, {}).get(t, np.nan) for t in tr]
+        mv = [per_tracer.get(ml, {}).get(t, np.nan) for t in tr]
+        for xi, a, b in zip(x + off, fv, mv):
+            if np.isfinite(a) and np.isfinite(b):
+                axR.plot([xi, xi], [a, b], "-", color=col, lw=1.4, zorder=2)
+        axR.plot(x + off, fv, "o", mfc="none", mec=col, mew=1.6, ms=8,
+                 linestyle="none", zorder=3, label=f"{cov} \u2014 Fisher")
+        axR.plot(x + off, mv, "D", color=col, ms=7, linestyle="none",
+                 zorder=3, label=f"{cov} \u2014 MCMC")
+    axR.set_xticks(x)
+    axR.set_xticklabels([t.replace("_", "+") for t in tr], rotation=30,
+                        ha="right", fontsize=10)
+    axR.set_ylabel(r"$D_J$ vs DESI DR1")
+    axR.set_title("Estimator effect, per tracer", fontsize=11)
+    axR.grid(alpha=0.25, linestyle="--", linewidth=0.7)
+    axR.legend(fontsize=8, framealpha=0.9)
+
+    fig.suptitle(f"BAO {space}-space target covariance vs DESI DR1 "
+                 f"\u2014 Jeffreys divergence", fontsize=13)
+    fig.savefig(out_path, dpi=120, bbox_inches="tight")
+    plt.close(fig)
+    print(f"\nSaved plot to: {out_path}")
+
+
 def run_score(space, desi_kcov=False, m_projected=False, windowed=False):
     data = (_gather_config() if space == "config"
             else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected,
@@ -697,6 +788,7 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False):
     hdr = (f"  {'series':26s} {'bins':>5s} {'sigma':>8s} {'rho':>8s} {'D_J':>9s} "
            f"{'~unif sigma err':>16s}   per-tracer D_J")
     print(hdr); print("  " + "-" * (len(hdr) - 2))
+    plot_rows, plot_per = [], {}
     for key, label in _SCORE_SERIES:
         rows, sig_err, rho_err, per = [], [], [], []
         for t in _TRACERS:
@@ -709,6 +801,7 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False):
             if not np.isfinite(dj):
                 continue
             rows.append(dj); per.append(f"{t}:{dj:.3f}")
+            plot_per.setdefault(label, {})[t] = dj
             for q in ("DH_over_rs", "DM_over_rs", "DV_over_rs"):
                 a, b = src.get(q, np.nan), data[t]["recon"].get(q, np.nan)
                 if np.isfinite(a) and np.isfinite(b) and b:
@@ -719,21 +812,25 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False):
         if not rows:
             continue
         dj_mean = float(np.mean(rows))
-        # k=2 for the aniso bins, which dominate the average
-        # The bin count is load-bearing, not decoration. The MCMC sweeps read
-        # DH/DM/DV and no rho, so an anisotropic bin has no 2x2 to compare and
-        # drops out -- those rows score the two ISOTROPIC bins only. Without
+        # k=2 for the aniso bins, which dominate the average.
+        # The bin count is load-bearing, not decoration: a series that scores
+        # fewer bins is not comparable to one that scores all six, and without
         # this column a D_J of 0.009 over 2 bins reads as though it beat one of
-        # 0.057 over 6.
+        # 0.057 over 6. It used to be the MCMC rows that dropped out, because
+        # the sweeps carried no rho and an anisotropic bin then has no 2x2 to
+        # compare; `_MCMC_KEY` now maps it, so they score the full six.
         print(f"  {label:26s} {len(rows):5d} {np.mean(sig_err):8.3f} "
               f"{(np.mean(rho_err) if rho_err else float('nan')):8.3f} "
               f"{dj_mean:9.3f} {_dj_equiv_sigma(dj_mean, 2):15.1%}   "
               + "  ".join(per))
+        plot_rows.append((label, dj_mean, len(rows)))
         if len(rows) < len(_TRACERS):
             print(f"  {'':26s} {'':5s} ^ {len(_TRACERS) - len(rows)} bin(s) absent: "
                   f"no rho in this source, so anisotropic bins have no 2x2 "
                   f"-- NOT comparable to a full-coverage row")
     print()
+    _plot_score(plot_rows, plot_per,
+                plots_dir() / f"bao_score_comparison_{space}_dr1.png", space)
 
 
 # ===========================================================================
