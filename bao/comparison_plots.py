@@ -102,7 +102,7 @@ _MCMC_VALID_FROM = (
 )
 
 
-def _resolve_mcmc(name, run_dir=None, windowed=False):
+def _resolve_mcmc(name, run_dir=None, windowed=False, cosmology="fiducial"):
     """Locate a sweep's results: explicit dir, else newest matching sweep, else
     the legacy in-repo cache.
 
@@ -164,7 +164,15 @@ def _resolve_mcmc(name, run_dir=None, windowed=False):
         flags = {(e.get("_meta") or {}).get("windowed")
                  for t, covs in got.items() if t != "_meta"
                  for e in covs.values()}
-        if not got or flags != {bool(windowed)}:
+        # S103b: match the COSMOLOGY too. A dr1_map sweep carries the same
+        # `windowed` flag and a newer timestamp, so matching on windowed alone
+        # would silently serve it to every plot with nothing recording the
+        # swap. Entries predating the stamp are treated as fiducial, which is
+        # what they are -- nothing could run elsewhere before --cosmology.
+        cosms = {(e.get("_meta") or {}).get("cosmology", "fiducial")
+                 for t, covs in got.items() if t != "_meta"
+                 for e in covs.values()}
+        if not got or flags != {bool(windowed)} or cosms != {cosmology}:
             continue
         used = False
         for t, covs in got.items():
@@ -190,7 +198,7 @@ def _resolve_mcmc(name, run_dir=None, windowed=False):
     return {}
 
 
-def _load_mcmc(name, run_dir=None, windowed=False):
+def _load_mcmc(name, run_dir=None, windowed=False, cosmology="fiducial"):
     """Load a combined MCMC seed-sweep json, returning {} if absent.
 
     Reports staleness PER (tracer, cov) from the `_meta` each sweep stamps,
@@ -202,7 +210,8 @@ def _load_mcmc(name, run_dir=None, windowed=False):
     Warns rather than refuses: a stale sweep is still the only MCMC available
     for that cell. It just must not be read as a check on the Fisher beside it.
     """
-    raw = _resolve_mcmc(name, run_dir=run_dir, windowed=windowed)
+    raw = _resolve_mcmc(name, run_dir=run_dir, windowed=windowed,
+                        cosmology=cosmology)
     if not raw:
         return {}
     import datetime as _dt

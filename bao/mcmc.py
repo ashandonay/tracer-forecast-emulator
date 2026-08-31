@@ -554,11 +554,13 @@ def main():
     # with no name, but they override the named one rather than sitting beside
     # it -- two sources of truth for the same number is how the fiducial ended
     # up defined in three places.
+    args.cosmology_name = (args.cosmology if isinstance(args.cosmology, str)
+                           else "custom")
     _cos = core.resolve_cosmology(args.cosmology)
     if args.omega_m is not None:
-        _cos["Om"] = args.omega_m
+        _cos["Om"] = args.omega_m; args.cosmology_name = "custom"
     if args.hrdrag is not None:
-        _cos["hrdrag"] = args.hrdrag
+        _cos["hrdrag"] = args.hrdrag; args.cosmology_name = "custom" 
     args.omega_m, args.hrdrag = _cos["Om"], _cos["hrdrag"]
     args.cosmology = _cos
     if _cos != core.FID_COSMOLOGY:
@@ -604,6 +606,10 @@ def main():
                   + (" --windowed" if getattr(args, "windowed", False) else "")
                   + " (full seed sweep)",
         "windowed": bool(getattr(args, "windowed", False)),
+        # S103b: WITHOUT this a dr1_map sweep is indistinguishable from a
+        # fiducial one -- same `windowed` flag, newer timestamp -- so
+        # `_resolve_mcmc` would silently serve it to every plot.
+        "cosmology": getattr(args, "cosmology_name", "fiducial"),
         "generated": _dt.date.today().isoformat(),
         "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                     f"max_iter={args.max_iterations}, burnin={args.burnin_frac}"
@@ -640,6 +646,7 @@ def main():
             combined[t][_cov]["_meta"] = {
                 "generated": _dt.date.today().isoformat(),
                 "windowed": bool(getattr(args, "windowed", False)),
+                "cosmology": getattr(args, "cosmology_name", "fiducial"),
                 "space": args.space,
                 "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                             f"max_iter={args.max_iterations}, "
