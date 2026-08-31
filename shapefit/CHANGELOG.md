@@ -13204,6 +13204,134 @@ was covariance-SPECIFIC. It is universal (0.507 ours, 0.595 DESI's), so it never
 explained the asymmetry; it just happened to hurt us more. Why it hurt us more
 is still unexplained.
 
+## §144 — the score table put a fiducial Fisher beside a dr1_map MCMC, and §144b retracts what that was worth
+
+### The defect
+
+`score_vs_desi` sourced its two rows from different cosmologies. The Fisher row
+came from `_cov_series_targets`, i.e. `our_forecast` pinned to `FID_SAMPLE`; the
+MCMC row came from chains that sampled `dr1_map`. Every "Fisher → MCMC"
+improvement in that table therefore carried a cosmology change inside it. The
+`sigma` and `rho` plots had the same split — a circle and a diamond in one color
+differed by cosmology *and* estimator — and `plot_score`'s left panel was
+Fisher-only, so the MCMC never appeared there at all.
+
+This is the same class as §130c, which had already flipped thecov's estimator
+conclusion once by mixing cosmologies.
+
+### The fix
+
+`_load_run_fisher` reads the `fisher` block each chain stores, at the cosmology
+it sampled. `_series_fisher` chooses between that and the fiducial build, and
+`--fisher-cosmo {fiducial,chains}` exposes the choice on `sigma`, `rho` and
+`score`:
+
+- **`fiducial`** (default) — the frame the thecov kernels, window and covariance
+  are built in, and the frame DESI's EZmock ShapeFit covariance is built in.
+  The question "how does this covariance compare to DESI's".
+- **`chains`** — matched to the chains. The question "what does the estimator
+  do", which is only meaningful at one cosmology.
+
+`chains` tags the output filename; the default keeps existing names. The left
+panel now draws both estimators, ranked by MCMC, with a chainless series kept as
+a hatched Fisher-only bar rather than dropped.
+
+Neither setting reproduces DESI. Per `mcmc.py:cosmology`, their sigmas come from
+an EZmock covariance at the FIDUCIAL with only the theory at the best fit —
+§71's third cell, still unbuilt. **But for the `bundle_full` series `chains` IS
+that configuration**: `--desi-cov` passes the bundle's published matrix as
+`cov_override` (`mcmc.py:621`), so it does not move with our cosmology. D at MAP
++ C at DESI's fiducial-built covariance is exactly DESI's setup, and it scores
+0.510 against the 0.478 the fiducial default gives.
+
+### 🔴 §144b — retraction: the cosmology is worth ~3%, not a factor of two
+
+This entry originally justified the change with "thecov reads D_J 1.572 at the
+fiducial against 0.805 at dr1_map". That number was wrong, and the error was
+comparing two things at once: 1.572 is the `windowed` series (NO window on the
+derivatives) at the fiducial, 0.805 is `windowed_conv` (with it) at dr1_map.
+Measured one change at a time:
+
+```
+window on derivatives, both at fiducial :  1.572 -> 0.828
+cosmology, windowed_conv, fid -> dr1_map:  0.828 -> 0.805   (~3%)
+```
+
+The window is nearly all of it. 0.828 is also §133's recorded number for this
+series, which is what caught it. §71 had already measured this axis at +1.4 to
++3.4% on sigma and declined to rerun a sweep for it; that call still looks
+right. The flag is worth keeping for frame consistency and for making the choice
+explicit — not because it is large.
+
+A second error fed the first: the chains were invoked as the `windowed` series
+when their `RUN.md` says `window ours` + `windowed_cov 1`, i.e. `windowed_conv`.
+The tell was in the logs the whole time — 7 varied parameters after
+marginalizing 6 of 13, where unwindowed would be 5. Because the bars are
+chain-sourced, only the label and color were wrong, but they were wrong
+silently. The registry comment claiming that series is "Fisher only — the chains
+predate the window" was stale and is now corrected.
+
+### Where the six tracers land
+
+Both estimators, `--fisher-cosmo fiducial`:
+
+```
+method                                        est   n  |sigma/DESI-1|    |drho|   Jeffreys D
+thecov windowed cov + our window           Fisher   6           0.110    0.1288        0.828
+thecov windowed cov + our window             MCMC   6           0.125    0.0768        0.265
+DESI full syst bundle + its window         Fisher   6           0.140    0.1228        0.478
+DESI full syst bundle + its window           MCMC   6           0.156    0.0759        0.328
+```
+
+Three things this separates that the mixed table could not:
+
+- **On sigma our covariance leads** — 0.110 against 0.140 — and it leads under
+  `chains` too (0.116 vs 0.149). Holding under both cosmologies is what makes it
+  worth believing.
+- **On the full 4x4 it does not** — 0.828 against 0.478. Ours is better on scale
+  and worse on orientation, and `|drho|` says the same (0.129 vs 0.123).
+- **The estimator is almost pure orientation.** Fisher → MCMC barely moves sigma
+  (0.110 → 0.125, slightly WORSE) while `|drho|` nearly halves, 0.129 → 0.077.
+  Both covariances land at essentially the same MCMC `|drho|` (0.0768, 0.0759)
+  from very different Fishers, so the chains recover DESI's correlation
+  structure largely independently of which covariance produced it.
+
+Per tracer, D_J against DESI, `--fisher-cosmo chains` (the estimator question):
+
+```
+tracer   Fisher ours   MCMC ours   Fisher DESI   MCMC DESI
+BGS            1.560       0.235         0.916       0.411
+ELG2           0.853       0.316         0.565       0.241
+LRG1           0.494       0.522         0.381       0.547
+LRG2           0.607       0.150         0.279       0.113
+LRG3           0.790       0.104         0.565       0.185
+QSO            0.527       0.360         0.355       0.551
+mean           0.805       0.281         0.510       0.341
+```
+
+Substituting DESI's covariance improves the Fisher for all six (paired
+t = -3.85, p = 0.012). It does NOT improve the MCMC: two better, three worse,
+one flat, mean 0.281 → 0.341 at t = +1.35, **p = 0.24**. Do not read that
+ordering as established. An earlier reading here — that DESI's covariance makes
+the chains worse — is not supported at n = 6.
+
+A sampler explanation for it was also tried and fails: `corr(dtau, dD_J) = +0.57,
+p = 0.24`, with QSO contradicting it outright (tau improved 4.6% while D_J
+worsened 53%).
+
+### Also
+
+- Equivalent-sigma annotations dropped from the bar labels; `_dj_equiv_sigma` is
+  kept but unreferenced.
+- Panel subtitles stripped to the panel description. A one-line cosmology note
+  was added and then removed: under the default the panels genuinely ARE mixed
+  (the MCMC can only be at dr1_map — all 11 sweeps sampled there and a posterior
+  cannot be relocated), and a single line reading "Fisher at fiducial, MCMC at
+  dr1_map" was taken as a claim that the whole figure sat at the MAP.
+  `_cosmo_note` is kept for when a fiducial sweep makes it worth stating again.
+- `colour` → `color` in the three plot-facing strings. Comments and docstrings
+  are untouched and left for their own commit.
+
 ## §145 — the kernel rescale carries N_tracers but not cosmology; half fixed, half made measurable
 
 ### What was believed
