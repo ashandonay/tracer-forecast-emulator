@@ -13471,9 +13471,29 @@ does not cover — it is a scoping tool, not yet a production knob.
 ### The scoping run
 
 `scripts/joblist_om_scoping.tsv`, 4 jobs (LRG2 and QSO at `Ω_m` = 0.20, 0.50),
-array `0-3`, inside the debug queue's 5-job cap. LRG2 is the best-characterized
-bin; QSO has the widest z range and the largest volume swing. It answers three
+array `0-3`. LRG2 is the best-characterized bin; QSO has the widest z range
+and the largest volume swing. It answers three
 questions at once: how wrong frozen fiducial kernels are off-fiducial, whether
 Tier 1 helps or hurts, and whether a scalar `V_fid/V_new` on terms 0–8 captures
 the cosmic-variance part — which would finish this axis as cheaply as the
 density one and avoid building a kernel table at all.
+
+Submit on NERSC from the repo root:
+
+```bash
+JOBLIST=scripts/joblist_om_scoping.tsv ./scripts/submit_nersc_kernels.sh --array=0-3
+```
+
+`ANALYSIS` (shapefit) and `KMAX` (0.2) default correctly for this joblist.
+
+⚠ An earlier version of this entry said the run fits "inside the debug queue's
+5-job cap". The job COUNT does, but Perlmutter's debug QOS caps walltime at 30
+minutes and these kernels take ~2 h each, so debug cannot run them at all. Use
+the script's own defaults (`--qos=regular --time=05:00:00`). The 5-job debug cap
+recorded in `project_config_space_gen_ops` is real; it is simply not the binding
+constraint here.
+
+Check the log prints `cosmology: Omega_m = 0.2000 (fiducial 0.3152)`. If that
+line is absent the flag did not reach the builder, and the run would produce
+four FIDUCIAL kernels under off-fiducial names — the one failure mode that would
+silently report zero error, which is exactly what this run exists to rule out.
