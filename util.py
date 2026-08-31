@@ -802,6 +802,23 @@ def logs_dir(analysis: str) -> str:
     return d
 
 
+def chains_dir(analysis: str) -> Path:
+    """Directory holding raw MCMC chains and their in-flight checkpoints.
+
+    Sibling of training_data/, models/, mlruns/ and logs/ under
+    emulator/{analysis}/, for the same reason as `logs_dir`: chains are RUN
+    OUTPUT, not source. They previously landed in `bao/chains_fourier/` inside
+    the working tree, where a single sweep's checkpoints reached 106 MB (headed
+    for ~400 MB) and `.gitignore`'s `bao/*.npz` did not cover them, since that
+    pattern matches only the top level -- so they showed up as untracked
+    content in a PUBLIC repo.
+    """
+    d = Path(_scratch_root()) / "bedcosmo" / "num_tracers" / "emulator" \
+        / analysis / "chains"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
     """Directory holding the cached thecov survey-window kernels.
 
@@ -822,7 +839,8 @@ def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
 def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
                        kernel_kmin: float = 0.01,
                        analysis: str = "shapefit",
-                       kmax: float = 0.2) -> Path:
+                       kmax: float = 0.2,
+                       omega_m: float | None = None) -> Path:
     """Path of one cached kernel set.
 
     The kernel-grid kmin is IN THE FILENAME and is correctness-critical, not
@@ -851,6 +869,13 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
     """
     d = thecov_kernels_dir(analysis)
     stem = f"kernels_{tracer_bin}_n{float(n_factor)!s}_kmin{kernel_kmin:g}"
+    # S145. Off-fiducial kernels get their own suffix and NEVER fall back to a
+    # fiducial file: a silent fallback would score the frozen-kernel
+    # approximation against itself and report zero error. Fiducial requests keep
+    # the existing names exactly, so nothing on disk moves -- and in particular
+    # the multi-N sweep, which is the only per-density validation set there is.
+    if omega_m is not None:
+        return d / f"{stem}_kmax{float(kmax):g}_om{float(omega_m):.4f}.npz"
     canonical = d / f"{stem}_kmax{float(kmax):g}.npz"
     if canonical.exists():
         return canonical

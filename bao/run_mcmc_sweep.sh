@@ -11,6 +11,17 @@
 #   SPACE=fourier COV=analytic WINDOWED=1 MARG=1 ./run_mcmc_sweep.sh
 #   TRACERS="LRG1 LRG2" SEEDS="42 43" ./run_mcmc_sweep.sh
 #
+# DETACH IT for anything long. The jobs are children of this shell and it
+# blocks on `wait`, so killing the shell kills all 30 -- which is exactly what
+# happened on 2026-08-27: the launching CLI exited ~1 min in and the sweep died
+# without writing a single json. Run it under setsid, redirected to a file:
+#
+#   setsid nohup env SPACE=fourier COV=analytic WINDOWED=1 MARG=1 \
+#       ./run_mcmc_sweep.sh > sweep.out 2>&1 < /dev/null &
+#
+# Chains now checkpoint to bao/chains_fourier/*_partial.npz every 5%, so even a
+# hard kill leaves the raw chain recoverable rather than nothing.
+#
 # Each job writes its OWN json; they are merged at the end, so a crashed job
 # costs one chain instead of the sweep. Per-entry provenance survives the merge.
 set -euo pipefail
@@ -29,13 +40,19 @@ MARG="${MARG:-0}"              # fourier only; config marginalises unconditional
 EXTRA=""
 [ "$WINDOWED" = "1" ] && EXTRA="$EXTRA --windowed"
 [ "$MARG" = "1" ] && EXTRA="$EXTRA --marg-linear"
-# --save-chain is fourier-only and mcmc.py now refuses it elsewhere; config
-# keeps no chains, so asking for them there would abort every job.
-[ "$SPACE" = "fourier" ] && EXTRA="$EXTRA --save-chain"
 
 LOGDIR="$("$PY" -c "import sys; sys.path.insert(0,'$HERE/..'); from util import logs_dir; print(logs_dir('bao'))")"
 RUNDIR="$LOGDIR/mcmc_sweep_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$RUNDIR"
+
+# --save-chain is fourier-only and mcmc.py now refuses it elsewhere; config
+# keeps no chains, so asking for them there would abort every job.
+# It takes a PATH (as shapefit's does) pointing into THIS sweep's RUNDIR, so
+# the chains, their in-flight checkpoints and the result json all land together
+# and two concurrent sweeps cannot overwrite each other's files.
+# MUST come after RUNDIR is defined -- built above, $RUNDIR expands empty and
+# every chain silently lands in the CWD instead.
+[ "$SPACE" = "fourier" ] && EXTRA="$EXTRA --save-chain $RUNDIR/chain"
 
 # One BLAS thread per process. Without this each job spawns its own pool and
 # 30 jobs oversubscribe 64 cores, which is SLOWER than running them serially.
@@ -62,6 +79,7 @@ for t in $TRACERS; do
 done
 
 echo "launched $njobs jobs -> $RUNDIR"
+echo "pid $$ -- if this shell dies the jobs die with it; launch under setsid"
 wait
 echo "all jobs finished $(date)"
 

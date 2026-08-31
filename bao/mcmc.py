@@ -53,7 +53,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
 from desi_reference import _recon_sigmas
-from util import TRACER_CONFIGS, get_tracer_config, tracer_area
+from util import TRACER_CONFIGS, get_tracer_config, tracer_area, chains_dir
 
 _HERE = Path(__file__).resolve().parent
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
@@ -73,7 +73,27 @@ _DATASET_AREAS = {"dr1": 7500.0, "dr2": 14000.0}
 _DR1_DIR = Path.home() / "data" / "desi" / "bao_dr1"
 _LIK_DIR = _DR1_DIR / "likelihoods"
 _NAME_MAP = {"LRG3_ELG1": "LRG3+ELG1", "Lya_QSO": "Lya QSO"}
-_CHAIN_DIR = _HERE / "chains_fourier"   # only used with --save-chain (fourier)
+def _chain_base(save_chain, stem):
+    """Where this seed's chain and its checkpoint go.
+
+    Matches shapefit: `--save-chain <path>` lets the CALLER choose, and
+    `run_mcmc_sweep.sh` points it at that sweep's own RUNDIR so chains, the
+    checkpoints derived from them, and the result json all live together and
+    two concurrent sweeps cannot collide. BAO previously hardcoded a boolean
+    flag to `bao/chains_fourier/` inside the working tree -- which put hundreds
+    of MB in a public repo AND, having no timestamp in the filename, let a
+    second sweep of the same configuration silently overwrite the first.
+
+    A bare `--save-chain` (no path), or the config frame which takes none,
+    falls back to `util.chains_dir("bao")` in the scratch tree.
+    """
+    if isinstance(save_chain, Path):
+        p = Path(save_chain)
+        # A directory, or a path the caller wants per-seed names under.
+        if p.suffix != ".npz":
+            return p / f"{stem}.npz"
+        return p.with_name(f"{p.stem}_{stem}{p.suffix}")
+    return chains_dir("bao") / f"{stem}.npz"
 _BUNDLES = {
     "BGS":       "likelihood_correlation-recon-poles_BGS_BRIGHT-21.5_GCcomb_z0.1-0.4.h5",
     "LRG1":      "likelihood_correlation-recon-poles_LRG_GCcomb_z0.4-0.6.h5",
@@ -164,7 +184,11 @@ def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
                                                bb_basis=_BB_BASIS)
         out[label] = {}
         for seed in seeds:
-            flat = _run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn)
+            _base = _chain_base(None, f"{tracer}_config_{label}_seed{seed}")
+            _ck = _base.with_name(f"{_base.stem}_partial{_base.suffix}")
+            _ck.parent.mkdir(parents=True, exist_ok=True)
+            flat = _run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
+                              checkpoint=_ck, tag=f"{tracer}/{label} ")
             samples = {p: flat[:, i] for i, p in enumerate(names)}
             sig = _reduce_sigmas(samples, apmode, DH, DM, DV)
             out[label][str(seed)] = sig
@@ -172,8 +196,23 @@ def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
     return out
 
 
-def _run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn):
-    import emcee
+def _run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
+               checkpoint=None, tag=""):
+    """Flat, burned chain. `checkpoint` is a path to dump the raw chain to
+    periodically; `tag` labels the heartbeat line.
+
+    Both exist because `run_mcmc(progress=False)` is opaque and all-or-nothing.
+    A 30-job sweep produced NOTHING when its parent shell was killed ~1 min in:
+    the JSON is written only at exit, so three hours of compute left no trace,
+    and while it ran there was no way to tell a slow chain from a hung one.
+    shapefit's `run_emcee` has had both since S72; this is the BAO port.
+
+    NOT ported: shapefit's convergence stop. That changes how long a chain runs
+    and therefore what it measures, which is a science change, not a recovery
+    one -- it should land deliberately and be scored, not smuggled in with a
+    checkpoint.
+    """
+    import emcee, time
     ndim = len(names)
     rng = np.random.default_rng(seed)
     p0 = np.empty((nwalkers, ndim))
@@ -184,9 +223,30 @@ def _run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn):
             p0[:, i] = np.maximum(fid[p] + 0.2 * rng.standard_normal(nwalkers), 0.2)
         else:
             p0[:, i] = fid[p] + 0.05 * rng.standard_normal(nwalkers)
-    s = emcee.EnsembleSampler(nwalkers, ndim, log_prob)
-    s.run_mcmc(p0, niter, progress=False)
-    return s.get_chain()[int(burn * niter):].reshape(-1, ndim)
+    sampler = emcee.EnsembleSampler(nwalkers, ndim, log_prob)
+
+    t0 = time.time()
+    every = max(1, niter // 20)          # heartbeat at each 5%
+    ckpt_every = max(50, niter // 20)
+    n_done = 0
+    for i, _ in enumerate(sampler.sample(p0, iterations=niter), start=1):
+        n_done = i
+        if i in (10, 50) or i % every == 0 or i == niter:
+            el = time.time() - t0
+            print(f"    {tag}seed {seed}: {i}/{niter} ({i / niter:.0%})  "
+                  f"{el / 60:.1f} min elapsed, "
+                  f"{el / i * (niter - i) / 60:.1f} min left, "
+                  f"acc {np.mean(sampler.acceptance_fraction):.3f}", flush=True)
+        if checkpoint is not None and i % ckpt_every == 0:
+            # Written whole each time rather than appended: a torn checkpoint
+            # is worse than a slightly stale one, and np.savez is atomic enough
+            # at this cadence (~1/20 of the run) for the cost not to matter.
+            np.savez(checkpoint, chain=sampler.get_chain(),
+                     names=np.array(names), n_done=i, seed=seed, niter=niter,
+                     acceptance=float(np.mean(sampler.acceptance_fraction)))
+    # Burn a fraction of what RAN, not of what was requested -- they differ if
+    # the loop is ever cut short.
+    return sampler.get_chain()[int(burn * n_done):].reshape(-1, ndim)
 
 
 # ===========================================================================
@@ -377,7 +437,13 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
 
             print(f"  emcee: {nwalkers} walkers × {niter} iter, seed={seed}, "
                   f"{len(names)} sampled dims", flush=True)
-            flat = _run_emcee(_log_prob, names, fid, seed, nwalkers, niter, burn)
+            _tag0 = ("_win" if windowed else "") + ("_marg" if marg_linear else "")
+            _stem = f"{tracer}_{data_release}_{cov}{_tag0}_seed{seed}"
+            _base = _chain_base(save_chain, _stem)
+            _ck = _base.with_name(f"{_base.stem}_partial{_base.suffix}")
+            _ck.parent.mkdir(parents=True, exist_ok=True)
+            flat = _run_emcee(_log_prob, names, fid, seed, nwalkers, niter, burn,
+                              checkpoint=_ck, tag=f"{tracer}/{cov} ")
             if save_chain:
                 # Moving off desilike's sampler orphaned this flag -- it was
                 # accepted and wrote nothing, the same silent no-op the
@@ -386,13 +452,12 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                 # summarised triplet cannot answer per-parameter questions
                 # (recovery ratios, tau) and those are the whole point of
                 # keeping chains.
-                _CHAIN_DIR.mkdir(exist_ok=True)
-                _tag = ("_win" if windowed else "") + ("_marg" if marg_linear else "")
-                _cp = (_CHAIN_DIR /
-                       f"{tracer}_{data_release}_{cov}{_tag}_seed{seed}.npz")
+                _cp = _base
                 np.savez_compressed(_cp, chain=flat, names=np.array(names),
                                     burn=burn, niter=niter, nwalkers=nwalkers)
                 print(f"    saved chain -> {_cp.name}  {flat.shape}", flush=True)
+                if _ck.exists():
+                    _ck.unlink()   # the final chain supersedes the checkpoint
             samples = {p: flat[:, names.index(p)] for p in ap_params}
             sig = _reduce_sigmas(samples, apmode, DH, DM, DV)
             out[cov][str(seed)] = sig
@@ -452,7 +517,8 @@ def main():
                          "unwindowed file -- the two must never share a cache. "
                          "Incompatible with --cov bundle, which replaces the "
                          "covariance wholesale.")
-    ap.add_argument("--save-chain", action="store_true",
+    ap.add_argument("--save-chain", type=Path, default=None, nargs="?",
+                    const=True,
                     help="[fourier] save the burned flat chain + column names to "
                          "chains_fourier/{tracer}_{release}_{cov}[_win][_marg]_seed{seed}.npz. "
                          "Per-parameter widths are needed for recovery ratios and tau; "

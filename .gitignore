@@ -28,3 +28,12 @@ bao/regress_report*.md
 # with `regress_sigmas.py dump`. Deliberately untracked in a public repo.
 bao/regress_dumps/
 shapefit/regress_dumps/
+
+# MCMC chains + in-flight checkpoints. Pre-2026-08-30 runs wrote here; the
+# path is now util.chains_dir("bao") in the scratch tree. Kept ignored so an
+# older tree cannot commit hundreds of MB of chains to a public repo.
+bao/chains_fourier/
+
+# Sweep runner stdout. The per-job logs and RUN.md live in the sweep's own
+# RUNDIR under logs_dir(); this is just the launcher's console output.
+bao/sweep_*.out
