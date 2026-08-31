@@ -28,6 +28,7 @@ warnings.filterwarnings("ignore")
 
 import core
 import fourier_space
+from typing import Dict
 from util import TRACER_CONFIGS, get_tracer_config, tracer_area
 
 # ---------------------------------------------------------------------------
@@ -43,6 +44,69 @@ _FID = {"Om": 0.3152, "hrdrag": 99.08}
 _AREA = 7500.0
 _PER_TRACER_AREA = None   # sentinel: resolve from tracers.yaml per tracer
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
+
+# ---------------------------------------------------------------------------
+# DESI DR1's OWN best-fit cosmology for BAO ALONE -- the published MAP, not a
+# summary we assembled.
+#
+# Source: DESI DR1 BAO cosmology VAC v1.0, iminuit (posterior maximization),
+# model `base`, data_release `desi-bao-all`, file `bestfit.minimum.txt`,
+# mirrored at
+#   ~/data/desi/dr1_fs_cosmo/bao_all.bestfit.minimum.txt
+#   https://data.desi.lbl.gov/public/dr1/vac/dr1/bao-cosmo-params/v1.0/
+#     iminuit/base/desi-bao-all/bestfit.minimum.txt
+#
+# `desi-bao-all` is BAO ALONE -- no CMB, no SN, no BBN. That is the right
+# variant here: this pipeline forecasts BAO distances and nothing else, so a
+# combined-probe MAP would import constraining power the forecast does not have.
+#
+# It is 2-PARAMETER by construction, and that is physics, not truncation. BAO
+# alone constrains the COMBINATION h*r_drag, not h and r_drag separately, so
+# the sampled basis is literally (omm, hrdrag) -- exactly the basis this
+# pipeline already uses. Nothing is inverted or reassembled. Note rdrag =
+# 151.35 against the fiducial's 147.09: with no BBN prior the sound horizon is
+# not independently pinned, which is why omega_b / n_s / ln10A_s are ABSENT
+# here where shapefit's DR1_BESTFIT carries them.
+#
+# CAVEAT, the same one shapefit records: this is CLOSURE, not validation. The
+# MAP was fitted to the same DR1 BAO measurements we score against, so a
+# forecast evaluated here is being compared to the data that placed it.
+#
+# NOT ADOPTED as the evaluation point. `_FID` remains DESI's fiducial, which is
+# the frame the measurement, the window kernels, the n(z) and the covariance
+# are all built in; moving the theory alone would mix frames. Measured cost of
+# moving: sigma falls 12.6-16.4% across the six tracers, ALL of it from Omega_m
+# (hrdrag moves sigma by exactly 0.00% -- it cancels in sigma_q and again in
+# the ratio to DESI). Anything that adopts this must move the Fisher, the MCMC
+# and the mock data generation TOGETHER.
+DR1_BESTFIT = {
+    "Om": 0.29352889,        # `omm`, the sampled parameter
+    "hrdrag": 101.94944,     # `hrdrag` [Mpc], i.e. h * r_drag
+}
+
+# Derived quantities printed in the same file, for cross-checks.
+DR1_BESTFIT_DERIVED = {"Omega_m": 0.29353038, "rdrag": 151.35012,
+                       "H0rdrag": 10194.944, "omegamh2": 0.13318558,
+                       "omch2": 0.11017071, "As": 2.0821789e-09}
+
+# DESI's OWN chi2 at that MAP against the same BAO measurements -- the FLOOR of
+# the closure test, as shapefit's DR1_BESTFIT_CHI2_TOTAL is for full shape.
+DR1_BESTFIT_CHI2 = 12.660951
+
+
+def dr1_bestfit_cosmology() -> Dict[str, float]:
+    """DR1's BAO-alone best-fit as an (Om, hrdrag) sample.
+
+    Transcribed from the published MAP; see the provenance and the closure
+    caveat above. Nothing is solved or assembled -- both entries are columns of
+    `bestfit.minimum.txt`.
+
+    NB this is the JOINT MAP. It is not the posterior mean (0.29502) nor the
+    marginal mode (0.29067) of the DR1 BAO chain; those differ by up to 1.5%,
+    which at BAO's ~2x lever arm is ~3% on sigma.
+    """
+    return dict(DR1_BESTFIT)
+
 
 # Not the vendored data/dr1/ tables: this is the DESI likelihood bundle tree,
 # which stays out of the repo (S89 -- it is ~3 MB of .h5 and has no in-repo copy).
