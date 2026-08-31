@@ -13203,3 +13203,149 @@ right, and the fix works. What §140e correctly killed was the claim that this
 was covariance-SPECIFIC. It is universal (0.507 ours, 0.595 DESI's), so it never
 explained the asymmetry; it just happened to hurt us more. Why it hurt us more
 is still unexplained.
+
+## §145 — the kernel rescale carries N_tracers but not cosmology; half fixed, half made measurable
+
+### What was believed
+
+§122 established the frozen-kernel rescale: build thecov's window kernels once
+at the fiducial, then correct each design point with a scalar `r`, the FKP
+shot-noise ratio, applied as `(1, r, r²)` to the three kernel blocks. That was
+validated against kernels actually built at each density — residual 1.4% (QSO)
+to 13.7% (ELG2) on the covariance diagonal — and it fixed a −67% error.
+
+What was not noticed is that `r` answers only the **N_tracers** axis.
+`bao/core.py:261`:
+
+```python
+def _nz_scale_factor(tracer_bin, n_tracers, data_release="dr1"):
+    """alpha = N_tracers / N_dataset, the uniform rescaling of n(z)."""
+    return float(n_tracers) / ref
+```
+
+A pure count ratio, with no cosmology term. But the quantity the shot noise
+depends on is the comoving density `n̄ = N/V`, and **two** things move it: the
+count, and the volume. The emulator varies cosmology across its whole prior box
+and the kernels never saw it.
+
+### How large the volume term is
+
+Comoving shell volume per tracer, relative to the fiducial. In Mpc/h units
+`χ(z)` depends on `Ω_m` alone for flat ΛCDM, so this is a one-parameter family:
+
+```
+V(Om)/V_fid       BGS     LRG1     LRG2     LRG3     ELG2      QSO
+fiducial        1.000    1.000    1.000    1.000    1.000    1.000
+DR1 MAP         1.016    1.026    1.034    1.042    1.052    1.053
+box 0.10        1.225    1.413    1.598    1.836    2.186    2.280
+box 0.20        1.109    1.187    1.254    1.328    1.421    1.440
+box 0.50        0.863    0.795    0.749    0.707    0.665    0.659
+box 0.80        0.706    0.590    0.524    0.470    0.419    0.413
+```
+
+Fiducial → DR1 MAP is 1.6–5.3%, consistent with §71's +1.4 to +3.4% σ shift and
+with §144b's 0.828 → 0.805 in D_J. Across the training box — `Ω_m ∈ [0.01, 0.99]`
+per `core.py:145`/`:252` — it is a factor of 5.5, and `n̄` is wrong by that factor.
+
+### Why `n_factor`'s machinery could not absorb it
+
+`n_factor` is a **uniform** multiplier: every object's density scales
+identically, which is exactly why `_shotnoise_ratio` can compress 10–37M randoms
+to a 1-D histogram in `NX` and discard z. A cosmology rescales `NZ(z)` by
+`dV_fid/dV_new(z)`, which varies **within** a tracer's z range and across
+tracers — 1.23 (BGS) against 2.28 (QSO) at the same `Ω_m`. The 1-D compression
+cannot represent that.
+
+### Tier 1 — the shot-noise half, fixed
+
+Same algebra, one dimension up. `NZ = NX · n_factor · J(z)` with
+`J = dV_fid/dV_new`, and `I22/I12 = Σ(NZ·t)/Σ(t)`, `t = w/(1 + NZ·P0)²`, with
+`w_FKP` recomputed at the design density as §122 requires. `J = 1` reduces to
+the 1-D form exactly. New in `bao/windowed_cov.py`:
+
+- `_random_redshifts` — recovers z by inverting `χ_fid` from `|POSITION|`. The
+  catalog has no `Z` column, but `_load_randoms` **built** the positions as
+  `χ_fid(z)·n̂`, so this is exact and leaves `thecov_kernels` (which runs on
+  NERSC against a different environment) untouched.
+- `_nz_jacobian(z, cosmo)` — written as `(χ_f/χ_n)²·(dχ_f/dχ_n)` so the `z→0`
+  limit stays finite rather than 0/0.
+- `_nxz_hist` — the compression over `(NX, z)`.
+- `windowed_gaussian_cov(..., cosmo=None)`; `shapefit/core.py` passes the sample
+  cosmology.
+
+**The fiducial path is bit-identical.** `cosmo=None` takes the original 1-D
+branch untouched, deliberately *not* the 2-D one: a 2-D binning of the same
+randoms does not reproduce a 1-D one exactly, and every kernel on disk and every
+number in this file came through that branch.
+
+Measured on LRG2 (`r`, kernels frozen at fiducial N=1):
+
+```
+     Om     N=1.0     N=0.5     N=1.5    r(cosmo)/r(fid)
+ 0.3152    1.0000    1.9671    0.6715             1.0000
+ 0.2965    1.0310    2.0276    0.6924             1.0310
+ 0.2000    1.2440    2.4435    0.8362             1.2440
+ 0.1000    1.5753    3.0899    1.0602             1.5753
+ 0.5000    0.7515    1.4813    0.5040             0.7515
+```
+
++3.1% at DR1's MAP, +58%/−25% at box edges, and the two levers compose.
+
+### What Tier 1 does NOT fix
+
+- **Terms 0–8 (W22×W22).** After the `I22²` division these carry no density —
+  §122's point — but they do carry the GEOMETRY, and a cosmology change
+  physically relocates every random. No block rescale reaches that.
+- **`_desi_shot_renorm`'s `A_mesh`** (§133's `pk_renorm`) is a mesh
+  normalization over the randoms' fiducial positions. Applying the Jacobian to
+  its `I22` but not to `A_mesh` would be a half-fix, so it is left whole.
+
+This axis is harder than the density one, not easier: changing `N_tracers` moves
+no random at all, only weights, which is why frozen geometry survives it at
+1.4–13.7%. Changing cosmology moves all of them.
+
+### 🔴 Tier 1 is UNVALIDATED and is live
+
+It is principled — the same algebra §122 validated, extended to a z-dependent
+density — but it has **not** been scored against kernels built at the true
+cosmology, because until this entry none could be built. Until it is, it cannot
+be ruled out that the shot-noise and cosmic-variance errors were partially
+**cancelling**, in which case correcting one alone makes the total worse. That
+is not hypothetical here: §132 is "the windowed covariance's amplitude agreement
+is two errors cancelling", and §133's finding was two §46 causes compounding.
+
+It is wired into `shapefit/core.py` now, so training data generated before that
+measurement inherits an unvalidated change. Either gate it off or do not
+generate production data until the scoping run below returns.
+
+### Making it measurable
+
+`bao/thecov_kernels.py` hardcoded `DESI()`. That single
+`comoving_radial_distance` call is the entire cosmology dependence of a kernel
+set — it sets the randoms' comoving positions, and the window, the `I` integrals
+and the mode counting all follow. Added `--omega-m`, plus:
+
+- `util.thecov_kernel_path(..., omega_m=None)`. Off-fiducial names carry
+  `_om0.2000` and **never** fall back to a fiducial file: a silent fallback
+  would score the frozen-kernel approximation against itself and report zero
+  error. Fiducial requests resolve to the existing names, so nothing on disk
+  moves — in particular the multi-N sweep, the only per-density validation set.
+- `scripts/make_nersc_joblist.py --omega-m`, emitting a 7th column only when
+  asked, so six-column joblists are byte-identical.
+- `scripts/nersc_thecov_kernels.sh` — `read -r LABEL PARENT ZMIN ZMAX P0 NF`
+  would have folded a 7th field into `NF`, building at the wrong density under
+  the wrong filename. Now reads an optional `OM`; tested against both widths.
+
+Only `Ω_m`: in Mpc/h the kernel family is one-dimensional for flat ΛCDM, so a
+small table can span it. The training box also carries `w0`/`wa`, which this
+does not cover — it is a scoping tool, not yet a production knob.
+
+### The scoping run
+
+`scripts/joblist_om_scoping.tsv`, 4 jobs (LRG2 and QSO at `Ω_m` = 0.20, 0.50),
+array `0-3`, inside the debug queue's 5-job cap. LRG2 is the best-characterized
+bin; QSO has the widest z range and the largest volume swing. It answers three
+questions at once: how wrong frozen fiducial kernels are off-fiducial, whether
+Tier 1 helps or hurts, and whether a scalar `V_fid/V_new` on terms 0–8 captures
+the cosmic-variance part — which would finish this axis as cheaply as the
+density one and avoid building a kernel table at all.

@@ -41,7 +41,8 @@ def _is_combined_parent(parent):
     return "+" in str(parent)
 
 
-def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data):
+def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data,
+                  omega_m=None):
     """Randoms in the bin as a mockfactory Catalog, plus alpha.
 
     `n_factor` scales n(z) the way N_tracers does and RECOMPUTES
@@ -53,7 +54,23 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     from mockfactory import Catalog
     from cosmoprimo.fiducial import DESI
 
+    # S145. This single call is the ENTIRE cosmology dependence of the kernels:
+    # it is what turns the randoms' redshifts into comoving positions, and the
+    # window, the I integrals and the mode counting all follow from those
+    # positions. `omega_m=None` keeps DESI's fiducial and reproduces every
+    # kernel already on disk.
+    #
+    # Only Omega_m, because in Mpc/h units chi(z) depends on Omega_m alone for
+    # flat LCDM -- so the kernel family is ONE-dimensional and a small table can
+    # span it. The training box also carries w0/wa (core.py DEFAULT_PRIORS),
+    # which this does NOT cover: it is a scoping tool for measuring how badly
+    # frozen fiducial kernels behave off-fiducial, not yet a production knob.
     cosmo = DESI()
+    if omega_m is not None:
+        _h = cosmo["h"]
+        cosmo = cosmo.clone(omega_cdm=float(omega_m) * _h * _h - cosmo["omega_b"])
+        print(f"  cosmology: Omega_m = {float(omega_m):.4f} "
+              f"(fiducial 0.3152)", flush=True)
     files = [f"{parent}_{cap}_{i}_clustering.ran.fits"
              for cap in ("NGC", "SGC") for i in (0, 1)]
     cols = ["RA", "DEC", "Z", "WEIGHT", "NX", "WEIGHT_FKP"]
@@ -195,6 +212,11 @@ def main() -> int:
     p.add_argument("--fkp-p0", type=float, required=True,
                    help="FKP pivot; MUST match fkp_analytic_cov.fkp_p0_for")
     p.add_argument("--n-factor", type=float, default=1.0)
+    p.add_argument("--omega-m", type=float, default=None,
+                   help="Build the kernels at this Omega_m instead of DESI's "
+                        "fiducial 0.3152 (S145). Changes chi(z), hence the "
+                        "comoving positions of the randoms, hence the window "
+                        "and the mode counting. Omit for the fiducial.")
     p.add_argument("--lss-dir", required=True,
                    help="directory of *_clustering.{ran,dat}.fits")
     p.add_argument("--out", required=True)
@@ -251,7 +273,8 @@ def main() -> int:
     t0 = time.time()
     print(f"[{args.label} n={args.n_factor}] loading randoms ...", flush=True)
     cat, alpha = _load_randoms(args.lss_dir, args.parent, args.zmin, args.zmax,
-                               args.fkp_p0, args.n_factor, alpha_from_data=True)
+                               args.fkp_p0, args.n_factor, alpha_from_data=True,
+                               omega_m=args.omega_m)
 
     import thecov.geometry as tg
     print(f"[{args.label} n={args.n_factor}] SurveyGeometry "

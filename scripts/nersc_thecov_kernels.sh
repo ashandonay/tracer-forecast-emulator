@@ -183,7 +183,10 @@ if [[ -z "$ROW" ]]; then
     echo "no job at index $SLURM_ARRAY_TASK_ID in $JOBLIST" >&2
     exit 1
 fi
-read -r LABEL PARENT ZMIN ZMAX P0 NF <<< "$ROW"
+# OM is a 7th, OPTIONAL column (S145). Six-column joblists leave it empty and
+# behave exactly as before; without naming it here `read` would fold a 7th field
+# into NF, silently mislabelling the output and building at the wrong density.
+read -r LABEL PARENT ZMIN ZMAX P0 NF OM <<< "$ROW"
 
 # The GRID goes in the filename. Without it, a re-run on a corrected kmin
 # points set_resume_file at the OLD file, whose load "might override your
@@ -193,7 +196,18 @@ read -r LABEL PARENT ZMIN ZMAX P0 NF <<< "$ROW"
 # flags it again on the next run, forever.
 # kmax is in the name so a BAO grid cannot land on a shapefit kernel; see
 # util.thecov_kernel_path, which resolves the same convention.
-OUT="$OUTDIR/kernels_${LABEL}_n${NF}_kmin${KMIN}_kmax${KMAX}.npz"
+# Off-fiducial kernels carry Omega_m in the name and must NEVER collide with a
+# fiducial file: the whole point of building them is to score the frozen
+# fiducial kernels against them, and a collision would compare a file to itself.
+# Matches util.thecov_kernel_path's convention.
+if [[ -n "$OM" ]]; then
+    OMTAG=$(printf "_om%.4f" "$OM")
+    OMARG=(--omega-m "$OM")
+else
+    OMTAG=""
+    OMARG=()
+fi
+OUT="$OUTDIR/kernels_${LABEL}_n${NF}_kmin${KMIN}_kmax${KMAX}${OMTAG}.npz"
 # Skip only if the kernels are COMPLETE. Size is not enough: set_resume_file
 # writes a 387-byte stub at startup, and a job killed midway leaves a partial
 # checkpoint that is comfortably over any size threshold. Resuming is the whole
@@ -251,4 +265,5 @@ srun -n 1 -c "${SLURM_CPUS_PER_TASK:-128}" python bao/thecov_kernels.py \
     --zmin "$ZMIN" --zmax "$ZMAX" --fkp-p0 "$P0" --n-factor "$NF" \
     --lss-dir "$LSS_DIR" --out "$OUT" \
     --kmodes "$KMODES" --nthreads "${SLURM_CPUS_PER_TASK:-128}" \
-    --kmin "$KMIN" --kmax "$KMAX" --dk "$DK" --fit-kmin "$FIT_KMIN"
+    --kmin "$KMIN" --kmax "$KMAX" --dk "$DK" --fit-kmin "$FIT_KMIN" \
+    "${OMARG[@]}"

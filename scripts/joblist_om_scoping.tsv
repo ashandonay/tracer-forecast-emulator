@@ -1,0 +1,5 @@
+# label	parent	zmin	zmax	fkp_p0	n_factor	omega_m
+LRG2	LRG	0.6	0.8	10000	1.0	0.2000
+LRG2	LRG	0.6	0.8	10000	1.0	0.5000
+QSO	QSO	0.8	2.1	6000	1.0	0.2000
+QSO	QSO	0.8	2.1	6000	1.0	0.5000
