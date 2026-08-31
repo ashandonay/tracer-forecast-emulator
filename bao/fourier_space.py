@@ -247,8 +247,9 @@ def get_bao_fisher_covariance(
     # Use template.{DH,DM}_over_rd_fid directly — dimensionally correct.
     # The naive `template.DH_fid / info["rd"]` form is dimensionally mixed
     # (DH_fid is Mpc/h, info["rd"] is proper Mpc) and underreports σ by 1/h.
-    DH_over_rd_fid = float(template.DH_over_rd_fid)
-    DM_over_rd_fid = float(template.DM_over_rd_fid)
+    # S103: hrdrag must set r_d; see core.fid_over_rd.
+    DH_over_rd_fid, DM_over_rd_fid, _DV_over_rd_fid = core.fid_over_rd(
+        template, info["rd"] * core._H_FID)
 
     if apmode == "qiso":
         # qiso scales DH and DM by the same dilation, so J = [DH_fid; DM_fid] and
@@ -266,7 +267,7 @@ def get_bao_fisher_covariance(
     # _cov_to_sigma_triplet). Extra keys; legacy callers read only TARGET_NAMES.
     out["DH_over_rd_fid"] = DH_over_rd_fid
     out["DM_over_rd_fid"] = DM_over_rd_fid
-    out["DV_over_rd_fid"] = float(template.DV_over_rd_fid)
+    out["DV_over_rd_fid"] = _DV_over_rd_fid
     return out
 
 
@@ -358,8 +359,9 @@ def get_bao_fisher_covariance_sliced_nz(
     # Use template_bin.{DH,DM}_over_rd_fid directly — dimensionally correct.
     # The naive `template_bin.DH_fid / rd` form is dimensionally mixed
     # (DH_fid is Mpc/h, rd here is proper Mpc) and underreports σ by 1/h.
-    DH_over_rd_fid = float(template_bin.DH_over_rd_fid)
-    DM_over_rd_fid = float(template_bin.DM_over_rd_fid)
+    # S103: hrdrag must set r_d; see core.fid_over_rd.
+    DH_over_rd_fid, DM_over_rd_fid, _DV_over_rd_fid = core.fid_over_rd(
+        template_bin, info["rd"] * core._H_FID)
 
     # qiso → rank-1 (DH/rd, DM/rd) cov (see get_bao_fisher_covariance).
     if apmode == "qiso":
@@ -372,7 +374,7 @@ def get_bao_fisher_covariance_sliced_nz(
     out = dict(zip(TARGET_NAMES, upper_tri_vals))
     out["DH_over_rd_fid"] = DH_over_rd_fid
     out["DM_over_rd_fid"] = DM_over_rd_fid
-    out["DV_over_rd_fid"] = float(template_bin.DV_over_rd_fid)
+    out["DV_over_rd_fid"] = _DV_over_rd_fid
     return out
 
 

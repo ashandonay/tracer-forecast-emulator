@@ -1093,6 +1093,39 @@ def _to_bao_cosmo_params(sample: Dict[str, float]) -> Tuple[Dict[str, float], fl
     return theta_cosmo, float(sample["hrdrag"])
 
 
+
+def fid_over_rd(template, hrdrag):
+    """(DH, DM, DV)/r_d at the REQUESTED `hrdrag`, not CLASS's derived r_drag.
+
+    S103. `_to_bao_cosmo_params` fixes h and omega_b, so CLASS derives r_drag
+    from Omega_m alone and the SAMPLED `hrdrag` reached only `info["rd"]`, which
+    nothing consumed -- both frames read `template.*_over_rd_fid`. The parameter
+    was INERT: varying it 90 -> 110 gave byte-identical sigma and DH_fid, while
+    every training set samples it over 10-1000 against labels flat in it to four
+    decimals (corr 0.0006, slope 0.0014 where -1.00000 is required).
+
+    D_H/r_d = c / (100 E(z) h r_d) = c / (100 E(z) * hrdrag), so the ratio is
+    EXACTLY proportional to 1/hrdrag. Rescale by (derived / requested).
+
+    APPLIED AT THE CONSUMER, not by mutating the template: desilike recomputes
+    `*_over_rd_fid` from the cosmology whenever the pipeline is evaluated, so an
+    override survives construction but is silently wiped by the first call --
+    which is exactly how this looked fixed while still returning 20.1691.
+
+    `hrdrag` is a NORMALISATION here, not a physical sound horizon. Moving r_d
+    physically would also shift the BAO wiggle in k relative to the survey and
+    so change sigma_q, but with h and omega_b fixed no cosmology in this family
+    has r_drag = 1000 Mpc/h, so that reading is unavailable over the sampled
+    prior. Under the normalisation reading sigma_q is untouched and the labels
+    scale as 1/hrdrag exactly -- which makes
+    `d log sigma / d log hrdrag == -1` an EXACT test, not a tolerance.
+    """
+    scale = float(template.cosmo.rs_drag) / float(hrdrag)
+    return (float(template.DH_over_rd_fid) * scale,
+            float(template.DM_over_rd_fid) * scale,
+            float(template.DV_over_rd_fid) * scale)
+
+
 def _linear_pk_1d(fo, z: float):
     """
     Return a callable P_lin(k, z) in (Mpc/h)^3 for delta_cb.
@@ -2368,6 +2401,7 @@ def build_bao_likelihood(
         apmode=apmode,
         with_now="wallish2018",
     )
+
 
     if lean:
         # Config-space σ-generator path (config_space.py): only the fiducial

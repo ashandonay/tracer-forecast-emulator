@@ -183,7 +183,8 @@ def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
 
     tmpl = info["template"]
     z = float(get_tracer_config(tracer, data_release=data_release)["z_eff"])
-    DH, DM = float(tmpl.DH_over_rd_fid), float(tmpl.DM_over_rd_fid)
+    # S103: hrdrag must set r_d. DV from the AP combination, as before.
+    DH, DM, _ = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
     DV = (z * DM * DM * DH) ** (1.0 / 3.0)
     print(f"\n{'=' * 70}\n  {tracer}  (config, apmode={apmode})\n{'=' * 70}")
     ref = _recon_ref(tracer, DH, DM, DV)
@@ -403,9 +404,8 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
             return info, likelihood, template, ap_params
 
         info, likelihood, template, ap_params = _fresh()
-        DH = float(template.DH_over_rd_fid)
-        DM = float(template.DM_over_rd_fid)
-        DV = float(template.DV_over_rd_fid)
+        # S103: hrdrag must set r_d; see core.fid_over_rd.
+        DH, DM, DV = core.fid_over_rd(template, info["rd"] * core._H_FID)
         ref = _recon_ref(tracer, DH, DM, DV)
 
         out[cov] = {}

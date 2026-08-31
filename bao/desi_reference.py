@@ -171,9 +171,9 @@ def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False,
         area=tracer_area(tracer, "dr1"), apmode=apmode,
     )
     tmpl = info["template"]
-    DH = float(tmpl.DH_over_rd_fid)
-    DM = float(tmpl.DM_over_rd_fid)
-    DV = float(tmpl.DV_over_rd_fid)
+    # S103: via core.fid_over_rd so the requested hrdrag sets r_d. Inert at the
+    # fiducial (scale 0.99996) and wrong the moment this is called off-fiducial.
+    DH, DM, DV = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
     a = (1.0 / 3.0) / DH
     b = (2.0 / 3.0) / DM
     var_DV = (DV ** 2) * (a * a * var_DH + b * b * var_DM + 2.0 * a * b * cov_DHDM)

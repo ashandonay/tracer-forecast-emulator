@@ -703,9 +703,8 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
     cov_q = np.linalg.inv(F_marg)
 
     # Transform σ_q → σ(D/rd) using OUR template fid values.
-    DH = float(tmpl.DH_over_rd_fid)
-    DM = float(tmpl.DM_over_rd_fid)
-    DV = float(tmpl.DV_over_rd_fid)
+    # S103: via core.fid_over_rd so the SAMPLED hrdrag actually sets r_d.
+    DH, DM, DV = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
 
     if apmode == "qiso":
         sig_q = float(np.sqrt(cov_q[0, 0]))

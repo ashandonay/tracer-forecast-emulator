@@ -4933,3 +4933,85 @@ Fisher-vs-MCMC estimator comparison.
 NB `--cosmology dr1_map` still moves the derived nuisances, since that is what
 `build_bao_likelihood` does. Anyone wanting the derivative effect ALONE must
 pin them, as this section did.
+
+---
+
+## §103 — `hrdrag` was inert; route it into D/r_d
+
+`_to_bao_cosmo_params` fixes h and omega_b, so CLASS derives r_drag from
+Omega_m alone and the SAMPLED `hrdrag` reached only `info["rd"]` -- which
+nothing consumed. Both frames read `template.*_over_rd_fid`, computed from the
+DERIVED r_drag. Varying hrdrag 90 -> 110 gave byte-identical sigma AND
+byte-identical DH_fid.
+
+    hrdrag   analytic c/(100 E hrdrag)   pipeline DH_fid   ratio
+   90.0000                     22.2077           20.1691  0.9082
+   99.0800                     20.1725           20.1691  0.9998   <- fiducial
+  101.9494                     19.6047           20.1691  1.0288
+  110.0000                     18.1699           20.1691  1.1100
+
+They agree ONLY at the fiducial, which is why nothing caught it.
+
+`D_H/r_d = c / (100 E(z) h r_d) = c / (100 E(z) * hrdrag)` is an identity, so
+`sigma(D/rd) = sigma_q * (D/rd)` must go as 1/hrdrag EXACTLY. It went as
+hrdrag^0.
+
+### Realised in every training set
+
+`hrdrag` is sampled over 10-1000 -- a factor of 100, 0.1x to 10x the fiducial --
+in base/v1..v4, base_w_wa/v1 and base_omegak_w_wa/v1..v3. Against the stored
+labels:
+
+    corr(log sigma_DH_over_rd, log hrdrag)   0.0006   (a live parameter gives -1)
+    slope d log sigma / d log hrdrag         0.0014   (must be -1.00000)
+    corr(log sigma, log Om)                  0.9921   (Om is fine)
+
+So `COSMO_MODELS["base"] = ["Om", "hrdrag"]` was a ONE-parameter model dressed
+as two: Om varies, hrdrag is inert, r_d follows Om rather than being sampled.
+
+### The fix is at the CONSUMER, not on the template
+
+First attempt mutated `template.*_over_rd_fid` after construction. It PASSED an
+isolated check -- `build_bao_likelihood` returned the right DH_fid -- and was
+still wrong end to end, because desilike recomputes those attributes on every
+pipeline evaluation. Construction survives; the first `native(...)` call wipes
+it. Caught only by spying on the boundary rather than trusting the isolated
+test. `core.fid_over_rd(template, hrdrag)` instead, applied at all five
+consumers (config_space, fourier_space x2, desi_reference, mcmc x2).
+
+hrdrag is a NORMALISATION here, not a physical sound horizon: moving r_d
+physically would also shift the BAO wiggle in k and change sigma_q, but with h
+and omega_b fixed no cosmology in this family has r_drag = 1000 Mpc/h. Under
+the normalisation reading sigma_q is invariant and the labels scale as
+1/hrdrag exactly -- which makes `tests/test_hrdrag_scaling.py` an EQUALITY test
+(slope == -1 to 1e-6, sigma_q invariant to 1e-10) rather than a tolerance one.
+It drives `bundle_fisher_sigmas`, not the template, so it would have failed the
+first attempt.
+
+### Fiducial results are UNCHANGED; no chains need re-running
+
+At the fiducial, requested 99.08 vs derived 99.0838, so the scale is 1.00004:
+
+    before S103   BGS 0.1962  LRG1 DH 0.7382  LRG1 DM 0.2112  QSO 0.6161
+    after  S103   BGS 0.1963  LRG1 DH 0.7383  LRG1 DM 0.2113  QSO 0.6162
+
+0.005%. The 30-chain windowed-fourier sweep, the config sweeps and every sigma
+in S100-S102b were run at the fiducial and stand.
+
+### S102/S102b numbers refreshed
+
+The MAP evaluations used an r_d 1.05% wrong, so those decompositions move:
+
+    quantity                                  S103     was
+    config bundle cov, wholesale fid->MAP    0.826   0.834
+      template only (nuisances pinned)       0.949   0.959
+      => derived nuisances                   0.870   0.870
+    config Grieb cov, wholesale              0.828   0.837
+    config Grieb cov, cov pinned at fid      0.825   0.834
+      => covariance cosmology dependence     1.004   1.004
+    fourier windowed, wholesale              0.835   0.844
+
+Every conclusion holds: the nuisance re-derivation still dominates (0.870,
+unchanged), the covariance knob is still +0.4%, and the derivative/template
+effect is -5.1% against S102b's -4.1% -- still a factor of a few above
+shapefit's 0.1%, not the factor of 160 the unmatched comparison suggested.
