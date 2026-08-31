@@ -960,7 +960,14 @@ def build_shapefit_likelihood(
             fit_kmin=kmin_eff, kmax=float(klim_spec[1]), dk=_dk,
             kernel_kmin=kernel_kmin,
             n_factor=bao_core._nz_scale_factor(tracer_bin, float(N_tracers),
-                                               data_release))
+                                               data_release),
+            # S145. `n_factor` is the COUNT ratio only (bao/core.py:261). The
+            # kernels are frozen in the fiducial frame, so a design point at
+            # another cosmology also has its comoving density off by
+            # dV_fid/dV_new(z); passing the sample cosmology folds that into the
+            # same shot-noise rescale. Small here (1.6-5.3% fiducial->DR1 MAP)
+            # and large across the training box (up to 2.3x at Omega_m = 0.1).
+            cosmo=cosmo)
 
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}

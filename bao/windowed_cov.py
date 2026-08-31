@@ -201,9 +201,95 @@ from pathlib import Path as _Path
 _LSS_DIR = _Path.home() / "data" / "desi" / "lss_dr1"
 
 _NX_HIST_BINS = 2000
+_NXZ_HIST_BINS = (400, 200)   # (NX, z) -- see `_nxz_hist`
 
 
-def _shotnoise_ratio(g, tracer_bin: str, n_factor: float) -> float:
+def _random_redshifts(g):
+    """Recover each random's z from its FIDUCIAL comoving distance (S145).
+
+    `_load_randoms` keeps only POSITION/WEIGHT/WEIGHT_FKP/NZ -- no Z column --
+    but it BUILT the positions as chi_fid(z) * n_hat, so |POSITION| is chi_fid
+    and inverting the (monotonic) chi_fid recovers z exactly. Doing it here
+    rather than adding a column keeps `thecov_kernels` untouched, which matters:
+    that module runs on NERSC against a different environment, and its kernels
+    are already on disk.
+
+    Units cancel -- the same `DESI().comoving_radial_distance` is used forward
+    (there) and backward (here), so whatever convention it returns is consistent.
+    """
+    from cosmoprimo.fiducial import DESI
+    pos = np.asarray(g._randoms["POSITION"], dtype=np.float64)
+    chi = np.sqrt((pos ** 2).sum(axis=1))
+    zg = np.linspace(0.0, 5.0, 5001)
+    chig = np.asarray(DESI().comoving_radial_distance(zg), dtype=np.float64)
+    return np.interp(chi, chig, zg)
+
+
+def _nz_jacobian(z, cosmo):
+    """dV_fid/dV_new at each z: the factor a COMOVING density picks up (S145).
+
+    `NZ` in the catalogue is dN/dV measured in the fiducial frame. The same
+    galaxies in another cosmology fill a different comoving volume, so
+
+        n_new(z) = n_fid(z) * (dV_fid/dz) / (dV_new/dz),
+        dV/dz proportional to chi^2 dchi/dz,
+
+    which is what this returns. It is NOT a scalar: the ratio varies across a
+    tracer's own z range, and across tracers it spans 1.23 (BGS) to 2.28 (QSO)
+    at Omega_m = 0.1. That z dependence is exactly why `n_factor`'s machinery
+    cannot absorb a cosmology change -- see `_shotnoise_ratio`.
+
+    Written as (chi_f/chi_n)^2 * (dchi_f/dchi_n) so the chi^2 -> 0 limit at
+    z = 0 stays finite instead of going 0/0.
+    """
+    from cosmoprimo.fiducial import DESI
+    zg = np.linspace(1e-4, 5.0, 5001)
+
+    def _chi_dchi(c):
+        chi = np.asarray(c.comoving_radial_distance(zg), dtype=np.float64)
+        return chi, np.gradient(chi, zg)
+
+    chi_f, dchi_f = _chi_dchi(DESI())
+    chi_n, dchi_n = _chi_dchi(cosmo)
+    jac = (chi_f / chi_n) ** 2 * (dchi_f / dchi_n)
+    return np.interp(np.asarray(z, dtype=np.float64), zg, jac)
+
+
+def _nxz_hist(g, tracer_bin: str):
+    """(nx, jz_index, weight) cells for the cosmology-aware ratio (S145).
+
+    The 1-D `_nx_hist` compresses the randoms in NX alone, which is only valid
+    because `n_factor` scales every object identically. A cosmology rescales
+    NZ by a z-DEPENDENT factor, so z has to survive the compression: this is
+    the same trick one dimension up, over (NX, z).
+
+    Kept separate from `_nx_hist` on purpose. The fiducial path must stay
+    bit-identical -- every kernel on disk and every number in the CHANGELOG
+    came through it -- and a 2-D binning of the same randoms does not reproduce
+    a 1-D one exactly.
+    """
+    if not hasattr(g, "_nxz_hist_cache"):
+        import fkp_analytic_cov as fac
+        nx = np.asarray(g._randoms["NZ"], dtype=np.float64)
+        wt = np.asarray(g._randoms["WEIGHT"], dtype=np.float64)
+        z = _random_redshifts(g)
+        nb_x, nb_z = _NXZ_HIST_BINS
+        ex = np.linspace(nx.min(), nx.max(), nb_x + 1)
+        ez = np.linspace(z.min(), z.max(), nb_z + 1)
+        ix = np.clip(np.searchsorted(ex, nx, side="right") - 1, 0, nb_x - 1)
+        iz = np.clip(np.searchsorted(ez, z, side="right") - 1, 0, nb_z - 1)
+        flat = ix * nb_z + iz
+        n = nb_x * nb_z
+        w_sum = np.bincount(flat, weights=wt, minlength=n)
+        nxw = np.bincount(flat, weights=wt * nx, minlength=n)
+        zw = np.bincount(flat, weights=wt * z, minlength=n)
+        keep = w_sum > 0
+        g._nxz_hist_cache = (nxw[keep] / w_sum[keep], zw[keep] / w_sum[keep],
+                             w_sum[keep], float(fac.fkp_p0_for(tracer_bin)))
+    return g._nxz_hist_cache
+
+
+def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None) -> float:
     """FKP shot-noise ratio r = [I12/I22](n_factor) / [I12/I22](1.0).
 
     The one number the block rescale needs (§122). I12 = sum w_FKP^2 W and
@@ -239,7 +325,27 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float) -> float:
         t = w / (1.0 + nx * N * p0) ** 2
         return N * float((nx * t).sum()) / float(t.sum())
 
-    return _i22_over_i12(1.0) / _i22_over_i12(n_factor)
+    if cosmo is None:
+        return _i22_over_i12(1.0) / _i22_over_i12(n_factor)
+
+    # S145. A cosmology rescales NZ by dV_fid/dV_new(z), so the density is no
+    # longer a single multiplier and the 1-D compression above cannot express
+    # it. Same algebra, one dimension up:
+    #     NZ = NX * n_factor * J(z),  I22/I12 = sum(NZ t) / sum(t)
+    # with t = w / (1 + NZ P0)^2 and w_FKP recomputed at the design density.
+    # J = 1 reduces to the branch above exactly (checked in the tests).
+    #
+    # The REFERENCE stays (n_factor=1, J=1): that is the state the kernels on
+    # disk were built in, and r rescales away from it.
+    nx2, z2, w2, p02 = _nxz_hist(g, tracer_bin)
+    jz = _nz_jacobian(z2, cosmo)
+
+    def _ratio(N: float, j) -> float:
+        nz = nx2 * N * j
+        t = w2 / (1.0 + nz * p02) ** 2
+        return float((nz * t).sum()) / float(t.sum())
+
+    return _ratio(1.0, 1.0) / _ratio(n_factor, jz)
 
 
 _NORM_CELL = 10.0   # Mpc/h, FIXED by DESI 2024 II Eq. (10.5)
@@ -336,6 +442,7 @@ def windowed_gaussian_cov(
     frame_fixed: bool = True,
     analysis: str = "shapefit",
     desi_shot_norm: bool = True,
+    cosmo=None,
 ) -> np.ndarray:
     """Windowed Gaussian covariance on the FIT grid.
 
@@ -356,6 +463,23 @@ def windowed_gaussian_cov(
     it exists so the approximation can be scored against the real thing, and is
     what the §122 measurements used as their reference.
 
+    `cosmo` (S145) makes the density rescale COSMOLOGY-aware. The kernels are
+    frozen in the fiducial frame, so a design point at another cosmology has a
+    comoving density off by dV_fid/dV_new(z) -- 1.6-5.3% at DR1's MAP, but 1.23x
+    (BGS) to 2.28x (QSO) at Omega_m = 0.1, and the training box runs to
+    Omega_m in [0.01, 0.99]. Passing the sample's cosmology folds that into the
+    same shot-noise block rescale `n_factor` already uses. `None` (the default)
+    means the fiducial frame and reproduces every earlier number exactly.
+
+    ⚠ This fixes the SHOT NOISE only. Two cosmology dependencies remain:
+      * terms 0-8 (W22xW22) are cosmic variance and carry the GEOMETRY, which
+        deforms radially as chi(z) moves. No block rescale reaches that; it
+        needs kernels rebuilt at the new cosmology (`thecov_kernels` hardcodes
+        `DESI()`, so that is not yet buildable).
+      * `_desi_shot_renorm`'s A_mesh is a mesh normalisation over the randoms'
+        FIDUCIAL positions. Applying the Jacobian to its I22 but not to A_mesh
+        would be a half-fix, so it is deliberately left alone -- see S145.
+
     `desi_shot_norm` puts thecov's FKP shot noise on DESI's normalisation via
     `pk_renorm` (§133). Leave it on: with it off the covariance carries a shot
     noise 0.57-0.79x of DESI's, which is worth 0.5 in mean Jeffreys divergence
@@ -372,7 +496,7 @@ def windowed_gaussian_cov(
     if frame_fixed:
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
                            analysis)
-        r = _shotnoise_ratio(g, tracer_bin, n_factor)
+        r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
         if abs(r - 1.0) < 1e-12:
             g.WinKernel = g._winkernel_fid
         else:
