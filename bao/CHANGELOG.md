@@ -4664,3 +4664,94 @@ sigma against the config-space sigma (which never touches thecov), then delete
 that entry. `fkp_analytic_cov._S121_COMBINED_BINS` gates the same bin on the
 analytic side for want of a per-object total, and should be revisited now that
 one is available.
+
+**SUPERSEDED by §101 (2026-08-27):** the kernel was rebuilt, verified by use,
+and the guard removed. The `_S121_COMBINED_BINS` gate on the analytic side
+stays -- see §101's "Still open".
+
+---
+
+## §101 — the rebuilt combined-bin kernel is verified, and the guard is gone
+
+§100 fixed `thecov_kernels._load_randoms` to take the kernel density from
+DESI's `WEIGHT_FKP` rather than the raw `NX` column, and left
+`windowed_cov._COMBINED_BIN_KERNEL_WRONG` refusing LRG3_ELG1 until the file on
+disk was rebuilt. The rebuilt LRG3_ELG1 and the first QSO kernel landed
+2026-08-27; this section records what was done to trust them, and removes the
+guard.
+
+### Inspecting the file does not verify it
+
+Two checks were tried before the one that worked, and only the third is
+evidence.
+
+`alpha` is unchanged (0.077405 old, 0.0774046 new). It is a data/randoms count
+ratio and does not touch the density column, so it cannot distinguish the
+builds. Not a check.
+
+Comparing the new kernel against the old build's `.partial-12of58` on the 12
+bins both cover DOES separate them, and the difference is graded by how many
+powers of `W12` a term carries:
+
+    terms 0-8    W22xW22    median new/old = 0.612
+    terms 9-13   W22xW12    median new/old = 0.362
+    term  14     W12xW12    median new/old = 0.201
+
+That establishes a rebuild happened and that it moved the density. It does NOT
+establish the density is right. An attempt to back out `<w_fkp>` from the
+~0.58 per-power factor gave 2.86 against the expected 2.823 and looked like
+confirmation; it is not. The correct `<w_fkp>` is 0.3154 against the old
+0.4459, a ratio of 0.707, so the per-power factor is not `<w_fkp>` and the
+agreement was coincidence. Recorded because the arithmetic is tempting and
+wrong.
+
+What the fixed loader itself reports, run locally on the DR1 randoms:
+
+    combined bin: density from WEIGHT_FKP, not NX (x1.907)
+    <nP0> 2.823   <w_fkp> 0.3154
+
+matching §100's stated target exactly. That verifies the CODE, not the file
+that was built on NERSC.
+
+### The verification is to use it
+
+The wrong kernel's signature was never structural -- it was complete by every
+shape, grid and kmodes check and returned plausible sigmas. Its tell was that
+LRG3_ELG1 came out ~16% low, the opposite sign to every other tracer. So the
+test is the windowed-Fourier Fisher against DESI bao-recon, with the guard
+bypassed in scratch rather than removed:
+
+    tracer       DH              DM              DV
+    BGS                                          1.128
+    LRG1         1.226           0.999           1.130
+    LRG2         0.903           0.879           0.917
+    LRG3_ELG1    1.063           1.100           1.089
+    ELG2         0.995           1.011           1.034
+    QSO                                          1.005
+
+LRG3_ELG1 sits inside the family at 1.06-1.10 rather than 16% below it. That
+is the rebuild working, and the guard is removed on the strength of it.
+
+### QSO settles the BGS question
+
+The §"REVERSAL" note left open whether BGS's outsized windowing gain (x1.363,
+against x1.119-1.162 on the anisotropic channels) was an ISOTROPIC-path effect
+or a SPARSE-bin one, and named QSO as the discriminator since it is both. QSO
+lands at 1.005. So the qiso path is not the cause and BGS is its own anomaly,
+alongside LRG1's DH excess (1.226, unchanged by both windowing and the
+broadband-basis fix, and matching the per-bin pattern S86/S131 sees
+independently in shapefit).
+
+All six tracers now have a BAO-grid kernel, so the windowed Fourier path is
+complete for the first time. Four of six are within ~10% of DESI, against
+config-space Grieb at 0.72-0.85 -- see the covariance-deficit discussion in
+§"Grieb" for why the config frame cannot simply import that gain.
+
+### Still open
+
+`fkp_analytic_cov._S121_COMBINED_BINS` still gates LRG3_ELG1 on the ANALYTIC
+side, for want of a per-object parent total. The `WEIGHT_FKP` inversion §100
+added supplies exactly that, so the gate should be revisited -- but note the
+measured un-gating moves LRG3_ELG1's sigma -15%, matching the gate's own
+recorded -16%, so it is NOT obviously a fix and must not be un-gated on the
+strength of the kernel rebuild alone.
