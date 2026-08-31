@@ -34,7 +34,8 @@ from util import TRACER_CONFIGS, get_tracer_config, tracer_area
 # ---------------------------------------------------------------------------
 # Fixed analysis settings
 # ---------------------------------------------------------------------------
-_FID = {"Om": 0.3152, "hrdrag": 99.08}
+_FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below
+core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
 # Per-tracer footprint, resolved by `fourier_space._resolve_area`. This module
 # passed a uniform 7500 until 2026-08-25, which is the same bug `e77905b` left in
 # the Fourier path: config space moved onto `util.tracer_area` (DESI 2024 II
@@ -72,13 +73,27 @@ _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 # MAP was fitted to the same DR1 BAO measurements we score against, so a
 # forecast evaluated here is being compared to the data that placed it.
 #
-# NOT ADOPTED as the evaluation point. `_FID` remains DESI's fiducial, which is
-# the frame the measurement, the window kernels, the n(z) and the covariance
-# are all built in; moving the theory alone would mix frames. Measured cost of
-# moving: sigma falls 12.6-16.4% across the six tracers, ALL of it from Omega_m
-# (hrdrag moves sigma by exactly 0.00% -- it cancels in sigma_q and again in
-# the ratio to DESI). Anything that adopts this must move the Fisher, the MCMC
-# and the mock data generation TOGETHER.
+# NOT ADOPTED as the evaluation point; `_FID` stays DESI's fiducial. Two
+# reasons survive measurement (S102):
+#   - BAO's alphas are ratios TO the fiducial, so the measurement frame IS the
+#     fiducial. The bao-recon files carry a 2x2 alpha covariance with no model
+#     attached, and `_triplet_from_recon_cov` converts it with our own fiducial
+#     distances on both sides -- the comparison works because our fiducial is
+#     theirs (`core.assert_desi_fiducial` now enforces that).
+#   - closure: the MAP was fitted to the same measurements we score against.
+#
+# A FRAME argument was also offered and does NOT survive. Moving the theory
+# while the thecov kernels stay frozen was supposed to mix frames expensively;
+# decomposed, that residual is +0.4% (config) and -0.6% (fourier), opposite in
+# sign. The fid->MAP shift is -15 to -17% and is essentially ALL derivatives --
+# real physics, since Omega_m = 0.2935 gives genuinely lower BAO S/N than
+# 0.3152. `hrdrag` moves sigma by exactly 0.00%, cancelling in sigma_q and
+# again in the ratio to DESI. See CHANGELOG S102.
+#
+# So a D@MAP + C@fiducial validation is well defined and needs no new plumbing:
+# pass a cosmology to the theory, leave `_FID`, the kernels and the window
+# alone. What must NOT happen is a wholesale `_FID` move, which is why the
+# guard exists.
 DR1_BESTFIT = {
     "Om": 0.29352889,        # `omm`, the sampled parameter
     "hrdrag": 101.94944,     # `hrdrag` [Mpc], i.e. h * r_drag

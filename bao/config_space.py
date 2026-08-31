@@ -54,7 +54,8 @@ from util import tracer_area as _tracer_area
 # ---------------------------------------------------------------------------
 # Fixed analysis settings
 # ---------------------------------------------------------------------------
-_FID = {"Om": 0.3152, "hrdrag": 99.08}          # single fiducial: Fisher, Grieb-cov, MCMC
+_FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below
+core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
 # Nominal DR1 footprint. NOT the per-tracer area -- priority and imaging vetoes
 # remove different sky per sample (DESI 2024 II Table 2: BGS 7473, LRG 5740,
 # ELG 5924, QSO 7249). Use `_tracer_area(tracer)`; this remains only for call

@@ -4755,3 +4755,81 @@ added supplies exactly that, so the gate should be revisited -- but note the
 measured un-gating moves LRG3_ELG1's sigma -15%, matching the gate's own
 recorded -16%, so it is NOT obviously a fix and must not be un-gated on the
 strength of the kernel rebuild alone.
+
+---
+
+## §102 — the fiducial-vs-MAP shift is derivatives, not frame mixing
+
+`DR1_BESTFIT` (§101b) landed with a note saying the fid->MAP shift was partly a
+frame artifact and should be read as an upper bound. Decomposed, that was
+wrong: the artifact is half a percent.
+
+### The three configurations
+
+The confusion is that a wholesale `_FID` move changes four things at once. The
+thecov kernels and the window matrix are frozen on disk at the fiducial in
+EVERY configuration, but `CutskyFootprint(..., cosmo=cosmo)` (core.py:2013,
+2171, 2691) takes the SAMPLE cosmology, so the survey volume and comoving
+n-bar move with it. "The geometry is frame-fixed" is not a clean statement --
+part of it is, part is not, and the same split exists in shapefit
+(shapefit/core.py:683, 625).
+
+    A  everything @ fiducial
+    B  everything @ MAP              wholesale _FID move; carries the split
+    C  derivatives @ MAP, covariance @ fiducial
+
+C is the Fisher-equivalent of DESI's own configuration. NB that equivalence is
+a RECASTING, not a setting DESI selected: they ran chains, and in a chain there
+is no point at which derivatives are evaluated -- the theory is computed
+wherever the walkers go, against a fixed covariance, and the posterior happens
+to peak at the MAP.
+
+### Measured, six tracers, all channels
+
+    fourier (windowed)      B/A 0.844   C/A 0.849   split B/C 0.994  (-0.6%)
+    config  (Grieb cov)     B/A 0.837   C/A 0.834   split       1.004  (+0.4%)
+    config  (bundle cov)    B/A 0.834      --          --
+
+The bundle-cov row is decisive: C is DESI's FIXED measured matrix, so moving
+the cosmology there can only move the derivatives. It gives -16.6%, and
+pinning the Grieb covariance at the fiducial reproduces it exactly (-16.6%).
+So the covariance's own cosmology dependence is +0.4%.
+
+The two frames' residuals are sub-percent AND OPPOSITE IN SIGN, which is what
+two unrelated small effects look like rather than a shared systematic: in
+fourier it is the footprint volume feeding shot noise (largest for the sparsest
+bins -- QSO 1.5%, ELG2 0.9-1.1%, the rest 0.2-0.5%), in config it is the Grieb
+covariance's n(z) slices and P(k).
+
+Why the footprint barely matters on the windowed path: with `windowed_cov=True`
+core.py:2438 skips the SSC block and C_gauss comes from the frozen kernels, so
+the volume never reaches the data covariance at all -- it only sets the
+nuisance fiducials and n-bar.
+
+### What this changes
+
+The -15 to -17% is real physics: Omega_m = 0.2935 gives genuinely lower BAO
+signal-to-noise than 0.3152. It is NOT an artifact to be discounted, and the
+frame-consistency argument previously offered against evaluating at the MAP
+does not survive -- it is worth 0.4-0.6%.
+
+The arguments that DO survive are unchanged: the alphas are ratios to the
+fiducial so the measurement frame is the fiducial, and the MAP was fitted to
+the measurements we score against (closure, not validation).
+
+Applied to the windowed-fourier forecast, with the estimator correction from
+the completed sweep:
+
+                     at fiducial    D@MAP
+    Fisher / DESI       1.034        0.878
+    MCMC   / DESI       1.150        0.977
+
+i.e. the estimator DESI actually used, at the cosmology their data points to,
+lands within 2.3% -- from two independently measured corrections of opposite
+sign, not the near-cancellation flagged earlier as possibly coincidental.
+
+### Not done
+
+The decomposition was measured on the FISHER. The MCMC counterpart needs the
+mock regenerated at the MAP (`data=params` in desilike builds the data vector
+from the theory), which is a sweep, not a re-evaluation.

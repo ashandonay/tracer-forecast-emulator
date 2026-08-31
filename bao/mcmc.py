@@ -52,6 +52,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
+import core
 from desi_reference import _recon_sigmas
 from util import TRACER_CONFIGS, get_tracer_config, tracer_area, chains_dir
 
@@ -63,7 +64,8 @@ _ISO = ("BGS", "QSO")
 _BB_BASIS = "desi_adame24"
 
 # fourier-space constants
-_FID = {"Om": 0.3152, "hrdrag": 99.08}            # canonical fiducial (reconciled)
+_FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below
+core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
 # Nominal footprints, kept for --data-release validation ONLY. They are NOT
 # the per-tracer areas: priority and imaging vetoes remove different sky per
 # sample (DESI 2024 II Table 2). `_sweep_fourier` passed the uniform dr1 value

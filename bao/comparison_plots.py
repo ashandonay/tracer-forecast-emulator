@@ -150,15 +150,37 @@ def _resolve_mcmc(name, run_dir=None, windowed=False):
         print(f"  MCMC from {d}", flush=True)
         return raw
 
+    # ACCUMULATE across sweeps, newest first, rather than taking the newest
+    # alone. A series is routinely split: the config sweeps were run one
+    # covariance at a time (20260826_175834 is bundle-only, ..._174313 is
+    # gaussxi-only), so "newest sweep wins" silently dropped every gaussxi
+    # point and left half the plot NaN. Newer entries win per (tracer, cov,
+    # seed); `_load_mcmc` flags staleness per entry, which is what makes
+    # combining sweeps safe to do and visible when it happens.
     from util import logs_dir
+    raw, srcs = {}, []
     for d in sorted(Path(logs_dir("bao")).glob("mcmc_sweep_*"), reverse=True):
-        raw = _read(d)
+        got = _read(d)
         flags = {(e.get("_meta") or {}).get("windowed")
-                 for t, covs in raw.items() if t != "_meta"
+                 for t, covs in got.items() if t != "_meta"
                  for e in covs.values()}
-        if raw and flags == {bool(windowed)}:
-            print(f"  MCMC from {d}", flush=True)
-            return raw
+        if not got or flags != {bool(windowed)}:
+            continue
+        used = False
+        for t, covs in got.items():
+            if t == "_meta":
+                raw.setdefault("_meta", covs); continue
+            for cov, entry in covs.items():
+                dst = raw.setdefault(t, {}).setdefault(cov, {})
+                for k, v in entry.items():
+                    if k not in dst:          # newest sweep wins
+                        dst[k] = v
+                        used = used or k != "_meta"
+        if used:
+            srcs.append(d.name)
+    if srcs:
+        print(f"  MCMC from {logs_dir('bao')}: {', '.join(srcs)}", flush=True)
+        return raw
 
     p = _HERE / name
     if p.exists():

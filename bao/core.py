@@ -88,6 +88,54 @@ PARAM_DEFAULTS = {"Ok": 0.0, "w0": -1.0, "wa": 0.0}
 # (obs_ells=[0] for these). All other tracers use the anisotropic qpar/qper fit.
 _ISO_TRACERS = ("BGS", "QSO")
 
+# ---------------------------------------------------------------------------
+# THE fiducial, and the guard that keeps it DESI's
+# ---------------------------------------------------------------------------
+# One definition. `config_space`, `desi_reference` and `mcmc` each carried
+# their own `_FID = {"Om": 0.3152, "hrdrag": 99.08}` literal; three copies of a
+# constant is precisely the seam S54 left open for eight sections, and here it
+# is load-bearing in a way a lookup is not.
+#
+# It has to be DESI's fiducial, not merely a consistent choice of our own.
+# DESI's BAO measurement is a set of alphas DEFINED RELATIVE to the frame they
+# converted (RA, Dec, z) to comoving coordinates in:
+#     alpha_par ~ (D_H/r_d)_true / (D_H/r_d)_fid
+# and `desi_reference._triplet_from_recon_cov` converts their sigma_alpha to
+# sigma(D/r_d) using OUR fiducial distances. Our q's and their alphas are the
+# same quantity ONLY while the two fiducials agree. Drift here does not raise,
+# it silently makes every comparison against the bao-recon files compare two
+# different things.
+FID_COSMOLOGY = {"Om": 0.3152, "hrdrag": 99.08}
+
+
+def assert_desi_fiducial(fid=None, rtol=1e-3):
+    """Check `fid` against cosmoprimo's DESI() fiducial. Raises, not warns.
+
+    Pinned literals checked against the library, rather than read from it: a
+    cosmoprimo upgrade that moved DESI() would otherwise change our fiducial
+    silently, and this environment HAS been upgraded in place. Failing loudly
+    is the point -- it means the library and the pinned value have diverged and
+    someone has to decide which is right.
+
+    `hrdrag` is r_drag in Mpc/h (== h * r_drag in Mpc); cosmoprimo returns
+    `rs_drag` in Mpc/h for the DESI fiducial, so they compare directly.
+    """
+    from cosmoprimo.fiducial import DESI
+    fid = FID_COSMOLOGY if fid is None else fid
+    c = DESI()
+    for key, ours, theirs in (("Om", fid["Om"], float(c.Omega0_m)),
+                              ("hrdrag", fid["hrdrag"], float(c.rs_drag))):
+        if abs(ours - theirs) > rtol * abs(theirs):
+            raise ValueError(
+                f"fiducial drift: {key} = {ours!r} but cosmoprimo's DESI() "
+                f"gives {theirs!r} (rtol {rtol}). DESI's BAO alphas are defined "
+                f"relative to THEIR fiducial, so every comparison against the "
+                f"bao-recon files silently stops being like-for-like when these "
+                f"disagree. Fix the constant or pin the cosmoprimo version -- "
+                f"do not widen the tolerance.")
+    return True
+
+
 # DESI fiducial values for parameters that set the power spectrum shape
 # but are not varied in the BAO prior.
 _OMEGA_B_FID = 0.02237
