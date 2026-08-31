@@ -4817,22 +4817,38 @@ The arguments that DO survive are unchanged: the alphas are ratios to the
 fiducial so the measurement frame is the fiducial, and the MAP was fitted to
 the measurements we score against (closure, not validation).
 
-Applied to the windowed-fourier forecast, with the estimator correction from
-the completed sweep:
+Applied to the windowed-fourier forecast:
 
                      at fiducial    D@MAP
     Fisher / DESI       1.034        0.878
+
+**SUPERSEDED for the MCMC row by S104.** This section originally carried
+
     MCMC   / DESI       1.150        0.977
 
-i.e. the estimator DESI actually used, at the cosmology their data points to,
-lands within 2.3% -- from two independently measured corrections of opposite
-sign, not the near-cancellation flagged earlier as possibly coincidental.
+and read the 0.977 as "the estimator DESI used, at the cosmology their data
+points to, lands within 2.3%". BOTH numbers were wrong and the reading with
+them. 1.150 was measured on the prior-double-counting code (S104); 0.977 was
+never measured at all -- it scaled MCMC@fid by the FISHER's fid->MAP shift.
+Re-run on fixed code, with both arms measured:
+
+                     at fiducial    D@MAP
+    Fisher / DESI       1.034        0.878        (unchanged, Fisher-only)
+    MCMC   / DESI       1.159        0.934        (both MEASURED, S104)
+
+The extrapolation was wrong by 4.8% mean / 12.9% max, because the MCMC shrinks
+HARDER than the Fisher under the cosmology change (shift 0.73-0.85 against
+~0.83-0.87). So there is no "lands within 2.3%" result: the fiducial is ~16%
+HIGH and the MAP ~7% LOW. The MAP is still decisively better on the estimator
+DESI used (mean |ratio-1| 0.093 vs 0.173, 8/14 channels within 10% vs 3/14) --
+it just overshoots rather than landing.
 
 ### Not done
 
-The decomposition was measured on the FISHER. The MCMC counterpart needs the
-mock regenerated at the MAP (`data=params` in desilike builds the data vector
-from the theory), which is a sweep, not a re-evaluation.
+The decomposition itself was measured on the FISHER, and still is. S104 supplies
+the MCMC counterpart at BOTH cosmologies but not the nuisance/template/covariance
+SPLIT under MCMC, which would need pinned-nuisance sweeps rather than a
+re-evaluation.
 
 ---
 
@@ -4896,6 +4912,10 @@ sigma_s held) so ONLY the template moves, config bundle cov, six tracers:
     template only, nuisances pinned 0.959    -4.1%   <- the derivative effect
     => derived nuisances            0.870   -13.0%
 
+(Pre-S103. With `hrdrag` routed into D/rd these become 0.826 / 0.949 / 0.870 --
+the nuisance split is unchanged to three decimals, since it is a ratio of two
+MAP evaluations and the r_d error cancels out of it. See S103.)
+
 Four fifths of the shift is our own HOD and damping prescriptions responding to
 Omega_m. That is a MODELLING choice, not a property of the universe, and it
 should not be quoted as BAO signal-to-noise.
@@ -4926,9 +4946,25 @@ Keep everything at the fiducial. shapefit's reasoning generalises -- the
 covariance cosmology is what matters and it should stay fiducial, which is what
 DESI did. For BAO neither knob moves much once the nuisance confound is
 removed (-4.1% derivatives, +0.4% covariance), so the all-fiducial default
-satisfies both and nothing needs adopting. `--cosmology` remains wired for the
-narrower legitimate use: matching a chain when you specifically want a
-Fisher-vs-MCMC estimator comparison.
+satisfies both and nothing needs adopting.
+
+**QUALIFIED BY S104.** That conclusion rests on FISHER evidence, and the Fisher
+is not the estimator DESI used. Measured on the MCMC at both cosmologies:
+
+    MCMC / DESI   fiducial 1.159   dr1_map 0.934
+    mean |ratio-1|         0.173           0.093
+    within 10%             3/14            8/14
+
+So with DESI's own estimator the MAP is decisively BETTER, not neutral. It
+overshoots -- fiducial ~16% high, MAP ~7% low -- so neither is right, and a
+uniform ~17% shift cannot fix per-bin offsets of differing sign. But
+"all-fiducial, nothing needs adopting" is too strong: it is the right DEFAULT
+for the emulator (one frame, self-consistent, and the frame the alphas are
+ratios to), not the better answer for reproducing DESI.
+
+`--cosmology` is accordingly more than a niche knob: it is what makes the
+D@MAP validation runnable, and S104 shows that validation is the one that
+lands closest.
 
 NB `--cosmology dr1_map` still moves the derived nuisances, since that is what
 `build_bao_likelihood` does. Anyone wanting the derivative effect ALONE must
