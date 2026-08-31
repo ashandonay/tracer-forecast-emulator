@@ -239,7 +239,30 @@ def make_log_prob(likelihood, data_params=None):
             return -np.inf
         if not np.isfinite(ll):
             return -np.inf
-        return lp + ll
+        # S146. desilike's `__call__` returns the log-POSTERIOR, not the
+        # log-likelihood: `likelihoods/base.py:413` is
+        #     return self.loglikelihood.ravel()[0] + self.logprior.ravel()[0]
+        # with `:374` folding in `pipeline.params.prior(...)` and `:364` the
+        # solved parameters' priors. So `ll` ALREADY contains every prior, and
+        # returning `lp + ll` -- which this did -- counted each sampled prior
+        # twice. A Gaussian of width s applied twice acts as width s/sqrt(2).
+        #
+        # Uniform priors are unaffected (0 inside, -inf outside; doubling either
+        # is a no-op), so the exposure is exactly the Gaussian-priored SAMPLED
+        # parameters: b2p and bsp at norm(0, 5) under --marg-linear, and those
+        # plus alpha0p/alpha2p/sn0p/sn2p without it. Solved parameters are NOT
+        # doubled -- they are absent from `varied_params`, so `lp` never sees
+        # them.
+        #
+        # Measured at Fisher level by narrowing b2p/bsp to 5/sqrt(2): sigma(m)
+        # tightens 8.8-9.8%, fsr_frac 1.5-2.4%, and qiso/qap move <0.1%. The
+        # signature is specific -- m too tight, BAO parameters untouched --
+        # because the one-loop bias terms are degenerate with the ShapeFit slope
+        # and nearly orthogonal to the dilations.
+        #
+        # `lp` is still computed above: it rejects out-of-range proposals before
+        # an expensive likelihood call. It just must not be added.
+        return ll
 
     return log_prob, names, fid
 

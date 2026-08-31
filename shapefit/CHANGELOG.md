@@ -13553,3 +13553,131 @@ Check the log prints `cosmology: Omega_m = 0.2000 (fiducial 0.3152)`. If that
 line is absent the flag did not reach the builder, and the run would produce
 four FIDUCIAL kernels under off-fiducial names — the one failure mode that would
 silently report zero error, which is exactly what this run exists to rule out.
+
+## §146 — 🔴 every sampled Gaussian prior was counted twice; σ(m) is ~9% too tight in every chain
+
+Found in a parallel session working the BAO path, verified here.
+
+### The bug
+
+`desilike`'s likelihood `__call__` returns the log-POSTERIOR, not the
+log-likelihood. `desilike/likelihoods/base.py:413`:
+
+```python
+return self.loglikelihood.ravel()[0] + self.logprior.ravel()[0]
+```
+
+with `:374` folding in `pipeline.params.prior(**pipeline.input_values)` and
+`:364` adding the solved parameters' priors at their solved values. So
+`float(likelihood(**params))` already contains every prior.
+
+`shapefit/mcmc.py:make_log_prob` then added them again:
+
+```python
+lp = sum(pr(xi) for xi, pr in zip(x, priors))   # priors, first count
+ll = float(likelihood(**dict(zip(names, x))))    # loglike + priors, second
+return lp + ll
+```
+
+A Gaussian prior of width `s` applied twice acts as width `s/√2`. Uniform priors
+are immune — 0 inside the range, −∞ outside, and doubling either is a no-op — so
+the exposure is exactly the **Gaussian-priored SAMPLED** parameters.
+
+### Verified, not inferred
+
+`lik() − loglikelihood` equals `logprior` exactly, at every point, in both modes
+(LRG2, rept):
+
+```
+marg_linear=False (11 varied)   gaussian & sampled: b2p bsp alpha0p alpha2p sn0p sn2p
+  fiducial      lik-loglike =  0.00000
+  b2p +1 sigma  lik-loglike = -0.50000    = -0.5 * 1^2
+  b2p +2 sigma  lik-loglike = -2.00000    = -0.5 * 2^2
+
+marg_linear=True (7 varied)     gaussian & sampled: b2p bsp
+  fiducial      lik-loglike = -28.96873
+```
+
+Two consequences of that second block:
+
+- **`--marg-linear` reduces the exposure from six parameters to two, it does not
+  remove it.** `b2p` and `bsp` stay sampled at `norm(0, 5)`.
+- **Solved parameters are NOT doubled.** The −28.97 is `base.py:364` plus the
+  `|F_α|^{−1/2}` term; those parameters are absent from `varied_params`, so
+  `make_log_prob`'s `lp` loop never sees them.
+
+### Size, at Fisher level
+
+Rebuilt the Fisher with `b2p`/`bsp` narrowed to `5/√2`, which is what a doubled
+prior does:
+
+```
+tracer     qiso      qap     fsr_frac    sigma_m
+LRG2     -0.02%   -0.00%      -1.78%     -9.77%
+BGS      -0.01%   -0.01%      -1.47%     -8.76%
+QSO      -0.08%   -0.01%      -2.42%     -9.51%
+```
+
+**The signature is specific: `m` too tight by ~9%, the BAO dilations untouched
+below 0.1%.** That is what the parameter content predicts — the one-loop bias
+terms are degenerate with the ShapeFit slope and nearly orthogonal to `qiso`,
+`qap`.
+
+This is a Fisher proxy for a chain effect, and `build()`'s own docstring warns
+that curvature statements do not transfer cleanly to a marginal posterior. Treat
+the ~9% as the scale, not the measurement.
+
+### What it invalidates, and what it explains
+
+Every ShapeFit chain on disk — all 11 sweeps — sampled with the doubled prior.
+`σ(m)` and the ρ block in §139–§144 carry it, as do the MCMC points on every
+published figure.
+
+It also lands on two earlier conclusions:
+
+- **§118/§140 read `b2p`/`bsp` at 0.07–0.21 of their Fisher width as
+  under-sampling.** An over-constrained prior produces exactly that signature,
+  and none of §118's three tests (32/64/128 walkers, `DEMove`, the walker ball)
+  could distinguish them. §140e already withdrew the claim that under-sampling
+  explained the D_J asymmetry; this supplies a mechanism for part of what was
+  left.
+- **The §130-era prior realignment could not have caught it.** That work changed
+  WHICH priors applied — Σ priors to σ=2, `b1`/`dbeta` informative priors
+  removed, hard bounds widened — and concluded "alignment did NOT close the
+  Fisher-vs-MCMC gap (1.044 → 1.040)". A double count survives any such
+  realignment untouched, because it is about how many times a prior is applied,
+  not which one.
+
+⚠ **Expect the fix to make chains WIDER than the Fisher on `m`, not closer.**
+§142 records `σ(m)/σ_Fisher = 1.07` under `--marg-linear`; undoing a −9% bias
+puts it near 1.18. That is the correct direction and should not be read as a
+regression.
+
+### The fix, and the test that has to fail without it
+
+`make_log_prob` returns `ll` alone. `lp` is still computed — it rejects
+out-of-range proposals before an expensive likelihood call — just not added.
+
+`tests/test_prior_not_double_counted.py`, three tests, each guarding a different
+failure:
+
+- the **premise**: `lik()` really is `loglikelihood + logprior`. If desilike ever
+  returns a bare log-likelihood, this fix silently inverts into dropping every
+  prior, and this fails first.
+- the **regression**: `log_prob(x) == float(likelihood(**x))`, evaluated 1σ and
+  2σ off-centre in a Gaussian-priored parameter. At the fiducial, or on a
+  uniform-priored parameter, it would pass on broken code.
+- the **over-correction**: out-of-range proposals are still rejected, so deleting
+  `lp` outright is caught too.
+
+Confirmed the middle one actually discriminates: reintroducing `return lp + ll`
+fails it while the other two still pass. Without that check the suite could not
+tell the two states apart.
+
+### Scope
+
+`bao/mcmc.py` was already fixed (§104b) and its closed-form path adds `lp`
+correctly, since `_fast` returns a pure χ². `bao/config_space.py` is exempt — it
+builds its own χ² via `_chi2_marg` and never calls a desilike likelihood inside
+the sampling loop. A repo-wide grep for the `lp + ll` pattern returns only those
+two sites.
