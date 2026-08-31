@@ -4833,3 +4833,43 @@ sign, not the near-cancellation flagged earlier as possibly coincidental.
 The decomposition was measured on the FISHER. The MCMC counterpart needs the
 mock regenerated at the MAP (`data=params` in desilike builds the data vector
 from the theory), which is a sweep, not a re-evaluation.
+
+---
+
+## §102a — "mock" is desilike's word for it, and it is misleading here
+
+§102 and the `--cosmology` wiring both described the fourier path as fitting a
+"mock". That is desilike's own term -- the docstring for
+`TracerPowerSpectrumMultipolesObservable(data=...)` reads "if dict, parameters
+to be passed to theory to generate mock measurement" -- but in a clustering
+context "mock" means an N-body or EZmock catalogue, and this is neither.
+
+`core.py` passes `data=params`, a dict of nuisance fiducials, so the data
+vector is THE MODEL'S OWN PREDICTION. No catalogue, no noise realisation, no
+simulation. Measured, BGS at the fiducial:
+
+    loglikelihood at the input params = 0.000e+00   -> chi2 = 0
+    max |data - model|                = 0.000e+00
+
+The residual is identically zero because the data IS the model. The posterior
+peaks at the input parameters by construction and its width comes entirely
+from the covariance and the derivatives -- which is exactly what a forecast is,
+and why there is no goodness-of-fit to read from it.
+
+Contrast config, whose data vector is DESI's measured xi (26 points, rms
+6.1e-3): a non-zero residual, a real fit, a meaningful chi2.
+
+Two consequences worth stating plainly, since both were previously said in
+hedged terms:
+
+  - `--cosmology` reaching the data construction in fourier is FORCED, not a
+    refinement. Move the theory without it and the residual stops being zero,
+    i.e. the run fits a deliberately mismatched dataset.
+  - the config MCMC-vs-Fisher ratio was never an estimator comparison: one side
+    has chi2 = 0 by construction, the other has a real residual against real
+    data. Better phrasing than "different experiments" -- they do not measure
+    the same kind of quantity at all.
+
+Preferred wording from here: the fourier likelihood is SELF-CONSISTENT BY
+CONSTRUCTION, its data being its own prediction. Reserve "mock" for EZmocks and
+N-body, which this repo does discuss elsewhere (S45, S105, S109).

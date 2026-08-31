@@ -220,11 +220,19 @@ COSMOLOGIES = {"fiducial": lambda: dict(FID_COSMOLOGY),
 def resolve_cosmology(spec):
     """'fiducial' | 'dr1_map' | a dict -> {'Om': ..., 'hrdrag': ...}.
 
-    One resolver so the Fisher, the MCMC and the MOCK DATA GENERATION cannot
+    One resolver so the Fisher, the MCMC and the SYNTHETIC DATA VECTOR cannot
     end up at different points. That is not hypothetical: desilike builds the
-    Fourier data vector from the theory (`data=params`), so a cosmology passed
-    to the derivatives but not to the mock gives a posterior peaked at the
-    fiducial while the theory sits elsewhere -- the mismatch S102 is about.
+    Fourier data vector BY EVALUATING THE THEORY (`data=params`, a dict), so a
+    cosmology passed to the derivatives but not to it leaves the residual
+    non-zero and fits a deliberately mismatched dataset -- the mismatch S102 is
+    about.
+
+    NB desilike calls that a "mock measurement". It is NOT a mock in the usual
+    sense -- no N-body, no EZmock, no noise realisation. It is the model's own
+    prediction used as the data, so chi2 is identically 0 at the input
+    parameters (verified) and the posterior width comes entirely from the
+    covariance and the derivatives. That is what makes the fourier path a
+    FORECAST and the config path (which fits DESI's real xi) a FIT.
     """
     if spec is None:
         return dict(FID_COSMOLOGY)

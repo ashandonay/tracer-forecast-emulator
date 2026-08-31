@@ -165,10 +165,11 @@ def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
                   data_release="dr1", cosmology=None):
     """{cov: {seed: {DH,DM,DV}}} for the config-space (native-ξ) frame.
 
-    `cosmology` moves the THEORY only. Unlike fourier there is no mock to move:
-    this path fits DESI's REAL measured xi (`bundle["obs_data"]`), so the data
-    vector is fixed and the cosmology sets the template the alphas are measured
-    against. That is the D@MAP + C@fiducial configuration by construction here.
+    `cosmology` moves the THEORY only. Unlike fourier there is no SYNTHETIC
+    data vector to move: this path fits DESI's REAL measured xi
+    (`bundle["obs_data"]`), so the data is fixed and the cosmology sets the
+    template the alphas are measured against. That is the D@MAP + C@fiducial
+    configuration by construction here.
     """
     import config_space as M
 
@@ -504,8 +505,8 @@ def main():
                          "(core.DR1_BESTFIT). In fourier this also moves the "
                          "MOCK, since desilike builds the data vector from the "
                          "theory -- moving one without the other is the "
-                         "mismatch S102 is about. In config there is no mock: "
-                         "that path fits DESI's real xi, so the cosmology sets "
+                         "mismatch S102 is about. Config has no synthetic data "
+                         "vector: it fits DESI's real xi, so the cosmology sets "
                          "the template alone. The thecov kernels and the window "
                          "stay fiducial either way (S102: worth 0.4-0.6%%, "
                          "against a ~16%% derivative effect).")
