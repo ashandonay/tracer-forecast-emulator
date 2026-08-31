@@ -4873,3 +4873,63 @@ hedged terms:
 Preferred wording from here: the fourier likelihood is SELF-CONSISTENT BY
 CONSTRUCTION, its data being its own prediction. Reserve "mock" for EZmocks and
 N-body, which this repo does discuss elsewhere (S45, S105, S109).
+
+---
+
+## §102b — CORRECTION to §102: most of the fid->MAP shift is the derived
+## nuisances, not the derivatives
+
+§102 concluded the -15 to -17% fid->MAP shift was "essentially ALL derivatives"
+and "real physics: Omega_m = 0.2935 gives genuinely lower BAO signal-to-noise".
+Both overstate it. The comparison was not matched.
+
+`build_bao_likelihood` DERIVES the nuisance fiducials from the cosmology --
+b1 through the HOD, Sigma_par/Sigma_perp through `_sigma_nl_post_from_recon`,
+sigma_s from the Tinker virial dispersion. So passing a cosmology moves the
+entire nuisance model, not the derivative evaluation point. §102 called that
+"derivatives" and it is not.
+
+Pinning the nuisances at their fiducial values (`override_sigmas` plus b1 and
+sigma_s held) so ONLY the template moves, config bundle cov, six tracers:
+
+    everything moves               0.834   -16.6%
+    template only, nuisances pinned 0.959    -4.1%   <- the derivative effect
+    => derived nuisances            0.870   -13.0%
+
+Four fifths of the shift is our own HOD and damping prescriptions responding to
+Omega_m. That is a MODELLING choice, not a property of the universe, and it
+should not be quoted as BAO signal-to-noise.
+
+Two other confounds were checked and are clean. The fiducial distances that
+convert sigma_q -> sigma(D/rd) move only 0.3% (Omega_m and h*r_drag shift in
+opposite directions and nearly cancel), so sigma_q itself moves -16.3% against
+sigma(D/rd)'s -16.6% -- the units confound is not the explanation. And §102's
+covariance and frame-split residuals (+0.4%, -0.6%) stand.
+
+### Reconciles with shapefit
+
+shapefit measured its derivative cosmology at 0.1% (mean D_J 0.828 fid vs 0.827
+MAP) and its COVARIANCE cosmology at ~5%, i.e. the opposite ordering. That
+looked like the two pipelines disagreeing about physics. It is not: shapefit's
+`--fisher-cosmo` moves the derivative evaluation point, ours moved the whole
+model. Matched, the numbers are -4.1% against 0.1% -- BAO's alphas ARE more
+geometry-sensitive than ShapeFit's compressed parameters, but by a factor of a
+few, not 160.
+
+Where BAO genuinely differs: shapefit's covariance cosmology is worth ~5%,
+ours +0.4%, because the windowed path takes its covariance from FROZEN kernels
+rather than recomputing it.
+
+### Practical conclusion, unchanged but better supported
+
+Keep everything at the fiducial. shapefit's reasoning generalises -- the
+covariance cosmology is what matters and it should stay fiducial, which is what
+DESI did. For BAO neither knob moves much once the nuisance confound is
+removed (-4.1% derivatives, +0.4% covariance), so the all-fiducial default
+satisfies both and nothing needs adopting. `--cosmology` remains wired for the
+narrower legitimate use: matching a chain when you specifically want a
+Fisher-vs-MCMC estimator comparison.
+
+NB `--cosmology dr1_map` still moves the derived nuisances, since that is what
+`build_bao_likelihood` does. Anyone wanting the derivative effect ALONE must
+pin them, as this section did.

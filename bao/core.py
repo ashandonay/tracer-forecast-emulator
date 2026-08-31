@@ -172,13 +172,23 @@ def assert_desi_fiducial(fid=None, rtol=1e-3):
 #     theirs (`core.assert_desi_fiducial` now enforces that).
 #   - closure: the MAP was fitted to the same measurements we score against.
 #
-# A FRAME argument was also offered and does NOT survive. Moving the theory
-# while the thecov kernels stay frozen was supposed to mix frames expensively;
-# decomposed, that residual is +0.4% (config) and -0.6% (fourier), opposite in
-# sign. The fid->MAP shift is -15 to -17% and is essentially ALL derivatives --
-# real physics, since Omega_m = 0.2935 gives genuinely lower BAO S/N than
-# 0.3152. `hrdrag` moves sigma by exactly 0.00%, cancelling in sigma_q and
-# again in the ratio to DESI. See CHANGELOG S102.
+# A FRAME argument was also offered and does NOT survive: that residual is
+# +0.4% (config) and -0.6% (fourier), opposite in sign (S102).
+#
+# The fid->MAP shift is -16.6%, but S102b CORRECTS WHAT IT IS. Only -4.1% is
+# the derivative/template effect; -13.0% is our own HOD and damping
+# prescriptions being RE-DERIVED at the new cosmology, since
+# `build_bao_likelihood` computes b1, Sigma_par/perp and sigma_s from it. That
+# is a modelling choice, not BAO signal-to-noise, and S102's "essentially all
+# derivatives, real physics" was wrong. Matched against shapefit (whose
+# --fisher-cosmo moves only the evaluation point) the numbers are -4.1% vs
+# 0.1%, not a disagreement about physics.
+#
+# `hrdrag` moves sigma by exactly 0.00%, cancelling in sigma_q and again in the
+# ratio to DESI; the fiducial distances move 0.3%. See S102 and S102b.
+#
+# NB `--cosmology dr1_map` still moves the derived nuisances, because that is
+# what build_bao_likelihood does. The derivative effect ALONE needs them pinned.
 #
 # So a D@MAP + C@fiducial validation is well defined and needs no new plumbing:
 # pass a cosmology to the theory, leave `_FID`, the kernels and the window
