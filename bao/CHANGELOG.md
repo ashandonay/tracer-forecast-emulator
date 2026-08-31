@@ -5015,3 +5015,98 @@ Every conclusion holds: the nuisance re-derivation still dominates (0.870,
 unchanged), the covariance knob is still +0.4%, and the derivative/template
 effect is -5.1% against S102b's -4.1% -- still a factor of a few above
 shapefit's 0.1%, not the factor of 160 the unmatched comparison suggested.
+
+---
+
+## §104 — the fourier MCMC double-counted its priors, and `.marg` was 18x slower
+## than it needed to be
+
+Two bugs in the fourier MCMC path, found while profiling it.
+
+### desilike's likelihood returns the log-POSTERIOR
+
+`desilike/likelihoods/base.py:412`, the end of `_solve()`:
+
+    return self.loglikelihood.ravel()[0] + self.logprior.ravel()[0]
+
+and near the top of the same function
+
+    self.logprior = pipeline.params.prior(**pipeline.input_values)
+
+plus, under analytic marginalisation, each SOLVED parameter's prior evaluated
+at its solved value. So `float(likelihood(**params))` already contains every
+prior. `_sweep_fourier._log_prob` computed `lp + ll` with `lp` the same priors,
+counting each one TWICE. Measured -- `lik() - (-chi2/2)` equals `sum(logprior)`
+to five decimals at every point:
+
+    point                   lik() returns    -0.5*chi2  sum logprior  lik-(-chi2/2)
+    fiducial                   -227.07817   -224.27373      -2.80445        -2.80445
+    sigmapar +2 (1 sigma)      -230.59031   -225.59313      -4.99718        -4.99718
+    sigmapar +4 (2 sigma)      -235.20363   -227.01371      -8.18992        -8.18992
+
+A Gaussian prior of width s counted twice acts as width s/sqrt(2), so the
+nuisances are over-constrained and sigma(q) comes out too tight. Uniform priors
+are unaffected (0 inside the range, -inf outside; doubling either is a no-op).
+
+MEASURED COST: +0.77% mean, 2.21% max over 14 channels, against a seed rms of
+0.9-1.7% per channel. 10 of 14 moved up, as predicted. So the bug is real and
+the fix is correct, but the practical effect was inside the noise -- calling the
+superseded chains "invalid" overstated it. Mean MCMC/DESI moves 1.149 -> 1.159
+and no conclusion drawn from them changes.
+
+CONFIG IS UNAFFECTED, structurally rather than luckily: `make_log_prob` drives
+the THEORY calculator via `_predict` and builds its own chi2 with
+`_chi2_marg` (pure numpy), so no logprior is ever folded in. Verified to exactly
+0.0 against a hand-computed `-0.5*chi2 + logprior` at points up to 2 sigma off
+the prior centre.
+
+SHAPEFIT HAS THE SAME PATTERN (`shapefit/mcmc.py:226-242`, `lp + ll`) and its
+production REPT config sends six Gaussian-priored parameters through it
+(b2p, bsp, alpha0p, alpha2p, sn0p, sn2p). Not fixed here; handed over.
+
+### `.marg` rebuilds a constant design matrix every call
+
+Profiling a windowed LRG2 chain: 115 ms per likelihood call, of which
+`_solve` is 97% and a JAX Jacobian (jacfun -> vmap -> _jvp) is 78%. That
+Jacobian is d(model)/d(al), and the model is LINEAR in al -- which is the whole
+premise of marginalising them analytically. Verified constant to 1e-14 under
+perturbations of every sampled parameter.
+
+`core.fid_over_rd`'s sibling `_fast_marg` builds it ONCE (linear => one finite
+difference is exact) and uses the closed form `_chi2_marg` has always used:
+
+    chi2 = r'C^-1 r - b' A^-1 b,   A = BB'C^-1 BB + Lambda,  b = BB'C^-1 r
+
+with A Cholesky-factorised once. 96 ms -> 5.3 ms, 18x.
+
+VALIDATED equivalent: the two chi2 differ by a CONSTANT to 4.6e-11 -- the
+`ln det A` separating profiling from marginalising -- and the closed form
+matches brute-force minimisation over the 18 coefficients to the optimiser's
+own tolerance. An earlier apparent 0.85 discrepancy was MY comparison error:
+comparing a pure chi2 against desilike's log-posterior, i.e. the same bug as
+above seen from the other side.
+
+### Both arms re-run, and the extrapolation was wrong
+
+A full 30-chain sweep is now ~25 min rather than 6.5 h, so both cosmologies were
+measured rather than one inferred from the other:
+
+      MCMC @fid                  mean 1.159   mean |r-1| 0.173   within 10%: 3/14
+      MCMC @MAP (measured)       mean 0.934   mean |r-1| 0.093   within 10%: 8/14
+      MCMC @MAP (extrapolated)   mean 0.983   mean |r-1| 0.086   within 10%: 9/14
+      extrapolation error: mean -4.8%, max 12.9%
+
+Scaling the measured MCMC@fid by the Fisher's fid->MAP shift was wrong by up to
+13%: the MCMC shrinks HARDER than the Fisher under the cosmology change (shift
+0.73-0.85 against ~0.83-0.87). The predicted direction was wrong too -- weaker
+BAO S/N at lower Omega_m was expected to make posteriors MORE non-Gaussian and
+hold sigma up; it did the opposite.
+
+So with the estimator DESI used, the MAP beats the fiducial decisively (0.093 vs
+0.173 mean |r-1|, 8/14 vs 3/14) but overshoots: the fiducial is ~16% HIGH and the
+MAP ~7% LOW. LRG2 is the worst bin at the MAP (0.78-0.82), having been the one
+already at or below 1 at the fiducial -- a ~17% uniform shift helps what sat high
+and hurts what sat low.
+
+Superseded sweeps renamed `SUPERSEDED_*` / `ABANDONED_*` so `_resolve_mcmc`'s
+`mcmc_sweep_*` glob cannot serve them.

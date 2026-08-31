@@ -320,7 +320,71 @@ def _precision_from_cov_xi(cov_xi, M, regularize=1e-10):
     return 0.5 * (P + P.T)
 
 
+
+def _fast_marg(likelihood, observable, phys_names, bb_names, fid):
+    """Closed-form marginalisation over the LINEAR broadband, as
+    `config_space._chi2_marg` does -- instead of desilike's `derived='.marg'`.
+
+    S104. Profiling a windowed LRG2 chain: 115 ms per likelihood call, of which
+    `desilike.likelihoods.base._solve` is 97% and a JAX Jacobian (jacfun ->
+    vmap -> _jvp) is 78%. That Jacobian is d(model)/d(al) -- and the model is
+    LINEAR in al, which is the whole premise of marginalising them. So it is
+    the fixed broadband design matrix, rebuilt 192,000 times per chain, each
+    rebuild evaluating the model ~19 times.
+
+    Here it is built ONCE, exactly (linear => one finite difference is exact):
+
+        BB[:, i] = model(al_i = 1) - model(al = 0)
+
+    and the marginalisation is the closed form
+
+        chi2(theta) = r'C^-1 r - b' A^-1 b,   A = BB' C^-1 BB,  b = BB' C^-1 r
+
+    with r = d - m(theta). A is CONSTANT (fixed basis, fixed covariance), so it
+    is Cholesky-factorised once, and `ln det A` -- the term separating true
+    marginalisation from profiling -- is an additive constant that cancels in
+    the posterior. This is the same identity `_chi2_marg` relies on.
+
+    Returns (chi2_of_theta, n_bb).
+    """
+    from scipy.linalg import cho_factor, cho_solve
+    d = np.asarray(observable.flatdata, dtype=np.float64)
+    C_inv = np.asarray(likelihood.precision, dtype=np.float64)
+    # PRIOR PRECISION on the solved coefficients. Omitting it does NOT cancel:
+    # chi2_fast - chi2_desilike = b'(A'^-1 - A^-1) b depends on theta through b,
+    # so a missing Lambda shows up as a VARYING difference (measured: 0.85 in
+    # chi2) rather than the constant ln det A offset. The priors are wide
+    # (norm scale 1e4) which is exactly why this looked negligible and is not.
+    _pr = {str(q): q.prior for q in likelihood.all_params}
+    lam = np.zeros(len(bb_names))
+    for i, n in enumerate(bb_names):
+        sc = getattr(_pr.get(n), "scale", None)
+        if sc:
+            lam[i] = 1.0 / float(sc) ** 2
+    zero = {n: 0.0 for n in bb_names}
+    base = {n: float(fid[n]) for n in phys_names}
+
+    def _model(over):
+        likelihood(**{**base, **zero, **over})
+        return np.asarray(observable.flattheory, dtype=np.float64)
+
+    m0 = _model({})
+    BB = np.empty((m0.size, len(bb_names)), dtype=np.float64)
+    for i, n in enumerate(bb_names):
+        BB[:, i] = _model({n: 1.0}) - m0
+
+    M = BB.T @ C_inv                    # (n_bb, n_data)
+    cho = cho_factor(BB.T @ (C_inv @ BB) + np.diag(lam))
+    def chi2(theta):
+        m = _model(dict(zip(phys_names, theta)))
+        r = d - m
+        b = M @ r
+        return float(r @ (C_inv @ r) - b @ cho_solve(cho, b))
+    return chi2, len(bb_names)
+
+
 def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
+                   fast_marg=True,
                    data_release, omega_m, hrdrag, alpha_low, alpha_high, apmode_arg,
                    save_chain, windowed=False, marg_linear=False):
     """{cov: {seed: {DH,DM,DV}}} for the Fourier-space (desilike-P) frame."""
@@ -392,7 +456,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                 likelihood.all_params[p].update(
                     prior={"dist": "uniform", "limits": [alpha_low, alpha_high]},
                     ref={"dist": "norm", "loc": 1.0, "scale": 0.02})
-            if marg_linear:
+            if marg_linear and not fast_marg:
                 _n = 0
                 for prm in likelihood.all_params:
                     if (str(prm.name)[:2] in ("al", "bl")
@@ -400,7 +464,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                         prm.update(derived=".marg")
                         _n += 1
                 print(f"  analytic marginalisation: {_n} linear broadband "
-                      f"solved", flush=True)
+                      f"solved (desilike .marg)", flush=True)
             return info, likelihood, template, ap_params
 
         info, likelihood, template, ap_params = _fresh()
@@ -427,6 +491,16 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
             names = [str(q) for q in likelihood.varied_params]
             priors = [q.prior for q in likelihood.varied_params]
             fid = {str(q): float(q.value) for q in likelihood.varied_params}
+            _fast = None
+            if marg_linear and fast_marg:
+                _bb = [n for n in names if n[:2] in ("al", "bl")]
+                names = [n for n in names if n not in _bb]
+                priors = [q.prior for q in likelihood.varied_params
+                          if str(q) in set(names)]
+                _fast, _nbb = _fast_marg(likelihood, info["observable"],
+                                         names, _bb, fid)
+                print(f"  analytic marginalisation: {_nbb} linear broadband "
+                      f"solved (closed form, S104)", flush=True)
 
             def _log_prob(x, _names=names, _priors=priors, _lik=likelihood):
                 lp = 0.0
@@ -439,12 +513,26 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                         return -np.inf
                     lp += lpi
                 try:
-                    ll = float(_lik(**dict(zip(_names, x))))
+                    if _fast is not None:
+                        # closed form returns a pure chi2, so `lp` is the only
+                        # prior contribution -- add it.
+                        ll = -0.5 * _fast(x) + lp
+                    else:
+                        # S104b: desilike's __call__ returns the log-POSTERIOR,
+                        # not the log-likelihood (likelihoods/base.py:412
+                        # `return self.loglikelihood + self.logprior`). Adding
+                        # `lp` on top DOUBLE COUNTS every sampled prior, which
+                        # is what this path did. Measured: lik() - (-chi2/2)
+                        # equals sum(logprior) EXACTLY at every point. Gaussian
+                        # priors of scale 2 on sigmas/sigmapar/sigmaper then act
+                        # as scale 1.414, over-constraining the nuisances and
+                        # making sigma(q) too TIGHT.
+                        ll = float(_lik(**dict(zip(_names, x))))
                 except Exception:
                     return -np.inf
                 if not np.isfinite(ll):
                     return -np.inf
-                return lp + ll
+                return ll
 
             print(f"  emcee: {nwalkers} walkers × {niter} iter, seed={seed}, "
                   f"{len(names)} sampled dims", flush=True)
@@ -516,6 +604,15 @@ def main():
                     help="[fourier] override --cosmology's hrdrag")
     ap.add_argument("--alpha-low", type=float, default=0.8, help="[fourier] AP prior.")
     ap.add_argument("--alpha-high", type=float, default=1.2, help="[fourier] AP prior.")
+    ap.add_argument("--no-fast-marg", action="store_true",
+                    help="[fourier] use desilike's `derived='.marg'` rather "
+                         "than the closed form. 18x slower (96 ms vs 5.3 ms "
+                         "per call) because it rebuilds a CONSTANT design "
+                         "matrix by autodiff every call. VALIDATED equivalent: "
+                         "the two chi2 differ by a constant to 4.6e-11 (the "
+                         "ln det A separating profiling from marginalising), "
+                         "and the closed form matches brute-force minimisation "
+                         "over the 18 coefficients. Kept for re-validation.")
     ap.add_argument("--marg-linear", action="store_true",
                     help="[fourier] solve the LINEAR broadband (al*/bl*) "
                          "analytically via desilike `derived='.marg'` instead of "
@@ -633,7 +730,8 @@ def main():
                                    alpha_high=args.alpha_high, apmode_arg=args.apmode,
                                    save_chain=args.save_chain,
                                    windowed=args.windowed,
-                                   marg_linear=args.marg_linear)
+                                   marg_linear=args.marg_linear,
+                                   fast_marg=not args.no_fast_marg)
         # merge per cov so a partial --cov run doesn't wipe the other cov's sweep
         combined.setdefault(t, {}).update(sweep)
         # Provenance PER (tracer, cov), not just in the file-level `_meta`.
