@@ -102,7 +102,73 @@ _MCMC_VALID_FROM = (
 )
 
 
-def _load_mcmc(name):
+def _resolve_mcmc(name, run_dir=None, windowed=False):
+    """Locate a sweep's results: explicit dir, else newest matching sweep, else
+    the legacy in-repo cache.
+
+    Chains, logs and now results are RUN OUTPUT and belong in the scratch tree,
+    not beside the source -- `bao/mcmc_*.json` sat untracked and unignored in a
+    PUBLIC repo. shapefit's `_load_mcmc` has taken a `run_dir` all along; this
+    is the BAO equivalent.
+
+    Order:
+      1. `run_dir` if given -- its MERGED json, or the per-job jsons merged here
+         (the runner's own merge step can fail; one did, and the per-job files
+         were the only surviving record).
+      2. newest `mcmc_sweep_*` under logs_dir("bao") whose entries' recorded
+         `windowed` flag matches what is being plotted. Matching on that flag
+         matters: an unwindowed sweep dropped into a windowed plot is exactly
+         the mislabelling this module used to avoid by showing no series at all.
+      3. `_HERE / name`, announced -- old caches keep working but say so.
+    """
+    space = "config" if "config" in name else "fourier"
+
+    def _merge(d):
+        out = {}
+        for f in sorted(d.glob(f"mcmc_{space}_*.json")):
+            if f.name.endswith("_MERGED.json"):
+                continue
+            raw = json.loads(f.read_text())
+            for t, covs in raw.items():
+                if t == "_meta":
+                    out.setdefault("_meta", covs); continue
+                for cov, entry in covs.items():
+                    out.setdefault(t, {}).setdefault(cov, {}).update(entry)
+        return out
+
+    def _read(d):
+        m = d / f"mcmc_{space}_MERGED.json"
+        return json.loads(m.read_text()) if m.exists() else _merge(d)
+
+    if run_dir is not None:
+        d = Path(run_dir)
+        if not d.is_dir():
+            raise SystemExit(f"--mcmc-dir {d} is not a directory")
+        raw = _read(d)
+        if not raw:
+            raise SystemExit(f"--mcmc-dir {d} holds no mcmc_{space}_*.json")
+        print(f"  MCMC from {d}", flush=True)
+        return raw
+
+    from util import logs_dir
+    for d in sorted(Path(logs_dir("bao")).glob("mcmc_sweep_*"), reverse=True):
+        raw = _read(d)
+        flags = {(e.get("_meta") or {}).get("windowed")
+                 for t, covs in raw.items() if t != "_meta"
+                 for e in covs.values()}
+        if raw and flags == {bool(windowed)}:
+            print(f"  MCMC from {d}", flush=True)
+            return raw
+
+    p = _HERE / name
+    if p.exists():
+        print(f"  MCMC from the LEGACY in-repo cache {p.name} -- no sweep in "
+              f"{logs_dir('bao')} matches windowed={bool(windowed)}", flush=True)
+        return json.loads(p.read_text())
+    return {}
+
+
+def _load_mcmc(name, run_dir=None, windowed=False):
     """Load a combined MCMC seed-sweep json, returning {} if absent.
 
     Reports staleness PER (tracer, cov) from the `_meta` each sweep stamps,
@@ -114,10 +180,9 @@ def _load_mcmc(name):
     Warns rather than refuses: a stale sweep is still the only MCMC available
     for that cell. It just must not be read as a check on the Fisher beside it.
     """
-    p = _HERE / name
-    if not p.exists():
+    raw = _resolve_mcmc(name, run_dir=run_dir, windowed=windowed)
+    if not raw:
         return {}
-    raw = json.loads(p.read_text())
     import datetime as _dt
     newest = max(_dt.date.fromisoformat(d) for d, _ in _MCMC_VALID_FROM)
     stale, undated = [], []
@@ -296,8 +361,8 @@ def _fs_kcov_fisher(tracer):
             "rho_DH_DM": rho}
 
 
-def _gather_config():
-    mcmc_raw = _load_mcmc("mcmc_config.json")
+def _gather_config(mcmc_dir=None):
+    mcmc_raw = _load_mcmc("mcmc_config.json", run_dir=mcmc_dir)
     out = {}
     for t in _TRACERS:
         print(f"== {t} (config) ==", flush=True)
@@ -334,8 +399,14 @@ def _has_bao_kernel(tracer, kmax_cov=None):
         0.30 if kmax_cov is None else float(kmax_cov)).exists()
 
 
-def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False):
-    mcmc_raw = _load_mcmc("mcmc_fourier.json")
+def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False,
+                    mcmc_dir=None):
+    # The windowed and unwindowed series are DIFFERENT chains and live in
+    # different caches. Loading the unwindowed one into a windowed plot is the
+    # mislabelling this block used to avoid by dropping the series entirely.
+    mcmc_raw = _load_mcmc("mcmc_fourier_windowed.json" if windowed
+                          else "mcmc_fourier.json",
+                          run_dir=mcmc_dir, windowed=windowed)
     out = {}
     for t in _TRACERS:
         print(f"== {t} (fourier) ==", flush=True)
@@ -390,13 +461,12 @@ def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False):
             mcmc_ana, mcmc_ana_err = dict(_nan), {k: 0.0 for k in _nan}
             mcmc_bun, mcmc_bun_err = dict(_nan), {k: 0.0 for k in _nan}
         else:
-            # The chains in mcmc_fourier.json were run WITHOUT the window
-            # (`mcmc.py` has no windowing path at all), so under --windowed
-            # they would sit in a windowed plot as an unwindowed series. Drop
-            # them until the sweeps are re-run.
-            mcmc_ana, mcmc_ana_err = (
-                (dict(_nan), {k: 0.0 for k in _nan}) if windowed
-                else _mcmc_sweep(t, mcmc_raw, "analytic"))
+            # Windowed chains now exist (6 tracers x 5 seeds, marg-linear,
+            # 2026-08-30/31) and are read from their OWN cache above, so the
+            # series is no longer dropped. It was blanked while `mcmc.py` had
+            # no windowing path, to stop unwindowed chains sitting in a
+            # windowed plot as if they belonged there.
+            mcmc_ana, mcmc_ana_err = _mcmc_sweep(t, mcmc_raw, "analytic")
             mcmc_bun, mcmc_bun_err = (_mcmc_sweep(t, mcmc_raw, "bundle")
                                       if m_projected
                                       else (dict(_nan), {k: 0.0 for k in _nan}))
@@ -627,7 +697,7 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False):
 
 
 def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
-                 windowed=False):
+                 windowed=False, mcmc_dir=None):
     if windowed and space != "fourier":
         raise SystemExit("--windowed is fourier-only: the config path convolves "
                          "with DESI's window already (gaussxi_cov_on_bundle_grid).")
@@ -635,9 +705,9 @@ def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
         raise SystemExit("--desi-kcov is fourier-only: it substitutes DESI's "
                          "full-shape P(k) covariance, which has no config-space "
                          "counterpart (config already uses DESI's own xi cov).")
-    data = (_gather_config() if space == "config"
+    data = (_gather_config(mcmc_dir=mcmc_dir) if space == "config"
             else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected,
-                                 windowed=windowed))
+                                 windowed=windowed, mcmc_dir=mcmc_dir))
     _print_table(data, space)
     # `windowed` MUST be in the stem. Without it the windowed and unwindowed
     # Fourier plots share a filename and the second run silently overwrites the
@@ -826,7 +896,8 @@ def _plot_score(rows, per_tracer, out_path, space):
     print(f"\nSaved plot to: {out_path}")
 
 
-def run_score(space, desi_kcov=False, m_projected=False, windowed=False):
+def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
+              mcmc_dir=None):
     """Score each series' target covariance against DESI's, via D_J.
 
     `space="frames"` scores the two FRAMES against each other instead of the
@@ -841,14 +912,15 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False):
     MCMC one is how a frame wins on coverage rather than on agreement.
     """
     if space == "frames":
-        cfg, fou = _gather_config(), _gather_fourier(windowed=True)
+        cfg = _gather_config(mcmc_dir=mcmc_dir)
+        fou = _gather_fourier(windowed=True, mcmc_dir=mcmc_dir)
         series = [(cfg, "fisher_ana", "Fisher \u00b7 config-space, Grieb cov"),
                   (fou, "fisher_ana", "Fisher \u00b7 fourier-space, windowed cov")]
         data = cfg                      # DESI reference is the same in both
     else:
-        data = (_gather_config() if space == "config"
+        data = (_gather_config(mcmc_dir=mcmc_dir) if space == "config"
                 else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected,
-                                     windowed=windowed))
+                                     windowed=windowed, mcmc_dir=mcmc_dir))
         series = [(data, k, lab) for k, lab in _SCORE_SERIES]
     _hdr = ("frames: config vs windowed fourier" if space == "frames"
             else f"{space}-space")
@@ -1100,6 +1172,8 @@ def main():
                          "the projection, not a forecast. No combined LRG+ELG "
                          "bundle exists, so LRG3+ELG1 is absent from it.")
     pf.add_argument("--windowed", action="store_true", help=_WINDOWED_HELP)
+    pf.add_argument("--mcmc-dir", default=None,
+                    help="directory of an mcmc sweep to plot (its MERGED json, or the per-job jsons). Default: the newest sweep under logs_dir('bao') whose windowed flag matches, then the legacy in-repo cache.")
     pf.add_argument("--relative", action="store_true",
                     help="plot the deviation FROM DESI instead of the value: "
                          "sigma as a percentage, rho as a difference. Same "
@@ -1118,6 +1192,8 @@ def main():
     ps.add_argument("--m-projected", action="store_true",
                     help="fourier only: include the M-projected bundle series")
     ps.add_argument("--windowed", action="store_true", help=_WINDOWED_HELP)
+    ps.add_argument("--mcmc-dir", default=None,
+                    help="directory of an mcmc sweep to plot (its MERGED json, or the per-job jsons). Default: the newest sweep under logs_dir('bao') whose windowed flag matches, then the legacy in-repo cache.")
 
     pc = sub.add_parser("cov", help="Grieb Gaussian vs bundle RascalC covariance")
     pc.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
@@ -1133,13 +1209,15 @@ def main():
         run_score(getattr(args, "space", "config"),
                   desi_kcov=getattr(args, "desi_kcov", False),
                   m_projected=getattr(args, "m_projected", False),
-                  windowed=getattr(args, "windowed", False))
+                  windowed=getattr(args, "windowed", False),
+                  mcmc_dir=getattr(args, "mcmc_dir", None))
     elif cmd == "forecast":
         run_forecast(getattr(args, "space", "config"),
                      relative=getattr(args, "relative", False),
                      desi_kcov=getattr(args, "desi_kcov", False),
                      m_projected=getattr(args, "m_projected", False),
-                     windowed=getattr(args, "windowed", False))
+                     windowed=getattr(args, "windowed", False),
+                     mcmc_dir=getattr(args, "mcmc_dir", None))
     elif cmd == "cov":
         run_cov(args.matrix, args.tracers)
     elif cmd == "theory":
