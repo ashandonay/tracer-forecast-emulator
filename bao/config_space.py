@@ -475,14 +475,19 @@ def _wide_Pell(tracer, info):
     return P  # ells_in order (0,2,4)
 
 
-def gaussxi_cov_on_bundle_grid(tracer, info, bundle):
+def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
     """Build the analytic Gaussian ξ-cov on the bundle observable s-grid.
 
     Returns (C_obsgrid, C_windowed) where C_windowed = W @ C_theory @ W^T is
     the survey-window-convolved cov on the observable grid.
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
-    theta, hrdrag = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **_FID})
+    # This used the MODULE-level _FID while its P(k) came from `info`, so a
+    # caller building `info` at another cosmology silently got a covariance
+    # whose n(z) slices and template disagreed. Pass the same cosmology to
+    # both, or neither.
+    theta, hrdrag = core._to_bao_cosmo_params(
+        {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
     cosmo = core.get_cosmo(("DESI", dict(theta)))
     slices, _ = _nz_slices_nx(
         tracer, cosmo, _tracer_area(tracer),
@@ -579,7 +584,8 @@ def _validate_shotnoise_limit(verbose: bool = True) -> bool:
 # ===========================================================================
 # §3  Native ξ-theory + Fisher  (↔ fourier_space.run_fisher / get_bao_fisher_covariance)
 # ===========================================================================
-def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None, data_release="dr1"):
+def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
+                         data_release="dr1", cosmology=None):
     """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from native-ξ Fisher.
 
     cov_override: optional ndarray to substitute for bundle['cov']. Pass the
@@ -597,7 +603,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None, data
         # This path uses only the template + fiducial nuisance values; the ξ-cov
         # and native ξ-theory are built below. ~6.7× faster per cosmology.
         theta, hrdrag = core._to_bao_cosmo_params(
-            {**core.PARAM_DEFAULTS, **_FID})
+            {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
         info = core.build_bao_likelihood(
             N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
             tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
@@ -872,14 +878,14 @@ def _worker_xi_sigma(args_tuple):
 # ===========================================================================
 # §4  Native ξ-theory + MCMC  (the config-space posterior estimator DESI uses)
 # ===========================================================================
-def build_native_theory_mcmc(tracer, apmode):
+def build_native_theory_mcmc(tracer, apmode, cosmology=None):
     """Build (info, native ξ-theory, bundle) for the MCMC path.
 
     Uses the same fiducial (_FID) as the Fisher / Grieb-cov path.
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
     theta, hrdrag_eff = core._to_bao_cosmo_params(
-        {**core.PARAM_DEFAULTS, **_FID})
+        {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
     info = core.build_bao_likelihood(
         N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag_eff,
         tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),

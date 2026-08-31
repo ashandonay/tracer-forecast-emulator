@@ -10,6 +10,7 @@
 #   ./run_mcmc_sweep.sh                                  # config, gaussxi+bundle
 #   SPACE=fourier COV=analytic WINDOWED=1 MARG=1 ./run_mcmc_sweep.sh
 #   TRACERS="LRG1 LRG2" SEEDS="42 43" ./run_mcmc_sweep.sh
+#   COSMO=dr1_map ./run_mcmc_sweep.sh                   # D@MAP validation
 #
 # DETACH IT for anything long. The jobs are children of this shell and it
 # blocks on `wait`, so killing the shell kills all 30 -- which is exactly what
@@ -36,8 +37,13 @@ NITER="${NITER:-3000}"
 BURN="${BURN:-0.3}"
 WINDOWED="${WINDOWED:-0}"      # fourier only; needs a thecov kernel per tracer
 MARG="${MARG:-0}"              # fourier only; config marginalises unconditionally
+# Where the THEORY is evaluated, BOTH frames. Defaults to fiducial, unlike
+# shapefit's runner which defaults to dr1_map -- BAO's alphas are ratios TO
+# the fiducial, so that is the measurement frame (S102). dr1_map is DESI's
+# published BAO-alone MAP; the kernels and window stay fiducial regardless.
+COSMO="${COSMO:-fiducial}"
 
-EXTRA=""
+EXTRA="--cosmology $COSMO"
 [ "$WINDOWED" = "1" ] && EXTRA="$EXTRA --windowed"
 [ "$MARG" = "1" ] && EXTRA="$EXTRA --marg-linear"
 

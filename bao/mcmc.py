@@ -162,14 +162,22 @@ def _print_seed(tracer, cov, seed, sig, ref):
 # config-space sweep
 # ===========================================================================
 def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
-                  data_release="dr1"):
-    """{cov: {seed: {DH,DM,DV}}} for the config-space (native-ξ) frame."""
+                  data_release="dr1", cosmology=None):
+    """{cov: {seed: {DH,DM,DV}}} for the config-space (native-ξ) frame.
+
+    `cosmology` moves the THEORY only. Unlike fourier there is no mock to move:
+    this path fits DESI's REAL measured xi (`bundle["obs_data"]`), so the data
+    vector is fixed and the cosmology sets the template the alphas are measured
+    against. That is the D@MAP + C@fiducial configuration by construction here.
+    """
     import config_space as M
 
     apmode = "qiso" if tracer in _ISO else "qparqper"
-    info, native, bundle = M.build_native_theory_mcmc(tracer, apmode)
+    info, native, bundle = M.build_native_theory_mcmc(tracer, apmode,
+                                                      cosmology=cosmology)
     Cb = np.asarray(bundle["cov"]).copy()
-    _, Cg = M.gaussxi_cov_on_bundle_grid(tracer, info, bundle)
+    _, Cg = M.gaussxi_cov_on_bundle_grid(tracer, info, bundle,
+                                         cosmology=cosmology)
     cov_map = {"gaussxi": Cg, "bundle": Cb}
 
     tmpl = info["template"]
@@ -489,8 +497,22 @@ def main():
                     help="[fourier] survey area for analytic cov (bundle forces dr1).")
     ap.add_argument("--apmode", choices=["auto", "qparqper", "qiso"], default="auto",
                     help="[fourier] auto = qiso for BGS/QSO, qparqper otherwise.")
-    ap.add_argument("--omega-m", type=float, default=_FID["Om"], help="[fourier]")
-    ap.add_argument("--hrdrag", type=float, default=_FID["hrdrag"], help="[fourier]")
+    ap.add_argument("--cosmology", choices=sorted(core.COSMOLOGIES),
+                    default="fiducial",
+                    help="Where the THEORY is evaluated, for BOTH frames. "
+                         "dr1_map is DESI's published BAO-alone MAP "
+                         "(core.DR1_BESTFIT). In fourier this also moves the "
+                         "MOCK, since desilike builds the data vector from the "
+                         "theory -- moving one without the other is the "
+                         "mismatch S102 is about. In config there is no mock: "
+                         "that path fits DESI's real xi, so the cosmology sets "
+                         "the template alone. The thecov kernels and the window "
+                         "stay fiducial either way (S102: worth 0.4-0.6%%, "
+                         "against a ~16%% derivative effect).")
+    ap.add_argument("--omega-m", type=float, default=None,
+                    help="[fourier] override --cosmology's Om")
+    ap.add_argument("--hrdrag", type=float, default=None,
+                    help="[fourier] override --cosmology's hrdrag")
     ap.add_argument("--alpha-low", type=float, default=0.8, help="[fourier] AP prior.")
     ap.add_argument("--alpha-high", type=float, default=1.2, help="[fourier] AP prior.")
     ap.add_argument("--marg-linear", action="store_true",
@@ -526,6 +548,21 @@ def main():
                          "Per-parameter widths are needed for recovery ratios and tau; "
                          "the summarised triplet cannot give them.")
     args = ap.parse_args()
+
+    # Resolve ONCE. --omega-m/--hrdrag stay as escape hatches for a cosmology
+    # with no name, but they override the named one rather than sitting beside
+    # it -- two sources of truth for the same number is how the fiducial ended
+    # up defined in three places.
+    _cos = core.resolve_cosmology(args.cosmology)
+    if args.omega_m is not None:
+        _cos["Om"] = args.omega_m
+    if args.hrdrag is not None:
+        _cos["hrdrag"] = args.hrdrag
+    args.omega_m, args.hrdrag = _cos["Om"], _cos["hrdrag"]
+    args.cosmology = _cos
+    if _cos != core.FID_COSMOLOGY:
+        print(f"  cosmology: {_cos}  (NOT the fiducial -- the kernels and "
+              f"window stay fiducial regardless)", flush=True)
 
     # A flag that is accepted and does nothing is the failure mode shapefit's
     # CHANGELOG calls out by name (--windowed-cov, --moves, --pool: "fails
@@ -579,7 +616,8 @@ def main():
         if args.space == "config":
             sweep = _sweep_config(t, covs, args.seeds, nwalkers,
                                   args.max_iterations, args.burnin_frac,
-                                  data_release=args.data_release)
+                                  data_release=args.data_release,
+                                  cosmology=args.cosmology)
         else:
             sweep = _sweep_fourier(t, covs, args.seeds, nwalkers,
                                    args.max_iterations, args.burnin_frac,

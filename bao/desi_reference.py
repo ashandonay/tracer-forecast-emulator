@@ -46,81 +46,10 @@ _AREA = 7500.0
 _PER_TRACER_AREA = None   # sentinel: resolve from tracers.yaml per tracer
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 
-# ---------------------------------------------------------------------------
-# DESI DR1's OWN best-fit cosmology for BAO ALONE -- the published MAP, not a
-# summary we assembled.
-#
-# Source: DESI DR1 BAO cosmology VAC v1.0, iminuit (posterior maximization),
-# model `base`, data_release `desi-bao-all`, file `bestfit.minimum.txt`,
-# mirrored at
-#   ~/data/desi/dr1_fs_cosmo/bao_all.bestfit.minimum.txt
-#   https://data.desi.lbl.gov/public/dr1/vac/dr1/bao-cosmo-params/v1.0/
-#     iminuit/base/desi-bao-all/bestfit.minimum.txt
-#
-# `desi-bao-all` is BAO ALONE -- no CMB, no SN, no BBN. That is the right
-# variant here: this pipeline forecasts BAO distances and nothing else, so a
-# combined-probe MAP would import constraining power the forecast does not have.
-#
-# It is 2-PARAMETER by construction, and that is physics, not truncation. BAO
-# alone constrains the COMBINATION h*r_drag, not h and r_drag separately, so
-# the sampled basis is literally (omm, hrdrag) -- exactly the basis this
-# pipeline already uses. Nothing is inverted or reassembled. Note rdrag =
-# 151.35 against the fiducial's 147.09: with no BBN prior the sound horizon is
-# not independently pinned, which is why omega_b / n_s / ln10A_s are ABSENT
-# here where shapefit's DR1_BESTFIT carries them.
-#
-# CAVEAT, the same one shapefit records: this is CLOSURE, not validation. The
-# MAP was fitted to the same DR1 BAO measurements we score against, so a
-# forecast evaluated here is being compared to the data that placed it.
-#
-# NOT ADOPTED as the evaluation point; `_FID` stays DESI's fiducial. Two
-# reasons survive measurement (S102):
-#   - BAO's alphas are ratios TO the fiducial, so the measurement frame IS the
-#     fiducial. The bao-recon files carry a 2x2 alpha covariance with no model
-#     attached, and `_triplet_from_recon_cov` converts it with our own fiducial
-#     distances on both sides -- the comparison works because our fiducial is
-#     theirs (`core.assert_desi_fiducial` now enforces that).
-#   - closure: the MAP was fitted to the same measurements we score against.
-#
-# A FRAME argument was also offered and does NOT survive. Moving the theory
-# while the thecov kernels stay frozen was supposed to mix frames expensively;
-# decomposed, that residual is +0.4% (config) and -0.6% (fourier), opposite in
-# sign. The fid->MAP shift is -15 to -17% and is essentially ALL derivatives --
-# real physics, since Omega_m = 0.2935 gives genuinely lower BAO S/N than
-# 0.3152. `hrdrag` moves sigma by exactly 0.00%, cancelling in sigma_q and
-# again in the ratio to DESI. See CHANGELOG S102.
-#
-# So a D@MAP + C@fiducial validation is well defined and needs no new plumbing:
-# pass a cosmology to the theory, leave `_FID`, the kernels and the window
-# alone. What must NOT happen is a wholesale `_FID` move, which is why the
-# guard exists.
-DR1_BESTFIT = {
-    "Om": 0.29352889,        # `omm`, the sampled parameter
-    "hrdrag": 101.94944,     # `hrdrag` [Mpc], i.e. h * r_drag
-}
-
-# Derived quantities printed in the same file, for cross-checks.
-DR1_BESTFIT_DERIVED = {"Omega_m": 0.29353038, "rdrag": 151.35012,
-                       "H0rdrag": 10194.944, "omegamh2": 0.13318558,
-                       "omch2": 0.11017071, "As": 2.0821789e-09}
-
-# DESI's OWN chi2 at that MAP against the same BAO measurements -- the FLOOR of
-# the closure test, as shapefit's DR1_BESTFIT_CHI2_TOTAL is for full shape.
-DR1_BESTFIT_CHI2 = 12.660951
-
-
-def dr1_bestfit_cosmology() -> Dict[str, float]:
-    """DR1's BAO-alone best-fit as an (Om, hrdrag) sample.
-
-    Transcribed from the published MAP; see the provenance and the closure
-    caveat above. Nothing is solved or assembled -- both entries are columns of
-    `bestfit.minimum.txt`.
-
-    NB this is the JOINT MAP. It is not the posterior mean (0.29502) nor the
-    marginal mode (0.29067) of the DR1 BAO chain; those differ by up to 1.5%,
-    which at BAO's ~2x lever arm is ~3% on sigma.
-    """
-    return dict(DR1_BESTFIT)
+# DR1's BAO-alone MAP now lives in core, beside the fiducial it must never
+# be confused with; re-exported here because this is where callers look.
+from core import (DR1_BESTFIT, DR1_BESTFIT_DERIVED,  # noqa: F401
+                  DR1_BESTFIT_CHI2, dr1_bestfit_cosmology)
 
 
 # Not the vendored data/dr1/ tables: this is the DESI likelihood bundle tree,
@@ -178,7 +107,8 @@ def _read_bao_recon(tracer):
 # ---------------------------------------------------------------------------
 # Production Fisher (Fourier; analytic cov, no substitution)
 # ---------------------------------------------------------------------------
-def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False):
+def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False,
+                        cosmology=None):
     """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from production Fisher.
 
     `windowed=True` convolves both the derivatives and the Gaussian covariance
@@ -188,7 +118,11 @@ def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False):
     like a windowed one.
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
-    sample = {**core.PARAM_DEFAULTS, **_FID, "N_tracers": _get_ntracers(tracer)}
+    # `cosmology` moves the THEORY. The thecov kernels and the window are
+    # frozen at the fiducial regardless -- S102 measured that residual at
+    # 0.4-0.6%, against a ~16% derivative effect.
+    _cos = core.resolve_cosmology(cosmology)
+    sample = {**core.PARAM_DEFAULTS, **_cos, "N_tracers": _get_ntracers(tracer)}
     _wm = None
     if windowed:
         import windowed_cov as _wc
@@ -225,7 +159,10 @@ def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False):
     # ∂ln(DV)/∂(DH/rd) = 1/3 · 1/(DH/rd); same for DM with 2/3 factor.
     # σ²(DV/rd) = (DV/rd)² · [ (1/3 · 1/(DH/rd))² var_DH + (2/3 · 1/(DM/rd))² var_DM
     #                          + 2 · (1/3 · 1/(DH/rd)) · (2/3 · 1/(DM/rd)) · cov_DHDM ]
-    sample_fid = {**core.PARAM_DEFAULTS, **_FID, "N_tracers": 300_000}
+    # Same cosmology for the fiducial distances that convert sigma_q ->
+    # sigma(D/rd): `_recon_sigmas` is handed these same numbers for DESI's
+    # side, so they cancel in the ratio only while both use one cosmology.
+    sample_fid = {**core.PARAM_DEFAULTS, **_cos, "N_tracers": 300_000}
     theta, hrdrag = core._to_bao_cosmo_params(sample_fid)
     apmode = "qiso" if tracer in ("BGS", "QSO") else "qparqper"
     info = core.build_bao_likelihood(
