@@ -1125,13 +1125,109 @@ def _load_run_fisher(tracers, run_dir, config="marg"):
     return out
 
 
+_DESICFG_CACHE: dict = {}
+
+
+def _fisher_targets_from_info(info):
+    """(sigma, rho) targets from a built likelihood, in `_cov_series_targets` keys."""
+    import fourier_space as _fs
+    cov_f, _, _ = _fs._sf_fisher_reduction(info, return_full=True)
+    s = np.sqrt(np.diag(cov_f))
+    R = cov_f / np.outer(s, s)
+    names = ("qiso", "qap", "f_sigmar", "m")
+    out = {f"sigma_{p}": float(s[i]) for i, p in enumerate(names)}
+    out["fsr_frac"] = float(s[2]) / float(info["f_sigmar_fid"])
+    out["sigma_f_sigmar_frac"] = out["fsr_frac"]
+    for a in range(4):
+        for b in range(a + 1, 4):
+            out[f"rho_{names[a]}_{names[b]}"] = float(R[a, b])
+    return out
+
+
+def _desi_config_targets(name, tracer, theory):
+    """DESI's OWN configuration: derivatives at dr1_map, covariance at the fiducial.
+
+    S144c, closing S71's third cell. DESI's sigmas come from an EZmock
+    covariance built at the FIDUCIAL with only the theory at their best fit, and
+    this pipeline's single `--cosmology` knob moves both at once -- so the
+    matching configuration has to be assembled: build C at the fiducial, then
+    put the derivatives at dr1_map with that C substituted. `cosmo=` sets the
+    derivatives; `cov_override=` cancels the covariance half of the same move.
+
+    Why it is worth the two builds. Against our all-fiducial default the mean
+    D_J is unchanged (0.828 -> 0.827), but that is three tracers moving up and
+    three down: QSO +11.7%, LRG1 +6.9%, BGS -4.9%. S71 declined to build this on
+    the grounds that the axis was a uniform ~3%; it is not uniform, and a
+    per-tracer closure claim (which is how S86 reads) needs the real thing.
+
+    Returns None where `_cov_series_targets` would -- an unavailable bundle.
+    """
+    key = (name, tracer, theory)
+    if key in _DESICFG_CACHE:
+        return _DESICFG_CACHE[key]
+    import mcmc as _mcmc
+    base_th, _ = _split_theory(theory)
+    W, C = None, None
+    try:
+        if name in ("bundle", "bundle_rot", "bundle_full", "plain"):
+            # DESI's published covariance is a fixed matrix built at THEIR
+            # fiducial; it does not move with our cosmology, so it is already
+            # the "C at fiducial" half and only the derivatives need placing.
+            base = _ours(tracer, base_th)
+            if name == "plain":
+                path = _cov_path(tracer, False, False)
+                if path is None:
+                    _DESICFG_CACHE[key] = None
+                    return None
+                C = read_desi_cov(path, base["k_edges"])
+            else:
+                from compare_to_desi import (fs_bundle, read_desi_bundle,
+                                             rotated_window)
+                bp = fs_bundle(tracer, "full" if name == "bundle_full" else "hod")
+                C = read_desi_bundle(bp, base["k_edges"])["cov"]
+                if name in ("bundle_rot", "bundle_full"):
+                    W = rotated_window(bp)
+        else:
+            # thecov series: build OUR covariance at the fiducial first.
+            if name == "windowed_conv":
+                import window_matrix as wmx
+                base = _ours(tracer, f"{base_th}+windowed")
+                W = wmx.load_wmatrix(tracer, np.asarray(base["info"]["observable"].k[0]))
+            i_fid = _mcmc.build(tracer, base_th, cosmo="fiducial", wmatrix=W,
+                                windowed_cov=name in ("windowed", "windowed_conv"))
+            C = np.array(i_fid["cov_components"]["C_total"], copy=True)
+        info = _mcmc.build(tracer, base_th, cosmo="dr1_map", wmatrix=W,
+                           cov_override=C)
+    except (KeyError, FileNotFoundError, ValueError) as exc:
+        print(f"  [desi-cfg] {tracer} ({name}): unavailable ({exc})")
+        _DESICFG_CACHE[key] = None
+        return None
+    _DESICFG_CACHE[key] = _fisher_targets_from_info(info)
+    print(f"  [desi-cfg] {tracer} ({name}): ok")
+    return _DESICFG_CACHE[key]
+
+
 def _series_fisher(name, tracer, theory, run_fisher, fisher_cosmo="fiducial"):
     """Fisher targets for one (series, tracer), at the requested cosmology.
 
-    S144a. Two defensible evaluation points. On thecov the gap is small --
-    D_J 0.828 at the fiducial against 0.805 at dr1_map, ~3% (S144b; an earlier
-    "1.572 vs 0.805" conflated this with the window on the derivatives). The
-    reason to choose deliberately is frame consistency, not magnitude.
+    S144a/S144c. THREE evaluation points, answering three different questions:
+
+    "desi"      derivatives at dr1_map, covariance at the fiducial -- DESI's
+        OWN configuration (`mcmc.py:cosmology`), assembled by
+        `_desi_config_targets`. The right setting for a CLOSURE test, because
+        DESI's published sigmas carry a fiducial-built covariance and comparing
+        against them with any other covariance cosmology compares a different
+        estimate to theirs.
+    "fiducial"  both at the fiducial. Every ingredient names one cosmology, so
+        this is the clean setting for comparing COVARIANCES against each other.
+    "chains"    both at dr1_map, from the block each chain stored. The only
+        setting in which Fisher vs MCMC is an ESTIMATOR comparison.
+
+    Sizes, mean D_J on thecov: 0.827 (desi), 0.828 (fiducial), 0.784 (chains).
+    The first two agree in the MEAN only -- per tracer the derivative move runs
+    -4.9% (BGS) to +11.7% (QSO), three up and three down. An earlier note here
+    called the axis a uniform ~3%; that was the mean concealing the spread, the
+    same error as S144b.
 
     "fiducial" (default): `_cov_series_targets`, i.e. `our_forecast` at
         FID_SAMPLE. The frame our thecov kernels, window and covariance are all
@@ -1149,6 +1245,11 @@ def _series_fisher(name, tracer, theory, run_fisher, fisher_cosmo="fiducial"):
     Returns `_cov_series_targets`' key layout, so `fsr_frac` rather than the
     JSON's `sigma_f_sigmar_frac`.
     """
+    if fisher_cosmo == "desi":
+        tg = _desi_config_targets(name, tracer, theory)
+        if tg is not None:
+            return tg
+        return _cov_series_targets(name, tracer, theory)
     if fisher_cosmo == "chains":
         f = (run_fisher or {}).get(tracer)
         if f is not None:
@@ -1164,6 +1265,9 @@ def _cosmo_note(fisher_cosmo, has_chains):
     Says BOTH when they differ, because a fiducial Fisher beside a dr1_map MCMC
     is the S130 confound and must not be silent about it.
     """
+    if fisher_cosmo == "desi":
+        return ("DESI config: derivatives at dr1_map, covariance at fiducial"
+                + ("; MCMC at dr1_map" if has_chains else ""))
     if fisher_cosmo == "chains":
         return "all at dr1_map"
     if has_chains:
@@ -1253,7 +1357,7 @@ def plot_score(data, tracers, out_path, series, theory="rept",
                 fs = [v["fisher"][k] for k in _SK4]
                 fr = [v["fisher"][n] for n in _RHO_NAMES]
             else:
-                tg = _cov_series_targets(name, t, theory)
+                tg = _series_fisher(name, t, theory, None, fisher_cosmo)
                 if tg is None:
                     continue
                 fs = [tg["sigma_qiso"], tg["sigma_qap"], tg["fsr_frac"],
@@ -1452,10 +1556,11 @@ def score_vs_desi(data, tracers, series, theory="rept", mcmc_config="marg",
                                f["sigma_f_sigmar_frac"], f["sigma_m"]]
                         rho = [f[n] for n in _RHO_NAMES]
                     else:
-                        tg = _cov_series_targets(name, t, theory)
+                        tg = _series_fisher(name, t, theory, None, fisher_cosmo)
                         if tg is None:
                             continue
-                        n_fid += 1
+                        if fisher_cosmo == "chains":
+                            n_fid += 1
                         sig = [tg["sigma_qiso"], tg["sigma_qap"], tg["fsr_frac"],
                                tg["sigma_m"]]
                         rho = [tg[n] for n in _RHO_NAMES]
@@ -1472,7 +1577,7 @@ def score_vs_desi(data, tracers, series, theory="rept", mcmc_config="marg",
             if acc["sigma"]:
                 # Mark a row whose Fisher had to fall back to the fiducial
                 # cosmology, so it is never silently ranked against dr1_map ones.
-                if n_fid and fisher_cosmo == "chains":
+                if n_fid:
                     est = est + " (fid)"
                 rows.append((_COV_SERIES[name][0], est, len(acc["sigma"]),
                              float(np.mean(acc["sigma"])),
@@ -1786,7 +1891,7 @@ def main() -> int:
                         "The run's basename is appended to the filename so "
                         "runs cannot overwrite each other.")
     p.add_argument("--fisher-cosmo", default="fiducial",
-                   choices=["fiducial", "chains"],
+                   choices=["desi", "fiducial", "chains"],
                    help="Where to evaluate the Fisher for sigma/rho/score "
                         "(S144a). 'fiducial' (default) = our_forecast at "
                         "FID_SAMPLE, the frame the thecov kernels, window and "
@@ -1795,11 +1900,14 @@ def main() -> int:
                         "COVARIANCES. 'chains' = the Fisher each chain stored, "
                         "at the cosmology it sampled (dr1_map) -- use it to "
                         "compare ESTIMATORS, since Fisher vs MCMC only means "
-                        "something at one cosmology. Worth ~3% on thecov "
-                        "(D_J 0.828 vs 0.805), so pick on frame consistency, "
-                        "not size; the figures say which is on screen. "
-                        "'chains' tags the output filename; the default does "
-                        "not.")
+                        "something at one cosmology. 'desi' is DESI's OWN "
+                        "setup -- derivatives at dr1_map, covariance at the "
+                        "fiducial -- and is the right one for a CLOSURE test "
+                        "against their published sigmas; it costs two "
+                        "likelihood builds per tracer. Mean D_J on thecov: "
+                        "0.827 desi, 0.828 fiducial, 0.784 chains, but the "
+                        "first two agree only in the MEAN (per tracer -4.9% to "
+                        "+11.7%). Non-default settings tag the output filename.")
     p.add_argument("--mcmc-config", default="marg", choices=["marg", "plain"],
                    help="sigma plot: which --mcmc-dir config to read.")
     p.add_argument("--cov-series", nargs="+", default=None,
@@ -1845,7 +1953,8 @@ def main() -> int:
     tag = subset_tag(tracers, _TRACERS)
     # S144a: only the non-default cosmology tags the filename, so the existing
     # fiducial names keep pointing at the fiducial figures.
-    ftag = "_fishchains" if args.fisher_cosmo == "chains" else ""
+    ftag = {"chains": "_fishchains", "desi": "_fishdesi"}.get(
+        args.fisher_cosmo, "")
 
     if args.plot == "score":
         if not args.cov_series:

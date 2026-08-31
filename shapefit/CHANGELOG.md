@@ -13254,14 +13254,18 @@ Measured one change at a time:
 
 ```
 window on derivatives, both at fiducial :  1.572 -> 0.828
-cosmology, windowed_conv, fid -> dr1_map:  0.828 -> 0.805   (~3%)
+cosmology, windowed_conv, fid -> dr1_map:  0.828 -> 0.805   (~3% in the MEAN)
 ```
+
+⚠ That "~3%" is a mean over six tracers, and §144c below shows it conceals
+a −4.9% to +11.7% per-tracer spread. Do not quote it as a per-tracer bound.
 
 The window is nearly all of it. 0.828 is also §133's recorded number for this
 series, which is what caught it. §71 had already measured this axis at +1.4 to
-+3.4% on sigma and declined to rerun a sweep for it; that call still looks
-right. The flag is worth keeping for frame consistency and for making the choice
-explicit — not because it is large.
++3.4% on sigma and declined to rerun a sweep for it. That call was right about
+the MCMC sweep and wrong about the Fisher cell it declined alongside it — see
+§144c, which builds that cell for minutes of compute and finds the spread is
+not uniform.
 
 A second error fed the first: the chains were invoked as the `windowed` series
 when their `RUN.md` says `window ours` + `windowed_cov 1`, i.e. `windowed_conv`.
@@ -13318,6 +13322,58 @@ the chains worse — is not supported at n = 6.
 A sampler explanation for it was also tried and fails: `corr(dtau, dD_J) = +0.57,
 p = 0.24`, with QSO contradicting it outright (tau improved 4.6% while D_J
 worsened 53%).
+
+### §144c — §71's third cell, and what "~3%" was hiding
+
+§144b left the cosmology axis described as "~3%". That is a MEAN, and the mean
+conceals the effect entirely.
+
+DESI's configuration is derivatives at their best fit with a covariance built at
+the FIDUCIAL (`mcmc.py:cosmology`, from §71). This pipeline's single
+`--cosmology` knob moves both at once, so it has to be assembled: build C at the
+fiducial, then place the derivatives at dr1_map with that C substituted —
+`cosmo=` sets the derivatives, `cov_override=` cancels the covariance half of
+the same move. §71 tabulated this cell as unmeasured and declined to build it.
+Measured now, D_J against DESI DR1, thecov windowed + our window:
+
+```
+tracer     fid    DESI-cfg     map     fid -> DESI-cfg
+BGS      1.668       1.586    1.545        -4.9%
+LRG1     0.448       0.479    0.501        +6.9%
+LRG2     0.636       0.627    0.599        -1.4%
+LRG3     0.877       0.848    0.761        -3.3%
+ELG2     0.857       0.884    0.799        +3.2%
+QSO      0.480       0.536    0.497       +11.7%
+mean     0.828       0.827    0.784        -0.1%
+```
+
+**Three up, three down, cancelling to 0.1% in the mean.** So "the derivative
+cosmology makes no difference" — asserted here briefly from that mean — is
+wrong: it is worth −4.9% to +11.7% per tracer. §71's prediction that the third
+cell's sign is not inferable from the other two holds exactly: 0.827 is not
+between 0.828 and 0.784, and per tracer it lands outside on either side.
+
+It reshuffles the ranking rather than shifting it. BGS is our worst tracer and
+DESI's configuration IMPROVES it; QSO is among our best and it gets worse. A
+per-tracer closure claim — which is how §86 reads — is sensitive to this.
+
+**What moves the answer is the COVARIANCE's cosmology, not the derivatives'.**
+Rows 1 and 2 differ only in the derivative cosmology and agree in the mean; rows
+2 and 3 differ only in the covariance's and are 5% apart. That is why a closure
+test wants C at the fiducial: DESI's published sigmas carry a fiducial-built
+EZmock covariance, so scoring against them with a MAP-covariance sigma compares
+a different (arguably better) estimate to theirs and books the difference as
+pipeline error.
+
+`--fisher-cosmo desi` builds this configuration (`_desi_config_targets`). Three
+settings, three questions:
+
+- **`desi`** — closure against DESI's published values. Two likelihood builds
+  per tracer, so the figures rebuild covariances from the randoms.
+- **`fiducial`** (default) — every ingredient at one cosmology; the clean
+  comparison BETWEEN covariances.
+- **`chains`** — matched to the chains; the only setting in which Fisher vs
+  MCMC is an estimator comparison.
 
 ### Also
 
