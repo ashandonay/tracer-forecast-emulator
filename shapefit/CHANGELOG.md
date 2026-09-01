@@ -13681,3 +13681,103 @@ correctly, since `_fast` returns a pure χ². `bao/config_space.py` is exempt �
 builds its own χ² via `_chi2_marg` and never calls a desilike likelihood inside
 the sampling loop. A repo-wide grep for the `lp + ll` pattern returns only those
 two sites.
+
+## §145a — 🔴 Tier 1 alone makes the covariance WORSE; gated off, and the cheap Tier 2 located
+
+§145 fixed the density half of the cosmology axis and left the geometry half,
+noting it was unvalidated and that partial cancellation between the two could
+not be ruled out. It could not, and it wasn't.
+
+### The measurement §145 was waiting for
+
+Kernels built at Ω_m = 0.20 and 0.50 for LRG2 (NERSC, `--omega-m`), scored
+against the frozen-fiducial answer with everything else held identical — the
+theory vector is captured from the real `core.py` call, so the ONLY difference
+between the three arms is the kernels.
+
+```
+LRG2, sigma ratio to the TRUE-kernel answer
+
+Omega_m = 0.20        qiso     qap    f_sigmar     m
+  frozen             1.101   1.094     1.095    1.071
+  frozen + Tier 1    1.174   1.153     1.136    1.094
+
+Omega_m = 0.50        qiso     qap    f_sigmar     m
+  frozen             0.882   0.887     0.889    0.916
+  frozen + Tier 1    0.822   0.837     0.854    0.895
+```
+
+**Tier 1 moves every target away from truth, at both cosmologies.** Covariance
+diagonals say the same: frozen sits at 1.079 / 0.906 of true (median), Tier 1 at
+1.143 / 0.852.
+
+### Why — and it is not a bug in Tier 1
+
+A larger comoving volume does two OPPOSING things to σ:
+
+- more modes → cosmic variance **down** → σ down
+- lower `n̄ = N/V` → shot noise **up** → σ up
+
+The frozen kernels miss both, and they partially cancel. Tier 1 corrected only
+the shot-noise half, which broke the cancellation. Tier 1 is right in isolation;
+it is the *pairing* that is wrong. §132 ("two errors cancelling") and §133 (two
+§46 causes compounding) are the same shape, now three for three.
+
+### Gated off
+
+`shapefit/core.py` no longer passes `cosmo=` into `windowed_gaussian_cov`, so
+production reverts to plain frozen kernels — 7–12% off at these Ω_m instead of
+9–18%. The code, the Jacobian and `tests/test_nz_jacobian.py` all stay: Tier 1
+becomes correct the moment the other half exists, and deleting it would mean
+rediscovering it.
+
+### Where Tier 2 actually is, and it is cheap
+
+If `C ∝ 1/V` then `σ_frozen/σ_true = √(V_true/V_fid)`:
+
+```
+Omega_m    V_true/V_fid    sqrt      measured (frozen/true)
+   0.20        1.254      1.120          1.07 - 1.10
+   0.50        0.749      0.865          0.88 - 0.92
+```
+
+A **scalar volume rescale on the cosmic-variance blocks (0–8)** captures the bulk
+of it, leaving ~2–5% against the 7–12% raw error. So the geometry half likely
+does NOT need an interpolated kernel table — it needs one factor, at Tier 1's
+cost. That is the next thing to build, and it must be re-measured against these
+same true-Ω_m kernels before either half goes back on.
+
+The kernels do also deform structurally — the coupling axis runs 49 (fiducial),
+53 (Ω_m 0.20), 45 (Ω_m 0.50), since the box size sets how far the window
+couples. No block rescale can reproduce that, which is what the residual few
+percent presumably is.
+
+### Scaffolding
+
+`bao/windowed_cov.py` gains `_load_geometry(..., omega_m=)` and
+`windowed_gaussian_cov(..., true_omega_m=)` — the ground-truth arm, playing the
+role `frame_fixed=False` plays on the density axis. Both default to `None` and
+are inert for every existing caller, BAO included.
+
+`omega_m` had to join `_load_geometry`'s cache key. Without it a request for
+true-Ω_m kernels is served the cached FIDUCIAL geometry and the comparison scores
+a file against itself, reporting zero error — the one answer this measurement
+must not be able to fake. Same reason `analysis` and the grid are already in
+that key.
+
+### Two corrections to §145
+
+- **"~2 h each" is wrong.** Measured: LRG2 at Ω_m 0.5 took 1.8 h; QSO at Ω_m 0.2
+  projects to 21.6 h and hit the 5 h wall at 7/38 kernels. Cost scales with the
+  random count AND the box size, so **low-Ω_m runs are systematically more
+  expensive** — the opposite of a fixed per-kernel cost. Relaunch QSO with
+  `--time=24:00:00`; `set_resume_file` means it resumes rather than restarts.
+- Combined with the debug-QOS correction already recorded, §145 was optimistic
+  about compute twice.
+
+### Still open
+
+This is LRG2 only. QSO is shot-noise dominated (`<nP0>` 0.165 against LRG2's
+3.67), so the cancellation that makes Tier 1 harmful here may not balance the
+same way there — which is now a reason to finish the QSO kernels rather than
+skip them.

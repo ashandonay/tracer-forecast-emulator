@@ -106,7 +106,7 @@ _BAO_SAMPLE = {
 
 def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
                    fit_kmin: float, kmax: float, dk: float,
-                   analysis: str = "shapefit"):
+                   analysis: str = "shapefit", omega_m=None):
     """Cached SurveyGeometry with randoms reattached and the grid verified."""
     # `analysis` and the GRID belong in the key. Without them a second request
     # for the same tracer from a different analysis or kmax is served the first
@@ -121,8 +121,14 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     # refusal is gone. The rebuild was verified by USING it, not by inspecting
     # it -- the wrong kernel passed every structural check and returned
     # plausible sigmas, which is why the guard existed at all.
+    # S145a. omega_m joins the key for the same reason `analysis` and the grid
+    # did: without it a request for true-Omega_m kernels is served the cached
+    # FIDUCIAL geometry, and the frozen-vs-true comparison compares a file to
+    # itself and reports zero error -- the one answer this measurement must not
+    # be able to fake.
     key = (tracer_bin, float(n_factor), float(kernel_kmin), str(analysis),
-           float(fit_kmin), float(kmax), float(dk))
+           float(fit_kmin), float(kmax), float(dk),
+           None if omega_m is None else float(omega_m))
     if key in _GEOM_CACHE:
         return _GEOM_CACHE[key]
 
@@ -136,13 +142,17 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     from util import thecov_kernel_path
     from thecov_kernels import _load_randoms, validate_kernel_grid
 
-    path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis, kmax)
+    path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis, kmax,
+                              omega_m)
     if not path.exists():
         raise FileNotFoundError(
-            f"no window kernels for {tracer_bin} at N={n_factor} on the "
-            f"kmin={kernel_kmin} grid: {path}. Generate them with "
-            f"scripts/nersc_thecov_kernels.sh (~1-8h per tracer) -- they are a "
-            f"data dependency, not something this can compute on demand.")
+            f"no window kernels for {tracer_bin} at N={n_factor}"
+            f"{'' if omega_m is None else f', Omega_m={float(omega_m):.4f}'} on "
+            f"the kmin={kernel_kmin} grid: {path}. Generate them with "
+            f"scripts/nersc_thecov_kernels.sh -- they are a data dependency, "
+            f"not something this can compute on demand. Cost is NOT uniform: "
+            f"LRG2 at Omega_m=0.5 took 1.8 h, QSO at 0.2 projects to ~21.6 h, "
+            f"because the comoving box grows as Omega_m falls (S145).")
 
     with open(path, "rb") as _f:          # context manager: these are 16-590 MB
         g = pickle.load(_f)               # and a sweep leaks one handle per tracer
@@ -440,6 +450,7 @@ def windowed_gaussian_cov(
     kernel_kmin: float = 0.01,
     n_factor: float = 1.0,
     frame_fixed: bool = True,
+    true_omega_m=None,
     analysis: str = "shapefit",
     desi_shot_norm: bool = True,
     cosmo=None,
@@ -493,7 +504,23 @@ def windowed_gaussian_cov(
         raise ValueError(
             f"pk_ext must be (3, n_ext) for P0/P2/P4; got {pk_ext.shape}")
 
-    if frame_fixed:
+    if true_omega_m is not None:
+        # S145a. Kernels built AT this Omega_m -- the ground truth the frozen
+        # +Tier-1 approximation is scored against, the same role `frame_fixed
+        # =False` plays on the density axis. No J(z) rescale here: the geometry
+        # already IS at this cosmology, so applying it too would double-count
+        # exactly the effect being measured.
+        g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
+                           analysis, omega_m=true_omega_m)
+        r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=None)
+        if abs(r - 1.0) < 1e-12:
+            g.WinKernel = g._winkernel_fid
+        else:
+            K = np.array(g._winkernel_fid, copy=True)
+            K[:, :, 9:14, :] *= r
+            K[:, :, 14, :] *= r * r
+            g.WinKernel = K
+    elif frame_fixed:
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
                            analysis)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
@@ -519,7 +546,8 @@ def windowed_gaussian_cov(
     if desi_shot_norm:
         c.pk_renorm = _desi_shot_renorm(
             g, tracer_bin, n_factor,
-            geom_n_factor=1.0 if frame_fixed else n_factor)
+            geom_n_factor=1.0 if (frame_fixed or true_omega_m is not None)
+            else n_factor)
     c.set_kbins(kernel_kmin, kmax, dk)
     # has_shotnoise=False: our P0 is the theory multipole WITHOUT the 1/n̄ term,
     # which thecov adds itself from the randoms.

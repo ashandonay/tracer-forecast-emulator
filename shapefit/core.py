@@ -961,13 +961,28 @@ def build_shapefit_likelihood(
             kernel_kmin=kernel_kmin,
             n_factor=bao_core._nz_scale_factor(tracer_bin, float(N_tracers),
                                                data_release),
-            # S145. `n_factor` is the COUNT ratio only (bao/core.py:261). The
-            # kernels are frozen in the fiducial frame, so a design point at
-            # another cosmology also has its comoving density off by
-            # dV_fid/dV_new(z); passing the sample cosmology folds that into the
-            # same shot-noise rescale. Small here (1.6-5.3% fiducial->DR1 MAP)
-            # and large across the training box (up to 2.3x at Omega_m = 0.1).
-            cosmo=cosmo)
+            # S145a. 🔴 GATED OFF. Passing `cosmo=cosmo` here is S145's Tier 1:
+            # it folds dV_fid/dV_new(z) into the shot-noise block rescale, so the
+            # frozen kernels at least carry the right comoving DENSITY at a
+            # non-fiducial design point. Measured against kernels actually built
+            # at that cosmology (LRG2), it makes the answer WORSE:
+            #
+            #     Omega_m       frozen        frozen + Tier 1   (sigma / true)
+            #        0.20     1.07-1.10          1.09-1.17
+            #        0.50     0.88-0.92          0.82-0.90
+            #
+            # A larger volume does two OPPOSING things to sigma -- more modes
+            # (cosmic variance down) and lower n-bar (shot noise up). The frozen
+            # kernels miss both and they partially cancel; correcting only the
+            # shot-noise half breaks the cancellation. Same shape as S132 and
+            # S133.
+            #
+            # The code and its tests stay -- Tier 1 is correct in isolation and
+            # is needed the moment the cosmic-variance half exists (S145a
+            # measures a scalar sqrt(V) rescale on blocks 0-8 as capturing most
+            # of it). Re-enable ONLY together with that, and only after
+            # re-measuring against the same true-Omega_m kernels.
+            )
 
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}
