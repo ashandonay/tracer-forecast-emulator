@@ -5146,3 +5146,80 @@ and hurts what sat low.
 
 Superseded sweeps renamed `SUPERSEDED_*` / `ABANDONED_*` so `_resolve_mcmc`'s
 `mcmc_sweep_*` glob cannot serve them.
+
+---
+
+## §105 — the LRG2 "residual" is DESI's measurement, not our forecast
+
+S104's MAP arm left one bin disagreeing: at dr1_map the windowed-fourier MCMC
+scores D_J 0.004-0.075 on five tracers and 0.162 on LRG2. This section shows
+LRG2 is not the anomaly it appears to be.
+
+### It is a constant offset, not a MAP artefact
+
+MCMC/DESI per tracer, both arms measured:
+
+    tracer       @fid    @MAP    vs the other five, @fid
+    BGS         1.428   1.048          +25.3%
+    LRG1        1.274   1.010           +8.8%
+    LRG2        0.968   0.809          -21.5%
+    LRG3_ELG1   1.145   0.965           -4.3%
+    ELG2        1.158   0.929           -3.1%
+    QSO         1.156   0.884           -3.2%
+
+LRG2 sits 21.5% below the pack at the fiducial and 16.4% below at the MAP -- a
+roughly CONSTANT offset. The MAP shift moves everything down ~17%, so LRG2 goes
+from looking correct (0.968) to looking wrong (0.809) while the other five go
+the other way. It only "becomes" the residual because everything else stops
+being one.
+
+### Nothing structural orders it
+
+Spearman rank correlation of MCMC/DESI against z_eff, N_tracers, V_survey,
+nbar, nP0 and shot fraction over the six bins: all |rho| <= 0.60, all p >= 0.21.
+No survey property explains the spread.
+
+The decisive case is LRG1 vs LRG2 -- the SAME tracer in adjacent redshift
+slices, with nbar identical to four digits (3.707 vs 3.709e-4), identical nP0,
+identical shot fraction 0.212. V_eff is the only thing separating them. Yet
+they land at 1.274 and 0.968, a 24% difference.
+
+### sigma_q vs the volume scaling: ours tracks it, DESI's does not
+
+With nbar equal, sigma_q must go as 1/sqrt(V_eff). Measured
+sqrt(Veff_LRG1/Veff_LRG2) = 0.803, so that is the expected sigma_q ratio:
+
+    channel  source    sq LRG1   sq LRG2   ratio   /expected
+    DH       ours      0.03269   0.02539   0.777      0.967
+    DH       DESI      0.02666   0.02810   1.054      1.312
+    DM       ours      0.01846   0.01483   0.803      1.000
+    DM       DESI      0.01848   0.01687   0.913      1.137
+    DV       ours      0.01287   0.01012   0.787      0.979
+    DV       DESI      0.01139   0.01104   0.970      1.207
+
+Our forecast reproduces the volume scaling to 0.967 / 1.000 / 0.979 -- DM lands
+on 1.000 to three decimals. That is a genuine internal validation: the pipeline
+predicts correctly how precision improves with effective volume between two
+otherwise identical bins.
+
+DESI's measured sigma_q is 14-31% LARGER than LRG2's volume advantage implies,
+and on DH it INCREASES from LRG1 to LRG2 (0.02666 -> 0.02810) despite LRG2
+having 1.55x the effective volume.
+
+### What this reframes
+
+The ratio is sigma_ours/sigma_DESI, so an inflated denominator drags LRG2 down.
+LRG2 was never the bin that "agreed" at the fiducial -- it agreed by
+COINCIDENCE, our ~20% optimism cancelling against their ~20% loose measurement
+in that one bin. The five bins at 1.15-1.43 are the honest signal, and the MAP
+shift taking them to ~0.97 is the real result.
+
+So do NOT chase LRG2 as a pipeline defect, and do not treat its fiducial-frame
+agreement as validation. Both readings are artefacts of the same cancellation.
+
+### Caveat
+
+This assumes sigma_q ~ 1/sqrt(V_eff) with all else equal. DESI fits LRG1 and
+LRG2 with different damping fiducials, and reconstruction efficiency varies with
+density and redshift -- both real, both second order against 31%, and neither
+can make sigma_q RISE with volume.
