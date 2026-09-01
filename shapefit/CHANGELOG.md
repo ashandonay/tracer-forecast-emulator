@@ -13873,3 +13873,166 @@ Tier 1 ALONE should help there rather than hurt. Enable only after that.
 five-point curve with the two already built. The residual's growth with |ΔΩ_m|
 is entirely unmeasured — two points cannot distinguish "mild across the box"
 from "fine to 0.15, then divergent" — and the training box runs [0.01, 0.99].
+
+## §147 — pricing the EFT nuisance convention: −45% to +41% on σ(q_iso), tracer-dependent
+
+§134 established that the fiducial spectrum runs 15–26% high because every EFT
+nuisance sits at its prior centre. `core.py:368` is sharper than "set to zero":
+for REPT, `theory_fiducial_params` returns **`{b1p}` alone** — every counterterm
+and stochastic term is never *named*, so it sits wherever desilike centres it,
+"which is where DESI centres them too."
+
+Nothing in the emulator's inputs (cosmology, `N_tracers`) determines those
+parameters, so the convention is forced. Nobody had priced it.
+
+### Where DESI's real spectrum wants them
+
+Solved in closed form against DESI's **measured** P(k) with DESI's covariance —
+`α̂ = (MᵀC⁻¹M + S⁻¹)⁻¹(MᵀC⁻¹r + S⁻¹α₀)`, `α₀ = 0`. A measurement, fed back
+nowhere.
+
+```
+tracer   alpha0p    chi2 unfitted -> marginalised   (72 bins, 66 dof)
+BGS      -2.01 s          209.6  ->  59.3
+LRG1     +0.66 s
+LRG2     +0.57 s          252.1  ->  50.3
+LRG3     +3.57 s
+ELG2     +0.20 s
+QSO      -2.18 s          200.5  ->  74.1
+```
+
+χ²/dof falls to 0.76–1.12, so **our model fits DESI's actual measurement** once
+the linear block floats. That is closure at the spectrum level and corroborates
+§134 from an independent route.
+
+⚠ **LRG3 wants `alpha0p` at +3.57σ — outside its prior.** An earlier three-tracer
+version of this entry claimed "all within 2.2σ", which held for BGS/LRG2/QSO and
+fails on the full set. On that tracer the data pulls the monopole counterterm
+somewhere the prior does not really allow.
+
+### The design matrix, and a correction to §134c
+
+Linearity `μ(α) = μ₀ + Mα` holds to **1.3e-15**, so the six really are linear and
+`--marg-linear`'s exactness argument is sound.
+
+§134c recorded "column correlation 0.994 among the ShapeFit EFT nuisances",
+which reads as a blanket figure. It is specifically **`alpha2p`↔`alpha4p`**:
+
+```
+             a0p    a2p    a4p   sn0p   sn2p   sn4p
+   alpha0p  1.000  0.600  0.508  0.910  0.580  0.411
+   alpha2p  0.600  1.000  0.994  0.349  0.920  0.778
+   alpha4p  0.508  0.994  1.000  0.251  0.913  0.786
+      sn0p  0.910  0.349  0.251  1.000  0.318  0.181
+      sn2p  0.580  0.920  0.913  0.318  1.000  0.949
+      sn4p  0.411  0.778  0.786  0.181  0.949  1.000
+```
+
+Physically sensible: only ℓ = 0, 2 are observed and the window mixes ℓ = 4 in, so
+the hexadecapole counterterm is nearly indistinguishable from the quadrupole one.
+It is a correlated *block*, not one bad pair, which is what §140/§142's
+"near-degenerate block emcee cannot explore" rests on — that account stands.
+
+### The price, all six tracers
+
+Three arms, so the two channels separate. `nuisance_fid` reaches BOTH because
+`params` feeds the synthetic mock *and* `_theory_ext`, whose power builds
+`C_gauss`.
+
+```
+tracer  alpha0p   sigma(qiso)     mean sigma    D_J zero -> both   C: diag sigma
+                   both/zero       both/zero
+BGS      -2.01s      1.380           1.162       1.560 -> 2.065        4.58%
+LRG1     +0.66s      0.843           0.898       0.494 -> 0.387        9.64%
+LRG2     +0.57s      0.911           0.947       0.607 -> 0.592        2.12%
+LRG3     +3.57s      0.551           0.720       0.790 -> 3.091       16.39%
+ELG2     +0.20s      0.967           0.981       0.853 -> 0.877        1.95%
+QSO      -2.18s      1.413           1.202       0.527 -> 0.994        1.34%
+```
+
+**σ(q_iso) spans −45% to +41%** — a factor of 2.6 between LRG3 and QSO, and the
+*sign* follows the sign of `alpha0p`. A three-tracer version of this entry
+reported "~40%", which had the magnitude roughly right and the sign wrong for
+half the sample.
+
+**The two channels COMPOUND, 6/6.** Every tracer moves further from `zero` when
+the covariance follows the derivatives. This is the opposite of §145a, where
+correcting one of two opposing errors made things worse — worth stating because
+the §145a pattern was the expectation going in.
+
+**The covariance channel is 1.3–16.4% on the diagonal σ**, not the "1–3%" a
+three-tracer version claimed. That number was also *inferred* from a σ
+difference; it is now measured directly (`|dC|/√(C_ii C_jj)`, and the diagonal σ
+shift). The element-level median is ~0% against maxima of 6–41%, so the change is
+concentrated in few entries rather than spread.
+
+**LRG3 is the extreme case, not BGS/QSO.** D_J 0.790 → **3.091**, a factor of
+3.9 — larger than anything else measured in this session. It is also where the
+data pulls `alpha0p` hardest, where the covariance channel is biggest, and where
+the MCMC gains most (Fisher 0.790 → MCMC 0.104). §86 already flags that bin as
+anomalous; it is anomalous under this diagnostic too.
+
+### What this does and does not establish
+
+It **bounds a sensitivity**. It does **not** apportion the DESI gap, and the sign
+says the convention is not the cause: D_J *worsens* at α̂ for four of six.
+
+DESI **marginalised** their nuisances rather than fixing them, so α̂ is not "DESI's
+answer" and moving there is not moving toward their configuration.
+
+Better read as **expansion-point fragility of the Fisher**. Our Fisher already
+marginalises these parameters (Schur, exact for linear ones per §142), and for a
+Gaussian posterior the expansion point would not matter at all. That it matters
+by tens of percent is a statement about non-Gaussianity — cf §130b, "the 4×4 is a
+Gaussian approximation and the posterior is not Gaussian".
+
+**Whether the MCMC is immune is untested.** It should be less sensitive, since a
+chain explores rather than linearises — but for a forecast the synthetic mock is
+generated at the fiducial too, so the peak moves with the convention and immunity
+is not automatic. The test is chains at `nuisance_fid=0` vs `α̂` on LRG3 (the
+extreme), 8 chains, one overnight.
+
+⚠ **The emulator ships Fisher labels and cannot ship MCMC** — hours per design
+point against thousands of points. So this fragility rides into the training
+labels regardless of what a chain would do.
+
+### DESI publishes no stage-1 nuisances
+
+Checked, because their published values would be a better-motivated convention
+than the prior centre for the closure test. The DR1 full-shape VAC holds
+`covariance/`, `likelihood/`, `recsym/`, `rotation/`, `spectrum/`,
+`templates_spectrum/` — fit *inputs*, no `chains/` or `fits/`.
+`shapefit_all_nolya.bestfit.minimum.txt` is the stage-2 compressed→cosmology fit:
+its columns are cosmological parameters and per-tracer log-likelihoods, no
+nuisances. The full-shape bundles carry data, covariance and window only.
+
+It would not have solved the emulator's problem in any case — at a design point
+with no DESI fit the convention is still forced.
+
+### Plumbing
+
+`build_shapefit_likelihood(..., nuisance_fid=)`, merged AFTER the theory is
+constructed rather than where `params` is built, because for REPT
+`theory_fiducial_params` returns `{b1p}` alone and the names can only be
+validated against `theory.all_params`. Default `None` is a no-op, asserted
+bit-identical on `C_total`.
+
+`tests/shapefit/test_nuisance_fid.py` guards the trap that cost this measurement
+a full run: setting the values on `likelihood.all_params` AFTER the build moves
+only the derivatives, because `C_gauss` already exists by then — which silently
+made the "derivatives only" and "both channels" arms byte-identical.
+
+### Three retractions from the process, all of which looked plausible
+
+- **`alpha0p = -4.03σ`** — `p.value` on `lik.all_params` returns the theory's
+  DEFAULTS, not the HOD-derived values the observable was built with, so setting
+  "every parameter explicitly" moved the model 27.65%. Caught by an unfitted χ²
+  of 583.3 against an independent direct calculation of 252.1.
+- **A negative χ² (−3.5, BGS)** — `-2·loglikelihood` is not χ²; it carries
+  normalisation and, under marginalisation, the `|F_α|^{-1/2}` determinant.
+- **`both` byte-identical to `deriv only`** — the post-build trap above.
+
+In each case the wrong number sat in a plausible range and was caught only by an
+independent cross-check, not by anything failing. That is the argument for the
+assertions now embedded in the harness (`μ₀` reproduces `flatdata` to 1e-10;
+linearity to 1e-8; `C` demonstrably moves).

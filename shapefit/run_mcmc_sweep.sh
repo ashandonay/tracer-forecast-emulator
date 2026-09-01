@@ -54,6 +54,15 @@ WINDOWED_COV="${WINDOWED_COV:-0}"
 # un-marginalised chains recover only 54-57% of the correct nuisance width, and
 # 8-21% for b2p/bsp. Costs 15% per iteration, drops 6 of 13 dimensions.
 MARG_LINEAR="${MARG_LINEAR:-0}"
+# S148. Per-tracer covariance override, as `cov_<tracer>.npz` in this directory.
+# The DESI-configuration run needs derivatives at dr1_map with the covariance
+# held at the FIDUCIAL -- DESI's own setup (mcmc.py:cosmology, from S71) -- and
+# one `--cosmology` moves both, so the covariance has to come from a file:
+#   COSMO=dr1_map WINDOW=ours MARG_LINEAR=1 COV_DIR=<dir> ./run_mcmc_sweep.sh
+# Build the files with `dump_fiducial_cov.py --out-dir <dir>` first. Per tracer
+# because each job here is one (tracer, seed) and mcmc.py's --cov-file is a
+# single path.
+COV_DIR="${COV_DIR:-}"
 # emcee evaluates half the ensemble per step, so useful POOL caps at nwalkers/2
 # = 16. With 24 jobs on a 64-core box, 1 worker each leaves 40 cores idle; 2
 # each uses 48. Results are unchanged -- the pool only parallelises the map,
@@ -93,6 +102,7 @@ for t in $TRACERS; do
         --tracers "$t" --seeds "$s" --theory "$THEORY" \
         --max-iterations "$NITER" --burnin-frac "$BURN" \
         --cosmology "$COSMO" --window "$WINDOW" $COVARGS \
+        ${COV_DIR:+--cov-file "$COV_DIR/cov_${t}.npz"} \
         --json "$RUNDIR/mcmc_${CONFIG}_${t}_seed${s}.json" \
         --save-chain "$RUNDIR/chain_${CONFIG}_${t}.npz" \
     ) > "$RUNDIR/${t}_seed${s}.log" 2>&1 &
@@ -108,6 +118,7 @@ window     $WINDOW
 desi-cov   $DESI_COV (bundle $BUNDLE)
 windowedC  $WINDOWED_COV
 marglinear $MARG_LINEAR
+covdir     ${COV_DIR:-(none)}
 pool       $POOL
 seeds      $SEEDS
 iterations <=$NITER  (CEILING; stops early on convergence, burn-in $BURN)

@@ -1128,6 +1128,32 @@ def _load_run_fisher(tracers, run_dir, config="marg"):
 _DESICFG_CACHE: dict = {}
 
 
+def _load_shapefit_mcmc():
+    """Import shapefit's `mcmc` BY PATH, never by bare name.
+
+    `bao/` and `shapefit/` both define `mcmc` (and core, fourier_space,
+    desi_reference and six more), so a bare `import mcmc` resolves to whichever
+    directory is earlier on sys.path. That is not hypothetical here: building
+    our windowed covariance goes through `core._load_bao_module("windowed_cov")`,
+    whose `_load_geometry` inserts `bao/` into sys.path -- so by the time
+    `_desi_config_targets` runs in the same process, a bare import lands on
+    `bao/mcmc.py`, which then fails on `from desi_reference import
+    _recon_sigmas` (a name only bao's module has). S144c shipped with that bug
+    and it fires exactly when `--fisher-cosmo desi` is used with the windowed
+    covariance, i.e. the main case.
+    """
+    import importlib.util
+    key = "shapefit_mcmc"
+    if key in sys.modules:
+        return sys.modules[key]
+    spec = importlib.util.spec_from_file_location(
+        key, Path(__file__).resolve().parent / "mcmc.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[key] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _fisher_targets_from_info(info):
     """(sigma, rho) targets from a built likelihood, in `_cov_series_targets` keys."""
     import fourier_space as _fs
@@ -1165,7 +1191,7 @@ def _desi_config_targets(name, tracer, theory):
     key = (name, tracer, theory)
     if key in _DESICFG_CACHE:
         return _DESICFG_CACHE[key]
-    import mcmc as _mcmc
+    _mcmc = _load_shapefit_mcmc()
     base_th, _ = _split_theory(theory)
     W, C = None, None
     try:
