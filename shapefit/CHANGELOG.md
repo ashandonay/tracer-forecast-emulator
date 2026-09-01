@@ -13684,6 +13684,10 @@ two sites.
 
 ## §145a — 🔴 Tier 1 alone makes the covariance WORSE; gated off, and the cheap Tier 2 located
 
+⚠ **Numbers superseded by §145c.** The frozen-vs-true comparison below
+compared density AND geometry; the conclusion (Tier 1 alone is harmful) survives
+re-measurement, the numbers do not.
+
 §145 fixed the density half of the cosmology axis and left the geometry half,
 noting it was unvalidated and that partial cancellation between the two could
 not be ruled out. It could not, and it wasn't.
@@ -13783,6 +13787,11 @@ same way there — which is now a reason to finish the QSO kernels rather than
 skip them.
 
 ## §145b — the cosmic-variance half: helps on D_J, hurts ρ, still gated
+
+⚠ **Superseded by §145c.** Same harness bug: the σ/ρ/D_J verdicts and the
+five-point Ω_m curve are all inflated, and the "D_J favours it" conclusion holds
+for LRG2 only — it HURTS QSO. What was measured on the kernel arrays themselves
+(the V_fid/V_new ratio, flatness in k, the coupling-axis deformation) stands.
 
 §145a gated Tier 1 off and located the missing piece: the cosmic-variance blocks
 (0–8) carry the survey geometry frozen at the fiducial, and a Gaussian
@@ -14036,3 +14045,86 @@ In each case the wrong number sat in a plausible range and was caught only by an
 independent cross-check, not by anything failing. That is the argument for the
 assertions now embedded in the harness (`μ₀` reproduces `flatdata` to 1e-10;
 linearity to 1e-8; `C` demonstrably moves).
+
+## §145c — 🔴 the frozen-vs-true harness compared density AND geometry; §145a survives, §145b does not
+
+Every number in §145a and §145b was scored against a "true kernel" reference
+that differed from the frozen arms in **two** ways when only one was intended.
+
+### The bug
+
+`thecov_kernels --omega-m` (§145) changes exactly one thing: the
+`comoving_radial_distance` call that turns the randoms' redshifts into comoving
+POSITIONS. It does not touch the density — `nz_raw = (1/WEIGHT_FKP - 1)/fkp_p0`
+is a comoving density in DESI's FIDUCIAL frame and is untouched by the cosmology
+argument.
+
+`windowed_gaussian_cov`'s true arm then passed `cosmo=None` to
+`_shotnoise_ratio`, on a comment I wrote: *"the geometry already IS at this
+cosmology, so applying it too would double-count exactly the effect being
+measured."* The positions are; the density is not. So the true arm carried
+fiducial-frame density against off-fiducial geometry, while the frozen+Tier-1
+arm carried rescaled density against fiducial geometry — differing in **both**
+terms.
+
+Fixed by passing `cosmo=` to the true arm as well, so density is treated
+identically and only the geometry varies. **One argument. No kernels are wrong;
+nothing needed rebuilding.**
+
+### How it hid
+
+It scales with how much the density term matters:
+
+```
+                          <nP0>     D_J frozen->full, BEFORE fix -> AFTER fix
+LRG2  (CV dominated)       3.67      0.062 -> 0.055      0.015 -> 0.009
+QSO   (shot dominated)     0.165     0.191 -> 1.429      0.094 -> 0.179
+```
+
+On LRG2 it was a plausible-looking inflation and survived two changelog
+sections. On QSO it was a factor of 7, which is what exposed it. **Testing first
+on the tracer where the affected term is subdominant is what let it through** —
+choose test cases by which term dominates, not by which is cheapest to run.
+
+### Corrected numbers
+
+D_J against true kernels, both arms now carrying the same density:
+
+```
+tracer  Omega_m   frozen   frozen+Tier1(sigma ratio)   frozen+full
+LRG2      0.20    0.0153        1.07-1.10                 0.0092
+LRG2      0.50    0.0363        0.88-0.92                 0.0049
+QSO       0.20    0.0942        1.17-1.19                 0.1794
+QSO       0.50    0.0943        0.82-0.88                 0.2054
+```
+
+**The frozen approximation is far better than §145b said.** D_J 0.015–0.094
+across both tracers at these Ω_m, against the 0.062–0.109 recorded for LRG2 and
+an Ω_m curve that ran to 0.535. Every entry in that curve is inflated by this
+bug and should not be quoted; the growth-with-|ΔΩ_m| question it was built to
+answer is reopened.
+
+**§145a SURVIVES.** Tier 1 alone is worse than frozen in 4 of 4 cases — LRG2
+1.10 against 1.03 at Ω_m 0.2, QSO 1.19 against 0.87. Correcting the shot-noise
+half alone really is harmful, now measured against a correct reference. It stays
+gated.
+
+**§145b DOES NOT GENERALISE.** The cosmic-variance volume factor helps LRG2
+(0.0153 → 0.0092, 0.0363 → 0.0049) and **hurts QSO** (0.0942 → 0.1794, 0.0943 →
+0.2054). It is cosmic-variance-tracer specific. It stays gated, and the "D_J
+favours it at both cosmologies" verdict in §145b applies only to LRG2.
+
+What §145b measured on the kernel ARRAYS is untouched, since it never went
+through this comparison: the CV-block ratio matching `V_fid/V_new` to 0.9%/2.2%
+and being flat across all 38 k-bins, and the coupling-axis deformation (49/53/45
+for LRG2, 93/105/83 for QSO).
+
+### Where this leaves the axis
+
+Both corrections stay off, which is where they already were, so **no production
+behaviour changes**. The operating point is plain frozen kernels, and they cost
+~0.09 in D_J at Ω_m 0.2–0.5 rather than the 0.1–0.5 §145b implied.
+
+Still open: how the frozen residual grows toward the box edges. The five-point
+Ω_m curve needs re-running with the fixed harness — local, minutes, no new
+kernels.

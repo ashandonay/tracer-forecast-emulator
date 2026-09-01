@@ -547,12 +547,23 @@ def windowed_gaussian_cov(
     if true_omega_m is not None:
         # S145a. Kernels built AT this Omega_m -- the ground truth the frozen
         # +Tier-1 approximation is scored against, the same role `frame_fixed
-        # =False` plays on the density axis. No J(z) rescale here: the geometry
-        # already IS at this cosmology, so applying it too would double-count
-        # exactly the effect being measured.
+        # =False` plays on the density axis.
+        #
+        # S145c FIX. This originally passed `cosmo=None`, on the reasoning that
+        # "the geometry already IS at this cosmology". The POSITIONS are: that
+        # is what `thecov_kernels --omega-m` moves. The DENSITY is not --
+        # `_load_randoms` takes nz from the catalogue's WEIGHT_FKP, which is a
+        # comoving density in DESI's FIDUCIAL frame and is untouched by the
+        # cosmology argument. So without J(z) here the true arm carries
+        # fiducial-frame density against off-fiducial geometry, and differs from
+        # the frozen arm in BOTH -- when only the geometry is meant to vary.
+        #
+        # It shows up where the density matters most: LRG2 (<nP0> 3.67, cosmic-
+        # variance dominated) looked subtly off, QSO (<nP0> 0.165, shot-noise
+        # dominated) came back 7x worse, which is what exposed it.
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
                            analysis, omega_m=true_omega_m)
-        r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=None)
+        r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
         if abs(r - 1.0) < 1e-12:
             g.WinKernel = g._winkernel_fid
         else:
