@@ -265,6 +265,46 @@ def _nz_jacobian(z, cosmo):
     return np.interp(np.asarray(z, dtype=np.float64), zg, jac)
 
 
+def _zrange(tracer_bin: str):
+    """(zmin, zmax) for a tracer bin, from the same sample map the kernels use."""
+    import re
+    try:
+        from compare_to_desi import _DESI_SAMPLE
+        smap = {**_BAO_SAMPLE, **_DESI_SAMPLE}
+    except Exception:
+        smap = dict(_BAO_SAMPLE)
+    m = re.match(r"(.+)_GCcomb_z([\d.]+)-([\d.]+)$", smap[tracer_bin])
+    return float(m.group(2)), float(m.group(3))
+
+
+def _cv_volume_factor(tracer_bin: str, cosmo) -> float:
+    """V_fid / V_new -- the cosmic-variance blocks' cosmology rescale (S145b).
+
+    Blocks 0-8 (W22xW22) carry no DENSITY after the I22^2 division (S122), but
+    they do carry the survey GEOMETRY, frozen at the fiducial. A Gaussian
+    covariance goes as 1/V, so at another cosmology they are wrong by V_fid/V_new.
+
+    Verified against kernels actually built at Omega_m = 0.20 and 0.50 (LRG2),
+    not merely fitted to it: the median true/frozen ratio of those blocks is
+    0.8075 and 1.3672 against a predicted 0.8000 and 1.3383 (0.9% and 2.2%), and
+    it is FLAT in k -- per-k-bin medians span 0.759-0.837 and 1.287-1.499 with no
+    tilt, a scatter consistent with the 5000-mode Monte-Carlo floor S122 puts at
+    +-8-13% in the worst eigendirection. Flatness is what matters: S122 records
+    that a k-TILT is worse than an amplitude error, because the sigma
+    compression hides it.
+
+    Shell volume only -- the area fraction is common to both and cancels.
+    """
+    from cosmoprimo.fiducial import DESI
+    z1, z2 = _zrange(tracer_bin)
+
+    def _v(c):
+        chi = np.asarray(c.comoving_radial_distance([z1, z2]), dtype=np.float64)
+        return float(chi[1] ** 3 - chi[0] ** 3)
+
+    return _v(DESI()) / _v(cosmo)
+
+
 def _nxz_hist(g, tracer_bin: str):
     """(nx, jz_index, weight) cells for the cosmology-aware ratio (S145).
 
@@ -524,7 +564,13 @@ def windowed_gaussian_cov(
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
                            analysis)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
-        if abs(r - 1.0) < 1e-12:
+        # S145b. `cosmo` now drives BOTH halves of the cosmology correction, and
+        # it has to: S145a measured the shot-noise half ALONE making the answer
+        # worse, because a larger volume lowers n-bar (shot noise up) and adds
+        # modes (cosmic variance down), the frozen kernels miss both, and the two
+        # partially cancel. Correcting one breaks the cancellation.
+        v = 1.0 if cosmo is None else _cv_volume_factor(tracer_bin, cosmo)
+        if abs(r - 1.0) < 1e-12 and abs(v - 1.0) < 1e-12:
             g.WinKernel = g._winkernel_fid
         else:
             # Terms 0-8 (W22xW22) are cosmic variance and carry NO density once
@@ -533,6 +579,8 @@ def windowed_gaussian_cov(
             # (W12xW12) two. Copy rather than scale in place -- `_winkernel_fid`
             # is shared across every design point in the run.
             K = np.array(g._winkernel_fid, copy=True)
+            if v != 1.0:
+                K[:, :, 0:9, :] *= v          # cosmic variance ~ 1/V (S145b)
             K[:, :, 9:14, :] *= r
             K[:, :, 14, :] *= r * r
             g.WinKernel = K

@@ -13781,3 +13781,95 @@ This is LRG2 only. QSO is shot-noise dominated (`<nP0>` 0.165 against LRG2's
 3.67), so the cancellation that makes Tier 1 harmful here may not balance the
 same way there — which is now a reason to finish the QSO kernels rather than
 skip them.
+
+## §145b — the cosmic-variance half: helps on D_J, hurts ρ, still gated
+
+§145a gated Tier 1 off and located the missing piece: the cosmic-variance blocks
+(0–8) carry the survey geometry frozen at the fiducial, and a Gaussian
+covariance goes as `1/V`, so they are wrong by `V_fid/V_new`. Built and measured
+against the LRG2 kernels at Ω_m = 0.20 and 0.50.
+
+### The form was verified, not fitted
+
+Ratio of the TRUE kernels' CV blocks to the frozen ones, centre-aligned on the
+coupling axis (shapes differ: 49 fiducial, 53 at Ω_m 0.20, 45 at 0.50):
+
+```
+Omega_m   predicted V_fid/V_new   measured median   per-k-bin spread
+   0.20          0.8000               0.8075         0.759 - 0.837
+   0.50          1.3383               1.3672         1.287 - 1.499
+```
+
+Median right to 0.9% and 2.2%, and **flat in k** — no tilt across the 38 bins,
+with scatter consistent with the 5000-mode Monte-Carlo floor §122 puts at
+±8–13% in the worst eigendirection. Flatness is the load-bearing part: §122
+records that a k-TILT is worse than an amplitude error because the σ compression
+hides it. A factor with the right median and a tilt would have looked fine in σ
+and been wrong in the covariance.
+
+`cosmo=` now drives BOTH halves, deliberately — §145a showed the shot-noise half
+alone is harmful, so making them separately switchable would only preserve the
+ability to reproduce the broken state.
+
+### Four measurements, and they do not agree
+
+LRG2, against the true-kernel answer:
+
+```
+                        Om=0.20   Om=0.50
+sigma, mean |ratio-1|
+  frozen                  9.0%     10.7%
+  frozen + full           7.5%      6.2%      <- better
+  frozen + Tier 1 only   14.0%     15.2%      (S145a)
+
+covariance diagonal, median |dev|
+  frozen                  7.9%      9.4%
+  frozen + full           8.5%      6.2%      <- WORSE at 0.20
+
+mean |rho - rho_true|
+  frozen                 0.0050    0.0062
+  frozen + full          0.0182    0.0198     <- 3-4x WORSE at both
+
+D_J vs the true 4x4
+  frozen                 0.0621    0.1086
+  frozen + full          0.0550    0.0490     <- better at both
+```
+
+**D_J is the metric that sees scale and orientation together, and it favours the
+correction.** An entry drafted before D_J was computed predicted the opposite,
+reasoning that six of the ten targets (the ρ block) degraded against four
+improving. That reasoning was wrong: D_J is dominated by scale here. A 7–10% σ
+error contributes ≈0.07 on its own (`0.5k(c²+1/c²−2)` = 0.070 at c = 1.098,
+matching the measured 0.062–0.109), while |Δρ| = 0.019 on correlations of
+0.5–0.6 is a ~3% shift and contributes far less. **Counting targets is the wrong
+instinct; the metric weights them very unequally.**
+
+### The finding worth more than the correction
+
+**Frozen kernels are excellent for ORIENTATION and mediocre for SCALE.**
+|Δρ| = 0.005 against a Fisher-vs-DESI gap of ~0.12 (§144) — so the
+cosmology-frozen geometry is nearly irrelevant to the ρ block, while costing
+7–12% on σ. Nobody had measured this. It means the frozen-kernel residual should
+be budgeted as a **scale-only** error, which is a much better-posed problem than
+a general covariance error.
+
+### Context: this axis is ~10% of the discrepancy
+
+Frozen sits 0.05–0.11 in D_J from the true-kernel answer; our covariance sits
+**0.828** from DESI (§144c). So kernel freezing is real and worth
+characterising, but it is not where the gap lives.
+
+### Still gated
+
+`shapefit/core.py` does not pass `cosmo=`. Not because the evidence is against —
+D_J now favours it — but because this is one tracer at two cosmologies, and
+today produced three physically-motivated corrections that looked right and
+failed their measurement (Tier 1; the fiducial-Fisher framing of §144b; the ρ
+prediction above). QSO is the falsification test: it is shot-noise dominated
+(`<nP0>` 0.165 against LRG2's 3.67), so if the cancellation account is right,
+Tier 1 ALONE should help there rather than hurt. Enable only after that.
+
+`scripts/joblist_om_curve.tsv` adds LRG2 at Ω_m = 0.10, 0.35, 0.80, giving a
+five-point curve with the two already built. The residual's growth with |ΔΩ_m|
+is entirely unmeasured — two points cannot distinguish "mild across the box"
+from "fine to 0.15, then divergent" — and the training box runs [0.01, 0.99].
