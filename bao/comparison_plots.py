@@ -392,8 +392,9 @@ def _fs_kcov_fisher(tracer):
             "rho_DH_DM": rho}
 
 
-def _gather_config(mcmc_dir=None):
-    mcmc_raw = _load_mcmc("mcmc_config.json", run_dir=mcmc_dir)
+def _gather_config(mcmc_dir=None, cosmology="fiducial"):
+    mcmc_raw = _load_mcmc("mcmc_config.json", run_dir=mcmc_dir,
+                          cosmology=cosmology)
     out = {}
     for t in _TRACERS:
         print(f"== {t} (config) ==", flush=True)
@@ -431,13 +432,14 @@ def _has_bao_kernel(tracer, kmax_cov=None):
 
 
 def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False,
-                    mcmc_dir=None):
+                    mcmc_dir=None, cosmology="fiducial"):
     # The windowed and unwindowed series are DIFFERENT chains and live in
     # different caches. Loading the unwindowed one into a windowed plot is the
     # mislabelling this block used to avoid by dropping the series entirely.
     mcmc_raw = _load_mcmc("mcmc_fourier_windowed.json" if windowed
                           else "mcmc_fourier.json",
-                          run_dir=mcmc_dir, windowed=windowed)
+                          run_dir=mcmc_dir, windowed=windowed,
+                          cosmology=cosmology)
     out = {}
     for t in _TRACERS:
         print(f"== {t} (fourier) ==", flush=True)
@@ -466,13 +468,18 @@ def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False,
                                "DM_over_rd_fid": float("nan"),
                                "DV_over_rd_fid": float("nan")})
         else:
+            # `cosmology` MUST reach the Fisher and the MCMC together. Moving
+            # one alone pairs a Fisher at the fiducial with chains somewhere
+            # else, which is the mismatch S102 is about.
             fisher_ana = desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax,
-                                                      windowed=windowed)
+                                                      windowed=windowed,
+                                                      cosmology=cosmology)
         # `_recon_sigmas` reads DESI's own covariance and only borrows the
         # fiducial distances, so a dropped tracer still gets its DESI row.
         recon = desi_ref._recon_sigmas(
             t, fisher_ana if np.isfinite(fisher_ana.get("DH_over_rd_fid", np.nan))
-            else desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax))
+            else desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax,
+                                              cosmology=cosmology))
         recon["rho_DH_DM"] = desi_ref._recon_rho(t)
         # The `bundle` series is DESI's covariance, but DESI measured BAO in
         # CONFIGURATION space -- there is no post-recon P(k) bundle to
@@ -728,7 +735,7 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False):
 
 
 def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
-                 windowed=False, mcmc_dir=None):
+                 windowed=False, mcmc_dir=None, cosmology="fiducial"):
     if windowed and space != "fourier":
         raise SystemExit("--windowed is fourier-only: the config path convolves "
                          "with DESI's window already (gaussxi_cov_on_bundle_grid).")
@@ -736,9 +743,11 @@ def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
         raise SystemExit("--desi-kcov is fourier-only: it substitutes DESI's "
                          "full-shape P(k) covariance, which has no config-space "
                          "counterpart (config already uses DESI's own xi cov).")
-    data = (_gather_config(mcmc_dir=mcmc_dir) if space == "config"
+    data = (_gather_config(mcmc_dir=mcmc_dir, cosmology=cosmology)
+            if space == "config"
             else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected,
-                                 windowed=windowed, mcmc_dir=mcmc_dir))
+                                 windowed=windowed, mcmc_dir=mcmc_dir,
+                                 cosmology=cosmology))
     _print_table(data, space)
     # `windowed` MUST be in the stem. Without it the windowed and unwindowed
     # Fourier plots share a filename and the second run silently overwrites the
@@ -746,6 +755,7 @@ def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
     # kmax, and the two concurrent sweeps that shared a json name.
     stem = (f"bao_forecast_comparison_{space}_dr1"
             + ("_windowed" if windowed else "")
+            + ("" if cosmology == "fiducial" else f"_{cosmology}")
             + ("_relative" if relative else "")
             + ("_desikcov" if desi_kcov else "")
             + ("_mproj" if m_projected else ""))
@@ -928,7 +938,7 @@ def _plot_score(rows, per_tracer, out_path, space):
 
 
 def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
-              mcmc_dir=None):
+              mcmc_dir=None, cosmology="fiducial"):
     """Score each series' target covariance against DESI's, via D_J.
 
     `space="frames"` scores the two FRAMES against each other instead of the
@@ -943,15 +953,18 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
     MCMC one is how a frame wins on coverage rather than on agreement.
     """
     if space == "frames":
-        cfg = _gather_config(mcmc_dir=mcmc_dir)
-        fou = _gather_fourier(windowed=True, mcmc_dir=mcmc_dir)
+        cfg = _gather_config(mcmc_dir=mcmc_dir, cosmology=cosmology)
+        fou = _gather_fourier(windowed=True, mcmc_dir=mcmc_dir,
+                              cosmology=cosmology)
         series = [(cfg, "fisher_ana", "Fisher \u00b7 config-space, Grieb cov"),
                   (fou, "fisher_ana", "Fisher \u00b7 fourier-space, windowed cov")]
         data = cfg                      # DESI reference is the same in both
     else:
-        data = (_gather_config(mcmc_dir=mcmc_dir) if space == "config"
+        data = (_gather_config(mcmc_dir=mcmc_dir, cosmology=cosmology)
+                if space == "config"
                 else _gather_fourier(desi_kcov=desi_kcov, m_projected=m_projected,
-                                     windowed=windowed, mcmc_dir=mcmc_dir))
+                                     windowed=windowed, mcmc_dir=mcmc_dir,
+                                     cosmology=cosmology))
         series = [(data, k, lab) for k, lab in _SCORE_SERIES]
     _hdr = ("frames: config vs windowed fourier" if space == "frames"
             else f"{space}-space")
@@ -1009,6 +1022,7 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
     # a windowed score run overwrites the unwindowed one.
     stem = (f"bao_score_comparison_{space}_dr1"
             + ("_windowed" if windowed else "")
+            + ("" if cosmology == "fiducial" else f"_{cosmology}")
             + ("_desikcov" if desi_kcov else "")
             + ("_mproj" if m_projected else ""))
     _plot_score(plot_rows, plot_per, plots_dir() / f"{stem}.png", space)
@@ -1203,6 +1217,9 @@ def main():
                          "the projection, not a forecast. No combined LRG+ELG "
                          "bundle exists, so LRG3+ELG1 is absent from it.")
     pf.add_argument("--windowed", action="store_true", help=_WINDOWED_HELP)
+    pf.add_argument("--cosmology", default="fiducial",
+                    choices=["fiducial", "dr1_map"],
+                    help="evaluate BOTH the Fisher and the MCMC at this cosmology. dr1_map is DESI's published BAO-alone MAP. They move TOGETHER by design -- a Fisher at one cosmology beside chains at another is the mismatch S102 is about. Needs a sweep stamped with the same cosmology (S103b); the plot filename carries it.")
     pf.add_argument("--mcmc-dir", default=None,
                     help="directory of an mcmc sweep to plot (its MERGED json, or the per-job jsons). Default: the newest sweep under logs_dir('bao') whose windowed flag matches, then the legacy in-repo cache.")
     pf.add_argument("--relative", action="store_true",
@@ -1223,6 +1240,9 @@ def main():
     ps.add_argument("--m-projected", action="store_true",
                     help="fourier only: include the M-projected bundle series")
     ps.add_argument("--windowed", action="store_true", help=_WINDOWED_HELP)
+    ps.add_argument("--cosmology", default="fiducial",
+                    choices=["fiducial", "dr1_map"],
+                    help="evaluate BOTH the Fisher and the MCMC at this cosmology. dr1_map is DESI's published BAO-alone MAP. They move TOGETHER by design -- a Fisher at one cosmology beside chains at another is the mismatch S102 is about. Needs a sweep stamped with the same cosmology (S103b); the plot filename carries it.")
     ps.add_argument("--mcmc-dir", default=None,
                     help="directory of an mcmc sweep to plot (its MERGED json, or the per-job jsons). Default: the newest sweep under logs_dir('bao') whose windowed flag matches, then the legacy in-repo cache.")
 
@@ -1241,14 +1261,16 @@ def main():
                   desi_kcov=getattr(args, "desi_kcov", False),
                   m_projected=getattr(args, "m_projected", False),
                   windowed=getattr(args, "windowed", False),
-                  mcmc_dir=getattr(args, "mcmc_dir", None))
+                  mcmc_dir=getattr(args, "mcmc_dir", None),
+                  cosmology=getattr(args, "cosmology", "fiducial"))
     elif cmd == "forecast":
         run_forecast(getattr(args, "space", "config"),
                      relative=getattr(args, "relative", False),
                      desi_kcov=getattr(args, "desi_kcov", False),
                      m_projected=getattr(args, "m_projected", False),
                      windowed=getattr(args, "windowed", False),
-                     mcmc_dir=getattr(args, "mcmc_dir", None))
+                     mcmc_dir=getattr(args, "mcmc_dir", None),
+                  cosmology=getattr(args, "cosmology", "fiducial"))
     elif cmd == "cov":
         run_cov(args.matrix, args.tracers)
     elif cmd == "theory":
