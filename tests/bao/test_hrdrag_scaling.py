@@ -21,16 +21,39 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-_BAO = Path(__file__).resolve().parent.parent / "bao"
-sys.path.insert(0, str(_BAO)); sys.path.insert(0, str(_BAO.parent))
+_BAO = Path(__file__).resolve().parents[2] / "bao"
+
+
+def _load_bao(name):
+    """Import a bao/ module BY PATH, never via sys.path.
+
+    `bao/` and `shapefit/` both define core, mcmc, fourier_space,
+    desi_reference, comparison_plots, model and three more -- nine colliding
+    names -- so putting either on sys.path silently shadows the other's.
+    Putting `bao/` on it here made `bao/mcmc.py:56`'s bare
+    `from desi_reference import _recon_sigmas` resolve to SHAPEFIT's module,
+    which has no such name, and took down three unrelated tests. The symptom
+    never names the collision: elsewhere the same clash surfaced as a GLIBCXX
+    library error. `shapefit/core.py:_load_bao_module` exists for this reason.
+
+    Registered under a `bao_` prefix so it cannot collide in sys.modules either.
+    """
+    import importlib.util
+    key = f"bao_{name}"
+    if key in sys.modules:
+        return sys.modules[key]
+    spec = importlib.util.spec_from_file_location(key, _BAO / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[key] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 C_KMS = 299792.458
 
 
 @pytest.fixture(scope="module")
 def mods():
-    import core, config_space
-    return core, config_space
+    return _load_bao("core"), _load_bao("config_space")
 
 
 def test_sigma_scales_as_inverse_hrdrag(mods):

@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parent.parent
+_ROOT = Path(__file__).resolve().parents[2]
 for _p in (str(_ROOT), str(_ROOT / "shapefit")):
     if _p not in sys.path:
         sys.path.insert(0, _p)

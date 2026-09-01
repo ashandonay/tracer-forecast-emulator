@@ -113,7 +113,7 @@ def _np_k(fc):
 
 def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
           cov_override=None, marg_linear: bool = False, wmatrix=None,
-          windowed_cov: bool = False):
+          windowed_cov: bool = False, nuisance_fid=None):
     """Likelihood at the chosen cosmology (see `cosmology`) and this tracer's
     DR1 N.
 
@@ -159,6 +159,9 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
         wmatrix=wmatrix,
         cov_override=cov_override,
         windowed_cov=bool(windowed_cov) and cov_override is None,
+        # S147: reaches the derivatives AND the covariance, unlike setting the
+        # values on `all_params` after the build -- see core.py.
+        nuisance_fid=nuisance_fid,
     )
     # S135: `windowed_cov` reached argparse but not `sweep()` for one run, and
     # the only symptom was a rerun that reproduced the previous numbers exactly

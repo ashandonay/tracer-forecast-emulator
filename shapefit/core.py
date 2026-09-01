@@ -497,6 +497,7 @@ def build_shapefit_likelihood(
     kernel_kmin: float = 0.01,
     theory_error: bool = False,
     theory_error_kwargs: Dict | None = None,
+    nuisance_fid: Dict[str, float] | None = None,
 ) -> Dict:
     """Build the pre-recon full-shape Gaussian likelihood for one tracer bin.
 
@@ -748,6 +749,7 @@ def build_shapefit_likelihood(
     # Kaiser path, since the BAO feature is sharper than reality.
     params = theory_fiducial_params(
         theory_cls, b1=b1, sigma_fog=sigma_fog, sigma8_z=sigma8_delta)
+    _nuisance_fid = dict(nuisance_fid) if nuisance_fid else None
 
     # ------------------------------------------------------------------
     # Final footprint with the V_eff-matched effective density injected
@@ -815,9 +817,29 @@ def build_shapefit_likelihood(
         with_now="peakaverage",
     )
 
+    # S147. Merge the EFT nuisance fiducials HERE, not where `params` is first
+    # built: for REPT `theory_fiducial_params` returns {b1p} alone -- every
+    # counterterm and stochastic term is left at its desilike prior centre and
+    # never named -- so the names can only be validated against the theory.
+    #
+    # `params` then feeds BOTH the synthetic data vector (`data=params`) and
+    # `_theory_ext`, whose power builds C_gauss, so this reaches the derivatives
+    # AND the covariance. Setting the values on `likelihood.all_params` after
+    # the build moves only the derivatives, because C_gauss already exists by
+    # then -- a trap that silently made the "derivatives only" and "both
+    # channels" arms of the S147 measurement byte-identical.
     theory = theory_cls(template=template,
                         **(theory_kwargs if theory_kwargs is not None
                            else default_theory_kwargs(theory_cls, tracer_bin)))
+
+    if _nuisance_fid:
+        _tnames = {str(p) for p in theory.all_params}
+        _unknown = set(_nuisance_fid) - _tnames
+        if _unknown:
+            raise ValueError(
+                f"nuisance_fid names not in the theory's parameters: "
+                f"{sorted(_unknown)}; have {sorted(_tnames)}")
+        params = {**params, **{k: float(v) for k, v in _nuisance_fid.items()}}
 
     klim = {int(ell): [kmin_eff, float(klim_spec[1]), float(klim_spec[2])]
             for ell in ells}
