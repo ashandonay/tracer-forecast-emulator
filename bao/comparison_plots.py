@@ -400,7 +400,17 @@ def _gather_config(mcmc_dir=None, cosmology="fiducial"):
         print(f"== {t} (config) ==", flush=True)
         cfg = get_tracer_config(t, data_release="dr1")
         apmode = "qiso" if _is_sparse(t) else "qparqper"
-        theta, hrdrag = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **cc._FID})
+        # `cosmology` MUST reach the Fisher and the MCMC together, as in
+        # `_gather_fourier`. This built `info` at the module-level _FID and
+        # called both `bundle_fisher_sigmas` and `gaussxi_cov_on_bundle_grid`
+        # with no cosmology=, so --cosmology moved the CHAINS alone and pinned
+        # the Fisher to the fiducial -- the S102/S144 mismatch, in the frame
+        # every config plot reads (forecast AND score). `info` and `cosmology`
+        # must also agree with each other: `gaussxi_cov_on_bundle_grid` takes
+        # its P(k) from `info` and its n(z) slices from `cosmology`, and its
+        # docstring requires both or neither.
+        theta, hrdrag = core._to_bao_cosmo_params(
+            {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
         info = core.build_bao_likelihood(
             N_tracers=cc._get_ntracers(t), theta_cosmo=theta, hrdrag=hrdrag,
             tracer_bin=t, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
@@ -408,9 +418,11 @@ def _gather_config(mcmc_dir=None, cosmology="fiducial"):
         info["likelihood"](**info["params"])
         bundle = cc.load_bundle(t)
 
-        fisher_bun = cc.bundle_fisher_sigmas(t)
-        _, Cg = cc.gaussxi_cov_on_bundle_grid(t, info, bundle)
-        fisher_ana = cc.bundle_fisher_sigmas(t, cov_override=Cg)
+        fisher_bun = cc.bundle_fisher_sigmas(t, cosmology=cosmology)
+        _, Cg = cc.gaussxi_cov_on_bundle_grid(t, info, bundle,
+                                              cosmology=cosmology)
+        fisher_ana = cc.bundle_fisher_sigmas(t, cov_override=Cg,
+                                             cosmology=cosmology)
         recon = desi_ref._recon_sigmas(t, fisher_bun)
         # rho travels with the sigmas: `bundle_fisher_sigmas` already returns it
         # and DESI's comes from the same bao-recon 2x2 the sigmas do, so the
