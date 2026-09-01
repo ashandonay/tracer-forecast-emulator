@@ -14128,3 +14128,51 @@ behaviour changes**. The operating point is plain frozen kernels, and they cost
 Still open: how the frozen residual grows toward the box edges. The five-point
 Ω_m curve needs re-running with the fixed harness — local, minutes, no new
 kernels.
+
+### §145c addendum — the Ω_m curve, re-measured
+
+The five-point LRG2 curve, with both arms carrying the same density. Everything
+dropped 2–5× against the version §145b recorded:
+
+```
+Omega_m  |dOm|   frozen   equiv sigma   frozen+full    (S145b, inflated)
+  0.10   0.215   0.0603      9.1%         0.0644            0.281
+  0.20   0.115   0.0153      4.5%         0.0092            0.062
+  0.35   0.035   0.0016      1.4%         0.0004            0.005
+  0.50   0.185   0.0363      7.0%         0.0049            0.109
+  0.80   0.485   0.2034     17.2%         0.0090            0.535
+```
+
+**This largely retires the cosmology axis as an emulator problem.** Frozen
+kernels cost 1.4% near the fiducial and 17.2% at Ω_m = 0.8, against the 12–27%
+§145b's numbers implied. Over the bulk of the box it is 4–7%, comparable to
+§122's already-accepted density-axis residual of 1.4–13.7%.
+
+⚠ **LRG2 only, and it does not transfer.** The two QSO points we have:
+
+```
+             Om=0.20            Om=0.50
+LRG2 frozen  0.0153  ( 4.5%)    0.0363  ( 7.0%)
+QSO  frozen  0.0942  (11.0%)    0.0943  (11.0%)
+```
+
+QSO is **3–6× worse at the same Ω_m**, and flat between the two rather than
+growing. Consistent with the mechanism — QSO is shot-noise dominated
+(`<nP0>` 0.165 against LRG2's 3.67), so the density and geometry terms weight
+differently — but two points cannot say whether its curve is flat, offset, or
+rises elsewhere. **Four tracers have no off-fiducial kernels at all.**
+
+So the shape is one tracer's and the magnitude is another's, and they disagree by
+a factor of several. `scripts/joblist_om_fill.tsv` adds BGS, LRG1 and LRG3 at
+Ω_m = 0.20 and 0.50 — the three cheap ones, since cost scales with the comoving
+box and BGS (z 0.1–0.4) is small despite carrying more randoms than LRG2. That
+gives five tracers at fixed Ω_m spanning `<nP0>` 0.165 to 3.67. If the error
+tracks `nP0` monotonically, LRG2 and QSO bracket everything and the rest
+interpolate; if not, the axis needs per-tracer treatment, which is worth knowing
+before any labels are generated.
+
+**The full correction stays gated regardless.** On LRG2 it is dramatic at
+Ω_m 0.8 (0.2034 → 0.0090, a factor of 23) and at 0.5, neutral at 0.2/0.35, and
+slightly harmful at 0.1 — while on QSO it hurts at both. It helps where the box
+shrinks and the tracer is cosmic-variance dominated, and those are not conditions
+the emulator can detect at a design point.

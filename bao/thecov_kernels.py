@@ -216,7 +216,17 @@ def main() -> int:
                    help="Build the kernels at this Omega_m instead of DESI's "
                         "fiducial 0.3152 (S145). Changes chi(z), hence the "
                         "comoving positions of the randoms, hence the window "
-                        "and the mode counting. Omit for the fiducial.")
+                        "and the mode counting. Omit for the fiducial. "
+                        "NOTE (S145c): this moves the POSITIONS only. The "
+                        "density stays in DESI's fiducial frame -- nz comes "
+                        "from the catalogue's WEIGHT_FKP and is not rescaled "
+                        "here -- so a kernel built this way is 'geometry at "
+                        "Omega_m, catalogue density', and whatever consumes it "
+                        "must supply the dV_fid/dV_new(z) correction. "
+                        "`windowed_cov.windowed_gaussian_cov` does, via "
+                        "`cosmo=`; reading a kernel directly does not, and "
+                        "that omission is exactly what invalidated the first "
+                        "round of S145a/S145b measurements.")
     p.add_argument("--lss-dir", required=True,
                    help="directory of *_clustering.{ran,dat}.fits")
     p.add_argument("--out", required=True)
