@@ -518,8 +518,25 @@ def _worker_run_fisher_sigma(args_tuple):
     _worker_run_fisher, but emits per-tracer emulator targets (σ_DV for isotropic
     tracers; σ_DH, σ_DM, ρ for anisotropic). Top-level + picklable for the spawn
     Pool. Returns (sample, target_vals, tb_str)."""
-    sample, tracer_bin, zrange, z_eff, param_defaults, area, nz_slices_path, data_release = args_tuple
+    (sample, tracer_bin, zrange, z_eff, param_defaults, area, nz_slices_path,
+     data_release, windowed, kmax_cov) = args_tuple
     try:
+        # S106. Without this the generator emitted UNWINDOWED labels: the
+        # payload carried no windowing and `run_fisher` defaults it off, so
+        # `--space fourier` produced the arm S101 measured well short of DESI
+        # while the windowed one sat at 0.88-1.23.
+        #
+        # The wmatrix is built HERE rather than pickled per task. It depends
+        # only on (tracer, grid, apmode) -- nothing about the design point --
+        # and `bao_fit_wmatrix` caches it per process, so a spawn worker pays
+        # for it once. Shipping one per sample would pay it every sample.
+        wmatrix = None
+        if windowed:
+            import windowed_cov as _wc
+            apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
+                      else "qparqper")
+            wmatrix = _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov),
+                                          apmode=apmode)
         targets = run_fisher(
             sample,
             tracer_bin=tracer_bin,
@@ -529,6 +546,13 @@ def _worker_run_fisher_sigma(args_tuple):
             area=area,
             nz_slices_path=nz_slices_path,
             data_release=data_release,
+            # N_tracers reaches the kernels through this call: core passes
+            # `n_factor=_nz_scale_factor(...)` into `windowed_gaussian_cov`,
+            # which applies the S122 block rescale (terms 9-13 x r, 14 x r^2).
+            # So the density axis comes with the windowing, not separately.
+            windowed_cov=bool(windowed),
+            wmatrix=wmatrix,
+            kmax_cov=kmax_cov,
         )
         target_vals = _fisher_targets_to_emulator_targets(targets, tracer_bin, data_release)
         if not all(np.isfinite(v) for v in target_vals):

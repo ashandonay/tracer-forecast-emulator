@@ -87,7 +87,9 @@ _GEOM_CACHE: Dict[Tuple[str, float, float], object] = {}
 
 
 def clear_cache() -> None:
-    """Drop cached geometries (they hold the randoms catalogues)."""
+    """Drop cached geometries (they hold the randoms catalogues) and window
+    matrices. Both are per-tracer, so a caller cycling tracers resets both."""
+    _WM_CACHE.clear()
     _GEOM_CACHE.clear()
 
 
@@ -637,6 +639,9 @@ def windowed_gaussian_cov(
     return C[np.ix_(idx, idx)]
 
 
+_WM_CACHE: Dict[tuple, object] = {}
+
+
 def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
                     fit_kmin: float = 0.02, apmode: str = "qparqper"):
     """DESI's window matrix on the BAO Fourier fit grid, ready for `wmatrix=`.
@@ -651,6 +656,16 @@ def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
     bin fits the monopole alone, so asking for (0, 2) would build a matrix
     whose second half has no data vector to land on.
     """
+    # Cached per PROCESS. The matrix depends only on (tracer, grid, apmode) --
+    # nothing about the design point -- but `load_wmatrix` re-reads it from disk
+    # on every call, which is most of the 25-34 s a cold generator worker spends
+    # before its first sample (steady state is ~9 s). One entry is small next to
+    # the kernels the same process already holds.
+    key = (tracer_bin, float(kmax), float(dk), float(fit_kmin), str(apmode))
+    hit = _WM_CACHE.get(key)
+    if hit is not None:
+        return hit
+
     import sys as _sys
     from pathlib import Path as _P
     _sys.path.insert(0, str(_P(__file__).resolve().parent.parent / "shapefit"))
@@ -658,4 +673,6 @@ def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
 
     kout = np.arange(fit_kmin + dk / 2.0, kmax, dk)
     projsout = (0,) if apmode == "qiso" else (0, 2)
-    return load_wmatrix(tracer_bin, kout, projsin=(0, 2, 4), projsout=projsout)
+    wm = load_wmatrix(tracer_bin, kout, projsin=(0, 2, 4), projsout=projsout)
+    _WM_CACHE[key] = wm
+    return wm

@@ -77,6 +77,19 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Covariance backend: 'fourier' (analytic P-space Gaussian Fisher) "
              "or 'config' (first-principles Grieb ξ-space Fisher).",
     )
+    p.add_argument(
+        "--windowed", action="store_true",
+        help="--space fourier only: build the covariance from the cached thecov "
+             "survey kernels instead of desilike's unwindowed one. This is the "
+             "arm S101 measured at 0.88-1.23 of DESI, against the unwindowed "
+             "default's 0.72-0.85, and it carries N_tracers through the S122 "
+             "block rescale. Needs a BAO-grid kernel per tracer (kmax 0.30) and "
+             "costs ~9 s and 3.3-6.5 GB per sample per worker.")
+    p.add_argument(
+        "--kmax-cov", type=float, default=0.30,
+        help="Fourier covariance kmax. MUST match the cached kernels' grid "
+             "(BAO kernels are kmin0.01_kmax0.3): the staleness guard responds "
+             "to a mismatch by RECOMPUTING, which silently burns hours.")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)
@@ -190,9 +203,17 @@ def main() -> None:
     if args.space == "fourier":
         import fourier_space
         worker_fn = fourier_space._worker_run_fisher_sigma
+        if args.windowed and args.nz_slices_path:
+            # `run_fisher` raises on this pairing, but only once a worker has
+            # already been spawned and a sample dispatched -- fail here instead.
+            raise SystemExit(
+                "--windowed and --nz-slices-path are mutually exclusive: the "
+                "sliced-n(z) path has no windowing support, and would return "
+                "an UNWINDOWED forecast under a windowed-looking call.")
         make_task = lambda s: (  # noqa: E731
             s, args.tracer_bin, zrange, z_eff, param_defaults, args.area,
-            args.nz_slices_path, args.data_release,
+            args.nz_slices_path, args.data_release, args.windowed,
+            args.kmax_cov,
         )
     else:
         import config_space
@@ -218,6 +239,9 @@ def main() -> None:
           f"{'per-tracer from tracers.yaml' if args.area is None else f'{args.area:.3f} deg^2'}")
         if args.nz_slices_path:
             print(f"Using n(z) slices: {args.nz_slices_path}")
+        cov_desc = (f"WINDOWED (thecov kernels, kmax {args.kmax_cov:g})"
+                    if args.windowed else "unwindowed (desilike)")
+        print(f"Covariance: {cov_desc}")
     else:
         print("Config space: survey frame (window + area + z_eff) fixed by the "
               "DESI DR1 bundle.")
