@@ -186,8 +186,16 @@ def run_arm(tracer, om, extra, *, n_factor=1.0):
     return cap["C"], sig, rho, cap["pk"], target_cov(targets)
 
 
-def compare(tracer, om, n_factor=1.0):
-    """frozen / frozen+full / true at one (tracer, Omega_m)."""
+def compare(tracer, om, n_factor=1.0, joint=False):
+    """frozen / frozen+full / true (/ joint) at one (tracer, Omega_m).
+
+    `joint` adds §153's fourth branch -- kernels built at BOTH this density and
+    this Omega_m -- and makes IT the reference. The `true` arm then stops being
+    ground truth and becomes a scored approximation: it is kernels at the right
+    geometry with the density REACHED BY §122's block rescale, so scoring it
+    against `joint` measures exactly whether that rescale survives off-fiducial
+    geometry. That is the one question the edges of the box cannot answer.
+    """
     theta = sf_core._to_shapefit_cosmo_params(_sample_for(tracer, om, n_factor))
     cosmo = bao_core.get_cosmo(("DESI", dict(theta)))
 
@@ -196,15 +204,19 @@ def compare(tracer, om, n_factor=1.0):
         "frozen+full": dict(cosmo=cosmo),
         "true":        dict(cosmo=cosmo, true_omega_m=float(om)),
     }
+    if joint:
+        arms["joint"] = dict(cosmo=cosmo, true_omega_m=float(om),
+                             frame_fixed=False)
+    ref = "joint" if joint else "true"
     out = {}
     for name, extra in arms.items():
         C, sig, rho, pk, Ct = run_arm(tracer, om, extra, n_factor=n_factor)
         out[name] = dict(C=C, sigma=sig, rho=rho, pk=pk, Ctgt=Ct)
 
     # The theory must be identical across arms; only the kernels may differ.
-    ref = out["frozen"]["pk"]
-    for name in ("frozen+full", "true"):
-        d = float(np.max(np.abs(out[name]["pk"] - ref)))
+    pk_ref = out["frozen"]["pk"]
+    for name in [k for k in arms if k != "frozen"]:
+        d = float(np.max(np.abs(out[name]["pk"] - pk_ref)))
         if d > 0:
             raise RuntimeError(
                 f"{tracer} Om={om}: theory input differs between 'frozen' and "
@@ -213,7 +225,12 @@ def compare(tracer, om, n_factor=1.0):
 
     # And the covariances must NOT be identical: a silent no-op would score the
     # approximation against itself and report zero error.
-    for a, b in (("frozen", "frozen+full"), ("frozen", "true")):
+    pairs = [("frozen", "frozen+full"), ("frozen", "true")]
+    if joint:
+        # `true` and `joint` differ ONLY in whether the density was rescaled or
+        # built in. Identical would mean the joint kernel never loaded.
+        pairs.append(("true", "joint"))
+    for a, b in pairs:
         r = (np.linalg.norm(out[a]["C"] - out[b]["C"])
              / max(np.linalg.norm(out[a]["C"]), 1e-300))
         out[f"d({a},{b})"] = float(r)
@@ -222,6 +239,7 @@ def compare(tracer, om, n_factor=1.0):
                 f"{tracer} Om={om}: '{a}' and '{b}' covariances are IDENTICAL. "
                 f"Either the argument did not reach thecov, or the true kernel "
                 f"resolved to the fiducial file. Both would report zero error.")
+    out["_ref"] = ref
     return out
 
 
@@ -229,13 +247,16 @@ def compare(tracer, om, n_factor=1.0):
 # reporting
 # ---------------------------------------------------------------------------
 def _report(tracer, om, res):
-    Ct, st, rt = res["true"]["C"], res["true"]["sigma"], res["true"]["rho"]
+    ref = res.get("_ref", "true")
+    Ct, st, rt = res[ref]["C"], res[ref]["sigma"], res[ref]["rho"]
     print(f"\n{tracer}  Omega_m = {om:.4f}   "
           f"(||dC||/||C||: frozen->full {res['d(frozen,frozen+full)']:.4f}, "
           f"frozen->true {res['d(frozen,true)']:.4f})")
     print(f"  {'arm':<13}{'D_J data':>10}{'D_J tgt':>10}{'max|sig-1|':>12}"
           f"{'max|drho|':>11}   sigma ratios (" + ", ".join(_PHYS) + ")")
-    for name in ("frozen", "frozen+full"):
+    print(f"  reference arm: {ref}")
+    for name in [k for k in ("frozen", "frozen+full", "true", "joint")
+                 if k in res and k != ref]:
         s, r = res[name]["sigma"], res[name]["rho"]
         # NO D_J -> sigma conversion, in EITHER column. Both the retracted
         # sqrt(D_J/2) and §150's k=4 inversion of 0.5k(c^2+1/c^2-2) assume the
@@ -247,7 +268,7 @@ def _report(tracer, om, res):
         drho = float(np.max(np.abs(r - rt)))
         ratios = "  ".join(f"{a/b:.4f}" for a, b in zip(s, st))
         print(f"  {name:<13}{jeffreys(res[name]['C'], Ct):>10.4f}"
-              f"{jeffreys(res[name]['Ctgt'], res['true']['Ctgt']):>10.5f}"
+              f"{jeffreys(res[name]['Ctgt'], res[ref]['Ctgt']):>10.5f}"
               f"{err:>11.2%}{drho:>11.4f}   {ratios}")
 
 
@@ -295,6 +316,10 @@ def main() -> int:
                     help="density relative to DR1. The cosmology axis is what "
                          "this measures, so the default holds N fixed; vary it "
                          "only to check the two axes do not interact (§150).")
+    ap.add_argument("--joint", action="store_true",
+                    help="§153. Score against kernels built at BOTH n_factor "
+                         "and Omega_m, making `true` a scored approximation "
+                         "rather than the reference. Needs a joint kernel.")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--list", action="store_true")
     args = ap.parse_args()
@@ -315,7 +340,8 @@ def main() -> int:
                       f"skipping.")
                 rc = max(rc, 2)
                 continue
-            _report(t, om, compare(t, om, n_factor=args.n_factor))
+            _report(t, om, compare(t, om, n_factor=args.n_factor,
+                                   joint=args.joint))
     return rc
 
 

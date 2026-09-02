@@ -14780,3 +14780,69 @@ fixed while the box varies it jointly with h; and for `base_w_wa` the geometry
 error is not parameterised by Ω_m at all — `thecov_kernels` clones `omega_cdm`
 only, and sampled (w0, wa) move the LRG2 shell volume over 0.31–1.66 at the
 fiducial Ω_m, wider than the entire Ω_m sweep.
+
+## §154 — the first two-axis ground truth: §150's corner numbers are optimistic
+
+The LRG2 joint kernel (n 0.35, Ω_m 0.50) is local, so §153's fourth branch has
+something to load and the corner can be scored against kernels built at BOTH
+axes rather than against a rescaled stand-in.
+
+```
+LRG2, n_factor 0.35, Omega_m 0.50, reference = joint kernels
+  arm            D_J data   D_J tgt  max|sig-1|  max|drho|   sigma ratios
+  frozen           5.0531    0.01687     5.22%     0.0272   0.973 0.959 0.951 0.948
+  frozen+full      4.2001    0.04778     9.69%     0.0212   0.903 0.928 0.936 0.935
+  true             0.1595    0.00488     2.71%     0.0043   0.974 0.975 0.973 0.976
+```
+
+### §122's rescale survives off-fiducial geometry
+
+`true` is what every previous corner measurement used AS ground truth: kernels
+at the right geometry, with the density reached by §122's block rescale. Scored
+against kernels actually built at that density it costs **D_J 0.00488 and 2.71%
+in σ** — against `frozen`'s 5.05 on the data covariance, the rescale lands 32×
+closer than freezing does.
+
+**So the answer to the open question is yes.** The block algebra does not fall
+apart when the geometry it is rescaling belongs to another universe. This is the
+gap §122 could not close (it swept density at the fiducial) and §145c could not
+close (it swept cosmology at DR1 density), and it closes in the favourable
+direction.
+
+The residual is nearly a pure normalisation — σ ratios 0.9737/0.9752/0.9729/
+0.9761, a scalar 2.6% — not a shape distortion.
+
+### But it means every corner number so far is understated
+
+§152 measured this corner at D_J 0.00512 and 2.90% σ, against `true`. Against
+the real ground truth it is **0.01687 and 5.22%**: 3.3× larger in D_J, 1.8×
+larger in σ.
+
+The direction is not an accident. `frozen` and `true` share the same block
+rescale, so its error partly cancels between them, and scoring one against the
+other hides it. Every frozen-kernel number in §145c, §150 and §152 is on that
+comparison, at N = 1.0 as well as at the corners — at N = 1.0 the rescale is the
+identity, so those are unaffected, but **every off-N number is optimistic by
+something like this factor.**
+
+`frozen+full` degrades against the real truth as well (0.01687 → 0.04778), so
+the gate survives its first honest test.
+
+### What this does NOT license
+
+QSO. §152 put QSO's corner (n 0.28, Ω_m 0.50) at 21.4% σ against a rescaled
+truth, and the same understatement plausibly applies — but QSO's joint kernel
+does not exist yet, and QSO is precisely the tracer where the rescale behaves
+differently in sign (§150). Scaling LRG2's 1.8× onto QSO is the exact
+extrapolation §150 exists to forbid. It stays a projection until the kernel is
+built.
+
+### Harness
+
+`--joint` adds §153's branch as a fourth arm and makes it the reference; `true`
+then becomes a scored approximation rather than the yardstick. A first run of
+this reported `true` at D_J_tgt 0.00000, which was a reporting bug in this
+commit's own diff — the target-space term still named `res['true']` after the
+reference became configurable, so that column scored `true` against itself. The
+data-space column was already correct, and disagreed with it, which is what
+exposed it.
