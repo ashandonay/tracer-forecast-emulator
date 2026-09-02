@@ -13995,11 +13995,68 @@ Gaussian posterior the expansion point would not matter at all. That it matters
 by tens of percent is a statement about non-Gaussianity — cf §130b, "the 4×4 is a
 Gaussian approximation and the posterior is not Gaussian".
 
-**Whether the MCMC is immune is untested.** It should be less sensitive, since a
-chain explores rather than linearises — but for a forecast the synthetic mock is
-generated at the fiducial too, so the peak moves with the convention and immunity
-is not automatic. The test is chains at `nuisance_fid=0` vs `α̂` on LRG3 (the
-extreme), 8 chains, one overnight.
+**The MCMC is NOT immune** — measured, see below. The expansion-point framing
+survives, but "a chain explores rather than linearises" does not rescue it.
+
+### The MCMC is not immune — LRG3, 8 chains
+
+The prediction going in was that a sampler would absorb most of this, since the
+Fisher's sensitivity is a statement about linearising a non-Gaussian posterior
+and a chain does not linearise. LRG3 (the extreme case) at `nuisance_fid` =
+prior centre vs `α̂`, 4 seeds each, `--marg-linear`, window ours, windowed
+covariance, cosmology `dr1_map`, both channels live. **It does not.**
+
+```
+target            Fisher ratio   MCMC ratio      (α̂ / prior centre)
+sigma(qiso)              0.551        0.556
+sigma(qap)               0.605        0.565
+sigma(f_sigmar)          0.718        0.733
+sigma(m)                 1.005        0.834
+```
+
+The sampler tracks the linearisation to a few percent on the three targets that
+move. σ(q_iso) is nearly HALVED in a fully sampled posterior. Seed scatter is
+±0.0004 on σ(q_iso) against a shift of 0.0062 — 15× the noise, so this is not
+chain noise (cf `feedback_mcmc_chain_noise_sparse_tracers`).
+
+```
+        D_J vs DESI      Fisher    MCMC
+prior centre              0.790    0.136 ± 0.028
+α̂                        3.091    2.580 ± 0.082
+```
+
+Sampling buys its usual orientation gain in BOTH arms — 0.79→0.14 and
+3.09→2.58, the same ~0.5–0.65 absolute improvement — and then leaves the
+nuisance dependence entirely intact. The two effects are additive and
+independent. Estimator and convention are separate axes.
+
+The prior-centre arm reproduces §144's `chains` cell for LRG3 (0.104) at
+0.136 ± 0.028, 1.1σ. Those chains predate the §146 prior fix and these follow
+it, so that agreement also says §146 did not move LRG3 measurably — consistent
+with §146's own finding that the fix was sub-scatter.
+
+**The arm that agrees with DESI is the one that did not look at DESI.** D_J
+0.136 at the prior centre against 2.580 at α̂, where α̂ was fitted to LRG3's own
+measured P(k). Read as closure this is the right sign: the forced convention,
+chosen with no reference to the data, is the one that reproduces DESI's
+published errors. It is not evidence that α̂ is wrong about the spectrum —
+χ²/dof still falls to ~1 there — only that fitting the nuisances to the data
+and then forecasting from that point is not the same operation as DESI's
+marginalisation, and lands 3.9× further away.
+
+Neither arm reached the convergence criterion: 16–28 τ of chain at the
+2000-iteration ceiling against a 50 τ target. The σ are stable across seeds so
+the ratios hold, but these are ceiling-stopped, not converged, and the D_J
+values should carry that caveat. The α̂ arm mixes distinctly better — acceptance
+0.47 vs 0.37, τ_max 72–98 vs 115–126 — which is a second, independent hint that
+the prior centre sits somewhere awkward in the posterior.
+
+One non-result: ρ(q_iso, fσ_r) appears to swing −7.4× (Fisher) against −0.43×
+(MCMC). The ratio is meaningless — the denominator is 0.010 against ±0.021 seed
+scatter, i.e. consistent with zero. Do not quote it.
+
+Chains: `mcmc_sweep_20260902_003250` (prior centre), `mcmc_sweep_20260902_003302`
+(α̂). RUN.md records the two as differing in exactly one field.
 
 ⚠ **The emulator ships Fisher labels and cannot ship MCMC** — hours per design
 point against thousands of points. So this fragility rides into the training

@@ -908,6 +908,14 @@ _COV_SERIES = {
     # (1.03-2.67x larger) and ships a window with no templates, so nothing is
     # dropped. It is the file matching the three matrices 2411.12021 §5.8 lists.
     "bundle_full": ("DESI full syst bundle + its window", "tab:orange"),
+    # S148. Same COVARIANCE as `windowed_conv` -- ours, thecov windowed, our
+    # window -- but chains run in DESI's configuration: derivatives and template
+    # at dr1_map with the covariance pinned at the FIDUCIAL (mcmc.py:cosmology,
+    # from S71), which is DESI's own setup. A separate key only so the two chain
+    # sets get separate colours; the FISHER is identical and falls through to
+    # windowed_conv in `_cov_series_targets`.
+    "windowed_conv_desicfg": ("thecov windowed cov + our window, DESI cfg chains",
+                              "tab:cyan"),
 }
 
 
@@ -941,6 +949,9 @@ def _cov_series_targets(name, tracer, theory):
         tg = dict(o["targets"])
         tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
         return tg
+    if name == "windowed_conv_desicfg":
+        # Same covariance; only the CHAINS differ. See _COV_SERIES.
+        return _cov_series_targets("windowed_conv", tracer, theory)
     if name == "windowed_conv":
         key = (tracer, theory, "windowed_conv")
         if key not in _CACHE:

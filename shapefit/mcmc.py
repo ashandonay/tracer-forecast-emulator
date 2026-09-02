@@ -482,10 +482,11 @@ def summarize(samples, fsr_fid):
 def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
          marg_linear=False,
           cov_override=None, pool_size=None,
-          cosmo="dr1_map", moves=None, wmatrix=None, windowed_cov=False):
+          cosmo="dr1_map", moves=None, wmatrix=None, windowed_cov=False,
+          nuisance_fid=None):
     info = build(tracer, theory, cosmo=cosmo, cov_override=cov_override,
                  marg_linear=marg_linear, wmatrix=wmatrix,
-                 windowed_cov=windowed_cov)
+                 windowed_cov=windowed_cov, nuisance_fid=nuisance_fid)
     fsr = float(info["f_sigmar_fid"])
 
     cov_f, F_full, f_names = fs._sf_fisher_reduction(info, return_full=True)
@@ -602,6 +603,15 @@ def main():
                          "chain, all of which sampled the unwindowed one. "
                          "Independent of --window, which convolves the "
                          "DERIVATIVES; the thecov series wants both.")
+    ap.add_argument("--nuisance-fid", default=None,
+                    help="JSON of EFT nuisance fiducials, e.g. "
+                         "'{\"alpha0p\": 44.6}'. S147: the emulator's inputs do "
+                         "not determine these, so they sit at the desilike prior "
+                         "centre by default -- a forced convention worth -45%% to "
+                         "+41%% on sigma(qiso) at Fisher level. This runs a chain "
+                         "somewhere else to test whether a sampled posterior is "
+                         "less expansion-point-fragile than the Fisher. Reaches "
+                         "the derivatives AND the covariance (core.py).")
     ap.add_argument("--desi-cov", action="store_true",
                     help="Use the DESI bundle covariance for this tracer "
                          "(paired with --window desi and the same --bundle).")
@@ -625,6 +635,8 @@ def main():
     a = ap.parse_args()
 
     out = {}
+    import json as _json
+    _nf = _json.loads(a.nuisance_fid) if a.nuisance_fid else None
     for t in a.tracers:
         # S128a: without a window the DERIVATIVES stay unconvolved while the
         # covariance is windowed, which is what every pre-S128a chain sampled.
@@ -638,6 +650,8 @@ def main():
             import compare_to_desi as _ctd
             wm = _ctd.rotated_window(_ctd.fs_bundle(t, a.bundle))
         cov = None
+        if _nf:
+            print(f"  nuisance_fid: {_nf}", flush=True)
         if a.desi_cov:
             # Covariance AND window from the SAME bundle. Taking them from
             # different variants would pair a covariance that has absorbed the
@@ -658,7 +672,8 @@ def main():
                        cov_override=cov, pool_size=a.pool,
                        marg_linear=a.marg_linear,
                        cosmo=a.cosmology, moves=a.moves, wmatrix=wm,
-                       windowed_cov=a.windowed_cov)
+                       windowed_cov=a.windowed_cov,
+                       nuisance_fid=_nf)
     if a.json:
         import json
         ser = {t: {"fisher": v["fisher"],

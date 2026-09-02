@@ -63,6 +63,13 @@ MARG_LINEAR="${MARG_LINEAR:-0}"
 # because each job here is one (tracer, seed) and mcmc.py's --cov-file is a
 # single path.
 COV_DIR="${COV_DIR:-}"
+# S147. EFT nuisance fiducials as a JSON string, e.g.
+#   NUISANCE_FID='{"alpha0p": 44.6}' ./run_mcmc_sweep.sh
+# The emulator's inputs do not determine these, so they sit at the desilike
+# prior centre by default -- a forced convention worth -45% to +41% on
+# sigma(qiso) at Fisher level. Running a chain elsewhere tests whether a sampled
+# posterior is less expansion-point-fragile than the Fisher is.
+NUISANCE_FID="${NUISANCE_FID:-}"
 # emcee evaluates half the ensemble per step, so useful POOL caps at nwalkers/2
 # = 16. With 24 jobs on a 64-core box, 1 worker each leaves 40 cores idle; 2
 # each uses 48. Results are unchanged -- the pool only parallelises the map,
@@ -103,6 +110,7 @@ for t in $TRACERS; do
         --max-iterations "$NITER" --burnin-frac "$BURN" \
         --cosmology "$COSMO" --window "$WINDOW" $COVARGS \
         ${COV_DIR:+--cov-file "$COV_DIR/cov_${t}.npz"} \
+        ${NUISANCE_FID:+--nuisance-fid "$NUISANCE_FID"} \
         --json "$RUNDIR/mcmc_${CONFIG}_${t}_seed${s}.json" \
         --save-chain "$RUNDIR/chain_${CONFIG}_${t}.npz" \
     ) > "$RUNDIR/${t}_seed${s}.log" 2>&1 &
@@ -119,6 +127,7 @@ desi-cov   $DESI_COV (bundle $BUNDLE)
 windowedC  $WINDOWED_COV
 marglinear $MARG_LINEAR
 covdir     ${COV_DIR:-(none)}
+nuisance   ${NUISANCE_FID:-(prior centre)}
 pool       $POOL
 seeds      $SEEDS
 iterations <=$NITER  (CEILING; stops early on convergence, burn-in $BURN)
