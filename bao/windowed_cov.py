@@ -621,9 +621,27 @@ def windowed_gaussian_cov(
     blocks = [[b(min(i, j), max(i, j)) if i <= j else b(j, i).T for j in ells]
               for i in ells]
     C = np.block(blocks)
-    # thecov's estimator is not exactly symmetric (7.5% on LRG2, §106).
-    # Symmetrising is standard and removes the negative eigenvalues its own
-    # health check reports (§108: zero negatives afterwards, condition ~2e5).
+    # thecov's estimator is not exactly symmetric -- 1.1-6.8% across the six BAO
+    # bins on this grid (BGS worst, ELG2 least), against the 7.5% §106 measured
+    # for LRG2 on shapefit's. Symmetrising is standard, and is done here.
+    #
+    # It is NOT what makes the covariance positive definite, which §108 recorded
+    # and this grid contradicts. Measured per tracer at fiducial N and Omega_m,
+    # LRG1's RAW matrix carries 3 negative eigenvalues (min -2.93e4) and
+    # symmetrising leaves 3 (min -3.32e4, marginally worse); the other five have
+    # none to begin with. What clears them is the FIT-GRID SLICE below -- all six
+    # are PD once the padding bins are gone, and that holds across 54 points
+    # spanning every tracer's N box and Omega_m 0.20-0.50.
+    #
+    # Consistent with §110: thecov miscounts modes in the first bin of its own
+    # enumeration, which is why kernel_kmin sits a bin below fit_kmin. So the
+    # padding is load-bearing for POSITIVE-DEFINITENESS too, not only for the
+    # miscounted bin. Lowering fit_kmin toward kernel_kmin would carry those
+    # negative eigenvalues into the Fisher, and symmetrising would not save it.
+    #
+    # thecov's own health check runs before both steps, on the full kernel grid,
+    # so the "not positive definite" warning it prints for LRG1 is expected and
+    # does not describe what reaches the likelihood.
     C = 0.5 * (C + C.T)
 
     n_ext = pk_ext.shape[1]
