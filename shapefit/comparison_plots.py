@@ -916,6 +916,18 @@ _COV_SERIES = {
     # windowed_conv in `_cov_series_targets`.
     "windowed_conv_desicfg": ("thecov windowed cov + our window, DESI cfg chains",
                               "tab:cyan"),
+    # S149. The FOURTH cell of the window crossing. Production changed two
+    # things at once and they entered together: the covariance (thecov windowed
+    # instead of desilike's unwindowed Gaussian) and the derivatives (convolved
+    # with our window instead of left bare). Three cells were named --
+    # `ours` (neither), `windowed` (covariance only), `windowed_conv` (both) --
+    # so the 2x2 could never be read. This is covariance OFF, derivatives ON.
+    #
+    # C_gauss, NOT C_total, to match `ours`: the legacy unwindowed path ships
+    # Gaussian + SSC and both windowed series drop SSC (S112), so taking
+    # C_total here would put the SSC term on ONE axis of the crossing and
+    # attribute it to the window.
+    "conv_only": ("desilike no-window Gaussian + our window", "tab:brown"),
 }
 
 
@@ -952,6 +964,24 @@ def _cov_series_targets(name, tracer, theory):
     if name == "windowed_conv_desicfg":
         # Same covariance; only the CHAINS differ. See _COV_SERIES.
         return _cov_series_targets("windowed_conv", tracer, theory)
+    if name == "conv_only":
+        # Same window matrix and the same output k grid as `windowed_conv`, so
+        # the two differ in the covariance ALONE. The grid has to come from the
+        # +windowed build because that is what the wmatrix maps onto.
+        key = (tracer, theory, "conv_only")
+        if key not in _CACHE:
+            import window_matrix as wmx
+            base_th, _ = _split_theory(theory)
+            base = _ours(tracer, f"{base_th}+windowed")
+            kout = np.asarray(base["info"]["observable"].k[0])
+            W = wmx.load_wmatrix(tracer, kout)
+            o0 = our_forecast(tracer, theory=base_th, windowed=False, wmatrix=W)
+            o = our_forecast(tracer, theory=base_th, windowed=False, wmatrix=W,
+                             cov_override=o0["info"]["cov_components"]["C_gauss"])
+            tg = dict(o["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+            _CACHE[key] = tg
+        return _CACHE[key]
     if name == "windowed_conv":
         key = (tracer, theory, "windowed_conv")
         if key not in _CACHE:

@@ -13883,6 +13883,96 @@ five-point curve with the two already built. The residual's growth with |ΔΩ_m|
 is entirely unmeasured — two points cannot distinguish "mild across the box"
 from "fine to 0.15, then divergent" — and the training box runs [0.01, 0.99].
 
+## §149 — the window crossing: neither factor carries it, the INTERACTION does
+
+Production differs from the naive baseline in two ways that entered together
+and were never separated: the covariance (thecov windowed instead of desilike's
+unwindowed Gaussian) and the derivatives (convolved with our window instead of
+left bare). Three of the four cells were named -- `ours`, `windowed`,
+`windowed_conv` -- so the 2x2 could not be read. §144's "window 1.572 -> 0.828"
+was the diagonal, quoted as if it were the window's effect.
+
+`conv_only` fills the fourth cell: covariance OFF, derivatives ON. Fisher,
+mean D_J over six tracers against DESI.
+
+```
+                       deriv unconvolved    deriv convolved
+  cov unwindowed            1.448                1.077
+  cov windowed              1.572                0.828
+```
+
+```
+  main effect, derivative convolution      -0.371
+  main effect, windowed covariance         +0.124   (WORSE)
+  additive prediction for both-on           1.201
+  measured                                  0.828
+  INTERACTION                              -0.373
+```
+
+**The interaction is as large as the entire derivative main effect.** The
+covariance alone makes things worse; the derivatives alone recover a third of
+the gap; together they do more than the sum. The "derivatives and covariance
+must share a basis" account, asserted since §128a on three cells, is now
+measured.
+
+### What this decides
+
+**The kernels are load-bearing.** Adding thecov's windowed covariance on top of
+already-convolved derivatives is worth 1.077 -> 0.828, 23%, even though the same
+covariance costs 0.124 when the derivatives are bare. §145's Omega_m scaling,
+the frozen-kernel error law and the NERSC kernel budget are all on the critical
+path, not optional.
+
+**The training generator's default is inadequate.** It builds unwindowed
+Gaussian + SSC while every validation number since §128a is windowed. That is
+the `ours` corner, 1.448, and the labels would inherit it.
+
+### A caution about the summary columns
+
+`conv_only` has the WORST mean |sigma/DESI-1| of the five rows -- 0.226 against
+`ours`'s 0.188 -- and its |drho| is flat to four decimals (0.1364 vs 0.1363).
+Both marginal summaries say "no better", and D_J improves by 0.371. The gain is
+in joint structure neither mean sees. Do not read those two columns as a proxy
+for D_J anywhere in this comparison.
+
+### Scope
+
+Fisher only, and the arithmetic above is on MEANS over six tracers. D_J is not
+linear, so "interaction -0.373" is a statement about the mean, not about any
+tracer. The per-tracer decomposition is unmeasured, and §144's per-tracer spread
+(3-5x in every row) says it will not be uniform. LRG1 in particular is the
+tracer where the MCMC does not beat the Fisher, and nothing here explains that.
+
+### PD audit, because a warning in the log looked like it threatened this
+
+The run printed `Covariance matrix is not positive definite. Worst of 4 negative
+eigenvalues is -3.04e+04`. `conv_only` was the one path never exercised before
+-- an unwindowed Gaussian on the window's OUTPUT k grid -- so the number the
+conclusion rests on was also the prime suspect.
+
+It is not. Measured directly:
+
+```
+  conv_only C_gauss   BGS +1.684e+04   LRG2 +8.419e+03   QSO +9.590e+03
+                      0 negatives, cond 1e3-2e4, asym 0.00e+00 (exact)
+  our windowed C_total, all six        0 negatives, minev +2.10e+02 .. +7.90e+03
+  DESI bundle_full, all six            0 negatives, asym ~1e-16
+```
+
+`conv_only`'s C_gauss matches `ours`'s to 0.1% in minimum eigenvalue (1.6840e4
+vs 1.6865e4 on BGS), which is the check that the two unwindowed cells really do
+share a covariance and differ only in the derivatives.
+
+The warning is thecov's RAW pre-slice matrix for LRG1, and `8512be5` had already
+measured it on the BAO kmax=0.30 grid: LRG1 alone among six carries negatives,
+and the FIT-GRID SLICE clears them. This reproduces that independently on
+shapefit's kmax=0.20 grid -- same tracer, -3.04e+04 against -2.93e+04 there,
+zero negatives after the slice. Nothing downstream sees the matrix that warns.
+
+Note the "Covariance matrix is not symmetric" lines print for matrices that are
+symmetric to machine zero downstream, so neither warning tracks what reaches the
+Fisher. Measure eigenvalues; do not read the log.
+
 ## §147 — pricing the EFT nuisance convention: −45% to +41% on σ(q_iso), tracer-dependent
 
 §134 established that the fiducial spectrum runs 15–26% high because every EFT
