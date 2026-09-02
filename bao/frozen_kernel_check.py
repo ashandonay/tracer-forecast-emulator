@@ -129,8 +129,34 @@ def _spy(extra):
         wc.windowed_gaussian_cov = orig
 
 
+def _target_cov(targets, apmode):
+    """The TARGET covariance -- what the emulator's labels actually are.
+
+    D_J belongs on this as well as on the data covariance, and it is the better
+    summary of the two: max|sigma-1| drops rho entirely, while the 2x2 folds
+    sigma_DH, sigma_DM and their correlation into one number. The data-covariance
+    D_J answers "is this the same covariance"; this one answers "does it give the
+    same forecast", and only the second is what the labels carry.
+
+    qiso is rank-1 in (DH, DM) BY CONSTRUCTION -- one dilation scales both, so
+    J = [DH; DM] is a column vector and the physical 2x2 is singular. Those bins
+    use the 1x1 in sigma_DV, where D_J reduces to 0.5*(r - 1/r)^2 for a ratio r.
+    """
+    if apmode == "qiso":
+        sv = _cov_to_sigma_triplet_dv(targets)
+        return np.array([[sv ** 2]])
+    return np.array(
+        [[targets["cov_DH_over_rd_DH_over_rd"], targets["cov_DH_over_rd_DM_over_rd"]],
+         [targets["cov_DH_over_rd_DM_over_rd"], targets["cov_DM_over_rd_DM_over_rd"]]],
+        dtype=np.float64)
+
+
+def _cov_to_sigma_triplet_dv(targets):
+    return float(np.asarray(fs._cov_to_sigma_triplet(targets))[2])
+
+
 def run_arm(tracer, om, extra, *, n_factor=1.0):
-    """One arm: returns (covariance, sigma triplet, rho, pk_ext)."""
+    """One arm: returns (data cov, sigma triplet, rho, pk_ext, target cov)."""
     cfg = get_tracer_config(tracer, data_release="dr1")
     apmode = ("qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper")
     wm = wc.bao_fit_wmatrix(tracer, kmax=KMAX_COV, apmode=apmode)
@@ -145,7 +171,8 @@ def run_arm(tracer, om, extra, *, n_factor=1.0):
     if "C" not in cap:
         raise RuntimeError(f"{tracer}: windowed_gaussian_cov was never called -- "
                            f"the windowed path did not run")
-    return cap["C"], np.asarray(fs._cov_to_sigma_triplet(targets)), _rho(targets), cap["pk"]
+    return (cap["C"], np.asarray(fs._cov_to_sigma_triplet(targets)),
+            _rho(targets), cap["pk"], _target_cov(targets, apmode))
 
 
 def compare(tracer, om, n_factor=1.0):
@@ -161,8 +188,8 @@ def compare(tracer, om, n_factor=1.0):
     }
     out = {}
     for name, extra in arms.items():
-        C, sig, rho, pk = run_arm(tracer, om, extra, n_factor=n_factor)
-        out[name] = dict(C=C, sigma=sig, rho=rho, pk=pk)
+        C, sig, rho, pk, Ct = run_arm(tracer, om, extra, n_factor=n_factor)
+        out[name] = dict(C=C, sigma=sig, rho=rho, pk=pk, Ctgt=Ct)
 
     # The theory must be identical across arms; only the kernels may differ.
     ref = out["frozen"]["pk"]
@@ -198,8 +225,14 @@ def _report(tracer, om, res):
     print(f"\n{tracer}  Omega_m = {om:.4f}   "
           f"(||dC||/||C||: frozen->full {res['d(frozen,frozen+full)']:.4f}, "
           f"frozen->true {res['d(frozen,true)']:.4f})")
-    print(f"  {'arm':<13}{'D_J':>10}{'max|sig-1|':>12}"
-          f"{'diag/true':>11}{'sig ratios (DH, DM, DV)':>32}{'drho':>9}")
+    # rho is reported as its VALUE and as a ratio, not only as drho: rho is an
+    # emulator target in its own right for the anisotropic bins, and drho alone
+    # gives no scale to judge it against (these sit near -0.4, so a 0.008 shift
+    # is ~2%, not the ~1% a reader might assume from the number's size).
+    print(f"  true rho = {rt:+.5f}" if np.isfinite(rt) else "  true rho = n/a (qiso)")
+    print(f"  {'arm':<13}{'D_J data':>10}{'D_J tgt':>10}{'max|sig-1|':>12}"
+          f"{'diag/true':>11}{'sig ratios (DH, DM, DV)':>32}"
+          f"{'rho':>10}{'rho/true-1':>12}")
     for name in ("frozen", "frozen+full"):
         C, s, r = res[name]["C"], res[name]["sigma"], res[name]["rho"]
         dj = jeffreys(C, Ct)
@@ -218,8 +251,11 @@ def _report(tracer, om, res):
         ratios = "  ".join(f"{a/b:.4f}" if np.isfinite(b) and b > 0 else "  --  "
                            for a, b in zip(s, st))
         drho = (r - rt) if np.isfinite(r) and np.isfinite(rt) else np.nan
-        print(f"  {name:<13}{dj:>10.4f}{err:>11.2%}{diag:>11.4f}"
-              f"{ratios:>32}{drho:>9.4f}")
+        djt = jeffreys(res[name]["Ctgt"], res["true"]["Ctgt"])
+        rr = (r / rt - 1.0) if (np.isfinite(r) and np.isfinite(rt) and rt != 0
+                                ) else np.nan
+        print(f"  {name:<13}{dj:>10.4f}{djt:>10.5f}{err:>11.2%}{diag:>11.4f}"
+              f"{ratios:>32}{r:>10.4f}{rr:>11.2%}")
 
 
 def _self_test(tracer):
@@ -232,8 +268,8 @@ def _self_test(tracer):
     path instead, by refusing identical covariances.
     """
     print(f"self-test on {tracer}: frozen arm twice, expecting an exact null")
-    C1, s1, r1, pk1 = run_arm(tracer, core.FID_COSMOLOGY["Om"], dict(cosmo=None))
-    C2, s2, r2, pk2 = run_arm(tracer, core.FID_COSMOLOGY["Om"], dict(cosmo=None))
+    C1, s1, r1, pk1, _t1 = run_arm(tracer, core.FID_COSMOLOGY["Om"], dict(cosmo=None))
+    C2, s2, r2, pk2, _t2 = run_arm(tracer, core.FID_COSMOLOGY["Om"], dict(cosmo=None))
     dj = jeffreys(C1, C2)
     # NOT `dj == 0`. With A bit-identical to B, D_J is still
     # tr(B^-1 A) + tr(A^-1 B) - 2k evaluated in floating point: two traces of
