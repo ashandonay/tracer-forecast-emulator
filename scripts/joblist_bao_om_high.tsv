@@ -1,0 +1,40 @@
+# The BAO grid above Omega_m 0.50 -- the half of the box that has never been
+# measured. bao/core.py:62 samples Om ~ U(0.01, 0.99) DIRECTLY, so the median
+# design point is 0.50 and 19% of the box sits above 0.80, while every
+# off-fiducial BAO kernel built so far is at 0.20 or 0.50.
+#
+# Two questions, and one tracer answers both:
+#
+#   1. Does sigma keep growing? BAO triples from 0.20 to 0.50 (1.4% -> 4.5%)
+#      while shapefit is FLAT over the same span and then saturates at 0.80
+#      (shapefit/S155). Extrapolating BAO gives ~10%+ at Om 0.8, assuming it
+#      saturates gives ~5%, and nothing measured separates them.
+#   2. Does the error migrate into rho? shapefit/S155 found LRG2 at Om 0.80
+#      with sigma FINE (5.15%) and max|drho| 0.1416 -- 10x every other point
+#      on its curve. That failure mode is INVISIBLE below Om 0.50, which is
+#      the entire range measured on the BAO grid. `frozen_kernel_check`
+#      already prints rho and rho/true-1; they just need a point up here.
+#
+# LRG1 because it is the cheapest ANISOTROPIC bin: lowest z, so the smallest
+# comoving box, and the box shrinks further as Omega_m rises (S145 -- cost is
+# driven by box volume, which is why QSO at Om 0.20 projects to ~21.6 h and
+# LRG2 at 0.50 took 1.8 h). All three of these are SMALLER than fiducial, so
+# each should come in under an hour. BGS is cheaper still but is qiso: its
+# target covariance is 1x1 in sigma_DV and carries no rho at all, so it cannot
+# answer question 2.
+#
+# LRG1 also already has 0.20 and 0.50 on this grid, so these extend an
+# existing curve rather than starting a new one.
+#
+# Run (from the repo root, on NERSC):
+#   ANALYSIS=bao KMAX=0.3 JOBLIST=scripts/joblist_bao_om_high.tsv \
+#       ./scripts/submit_nersc_kernels.sh --array=0-2 --time=02:00:00
+#
+# ANALYSIS=bao and KMAX=0.3 are both load-bearing: without them the run lands
+# on the shapefit tree, whose filenames carry no kmax, and the staleness guard
+# would RECOMPUTE over the validated kmax=0.20 production kernels.
+#
+# label	parent	zmin	zmax	fkp_p0	n_factor	omega_m
+LRG1	LRG	0.4	0.6	10000	1.0	0.6500
+LRG1	LRG	0.4	0.6	10000	1.0	0.8000
+LRG1	LRG	0.4	0.6	10000	1.0	0.9500
