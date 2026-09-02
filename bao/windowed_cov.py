@@ -171,11 +171,28 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     validate_kernel_grid(g, fit_kmin, kmax, dk, label=path.name, strict=True)
 
     W = np.asarray(g.WinKernel)
+    # thecov fills WinKernel one k-bin ROW at a time and uses NaN as the
+    # "not computed yet" sentinel, so a row's [0,0,0] tells you whether the
+    # BUILD got that far.
     todo = int((~np.isfinite(W[:, 0, 0, 0])).sum())
     if todo:
         raise RuntimeError(
             f"{path.name}: {todo}/{W.shape[0]} rows uncomputed -- a partial "
             f"checkpoint, not finished kernels.")
+    # ...but that row check cannot see a TRANSFER truncated mid-array, which
+    # leaves a row whose first element is finite and the rest NaN. S108 records
+    # transfers truncating silently twice, with neither the file size nor an
+    # apparently-successful SFTP session catching it, and the resulting partial
+    # kernel contracts into a finite, WRONG covariance. The NERSC-side guard in
+    # nersc_thecov_kernels.sh already tests the whole array; this is the same
+    # test on the receiving end, ~0.3 s against a 20-40 s load.
+    if not np.isfinite(W).all():
+        n_bad = int((~np.isfinite(W)).sum())
+        raise RuntimeError(
+            f"{path.name}: {n_bad} non-finite entries with every row started -- "
+            f"consistent with a TRUNCATED TRANSFER rather than a partial build. "
+            f"Re-fetch with `rsync -aP` (it resumes) and check md5 against the "
+            f"NERSC copy; do not contract this.")
 
     if not hasattr(g, "_randoms"):
         # shapefit's `compare_to_desi` cannot be imported from bao/ (its
