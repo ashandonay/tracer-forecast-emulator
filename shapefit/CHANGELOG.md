@@ -14470,6 +14470,57 @@ LRG2's and QSO's) and ELG2 (ΔV just below QSO's) are now *predictions* to check
 rather than measurements to make, and the two of them would test the ordering at
 the one place it is least constrained — between LRG2's 0.036 and QSO's 0.094.
 
+### §145c addendum 3 — LRG3 measured: the ORDERING holds, `k` is not smooth
+
+LRG3 was the prediction this section set up. Kernels built at Ω_m 0.20 and 0.50
+(the 0.20 job hit its walltime at 36/38 kernels and was RESUMED, thecov's
+`set_resume_file` doing exactly what it exists for).
+
+```
+              V/Vfid   predicted   measured   k = D_J/(dV/V)^2
+LRG3  Om=0.20  1.323     0.036      0.0235         0.225
+LRG3  Om=0.50  0.706     0.058      0.0463         0.536
+```
+
+**The volume ordering holds, 5/5 tracers.** At Ω_m 0.20: LRG2 0.0153 < LRG3
+0.0235 < QSO 0.0942, monotone in ΔV with no exceptions; same at 0.50. The
+geometry account of §145c addendum 2 stands.
+
+**`k` is NOT smooth in ΔV, and the prediction above was wrong by 53% / 25%.**
+It came from interpolating `k` linearly in ΔV between the LRG2 and QSO anchors.
+LRG3 has a LARGER ΔV than LRG2 and a SMALLER `k`, landing on BGS's value — the
+tracer with the smallest ΔV of all:
+
+```
+tracer   dV@0.2    k@0.2    k@0.5
+BGS       0.108     0.22     0.31
+LRG1      0.184     0.34     0.53
+LRG2      0.250     0.24     0.57
+LRG3      0.323     0.225    0.536
+QSO       0.432     0.50     0.80
+```
+
+This section already said the ~3× spread in `k` means the law "bounds rather
+than predicts". The interpolation was an addition beyond that and does not
+survive. What survives is the bound — and note interpolated `k` errs HIGH on
+both points, so it is conservative in the safe direction.
+
+**The `frozen+full` question this section posed is answered, and the answer is
+no.** It asked whether the correction's failure on QSO was the volume rescale
+breaking down once ΔV grows large, with LRG3 as the direct test. LRG3 behaves
+like LRG2, not like QSO — helping at Ω_m 0.50 (0.0463 → 0.0139, 3.3×) and mildly
+hurting at 0.20 (0.0235 → 0.0273). The breakdown is not a smooth function of ΔV
+either. **QSO is genuinely distinct rather than the far end of a trend**, which
+is now the second diagnostic on which it stands alone.
+
+ELG2 (ΔV 1.414/0.663, just below QSO's) with `k` bounded in [0.22, 0.50] gives
+D_J ≈ 0.04–0.09 at Ω_m 0.20. A factor-2 band: enough to say ELG2 is not a
+problem region, not enough to pin its coefficient.
+
+⚠ All of the above is at N = 1.0. §150 measures the density axis and finds the
+two interact, with a tracer-dependent SIGN — so none of these numbers transfers
+across the N box.
+
 ### BGS is essentially exact
 
 D_J 0.0026–0.0059, ~2% equivalent σ. Low-z bins barely move under cosmology, so
