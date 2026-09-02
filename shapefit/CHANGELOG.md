@@ -14611,3 +14611,144 @@ the cosmology axis still does not arrive at all — the kernels stay frozen at t
 fiducial, both correction tiers gated (§145a, §145c). §150's interaction is
 unaffected. This was the piece with no open physics question; the open ones are
 still open.
+
+## §152 — the cosmology axis, re-scored on what the labels carry
+
+§145c and §150 both came from a script that was never committed, so neither was
+reproducible. `shapefit/frozen_kernel_check.py` is that harness, and it differs
+from the lost one in two ways: it scores the TARGET covariance the ten emulator
+targets reconstruct (σ_i, ρ_ij in polar form *is* a symmetric 4×4), and it runs
+in §149's production cell — both `windowed_cov` and `wmatrix` — which nothing
+could do before §151.
+
+### The N = 1.0 sweep
+
+Five tracers; ELG2 has no off-fiducial kernels and stays unmeasured.
+
+```
+tracer  Om     D_J data  D_J tgt   §145c   max|sig-1|   frozen+full (tgt)
+BGS    0.20     0.0856   0.00293   0.0026     2.49%        0.00201  helps
+LRG1   0.20     1.3559   0.01181   0.0116     4.71%        0.00359  helps
+LRG2   0.20     2.4067   0.01538   0.0153     5.67%        0.00631  helps
+LRG3   0.20     2.7541   0.02718   0.0235     7.45%        0.01968  helps
+QSO    0.20     2.7394   0.05674   0.0942    10.78%        0.16122  HURTS 2.8x
+BGS    0.50     0.2213   0.00360   0.0059     2.38%        0.00456  hurts
+LRG1   0.50     2.7207   0.01495   0.0225     4.85%        0.00541  helps
+LRG2   0.50     5.1871   0.01975   0.0363     5.74%        0.00964  helps
+LRG3   0.50     6.2270   0.02428   0.0463     7.45%        0.02465  flat
+QSO    0.50     5.1773   0.14703   0.0943    18.63%        0.22513  HURTS 1.5x
+```
+
+**§145c is confirmed at Ω_m 0.20 and diverges at 0.50.** LRG2 reproduces to
+three significant figures (0.01538 against 0.0153), LRG1 to 2%. At Ω_m 0.50
+every non-QSO tracer sits at ~0.55× §145c's value, and QSO disagrees in both
+directions. The production window cell explains ~27% of the LRG2 gap and
+essentially none of QSO's (below); the remainder is not recoverable, because the
+script that produced §145c does not exist.
+
+**Measured σ replaces inferred σ.** 2.4–7.5% on BGS/LRG1/LRG2/LRG3 at both
+Ω_m — comparable to the density axis's accepted residual. QSO is 10.8% and
+18.6%, and is the only tracer where the cosmology axis is a large effect.
+
+**The volume ordering survives the production cell, 5/5 at both Ω_m.** BGS <
+LRG1 < LRG2 < LRG3 < QSO, monotone in ΔV. §145c's geometry account holds where
+it was measured.
+
+**Both corrections stay gated**, now in target space: `frozen+full` helps four
+of five at Ω_m 0.20 but fails on QSO by 2.8×, and at the sparse corners it
+reverses on LRG2 as well (below).
+
+### §150's corners, confirmed and slightly worse
+
+```
+tracer  n_factor  Om    D_J tgt   max|sig-1|   §150 D_J
+LRG2      1.00   0.20   0.01538      5.67%      0.0153
+LRG2      0.35   0.20   0.00575      4.69%      0.0032    2.7x BETTER
+LRG2      1.00   0.50   0.01975      5.74%      0.0363
+LRG2      0.35   0.50   0.00512      2.90%      0.0080    3.9x BETTER
+QSO       1.00   0.20   0.05674     10.78%      0.0942
+QSO       0.28   0.20   0.13131     14.21%      0.1810    2.3x WORSE
+QSO       1.00   0.50   0.14703     18.63%      0.0943
+QSO       0.28   0.50   0.20961     21.39%      0.2235    1.4x WORSE
+```
+
+The tracer-dependent sign holds: LRG2's frozen error nearly halves at its sparse
+edge, QSO's grows. **The worst corner in the whole budget reproduces at D_J
+0.2096 against §150's 0.2235, and its MEASURED σ error is 21.4%, not the ~18%
+§150 inferred.** `frozen+full` hurts LRG2 at n = 0.35 (0.00575 → 0.01679) where
+it helps at N = 1.0, which is §150's second reason for the gate, confirmed.
+
+### The D_J → σ inversion is analysis-dependent, and §150 was right about it
+
+`11af230` retracted the BAO harness's `sqrt(D_J/2)` as wrong by 20–100×, and
+§150's k = 4 inversion of `D_J = ½k(c²+1/c²−2)` looked like it rested on the
+same uniformity assumption. Against measured σ on these rows it does not:
+
+```
+              inferred    measured    ratio
+BGS  0.20        1.9%        2.49%     1.30
+LRG2 0.20        4.4%        5.67%     1.29
+LRG3 0.20        5.8%        7.45%     1.28
+QSO  0.50       13.6%       18.63%     1.37
+```
+
+Low by a stable ~1.3×: a rule of thumb needing a correction factor, not a broken
+identity. It fails on BAO and holds here because of the COMPRESSION — shapefit's
+4×4 carries `m` and `f σ_r`, which sample the directions the frozen-kernel error
+lives in, where BAO's 2×2 dilations are nearly blind to them. Both pipelines'
+verdicts on the inversion are correct for their own grid. Report measured σ
+regardless; the point is that §150's numbers do not need retracting.
+
+### The two pipelines disagree in the SAME metric
+
+```
+LRG2, Om 0.20, target D_J        frozen    frozen+full
+  BAO      (kmax 0.30, 2x2)     0.00059      0.01335   correction HURTS 22x
+  shapefit (kmax 0.20, 4x4)     0.01538      0.00631   correction HELPS 2.4x
+```
+
+Same tracer, same Ω_m, same `windowed_gaussian_cov` — shapefit calls bao's by
+path. So the disagreement is not a metric artifact and not a bug: it is the
+grid and the compression. shapefit's frozen error is 26× BAO's in target space
+because its targets read the covariance's k-structure. **The machinery is
+shared; the error budget is not transferable in either direction.** No number
+from one analysis's cosmology axis may be quoted for the other.
+
+### The window cell is not the explanation for the Ω_m 0.50 gap
+
+Frozen vs true, target D_J, run in both cells:
+
+```
+tracer   Om   windowed_conv   windowed
+LRG2   0.20      0.01538       0.01694
+LRG2   0.50      0.01975       0.02508
+QSO    0.20      0.05674       0.05765
+QSO    0.50      0.14703       0.14542
+```
+
+Threading the window improves the cosmology-axis error by 27% at LRG2 Ω_m 0.50
+and by under 3% everywhere else. Real but small, and nowhere near the 1.84×
+needed to reach §145c's 0.0363.
+
+### 🔴 Non-positive-definite covariances inside the box
+
+Seven `not positive definite` warnings fired during the N = 1.0 sweep, none in
+the sparse runs. Isolated to LRG2 at Ω_m 0.50 in the cell diagnostic, where both
+arms warn, with negative eigenvalues carrying imaginary parts — the assembled
+matrix is not symmetric to begin with (bao/`8512be5`: "symmetrising is not what
+makes the covariance PD -- the slice is").
+
+The runs completed and the numbers are sane, so this is not blocking, but Ω_m
+0.50 is not an edge case: **Ω_m is not an emulator input** — the box samples
+(ω_cdm, ω_b, h, ln10A_s, n_s) and Ω_m falls out — and its induced median is
+**0.534**, with only 32% of surviving draws inside the swept [0.20, 0.50] and
+21% above 0.8. A covariance that warns at 0.50 warns near the CENTRE of the
+design box. This needs a verdict before labels.
+
+### What is still unmeasured
+
+ELG2 on this axis at all (no off-fiducial kernels). Everything above holds Ω_m
+fixed while the box varies it jointly with h; and for `base_w_wa` the geometry
+error is not parameterised by Ω_m at all — `thecov_kernels` clones `omega_cdm`
+only, and sampled (w0, wa) move the LRG2 shell volume over 0.31–1.66 at the
+fiducial Ω_m, wider than the entire Ω_m sweep.
