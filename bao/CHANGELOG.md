@@ -5223,3 +5223,118 @@ This assumes sigma_q ~ 1/sqrt(V_eff) with all else equal. DESI fits LRG1 and
 LRG2 with different damping fiducials, and reconstruction efficiency varies with
 density and redshift -- both real, both second order against 31%, and neither
 can make sigma_q RISE with volume.
+
+## §106 — there is no window in the config covariance: `W` is a rebinning matrix
+
+§101 recorded the windowed Fourier Fisher at 0.88-1.23 of DESI against
+config-space Grieb at 0.72-0.85, and pointed at a §"Grieb" section for why the
+config frame cannot import that gain. **That section does not exist** -- it is a
+dangling cross-reference, and the reason was never written down. This settles it,
+negatively, and closes the hypothesis it was blocking.
+
+### The hypothesis
+
+Config builds its covariance from `per_mode_sigma2`, which returns
+`(la, lb) -> (Nk,)` -- a DIAGONAL per-mode variance, no k-k' structure, survey
+geometry entering only as the scalar FKP normalisation `I22/I44/I34/I24`. It then
+applies `C = W C_theory W^T`. The Fourier path instead contracts thecov's
+`WinKernel`, which IS the k-k' mode-coupling integral (the 15 W22xW22 / W22xW12 /
+W12xW12 terms) and produces genuine window-induced off-diagonal structure.
+
+So: a similarity transform REDISTRIBUTES variance and cannot create the
+mode-count deficit a real window imposes. Config would then under-produce
+bin-bin correlation, and the missing coupling would be the 1.22x it needs. The
+sizes fit -- §101 measured the windowing gain at x1.12-1.16 on the anisotropic
+channels.
+
+Both halves of that are wrong.
+
+### `W` is a rebinning operator, so the "windowed" arm is a no-op
+
+```
+LRG2   W shape (52, 600)   row sums 1.0000 (min = max = median)
+       ||C_win - C_obs|| / ||C_obs|| = 0.0006
+QSO    W shape (26, 600)   ||C_win - C_obs|| / ||C_obs|| = 0.0038
+       W applied to a delta: ONE bin, fwhm 1 bin
+```
+
+600 theory points -> 52 (or 26) observable bins, rows normalised to one, a delta
+in gives a delta out. It maps the fine theory s-grid onto the coarse observable
+grid and does nothing else. The two arms differ by grid resolution.
+
+**The config covariance has no survey-window treatment at all**, and never has.
+That is defensible physics in configuration space -- the Landy-Szalay estimator
+is self-normalising and the window's residual effect on xi at BAO scales is the
+integral constraint, which is small -- but it is not what three places in
+`config_space.py` say:
+
+  - `gaussxi_cov_on_bundle_grid` returns `C_windowed` and its docstring calls it
+    "the survey-window-convolved cov" (line 481-482)
+  - line 518 calls `W` "the survey window W (computed from the RANDOM catalog --
+    geometry, not data)". `W` carries no mode coupling; the geometry in this
+    covariance is entirely in the FKP moments.
+  - `XiSigmaGenerator.windowed_cov` (line 806), and the frame-fixing header at
+    line 745 which lists "window W" alongside the FKP volume/n-bar as a
+    frame-fixed geometry object.
+
+Names left alone for now -- renaming them is a separate change -- but the header
+claim that the window is part of the frame-fixed geometry is simply not true.
+
+### The correlation goes the OTHER way
+
+ell=0 auto block, mean correlation at lag 1-5, against DESI's bundle covariance:
+
+```
+tracer     object      sig/DESI   lag1    lag2    lag3    lag4    lag5
+BGS        W C W^T       0.731   +0.924  +0.852  +0.775  +0.696  +0.619
+           DESI          1.000   +0.865  +0.790  +0.712  +0.635  +0.562
+LRG1       W C W^T       0.969   +0.944  +0.875  +0.798  +0.718  +0.640
+           DESI          1.000   +0.886  +0.806  +0.723  +0.638  +0.557
+LRG2       W C W^T       0.890   +0.942  +0.873  +0.796  +0.716  +0.638
+           DESI          1.000   +0.899  +0.827  +0.752  +0.676  +0.603
+LRG3_ELG1  W C W^T       0.758   +0.908  +0.834  +0.755  +0.677  +0.601
+           DESI          1.000   +0.844  +0.769  +0.693  +0.617  +0.546
+ELG2       W C W^T       0.691   +0.633  +0.542  +0.476  +0.418  +0.364
+           DESI          1.000   +0.485  +0.424  +0.372  +0.325  +0.285
+QSO        W C W^T       0.741   +0.228  +0.157  +0.134  +0.117  +0.098
+           DESI          1.000   +0.161  +0.133  +0.110  +0.091  +0.075
+```
+
+We OVER-correlate at every tracer and every lag, while sitting LOW on the
+diagonal at 0.69-0.97. Too little diagonal variance with too much bin-to-bin
+correlation is the signature of a missing NEAR-DIAGONAL STOCHASTIC term, not a
+missing mode-coupling term -- coupling would raise the correlation, which is
+already too high.
+
+That is the alpha_SN / physical non-Gaussian gap already on record: the diagonal
+ratios land in the 0.66-0.88 band measured before, and alpha_SN is rejected as a
+factor tuned to DESI's answer. So the deficit is where it was already understood
+to be, and the window was never a candidate.
+
+### What this closes
+
+The "fix config's window handling and get agreement plus exact cosmology
+correctability in the cheaper frame" option does not exist. Nothing to fix.
+
+It also sharpens the frame comparison. Fourier reaches DESI because its kernels
+carry the real survey window and its mode coupling; config structurally cannot,
+for a reason we have decided not to paper over. Measured alongside this:
+
+```
+per design point, kernel CACHED (i.e. how labels would actually be generated)
+  LRG2 (92 MB kernel)    8.75 s/cosmo   3.3 GB RSS   (25.5 s first call)
+  QSO  (592 MB kernel)   9.13 s/cosmo   6.5 GB RSS   (34.5 s first call)
+```
+
+against config's 2-4 s/cosmo. So "Fourier cannot generate the labels" -- asserted
+earlier in this session -- is FALSE, and conflated BUILDING a kernel (1.8-21.6 h)
+with USING a cached one. Fourier is 2-4x slower and much heavier per worker,
+which caps pool width, and that is all.
+
+### Method note
+
+`gaussxi_cov_on_bundle_grid` returning two arrays that agree to 6e-4 is exactly
+the silent no-op S145c warns about, so the arms were checked for difference
+BEFORE the result was read, not after. The check is what identified `W`.
+
+---
