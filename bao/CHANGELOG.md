@@ -5338,3 +5338,75 @@ the silent no-op S145c warns about, so the arms were checked for difference
 BEFORE the result was read, not after. The check is what identified `W`.
 
 ---
+
+## §153 — the fourth branch: kernels off-fiducial in BOTH axes
+
+`windowed_gaussian_cov` had three branches and each pinned one axis —
+`true_omega_m` loaded n = 1.0 unconditionally, `frame_fixed=False` loaded the
+fiducial cosmology — so the 2-D design box could only ever be measured on its
+edges. shapefit/§150 showed that is not enough: at the sparse edge the
+frozen-kernel error moves in OPPOSITE directions on LRG2 and QSO, so neither
+edge predicts the interior.
+
+The fourth branch (`true_omega_m is not None and not frame_fixed`) loads kernels
+built at both the design density and the design cosmology. The first such kernel
+exists as of today: `kernels_LRG2_n0.35_kmin0.01_kmax0.2_om0.5000.npz`, 38/38
+rows, `<nP0>` 1.284 against §150's 1.28.
+
+### The rescale is not "none", and that is the whole subtlety
+
+A joint kernel arrives with the right density MULTIPLIER and the wrong density
+FRAME. `--n-factor` scales NZ and recomputes `w_FKP`; `--omega-m` moves the
+randoms' POSITIONS; but `nz_raw` stays a comoving density in DESI's FIDUCIAL
+frame under both — exactly what §145c found for the geometry-only kernels, and
+the reason that section's true arm needed `cosmo=` at all. So what remains for a
+joint kernel is the cosmology's `J(z)` alone, applied from a reference of
+`n_factor` rather than 1.0:
+
+    r = ratio(n_ref = n_factor, J = 1) / ratio(n_factor, J = jz)
+
+`_shotnoise_ratio` therefore gains `n_ref` (the density the kernels on disk were
+built at) and `geom_n_factor` (what `g`'s NZ column is already scaled by, since
+`_load_geometry` reattaches randoms at the geometry's own n_factor). Both
+default to 1.0, which is every pre-§153 call unchanged.
+
+Measured, LRG2 at Ω_m 0.50: taking the kernel as built rather than
+frame-correcting it moves σ(q_iso) 0.04100 → 0.04475, **9.1%**. Using a joint
+kernel uncorrected would reintroduce §145c's failure mode — a true arm differing
+from the frozen one in density as well as geometry — at that size.
+
+### Also fixed: `pk_renorm`'s geometry density
+
+`geom_n_factor` was `1.0 if (frame_fixed or true_omega_m is not None)`. The
+`true_omega_m` clause was correct only while that branch always loaded n = 1.0,
+and silently wrong the moment a joint kernel could reach it. The geometry
+carries `n_factor` exactly when it was LOADED at it, i.e. `not frame_fixed`.
+
+### Verified with kernels already on disk
+
+At `n_factor = 1.0` the joint branch loads the same file as the geometry-only
+branch and reduces to it exactly — every new line exercised without needing a
+joint kernel:
+
+```
+LRG2, Om 0.50          sigma(q_iso)
+  frozen                 0.03935498
+  frozen+full            0.03902056
+  true (branch 1)        0.04099731
+  joint (branch 4)       0.04099731   <- bit-identical, max|dC| 0.000e+00
+  joint, no cosmo        0.04474668   <- the 9.1% frame term above
+
+regression, D_J data vs true:  frozen 5.1871, frozen+full 5.5667
+  -- both reproduce shapefit/§152 exactly; the frozen paths are untouched
+```
+
+`tests/shapefit` 12 passed, `tests/bao` 6 passed.
+
+### Not yet done
+
+The LRG2 joint kernel is on Perlmutter scratch and has not been fetched; QSO's
+(~10 h) has not been built. Until both are local, the joint corner is still
+measured with the density RESCALED in both arms (shapefit/§152), which isolates
+the geometry error at a density but cannot test whether §122's block rescale
+itself survives off-fiducial geometry. That is the question the branch exists
+to answer and it is still open.

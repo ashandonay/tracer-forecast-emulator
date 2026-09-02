@@ -14730,7 +14730,35 @@ Threading the window improves the cosmology-axis error by 27% at LRG2 Ω_m 0.50
 and by under 3% everywhere else. Real but small, and nowhere near the 1.84×
 needed to reach §145c's 0.0363.
 
-### 🔴 Non-positive-definite covariances inside the box
+### ~~🔴 Non-positive-definite covariances inside the box~~ RETRACTED (§153)
+
+**This section was wrong and is retracted.** The covariance that reaches the
+likelihood is positive definite at every point checked, with healthy
+conditioning:
+
+```
+LRG2 Om=0.20  frozen  min eig +2.174e+02  cond 1.18e+06  PD
+LRG2 Om=0.20  true    min eig +3.204e+02  cond 6.96e+05  PD
+LRG2 Om=0.50  frozen  min eig +1.653e+02  cond 9.17e+04  PD
+LRG2 Om=0.50  true    min eig +1.191e+02  cond 1.49e+05  PD
+```
+
+`windowed_cov.py` already says why, and I did not read it before raising the
+alarm: thecov's own health check runs on the FULL KERNEL GRID, before
+symmetrising and before the fit-grid slice, and it is the slice that clears the
+negative eigenvalues -- the padding bins below `fit_kmin` are load-bearing for
+positive-definiteness, not only for §110's miscounted bin. The warning is
+expected and describes neither the matrix that is symmetrised nor the one that
+is sliced.
+
+The observation that survives is only the one about the box: Ω_m is not an
+emulator input and its induced median is 0.534, so Ω_m 0.50 is near the CENTRE
+of the design box rather than at an edge. That remains a reason to measure
+there. It is not a reason to distrust the covariance.
+
+The original text follows.
+
+### Non-positive-definite covariances inside the box
 
 Seven `not positive definite` warnings fired during the N = 1.0 sweep, none in
 the sparse runs. Isolated to LRG2 at Ω_m 0.50 in the cell diagnostic, where both

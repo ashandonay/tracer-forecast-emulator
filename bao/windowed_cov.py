@@ -324,8 +324,15 @@ def _cv_volume_factor(tracer_bin: str, cosmo) -> float:
     return _v(DESI()) / _v(cosmo)
 
 
-def _nxz_hist(g, tracer_bin: str):
+def _nxz_hist(g, tracer_bin: str, geom_n_factor: float = 1.0):
     """(nx, jz_index, weight) cells for the cosmology-aware ratio (S145).
+
+    `geom_n_factor` is what `g`'s own NZ column is ALREADY scaled by, because
+    `_load_geometry` reattaches the randoms at the geometry's own n_factor. It
+    is 1.0 for every frozen-kernel path -- those load the fiducial geometry --
+    and n_factor for the joint-corner branch, whose kernels were built at that
+    density. Dividing it out recovers the raw NX the ratio is defined on
+    (S153).
 
     The 1-D `_nx_hist` compresses the randoms in NX alone, which is only valid
     because `n_factor` scales every object identically. A cosmology rescales
@@ -337,9 +344,15 @@ def _nxz_hist(g, tracer_bin: str):
     came through it -- and a 2-D binning of the same randoms does not reproduce
     a 1-D one exactly.
     """
+    if getattr(g, "_nxz_hist_gnf", None) not in (None, float(geom_n_factor)):
+        raise RuntimeError(
+            f"_nxz_hist cached at geom_n_factor="
+            f"{g._nxz_hist_gnf} but asked for {float(geom_n_factor)}. One "
+            f"geometry has ONE density, so this means a cache key collided.")
     if not hasattr(g, "_nxz_hist_cache"):
         import fkp_analytic_cov as fac
-        nx = np.asarray(g._randoms["NZ"], dtype=np.float64)
+        nx = (np.asarray(g._randoms["NZ"], dtype=np.float64)
+              / float(geom_n_factor))
         wt = np.asarray(g._randoms["WEIGHT"], dtype=np.float64)
         z = _random_redshifts(g)
         nb_x, nb_z = _NXZ_HIST_BINS
@@ -355,11 +368,13 @@ def _nxz_hist(g, tracer_bin: str):
         keep = w_sum > 0
         g._nxz_hist_cache = (nxw[keep] / w_sum[keep], zw[keep] / w_sum[keep],
                              w_sum[keep], float(fac.fkp_p0_for(tracer_bin)))
+        g._nxz_hist_gnf = float(geom_n_factor)
     return g._nxz_hist_cache
 
 
-def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None) -> float:
-    """FKP shot-noise ratio r = [I12/I22](n_factor) / [I12/I22](1.0).
+def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
+                     n_ref: float = 1.0, geom_n_factor: float = 1.0) -> float:
+    """FKP shot-noise ratio r = [I12/I22](n_ref) / [I12/I22](n_factor).
 
     The one number the block rescale needs (§122). I12 = sum w_FKP^2 W and
     I22 = sum NZ w_FKP^2 W over the randoms, with NZ = NX * n_factor and
@@ -367,7 +382,16 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None) -> float:
     catalogue's own weight column instead would make the rescale N-independent
     by construction, the trap `_load_randoms` documents for the kernels.
 
-    `g` must be the fiducial geometry, whose NZ column is the raw NX.
+    `n_ref` is the density the KERNELS ON DISK were built at, and `r` rescales
+    away from it. It is 1.0 for every frozen path -- those kernels are the
+    fiducial ones -- and n_factor for the joint-corner branch, whose kernels
+    were built at the design density already, leaving only the cosmology's
+    density Jacobian to apply (S153).
+
+    `geom_n_factor` is what `g`'s NZ column is already scaled by; see
+    `_nxz_hist`. With both at their defaults `g` must be the fiducial geometry,
+    whose NZ column is the raw NX -- which is what every caller before S153
+    passed.
 
     alpha cancels in the ratio. The randoms enter only through (NX, WEIGHT), so
     they are compressed once into a weighted histogram in NX: the error is
@@ -376,9 +400,15 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None) -> float:
     design point.
     """
     n_factor = float(n_factor)
+    n_ref = float(n_ref)
+    if getattr(g, "_nx_hist_gnf", None) not in (None, float(geom_n_factor)):
+        raise RuntimeError(
+            f"_nx_hist cached at geom_n_factor={g._nx_hist_gnf} but asked for "
+            f"{float(geom_n_factor)}; a geometry cache key must have collided.")
     if not hasattr(g, "_nx_hist"):
         import fkp_analytic_cov as fac
-        nx = np.asarray(g._randoms["NZ"], dtype=np.float64)
+        nx = (np.asarray(g._randoms["NZ"], dtype=np.float64)
+              / float(geom_n_factor))
         wt = np.asarray(g._randoms["WEIGHT"], dtype=np.float64)
         nb = _NX_HIST_BINS
         edges = np.linspace(nx.min(), nx.max(), nb + 1)
@@ -388,6 +418,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None) -> float:
         keep = w_sum > 0
         g._nx_hist = (nxw_sum[keep] / w_sum[keep], w_sum[keep],
                       float(fac.fkp_p0_for(tracer_bin)))
+        g._nx_hist_gnf = float(geom_n_factor)
     nx, w, p0 = g._nx_hist
 
     def _i22_over_i12(N: float) -> float:
@@ -395,7 +426,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None) -> float:
         return N * float((nx * t).sum()) / float(t.sum())
 
     if cosmo is None:
-        return _i22_over_i12(1.0) / _i22_over_i12(n_factor)
+        return _i22_over_i12(n_ref) / _i22_over_i12(n_factor)
 
     # S145. A cosmology rescales NZ by dV_fid/dV_new(z), so the density is no
     # longer a single multiplier and the 1-D compression above cannot express
@@ -404,9 +435,10 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None) -> float:
     # with t = w / (1 + NZ P0)^2 and w_FKP recomputed at the design density.
     # J = 1 reduces to the branch above exactly (checked in the tests).
     #
-    # The REFERENCE stays (n_factor=1, J=1): that is the state the kernels on
-    # disk were built in, and r rescales away from it.
-    nx2, z2, w2, p02 = _nxz_hist(g, tracer_bin)
+    # The REFERENCE is (n_ref, J=1): the state the kernels on disk were built
+    # in, and r rescales away from it. n_ref is 1 for the frozen paths and
+    # n_factor for the joint corner (S153).
+    nx2, z2, w2, p02 = _nxz_hist(g, tracer_bin, geom_n_factor=geom_n_factor)
     jz = _nz_jacobian(z2, cosmo)
 
     def _ratio(N: float, j) -> float:
@@ -414,7 +446,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None) -> float:
         t = w2 / (1.0 + nz * p02) ** 2
         return float((nz * t).sum()) / float(t.sum())
 
-    return _ratio(1.0, 1.0) / _ratio(n_factor, jz)
+    return _ratio(n_ref, 1.0) / _ratio(n_factor, jz)
 
 
 _NORM_CELL = 10.0   # Mpc/h, FIXED by DESI 2024 II Eq. (10.5)
@@ -563,7 +595,38 @@ def windowed_gaussian_cov(
         raise ValueError(
             f"pk_ext must be (3, n_ext) for P0/P2/P4; got {pk_ext.shape}")
 
-    if true_omega_m is not None:
+    if true_omega_m is not None and not frame_fixed:
+        # S153. THE FOURTH BRANCH: kernels built at BOTH axes -- this density
+        # AND this Omega_m. The other three each pin one axis (`true_omega_m`
+        # forces n=1.0 below; `frame_fixed=False` forces the fiducial cosmology
+        # above), so until now the 2-D design box could only ever be measured on
+        # its edges, which is what S150 showed is not enough.
+        #
+        # The rescale here is NOT "none". `thecov_kernels --n-factor` scales NZ
+        # and recomputes w_FKP, and `--omega-m` moves the randoms' POSITIONS --
+        # but `nz_raw` stays a comoving density in DESI's FIDUCIAL frame under
+        # both, exactly as S145c found for the geometry-only kernels. So a joint
+        # kernel arrives with the right density MULTIPLIER and the wrong density
+        # FRAME, and what remains is the cosmology's J(z) alone, applied from an
+        # n_ref of n_factor rather than 1.0.
+        #
+        # With `cosmo=None` that reduces to r = 1.0 exactly: kernels used as
+        # built, frame uncorrected. That is the arm to compare against, not the
+        # ground truth to score with -- scoring against it would repeat S145c,
+        # where the true arm differed from the frozen one in density as well as
+        # geometry and inflated every number by 2-5x.
+        g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
+                           analysis, omega_m=true_omega_m)
+        r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo,
+                             n_ref=n_factor, geom_n_factor=n_factor)
+        if abs(r - 1.0) < 1e-12:
+            g.WinKernel = g._winkernel_fid
+        else:
+            K = np.array(g._winkernel_fid, copy=True)
+            K[:, :, 9:14, :] *= r
+            K[:, :, 14, :] *= r * r
+            g.WinKernel = K
+    elif true_omega_m is not None:
         # S145a. Kernels built AT this Omega_m -- the ground truth the frozen
         # +Tier-1 approximation is scored against, the same role `frame_fixed
         # =False` plays on the density axis.
@@ -624,8 +687,12 @@ def windowed_gaussian_cov(
     if desi_shot_norm:
         c.pk_renorm = _desi_shot_renorm(
             g, tracer_bin, n_factor,
-            geom_n_factor=1.0 if (frame_fixed or true_omega_m is not None)
-            else n_factor)
+            # The geometry carries n_factor exactly when it was LOADED at it,
+            # which is `not frame_fixed` -- both the density-truth branch and
+            # S153's joint corner. The old form keyed on `true_omega_m is not
+            # None` as well, which was right while that branch always loaded
+            # n=1.0 and wrong the moment a joint kernel could reach it.
+            geom_n_factor=1.0 if frame_fixed else n_factor)
     c.set_kbins(kernel_kmin, kmax, dk)
     # has_shotnoise=False: our P0 is the theory multipole WITHOUT the 1/n̄ term,
     # which thecov adds itself from the randoms.
