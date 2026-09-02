@@ -14846,3 +14846,60 @@ commit's own diff — the target-space term still named `res['true']` after the
 reference became configurable, so that column scored `true` against itself. The
 data-space column was already correct, and disagreed with it, which is what
 exposed it.
+
+## §155 — the Ω_m curve, measured: at high Ω_m the error moves out of σ and into ρ
+
+LRG2's five-point curve re-run in the production cell with σ MEASURED rather
+than inferred. N = 1.0, so `true` is exact ground truth here — §154's yardstick
+bias applies only off-N, where a density rescale separates the arms.
+
+```
+Omega_m   D_J tgt   max|sig-1|   max|drho|   frozen+full   (§145c recorded)
+  0.10    0.08492     14.38%       0.0134      0.02878        0.0603  "9.1%"
+  0.20    0.01538      5.67%       0.0092      0.00631        0.0153  "4.5%"
+  0.35    0.00158      1.81%       0.0033      0.00060        0.0016  "1.4%"
+  0.50    0.01975      5.74%       0.0301      0.00964        0.0363  "7.0%"
+  0.80    0.06994      5.15%       0.1416      0.05281        0.2034 "17.2%"
+```
+
+### Ω_m 0.80 is not a σ problem, it is a ρ problem
+
+§145c put Ω_m 0.80 at D_J 0.2034 and, through the k = 4 inversion, at 17.2%
+equivalent σ. **Measured, σ there is 5.15%** — no worse than Ω_m 0.20 or 0.50.
+What is wrong at 0.80 is the CORRELATIONS: `max|Δρ|` 0.1416, an order of
+magnitude above every other point on the curve (0.003–0.030).
+
+So the frozen-kernel error does not simply grow with |ΔΩ_m|. It MIGRATES: near
+the fiducial it sits in the diagonal, and far above it sits in the off-diagonal
+structure. σ flattens out while ρ runs away.
+
+This also bounds §152's rehabilitation of the k = 4 inversion. That calibration
+— low by a stable ~1.3× — was measured on rows where the error is σ-dominated.
+At Ω_m 0.80 the same inversion reads 17.2% against a measured 5.15%, because
+D_J is picking up a ρ error it then reports in σ's units. **The inversion is
+usable where the error lives in the diagonal and misleading where it does not**,
+and nothing in D_J alone says which regime you are in. Report both columns.
+
+ρ is not a lesser target: six of the ten shapefit labels are correlations.
+
+### Ω_m 0.10 is the worst σ point on the curve
+
+14.38%, against §145c's recorded 9.1%. The curve is not symmetric in ΔV —
+the large-volume side costs more in σ than the small-volume side.
+
+### The recorded curve is superseded
+
+Ω_m 0.20 and 0.35 reproduce almost exactly (0.01538 vs 0.0153; 0.00158 vs
+0.0016). The other three do not, and not by a consistent factor — 0.10 comes
+out 1.4× HIGHER, 0.50 0.54× lower, 0.80 0.34× lower. The production window cell
+accounts for ~27% at Ω_m 0.50 and little elsewhere, so most of it is
+unexplained and, with §145c's script gone, unexplainable. This harness is
+committed, self-tests to an exact null, and reproduces the two points nearest
+the fiducial; its numbers are the reference from here.
+
+### Standing on the cosmology axis, LRG2
+
+σ is 1.8–5.7% over Ω_m 0.20–0.80 and 14.4% at 0.10. That is a better position
+than §145c's curve implied at the top end and a worse one at the bottom. The
+open exposure at high Ω_m — where the box's median 0.534 and its top 21% live —
+is the correlation structure, which no measurement before this one looked at.
