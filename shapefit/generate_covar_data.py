@@ -67,8 +67,18 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     # N=1.0 on the kmin=0.01 grid; raises if absent rather than falling back.
     # Kernels are frame-fixed at N=1.0, so they are loaded once per worker and
     # cached -- S107 measured that approximation at 2.96% at the design-box edge.
+    #
+    # S151: this flag now moves the WINDOW MATRIX with the covariance. It used
+    # to set `windowed_cov` alone, which is S149's worst cell -- windowed
+    # covariance against unwindowed derivatives, D_J 1.572 where no window at
+    # all is 1.448 and both together are 0.828. Labels generated with the old
+    # `--windowed` are that cell and should be regenerated, not trusted as a
+    # windowed set.
     p.add_argument("--windowed", action="store_true",
-                   help="use the thecov windowed covariance for the labels")
+                   help="thecov windowed covariance AND the matching window "
+                        "matrix on the theory (S149's production cell). Adds "
+                        "~1 window build per worker process, then nothing per "
+                        "sample.")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)
@@ -211,7 +221,9 @@ def main() -> None:
     print(f"Redshift range: {zrange}, z_eff = "
           f"{'derived per sample' if z_eff is None else f'{z_eff:.3f} (pinned)'}")
     print(f"Area: {area:.3f} deg^2 ({args.data_release} footprint)")
-    print(f"Covariance: {'thecov WINDOWED (no SSC)' if args.windowed else 'unwindowed Gaussian + SSC'}")
+    # Print the ARM, so a dataset's provenance is recoverable from its run log
+    # -- there is no other record of which of S149's four cells a set is.
+    print(f"Covariance: {'thecov WINDOWED + convolved theory (no SSC)' if args.windowed else 'unwindowed Gaussian + SSC'}")
     print(f"Target: {target_names}")
     print("Writing dataset to:", save_path)
 

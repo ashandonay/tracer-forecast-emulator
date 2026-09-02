@@ -131,6 +131,46 @@ def load_wmatrix(tracer_bin: str, kout, projsin=(0, 2, 4), projsout=(0, 2)):
     return wm
 
 
+# Cached per PROCESS. The matrix depends only on (tracer, fit grid) -- nothing
+# about the design point -- but `load_wmatrix` re-reads a window off disk and
+# rebuilds the Hankel matrix on every call, which a generator worker would
+# otherwise pay for on every sample. Mirrors `windowed_cov._WM_CACHE` on the
+# BAO side, which exists for the same reason (bao/CHANGELOG S106).
+_WM_CACHE: dict = {}
+
+
+def fit_wmatrix(tracer_bin: str, fit_kmin: float = 0.02, kmax: float = 0.2,
+                dk: float = 0.005, projsout=(0, 2)):
+    """The window matrix on the ShapeFit fit grid, ready for `wmatrix=`.
+
+    `load_wmatrix` takes the output k grid, and `build_shapefit_likelihood`
+    takes a wmatrix -- so something has to know the fit grid BEFORE the
+    likelihood that defines it exists. Callers used to resolve that by building
+    a throwaway likelihood just to read `observable.k[0]` off it; the grid is
+    fixed by (fit_kmin, kmax, dk) = `core._KLIM`, so it can be written down
+    instead, which is what makes the per-process cache possible.
+
+    The grid must match `observable.k` bin for bin. It is not checked here --
+    `build_shapefit_likelihood` holds both sides and checks it there.
+
+    NB `fit_kmin` is `core`'s `kmin_eff`, i.e. `max(klim_spec[0], 2pi/V^(1/3))`,
+    not `klim_spec[0]`. At DESI volumes the guard never binds (2pi/L is ~0.006
+    against the 0.02 fit kmin, and stays there over the whole Omega_m prior),
+    so the default is the fit kmin -- but that is an empirical fact about this
+    survey, not an identity, and the grid check downstream is what enforces it.
+    """
+    key = (str(tracer_bin), float(fit_kmin), float(kmax), float(dk),
+           tuple(int(p) for p in projsout))
+    hit = _WM_CACHE.get(key)
+    if hit is not None:
+        return hit
+    kout = np.arange(fit_kmin + dk / 2.0, kmax, dk)
+    wm = load_wmatrix(tracer_bin, kout, projsin=(0, 2, 4),
+                      projsout=tuple(int(p) for p in projsout))
+    _WM_CACHE[key] = wm
+    return wm
+
+
 if __name__ == "__main__":
     import argparse
     ap = argparse.ArgumentParser(description=__doc__)

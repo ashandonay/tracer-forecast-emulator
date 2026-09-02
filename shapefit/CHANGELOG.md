@@ -14536,3 +14536,78 @@ nearly every OTHER diagnostic in this pipeline — worst Fisher D_J against DESI
 density effect either: QSO has by far the largest ΔV, so the volume rescale
 plausibly breaks down once the geometry change is large. LRG3 would test that
 directly, sitting between LRG2 and QSO in ΔV. Both corrections stay gated.
+
+## §151 — the generator could not build the production cell; `--windowed` was §149's worst corner
+
+`generate_covar_data.py --windowed` set `windowed_cov` and nothing else.
+`fourier_space.py` had no mention of `wmatrix`: `build_shapefit_likelihood`
+takes one (`core.py:494`), but `run_fisher` did not accept it, the covar worker
+did not forward it, and the task tuple did not carry it. So the generator's two
+reachable arms were the two §149 measured worst:
+
+```
+  flag            covariance          derivatives     §149 cell        D_J
+  (default)       unwindowed + SSC    bare            ours            1.448
+  --windowed      thecov windowed     bare            windowed        1.572
+  unreachable     thecov windowed     convolved       windowed_conv   0.828
+```
+
+The flag that reads as "use the good covariance" made labels **worse than the
+default**, and neither arm was the one every validation number since §128a was
+measured on. Not a degraded version of production — a different object, the one
+whose covariance and derivatives describe different observables.
+
+### The fix
+
+- `window_matrix.fit_wmatrix(tracer_bin)` — the window on the fit grid, cached
+  per PROCESS. It depends only on (tracer, fit grid), nothing about the design
+  point, but `load_wmatrix` re-reads the window off disk and rebuilds the Hankel
+  matrix every call. Callers previously got the output grid by building a
+  throwaway likelihood and reading `observable.k[0]` off it; the grid is fixed
+  by `_KLIM`, so it can be written down, which is what makes the cache possible.
+  Mirrors `windowed_cov.bao_fit_wmatrix` on the BAO side (bao/§106).
+- `run_fisher` gains `wmatrix=` and **raises unless it moves with
+  `windowed_cov`**. `build_shapefit_likelihood` still allows the mixed cells —
+  §149's crossing is built out of them — so the refusal lives on the path that
+  emits labels, not in the library.
+- `core.build_shapefit_likelihood` checks the window's out-grid against the fit
+  grid bin for bin. A mismatch raises nowhere downstream: it convolves onto the
+  wrong k and silently rescales σ. Same guard as `bao/core.py:2505`.
+- The worker builds the window in-process rather than taking it in the task
+  tuple. One per task would pay the build on every sample and pickle a Hankel
+  matrix on top of it.
+- The run log prints the arm. There is otherwise no record of which of §149's
+  four cells a dataset is.
+
+### Verified (LRG2, DESI fiducial, DR1 counts)
+
+The worker's ten targets against `comparison_plots`' `windowed_conv` — the cell
+every validation number is quoted on:
+
+```
+  max |relative difference|   1.1e-11     (all ten targets)
+  cold worker -> warm         26.2 s -> 13.6 s   (the wmatrix cache)
+```
+
+and the labels do move, so the flag now reaches the builder:
+
+```
+  windowed / unwindowed   σ(q_iso) 1.115   σ(q_ap) 1.066
+                          σ(f σ_r) 1.006   σ(m)    0.930
+                          ρ 0.85-1.41
+```
+
+`run_fisher` refuses both mixed cells; `tests/shapefit` 12 passed.
+
+### 🔴 What this does NOT fix
+
+`--windowed` has changed meaning. Any dataset generated with the old flag is the
+1.572 cell and should be regenerated, not relabelled.
+
+And threading the window does not touch either scaling axis. N_tracers still
+arrives through `core`'s `n_factor=_nz_scale_factor(...)` into
+`windowed_gaussian_cov` (§122's block rescale, terms 9–13 × r and 14 × r²), and
+the cosmology axis still does not arrive at all — the kernels stay frozen at the
+fiducial, both correction tiers gated (§145a, §145c). §150's interaction is
+unaffected. This was the piece with no open physics question; the open ones are
+still open.

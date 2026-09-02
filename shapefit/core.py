@@ -917,6 +917,33 @@ def build_shapefit_likelihood(
     # catalogue at fiducial-cosmology distances, so windowing while also
     # recomputing V/nbar/z_eff per cosmology mixes frames (the issue
     # bao/config_space.py:626-632 documents). Diagnostic use only.
+    # The window's OUT grid must equal the fit grid bin for bin. A caller builds
+    # the wmatrix BEFORE this function exists to define that grid
+    # (window_matrix.fit_wmatrix), so the two carry independent copies of
+    # (kmin_eff, kmax, dk) -- and a mismatch does NOT raise anywhere downstream:
+    # it convolves onto the wrong k and silently rescales sigma. Check it here,
+    # the one place that holds both. Same guard as bao/core.py's.
+    #
+    # Not a guard on the ARM. `wmatrix` and `windowed_cov` are independent here
+    # on purpose: S149's crossing needs all four cells, and two of them are
+    # mixed (`windowed` = cov only, `conv_only` = window only). Both are wrong
+    # as physics -- F = D^T C^-1 D wants D and C describing the SAME observable,
+    # and `windowed` alone measured WORSE than no window at all (D_J 1.572
+    # against 1.448) -- so they are diagnostics, never labels. The refusal lives
+    # in `fourier_space.run_fisher`, which is the path that produces labels.
+    if wmatrix is not None and not isinstance(wmatrix, (str, Path)):
+        _xout = np.asarray(getattr(wmatrix, "xout", [None])[0], dtype=float)
+        _kfit = np.arange(kmin_eff + float(klim_spec[2]) / 2.0,
+                          float(klim_spec[1]), float(klim_spec[2]))
+        if _xout.shape != _kfit.shape or not np.allclose(_xout, _kfit, atol=1e-9):
+            raise ValueError(
+                f"wmatrix out-grid does not match the fit grid: window has "
+                f"{_xout.shape[0]} bins ({_xout[0]:.4f}..{_xout[-1]:.4f}), fit "
+                f"has {_kfit.shape[0]} ({_kfit[0]:.4f}..{_kfit[-1]:.4f}). Build "
+                f"it with window_matrix.fit_wmatrix(tracer, fit_kmin="
+                f"{kmin_eff:g}, kmax={float(klim_spec[1]):g}) so both sides come "
+                f"from the same (kmin_eff, kmax, dk).")
+
     obs_kwargs = {}
     if wmatrix is not None:
         obs_kwargs["wmatrix"] = str(wmatrix) if isinstance(wmatrix, (str, Path)) else wmatrix

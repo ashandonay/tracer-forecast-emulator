@@ -194,6 +194,7 @@ def run_fisher(
     theory_cls=None,
     theory_kwargs: Dict | None = None,
     windowed_cov: bool = False,
+    wmatrix=None,
 ) -> Dict[str, float]:
     """Convert a sample dict (N_tracers + cosmo params) to the 10 emulator
     targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid).
@@ -202,7 +203,15 @@ def run_fisher(
     construction and drops the SSC term (S108-S115). The kernels are frame-fixed
     at N=1.0 per tracer, so they are loaded once per worker process and cached;
     only the P contraction is redone per sample. S107 measured the frame-fixing
-    approximation at 2.96% at the design-box edge in N_tracers."""
+    approximation at 2.96% at the design-box edge in N_tracers.
+
+    `wmatrix` convolves the THEORY with the same survey window, and must move
+    WITH `windowed_cov` -- this raises otherwise (S151). Until then the flag
+    below reached the covariance alone, which is not "windowing half-applied"
+    but a fourth, worse object: S149's crossing puts the covariance-only cell at
+    D_J 1.572, against 1.448 for no window at all and 0.828 for both. Every
+    validation number since S128a is the both-on cell, so this is also the only
+    combination the labels have ever been checked in."""
     if param_defaults:
         sample = {**param_defaults, **sample}
 
@@ -215,11 +224,25 @@ def run_fisher(
     if theory_kwargs is not None:
         kwargs["theory_kwargs"] = theory_kwargs
 
+    # `build_shapefit_likelihood` deliberately allows the mixed cells -- S149's
+    # crossing is built out of them. This path is not diagnostics, it is the one
+    # that emits emulator LABELS, so it refuses them here instead.
+    if bool(windowed_cov) != (wmatrix is not None):
+        raise ValueError(
+            f"windowed_cov and wmatrix must be set together: "
+            f"windowed_cov={windowed_cov}, "
+            f"wmatrix={'set' if wmatrix is not None else 'None'}. Either alone "
+            f"pairs a covariance with derivatives describing a DIFFERENT "
+            f"observable; the covariance-only cell measured D_J 1.572 against "
+            f"1.448 with no window at all (S149). Build the window with "
+            f"window_matrix.fit_wmatrix(tracer_bin).")
+
     info = sf_core.build_shapefit_likelihood(
         N_tracers=N_tracers,
         theta_cosmo=theta_cosmo,
         tracer_bin=tracer_bin,
         windowed_cov=windowed_cov,
+        wmatrix=wmatrix,
         zrange=zrange,
         z_eff=z_eff,
         area=area,
@@ -257,6 +280,20 @@ def _worker_run_fisher_targets(args_tuple):
      data_release) = args_tuple[:7]
     windowed_cov = bool(args_tuple[7]) if len(args_tuple) > 7 else False
     try:
+        # S151. The window matrix is built HERE rather than shipped in the task
+        # tuple: it depends only on (tracer, fit grid) -- nothing about the
+        # design point -- and `fit_wmatrix` caches it per process, so a spawn
+        # worker pays for it once. One per task would pay for it every sample,
+        # and pickling a Hankel matrix per sample on top of that.
+        #
+        # Without this the generator's `--windowed` produced the covariance-only
+        # cell, which is not a partial improvement but S149's WORST corner
+        # (D_J 1.572 against 1.448 unwindowed). `run_fisher` now refuses that
+        # pairing outright.
+        wmatrix = None
+        if windowed_cov:
+            import window_matrix as _wmx
+            wmatrix = _wmx.fit_wmatrix(tracer_bin)
         targets = run_fisher(
             sample,
             tracer_bin=tracer_bin,
@@ -265,7 +302,15 @@ def _worker_run_fisher_targets(args_tuple):
             param_defaults=param_defaults,
             area=area,
             data_release=data_release,
+            # N_tracers reaches the frozen kernels through this call:
+            # `core` passes `n_factor=bao_core._nz_scale_factor(...)` into
+            # `windowed_gaussian_cov`, which applies the S122 block rescale
+            # (terms 9-13 x r, 14 x r^2). The density axis comes with the
+            # windowing, not separately. The COSMOLOGY axis does not: the
+            # kernels stay frozen at the fiducial (S145a/S145c, both tiers
+            # gated off), which is a known and measured bias in the labels.
             windowed_cov=windowed_cov,
+            wmatrix=wmatrix,
         )
         target_vals = [targets[t] for t in TARGET_NAMES]
         if not all(np.isfinite(v) for v in target_vals):
