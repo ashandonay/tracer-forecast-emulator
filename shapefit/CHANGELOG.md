@@ -14176,3 +14176,66 @@ before any labels are generated.
 slightly harmful at 0.1 — while on QSO it hurts at both. It helps where the box
 shrinks and the tracer is cosmic-variance dominated, and those are not conditions
 the emulator can detect at a design point.
+
+### §145c addendum 2 — it scales with the VOLUME RATIO, not with n̄P₀
+
+Four tracers at fixed Ω_m, all with kernels built at that cosmology:
+
+```
+tracer   <nP0>   z range   V/Vfid @0.2  @0.5   D_J frozen @0.2   @0.5    k @0.2  @0.5
+BGS      2.216   0.1-0.4      1.108    0.862      0.0026       0.0059    0.22   0.31
+LRG1     3.662   0.4-0.6      1.184    0.793      0.0116       0.0225    0.34   0.53
+LRG2     3.668   0.6-0.8      1.250    0.747      0.0153       0.0363    0.24   0.57
+QSO      0.165   0.8-2.1      1.432    0.657      0.0942       0.0943    0.50   0.80
+LRG3       --    0.8-1.1      1.323    0.706         --           --
+ELG2       --    1.1-1.6      1.414    0.663         --           --
+```
+
+`k = D_J / (V/V_fid − 1)²`.
+
+### 🔴 The n̄P₀ story was wrong
+
+§145b and §145c both attributed QSO's larger error to its being shot-noise
+dominated (`<nP0>` 0.165 against LRG2's 3.67). **BGS falsifies that**: at
+`<nP0>` 2.22 it is the BEST tracer by a wide margin — 0.0026 — beating LRG1 and
+LRG2, which are DENSER at 3.66. The error does not order by density at all.
+
+**It orders by the volume ratio, monotonically, at both Ω_m, with no
+exceptions.** Which is what the mechanism actually implies: the kernels encode
+the fiducial *geometry*, so the error is how much the geometry moved — and that
+is set by the tracer's **z-range**, not its density. BGS (z 0.1–0.4) barely
+moves; QSO (z 0.8–2.1) moves most.
+
+`D_J ≈ k (ΔV/V)²` with k = 0.22–0.80, so roughly quadratic with a coefficient
+varying ~3× across tracers.
+
+### Why this matters more than the number
+
+**The residual becomes predictable without building kernels.** `V(Ω_m)/V_fid` is
+a two-line calculation from the z-range and the cosmology — no randoms, no
+Perlmutter. So the frozen-kernel error can be estimated across the whole
+training box from geometry alone, per tracer, instead of measured point by
+point. The quadratic above is a first pass at that estimator; the ~3× spread in
+k means it bounds rather than predicts, which is still enough to decide whether
+a region of the box is usable.
+
+It also retires the plan to fill in every tracer at every Ω_m. LRG3 (ΔV between
+LRG2's and QSO's) and ELG2 (ΔV just below QSO's) are now *predictions* to check
+rather than measurements to make, and the two of them would test the ordering at
+the one place it is least constrained — between LRG2's 0.036 and QSO's 0.094.
+
+### BGS is essentially exact
+
+D_J 0.0026–0.0059, ~2% equivalent σ. Low-z bins barely move under cosmology, so
+frozen kernels cost them nothing. Worth noting because BGS is anomalous on
+nearly every OTHER diagnostic in this pipeline — worst Fisher D_J against DESI
+(1.67), best under MCMC (0.235), longest τ, doubled seed spread, the only
+σ(m)/σ_Fisher mover. Here it is the cleanest tracer of the four.
+
+### The correction still fails on QSO alone
+
+`frozen+full` helps BGS, LRG1 and LRG2 and hurts QSO (0.0942 → 0.1794 at
+Ω_m 0.2, 0.0943 → 0.2054 at 0.5). Under the volume reading that is not a
+density effect either: QSO has by far the largest ΔV, so the volume rescale
+plausibly breaks down once the geometry change is large. LRG3 would test that
+directly, sitting between LRG2 and QSO in ΔV. Both corrections stay gated.
