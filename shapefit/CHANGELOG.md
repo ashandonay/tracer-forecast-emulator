@@ -13883,6 +13883,105 @@ five-point curve with the two already built. The residual's growth with |ΔΩ_m|
 is entirely unmeasured — two points cannot distinguish "mild across the box"
 from "fine to 0.15, then divergent" — and the training box runs [0.01, 0.99].
 
+## §150 — 🔴 the N and Ω_m axes INTERACT, and in opposite directions per tracer
+
+§145c derived `D_J ≈ k(ΔV/V)²` from six points and concluded the frozen-kernel
+error is set by geometry alone — the tracer's z-range, not its density — so the
+residual could be predicted across the training box without building kernels.
+**All six points were at DR1 density.** §149 had just shown that in this
+pipeline two effects that look modest alone can interact by as much as either
+main effect, which is what prompted checking.
+
+### The test
+
+The harness already had the knob, and its own help said what it was for:
+"vary it only to check the two axes do not interact." Both arms rescale to the
+same density, so the contrast stays frozen-fiducial-geometry vs
+kernels-built-at-this-Ω_m; what changes is the density at which that contrast is
+evaluated. N = 1.0 is included in the SAME run rather than compared against
+§145c's recorded numbers.
+
+```
+tracer  n_factor    D_J frozen vs true
+                     Om=0.20   Om=0.50
+LRG2      1.00        0.0153    0.0363     <- reproduces S145c exactly
+LRG2      0.35        0.0032    0.0080     4.8x, 4.5x BETTER
+QSO       1.00        0.0942    0.0943     <- reproduces S145c exactly
+QSO       0.28        0.1810    0.2235     1.9x, 2.4x WORSE
+```
+
+**The axes interact, and the SIGN is tracer-dependent.** LRG2's frozen error
+nearly vanishes at its sparse edge; QSO's roughly doubles.
+
+Not explained by which regime the tracer is in: both move toward shot-noise
+domination as N falls (LRG2 `<nP0>` 3.67 → 1.28, QSO 0.165 → 0.046) and they
+move opposite ways. The mechanism has to be WHICH BLOCKS carry the geometry
+error. As N falls, `r` grows and weight shifts from the W22×W22 cosmic-variance
+blocks (0–8) onto the shot-noise blocks (9–13 at `r`, 14 at `r²`). A tracer
+whose geometry error sits mostly in the CV blocks improves when sparse; one
+whose error sits in the shot-noise blocks degrades. The two tracers evidently
+differ in that split — which is exactly what the edges of the box cannot reveal.
+
+### What this invalidates
+
+**`D_J ≈ k(ΔV/V)²` is an N = 1.0 law.** It does not extrapolate along the
+density axis, and the §145c conclusion that the residual is predictable from
+geometry alone holds only on that slice.
+
+**§145c's "this largely retires the cosmology axis as an emulator problem"
+needs qualifying.** The worst frozen-kernel error now measured anywhere is
+QSO at (N 0.28, Ω_m 0.50): **D_J 0.2235, ~18% equivalent σ** — larger than
+LRG2 at Ω_m 0.8 (0.2034), and INSIDE the design box rather than at its edge.
+
+**The gated correction's verdict flips with N as well as with tracer.**
+`frozen+full` helps LRG2 at N = 1.0 (0.0153 → 0.0092) and hurts it at N = 0.35
+(0.0032 → 0.0261, 8x worse). It stays gated, now for a second reason.
+
+### What it does NOT establish
+
+Both arms here use the same shot-noise rescale `r`, because
+`windowed_gaussian_cov`'s true arm loads at `n_factor=1.0` hardcoded
+(`bao/windowed_cov.py:583`). So this measures how the COSMOLOGY residual varies
+with density. It does not test whether the density rescale itself degrades
+off-fiducial — that needs a kernel built at both, and a code path that can load
+one. None of the three branches combines the axes:
+
+```
+true_omega_m set    -> _load_geometry(tracer, 1.0,      omega_m=X)   cosmology truth
+frame_fixed  (prod) -> _load_geometry(tracer, 1.0)                   both rescaled
+frame_fixed=False   -> _load_geometry(tracer, n_factor)              density truth
+```
+
+`_load_geometry` takes both arguments; the callers never pair them. A fourth
+branch is a small additive change with production untouched.
+`scripts/joblist_joint_corner.tsv` (f658057) builds the two kernels it would
+need: LRG2 at (0.35, 0.50) and QSO at (0.28, 0.50).
+
+### 🔴 A harness trap that cost a run
+
+`bao/frozen_kernel_check.py` (66fc90d, another session, today) looks like the
+harness behind §145a–c and is NOT: it is hardwired to `analysis="bao"`,
+`KMAX_COV = 0.30` and BAO targets (D_H, D_M, D_V). §145a–c came from
+`frozen_vs_true.py` — shapefit grid, kmax 0.20, targets (q_iso, q_ap, fσ_r, m),
+uncommitted, in the session scratchpad.
+
+Running the BAO one returned plausible numbers on the wrong grid with the wrong
+targets. **Two similarly-named harnesses for the same concept across two
+analyses is the same collision class as the `mcmc`/`fourier_space` import
+shadowing** — check the grid and the target names before trusting a comparison,
+not the filename.
+
+Two incidental findings from that misfire, both belonging to the BAO side:
+
+- `kernels_QSO_n1.0_kmin0.01_kmax0.3_om0.2000.npz` is a PARTIAL CHECKPOINT,
+  51/58 rows uncomputed. Caught by 6df0c79's guard rather than reaching a
+  covariance. Their QSO off-fiducial point cannot be measured until it is
+  rebuilt.
+- `11af230` drops that harness's D_J→σ conversion as "wrong by 20-100x". §145c's
+  equivalent-σ figures are on a DIFFERENT conversion and were re-checked here:
+  inverting `D_J = ½k(c²+1/c²−2)` at k=4 gives 0.0153 → 4.5% and 0.2034 → 17.2%,
+  matching what §145c printed. Those stand.
+
 ## §149 — the window crossing: neither factor carries it, the INTERACTION does
 
 Production differs from the naive baseline in two ways that entered together
