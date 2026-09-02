@@ -198,20 +198,27 @@ def _report(tracer, om, res):
     print(f"\n{tracer}  Omega_m = {om:.4f}   "
           f"(||dC||/||C||: frozen->full {res['d(frozen,frozen+full)']:.4f}, "
           f"frozen->true {res['d(frozen,true)']:.4f})")
-    print(f"  {'arm':<13}{'D_J':>10}{'~sigma err':>12}"
+    print(f"  {'arm':<13}{'D_J':>10}{'max|sig-1|':>12}"
           f"{'diag/true':>11}{'sig ratios (DH, DM, DV)':>32}{'drho':>9}")
     for name in ("frozen", "frozen+full"):
         C, s, r = res[name]["C"], res[name]["sigma"], res[name]["rho"]
         dj = jeffreys(C, Ct)
-        # D_J ~ 2e^2 for a uniform fractional error e, so e ~ sqrt(D_J/2).
-        # Reported as an approximate scale, NOT as the sigma error -- the
-        # measured sigma ratios are alongside precisely because they differ.
-        equiv = np.sqrt(max(dj, 0.0) / 2.0)
+        # NO D_J -> sigma conversion. `sqrt(D_J/2)` was reported here and was
+        # wrong by 20-100x: D_J ~ 2e^2 holds for a fractional error e that is
+        # UNIFORM across eigendirections, and this one is not remotely. The
+        # frozen kernels differ from the true ones mostly in weak directions
+        # that the Fisher never samples -- measured on LRG1 at Omega_m 0.5,
+        # D_J 5.09 against sigma ratios of 0.957-0.984. So D_J is reported as
+        # itself, and the sigma error is MEASURED alongside it rather than
+        # inferred from it. They answer different questions and disagree by
+        # orders of magnitude; that disagreement is the result, not noise.
+        err = max(abs(a / b - 1.0) for a, b in zip(s, st)
+                  if np.isfinite(b) and b > 0)
         diag = float(np.median(np.sqrt(np.diag(C) / np.diag(Ct))))
         ratios = "  ".join(f"{a/b:.4f}" if np.isfinite(b) and b > 0 else "  --  "
                            for a, b in zip(s, st))
         drho = (r - rt) if np.isfinite(r) and np.isfinite(rt) else np.nan
-        print(f"  {name:<13}{dj:>10.4f}{equiv:>11.1%}{diag:>11.4f}"
+        print(f"  {name:<13}{dj:>10.4f}{err:>11.2%}{diag:>11.4f}"
               f"{ratios:>32}{drho:>9.4f}")
 
 
