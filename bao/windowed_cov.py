@@ -374,7 +374,13 @@ def _nxz_hist(g, tracer_bin: str, geom_n_factor: float = 1.0):
 
 def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
                      n_ref: float = 1.0, geom_n_factor: float = 1.0) -> float:
-    """FKP shot-noise ratio r = [I12/I22](n_ref) / [I12/I22](n_factor).
+    """FKP shot-noise ratio r = [I12/I22](n_factor) / [I12/I22](n_ref).
+
+    Direction matters and is easy to invert: a SPARSER design point has MORE
+    shot noise, so n_factor < n_ref gives r > 1 and the shot-noise blocks scale
+    UP. (An earlier revision of this line had the ratio upside down; the code
+    never did -- `_i22_over_i12` returns I22/I12, so the quotient below is this
+    expression.)
 
     The one number the block rescale needs (§122). I12 = sum w_FKP^2 W and
     I22 = sum NZ w_FKP^2 W over the randoms, with NZ = NX * n_factor and
