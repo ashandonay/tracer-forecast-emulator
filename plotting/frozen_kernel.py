@@ -39,12 +39,10 @@ ARM_LABELS = {
     "frozen+full": "cosmology rescale",
     "rescaled": "density rescale",
 }
-REFERENCE_NOTE = {
-    "cosmology": "all curves are measured against kernels built at that "
-                 "$\\Omega_m$, which is the zero line",
-    "density": "all curves are measured against kernels built at that density, "
-               "which is the zero line",
-}
+# The reference construction is in the FIRST title line ("... vs kernels built
+# at that Omega_m / density"), so a second line restating it as the zero line
+# was redundant. Kept out of the figures; it lives in the module docstring and
+# in the CHANGELOG sections the numbers come from.
 
 
 @dataclass
@@ -310,7 +308,7 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
     what = ("COSMOLOGY axis: " if axis == "cosmology"
             else "DENSITY axis: ") + what
     fig.suptitle(f"{what}  ({an.name} grid, $k_{{\\rm max}}$ = "
-                 f"{an.fkc.KMAX_COV:.2f})\n{REFERENCE_NOTE[axis]}", fontsize=12)
+                 f"{an.fkc.KMAX_COV:.2f})", fontsize=12)
     fig.tight_layout()
     fig.subplots_adjust(top=0.80)
     fig.savefig(out, dpi=130)
@@ -380,8 +378,7 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
                 if len(arms) > 1
                 else "     " + ARM_LABELS.get(arms[0][0], arms[0][0]))
     fig.suptitle(f"{what}   ({an.name} grid)\n"
-                 f"{sym} targets{arm_note}\n"
-                 f"{REFERENCE_NOTE[axis]}", fontsize=11)
+                 f"{sym} targets{arm_note}", fontsize=11)
     nrow = int(np.ceil(len(tracers) / min(3, len(tracers))))
     fig.tight_layout()
     fig.subplots_adjust(top={1: 0.76, 2: 0.87}.get(nrow, 0.90))
