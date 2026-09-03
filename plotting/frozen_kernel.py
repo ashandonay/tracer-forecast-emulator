@@ -25,6 +25,23 @@ from typing import Callable, Sequence
 import numpy as np
 
 
+# Arm keys are internal; these are what a reader should see. Without the map the
+# density legend said just "rescaled", which names one arm and never says what
+# it is measured against -- the reference arm ("built", kernels constructed AT
+# that point) is the zero line and so never gets a legend entry of its own.
+ARM_LABELS = {
+    "frozen": "frozen kernels  (production)",
+    "frozen+full": "frozen + full correction  (gated off)",
+    "rescaled": "§122 block rescale  (production)",
+}
+REFERENCE_NOTE = {
+    "cosmology": "all curves are measured against kernels BUILT at that "
+                 "$\\Omega_m$, which is the zero line",
+    "density": "all curves are measured against kernels BUILT at that density, "
+               "which is the zero line",
+}
+
+
 @dataclass
 class Analysis:
     """Everything the shared code needs that differs between the two grids."""
@@ -310,18 +327,22 @@ def figure_summary(an: Analysis, data, out, axis="cosmology", dj_only=False):
     handles = [plt.Line2D([], [], color=c, marker="o", ls="-",
                           label=f"{t}   $\\bar nP_0$={an.nbarp0[t]:g}")
                for t, c in an.colors.items() if points(data, t, axis)]
-    handles += [plt.Line2D([], [], color="0.35", marker=m, mfc=f, ls=l,
-                           label=lb)
-                for m, f, l, lb in (("o", "0.35", "-", arms[0][0]),)]
+    handles += [plt.Line2D([], [], color="0.35", marker="o", ls="-",
+                           label=ARM_LABELS.get(arms[0][0], arms[0][0]))]
     if len(arms) > 1:
         handles += [plt.Line2D([], [], color="0.35", marker="s", mfc="none",
-                               ls="--", label="frozen + full correction")]
+                               ls="--",
+                               label=ARM_LABELS.get(arms[1][0], arms[1][0]))]
+    handles += [plt.Line2D([], [], color="0.5", marker=".", mfc="white",
+                           ls="none", ms=6,
+                           label="reference: exact zero, not measured")]
     axes[0].legend(handles=handles, fontsize=8.5, loc="upper left")
     what = ("Frozen fiducial kernels vs kernels built at the sampled "
             "$\\Omega_m$" if axis == "cosmology" else
             "The block rescale vs kernels BUILT at that density")
     fig.suptitle(f"{what}  ({an.name} grid, $k_{{\\rm max}}$ = "
-                 f"{an.fkc.KMAX_COV:.2f})", fontsize=13)
+                 f"{an.fkc.KMAX_COV:.2f})\n{REFERENCE_NOTE[axis]}",
+                 fontsize=12)
     fig.tight_layout(rect=(0, 0, 1, 0.95))
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
@@ -380,10 +401,13 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
             "DENSITY axis: the block rescale vs kernels BUILT at that density")
     sym = {"sigma": "$\\sigma$", "rho": "$\\rho$"}.get(
         kind, "$\\sigma$ and $\\rho$")
-    arm_note = ("     solid = frozen (production), open = + full correction"
-                if len(arms) > 1 else "")
+    arm_note = ("     solid = " + ARM_LABELS.get(arms[0][0], arms[0][0])
+                + ", open = " + ARM_LABELS.get(arms[1][0], arms[1][0])
+                if len(arms) > 1
+                else "     " + ARM_LABELS.get(arms[0][0], arms[0][0]))
     fig.suptitle(f"{what}   ({an.name} grid)\n"
-                 f"{sym} targets, SIGNED relative error{arm_note}", fontsize=12)
+                 f"{sym} targets, SIGNED relative error{arm_note}\n"
+                 f"{REFERENCE_NOTE[axis]}", fontsize=11)
     fig.tight_layout(rect=(0, 0, 1, 0.93))
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
