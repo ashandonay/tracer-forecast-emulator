@@ -1,0 +1,59 @@
+# The BAO grid's DENSITY axis, which has never been measured on it.
+#
+# S157 measured the S122 block rescale in the label metric on SHAPEFIT: 0.8-3.0%
+# in sigma across LRG2's design box. The BAO tree has NO off-density kernels at
+# all, so its N axis rests entirely on borrowing that number -- and S152
+# established that cosmology-axis numbers do not transfer between the two
+# analyses, because the grids and the compressions differ.
+#
+# Six columns, no omega_m: FIDUCIAL cosmology, off-fiducial DENSITY. That is the
+# `frame_fixed=False` branch, the ground truth the production rescale is scored
+# against, with geometry identical on both sides.
+#
+# n_factors are each tracer's own tracers.yaml low/high, so each pair brackets
+# that tracer's full design box rather than a common arbitrary range.
+#
+# TRACER CHOICE. The rescale acts on the SHOT-NOISE blocks (9-13 x r, 14 x r^2),
+# so what should govern its accuracy is how much of the covariance those blocks
+# carry -- i.e. nbarP0, not tracer identity:
+#
+#     BGS 2.37   LRG1 3.88   LRG2 3.67   LRG3_ELG1 2.76  <- CV-dominated
+#     ELG2 0.593                                         <- crossover
+#     QSO  0.165                                         <- shot-dominated
+#
+# LRG2 is essential: it is the one tracer S157 measured, so it gives the direct
+# cross-grid comparison S152 says we cannot assume.
+# BGS is a cheap control -- same regime, different tracer, smallest box of the
+# six, and BGS is anomalous on a surprising number of other diagnostics.
+# ELG2 is the row that earns its place. S108 found it BREAKING the four-tracer
+# collapse on the cosmology axis at exactly this crossover, and shapefit/S150
+# found the N axis interacting with a tracer-dependent SIGN. The CV-dominated
+# group demonstrably does not generalise downward, and the density axis is
+# precisely the one where nbarP0 should matter most.
+#
+# LRG3_ELG1 is deliberately ABSENT: same regime as LRG2, so it adds little, and
+# it is the combined bin whose per-object density is reconstructed rather than
+# read (fkp_analytic_cov._S121_COMBINED_BINS gates it on the analytic side).
+# QSO is absent too, for now -- it is the most informative regime, but both its
+# existing off-fiducial kernels are partial checkpoints, and adding two ~15 h
+# jobs to a queue with two unfinished QSO jobs is the wrong order.
+#
+# COST. n_factor rescales NZ and the FKP weights, NOT the random count, so cost
+# is set by the box and the randoms alone. Fiducial Om is a BIGGER box than the
+# Om 0.50 runs, so these are not the cheap end: BGS is quick, LRG2 mid, and ELG2
+# is day-scale (its Om 0.50 kernel took 13.5 h). Cheap rows come first so a
+# partial array still yields the cross-grid comparison.
+#
+# Run (from the repo root, on NERSC):
+#   ANALYSIS=bao KMAX=0.3 JOBLIST=scripts/joblist_bao_density.tsv \
+#       ./scripts/submit_nersc_kernels.sh --array=0-3 --time=08:00:00
+#   ANALYSIS=bao KMAX=0.3 JOBLIST=scripts/joblist_bao_density.tsv \
+#       ./scripts/submit_nersc_kernels.sh --array=4-5 --time=24:00:00
+#
+# label	parent	zmin	zmax	fkp_p0	n_factor
+BGS	BGS_BRIGHT-21.5	0.1	0.4	7000	0.45
+BGS	BGS_BRIGHT-21.5	0.1	0.4	7000	1.6
+LRG2	LRG	0.6	0.8	10000	0.35
+LRG2	LRG	0.6	0.8	10000	1.5
+ELG2	ELG_LOPnotqso	1.1	1.6	4000	0.45
+ELG2	ELG_LOPnotqso	1.1	1.6	4000	1.35
