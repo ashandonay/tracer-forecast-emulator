@@ -14903,3 +14903,123 @@ the fiducial; its numbers are the reference from here.
 than §145c's curve implied at the top end and a worse one at the bottom. The
 open exposure at high Ω_m — where the box's median 0.534 and its top 21% live —
 is the correlation structure, which no measurement before this one looked at.
+
+## §156 — BGS: ρ carries the cosmology axis on both tracers, but its size does not transfer. §155's "migration" is retracted
+
+BGS was chosen as the sharpest test of §155 because it is the least like LRG2 on
+this axis: the smallest ΔV of any shapefit bin, and the tracer §145c called
+essentially exact (D_J 0.0026–0.0059). Four Ω_m from one pass, `frozen` arm,
+scored against kernels built at that Ω_m:
+
+```
+Omega_m   D_J tgt   max|sig-1|   max|drho|      LRG2 |drho| (§155)
+  0.20    0.00293      2.49%       0.0079            0.0092
+  0.50    0.00360      2.38%       0.0099            0.0301
+  0.80    0.00605      2.60%       0.0105            0.1416
+  0.95    0.02232      2.44%       0.0341              --
+```
+
+**σ does not move at all: 2.38–2.60% across Ω_m 0.20–0.95.** Everything in
+`D_J tgt`'s 7.6× growth is ρ.
+
+### 🔴 Retraction: nothing migrates
+
+§155 said "the error does not simply grow with |ΔΩ_m| — it MIGRATES; near the
+fiducial it sits in the diagonal, far above it sits in the correlation
+structure." That is wrong, and BGS shows why.
+
+Both tracers have **flat σ above the fiducial** — BGS 2.38–2.60%, LRG2
+5.67/5.74/5.15 — and **monotonically growing ρ**, over the whole range. Nothing
+transfers from one to the other; σ and ρ simply have different Ω_m dependences,
+σ nearly flat above the fiducial (steep only BELOW it: LRG2 is 14.38% at
+Ω_m 0.10) and ρ steadily growing. §155 read a two-point contrast on a single
+tracer — LRG2's 0.50 → 0.80 leg, where σ fell 5.74% → 5.15% while ρ rose
+0.0301 → 0.1416 — as a transfer of error between them. With a second tracer it
+is plainly two independent trends, one of which is much larger on LRG2.
+
+What survives §155 unchanged: the k = 4 inversion of `D_J` is misleading here
+(it reads Ω_m 0.80 as 17.2% σ against a measured 5.15%), and ρ is where the
+cosmology axis lives. The mechanism named for it does not survive.
+
+### Generic in structure, tracer-dependent in size
+
+ρ carrying the Ω_m dependence holds on both tracers. The AMPLITUDE does not: at
+Ω_m 0.80, BGS is 0.0105 against LRG2's 0.1416, **13× apart**.
+
+ΔV is the obvious candidate — BGS has the smallest of any shapefit bin — but BGS
+differs from LRG2 in z-range, density and n̄P₀ (2.37 vs 3.88) as well, and two
+tracers cannot separate those. **LRG3 is the test**: largest ΔV outside QSO, so
+under the ΔV reading it should land above LRG2. If it does not, the ΔV account
+goes the way §145c's volume law went when §150 checked it off-axis.
+
+### The gated correction, and another cross-grid disagreement
+
+```
+Omega_m    frozen sigma -> frozen+full     frozen |drho| -> frozen+full
+  0.20        2.49%  ->  1.96%                0.0079 -> 0.0087
+  0.50        2.38%  ->  3.36%                0.0099 -> 0.0126
+  0.80        2.60%  ->  6.86%                0.0105 -> 0.0268
+  0.95        2.44%  ->  7.64%                0.0341 -> 0.0593
+```
+
+On BGS the correction makes BOTH σ and ρ worse at every Ω_m except 0.20, and
+increasingly so with Ω_m — 3× on σ by 0.95. That is the OPPOSITE of bao/§108,
+where on LRG1 the correction crosses over and starts helping above Ω_m 0.65. The
+same gated code, on the same axis, disagrees in sign between the two grids
+(§152's rule again). The gate holds on both readings.
+
+## §157 — the density axis alone, in the label metric
+
+The N axis had two numbers and neither was the one production carries. §122
+measured the block rescale on the covariance DIAGONAL (1.4–13.7%); §154 measured
+it on OFF-fiducial geometry (2.71% in σ, at Ω_m 0.50). Nobody had scored it in
+the label metric at the fiducial cosmology, which is the cell the generator
+actually sits in when only `N_tracers` moves.
+
+`density_rescale_check.py` does that: production's rescale (fiducial n = 1.0
+kernels, blocks 9–13 × r, block 14 × r²) against kernels genuinely BUILT at that
+density (`frame_fixed=False`), both at the DESI fiducial cosmology so the
+geometry is identical on the two sides and only the density treatment differs.
+
+```
+LRG2, fiducial cosmology
+n_factor   D_J data   D_J tgt   max|sig-1|   max|drho|   sigma ratios (rescaled/built)
+    0.35     0.1306   0.00613      2.97%      0.0024     0.973 0.971 0.970 0.976
+    1.50     0.0777   0.00036      0.81%      0.0011     1.007 1.008 1.007 1.005
+```
+
+**The §122 block algebra costs 0.8–3.0% in σ across LRG2's entire design box**
+(n 0.35–1.5 is its full `tracers.yaml` range). That is the number production
+carries on the N axis.
+
+**Asymmetric, in the safe direction.** Sparse costs 3.0% and dense 0.8%; the
+rescale slightly UNDERestimates σ when sparse (ratios ~0.97) and overestimates
+when dense. Sparse is where the shot-noise blocks dominate and `r` does the most
+work, so that is where the approximation is most stretched — as expected.
+
+**Mostly diagonal.** |Δρ| is 0.0011–0.0024, an order of magnitude below the ρ
+excursions the cosmology axis produces (§156). Unlike Ω_m, the density axis
+barely disturbs the correlation structure.
+
+### It reconciles the two existing numbers
+
+§122's 1.4–13.7% is the covariance diagonal; this is the same approximation seen
+through the Fisher compression, which is ~4× more forgiving — the same ordering
+the two D_J columns show everywhere else (§152).
+
+More useful: §154 measured 2.71% for the rescale at n = 0.35 on Ω_m 0.50
+geometry, and this measures **2.97% for the same n at the fiducial**. Those are
+essentially equal. **So the rescale does not degrade when the geometry it is
+rescaling belongs to another universe** — it costs ~3% either way. §154 inferred
+that from a single off-fiducial point; this is the controlled comparison.
+
+### Scope
+
+LRG2 only. It is the sole tracer with off-density kernels on the corrected
+kmin = 0.01 grid (n0.35 and n1.5); the rest of the multi-N sweep predates §110
+and `validate_kernel_grid` refuses it.
+
+**🔴 The BAO tree has NO off-density kernels on its grid at all**, so the BAO
+density axis is validated only by borrowing this number — which §152 established
+does not transfer between the analyses. Two rows at `kmax 0.3` (LRG2 at n 0.35
+and 1.5, fiducial cosmology) would close it.
