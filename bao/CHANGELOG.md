@@ -5608,3 +5608,111 @@ was written up as a characterisation. It establishes that the flag works and
 that heavy recycling costs ~21%; it establishes nothing about behaviour at
 production scale, and its memory numbers were initially read backwards. Watch
 RSS on the first long run.
+
+## §110 — the first `base` training set on the windowed Fourier path
+
+All six DR1 tracers, `--cosmo-model base` (Om, hrdrag, N_tracers), 5000 accepted
+samples each, generated in §149's production cell — `windowed_cov` AND `wmatrix`
+together, which is the only combination any validation number has been measured
+in and which the generator could not reach before §151.
+
+```
+generate_covar_data.py --space fourier --windowed --kmax-cov 0.30 \
+    --cosmo-model base --tracer-bin <T> --n-samples 5000 \
+    --workers <W> --maxtasksperchild 50 --version 1
+```
+
+```
+tracer       workers   wall     accepted / total   peak GB/worker   pool GB
+LRG2            16     1.93 h    5000 / 5274            6.85          98.5
+LRG1            16     2.24 h    5000 / 5274            --            --
+BGS             16     2.24 h    5000 / 5275            5.35          83.0
+LRG3_ELG1       12     2.60 h    5000 / 5273            7.83          84.1
+ELG2             8     3.78 h    5000 / 5273            7.12          53.8
+QSO             16     running   -- / --                8.02          42.6
+```
+
+Rejection is 273-275 in ~5274 for every tracer — a flat **5.2%**, which is the
+Ω_m < 0.0507 physicality cut (`_to_bao_cosmo_params` refuses ω_cdm < 0) and
+nothing else. A drifting rate would have meant workers failing for another
+reason; it does not drift.
+
+### Labels verified against the harness
+
+LRG2's row nearest the fiducial (Om 0.31408, N = 1.04 × DR1, hrdrag 101.66):
+
+```
+                generated   frozen_kernel_check @ exact fiducial
+sigma_DH          0.49051              0.5120
+sigma_DM          0.25159              0.2625
+rho              -0.39967             -0.3875
+```
+
+§103's exact `1/hrdrag` law carries most of the gap (99.08/101.66 = 0.9746 gives
+0.4990 and 0.2558), and the residual ~1.5% goes the right way for 4% more
+tracers. End to end, the generator reproduces the harness.
+
+The dynamic range is the PRIORS, not pathology: σ(D_H/r_d) spans 3.2e-5 to 166
+because `hrdrag ~ U(10, 1000)` alone is a factor 100 through the exact 1/hrdrag
+scaling, and Om 0.05→0.99 moves the comoving volume ~5×. The bulk is sane —
+median 0.494, **75% of rows in [0.05, 5]** and 93% in [0.01, 20] — and the
+extremes sit exactly where they should (smallest at Om 0.051 / hrdrag 990,
+largest at Om 0.93 / hrdrag 10.5).
+
+⚠ `log σ` correlates with `log hrdrag` at only **−0.39**, not −1, because Om and
+N vary alongside it. Dividing hrdrag out still leaves 0.0004–27. Expect the
+`base_omegak` pattern: MAE/RMSE outlier-dominated, judge on median error in
+physical units over the bulk.
+
+### 🔴 `--version` is not optional when generating a SET
+
+`save_dataset` auto-increments when `version is None`, and all six tracers share
+one `save_path`, so the first five runs opened **five separate version
+directories** — LRG2 in v1, LRG1 in v2, BGS in v3, LRG3_ELG1 in v4, ELG2 in v5,
+one tracer each.
+
+That breaks training. `train.py:434` does `_next_version(root) - 1`: it takes the
+LATEST version and looks for the tracer there, so training BGS would have opened
+v5 and found only ELG2. The pre-existing `config` tree shows the convention it
+should have matched — **12 files per version, all six tracers together.**
+
+Consolidated by moving v2-v5 into v1 (a `mv` within one tree, refusing any
+name that already existed) and removing the emptied directories. QSO was
+relaunched with an explicit `--version 1`. Pass it on every run of a set.
+
+### Worker count comes from RAM, not from kernel size
+
+Two models were built and both were wrong. The first scaled workers inversely
+with the kernel file, which spans 35× (BGS 16 MB to QSO 565 MB), and would have
+given QSO three workers. The second kept a fixed base plus `kernel_MB × 20`.
+
+Measured across five tracers, peak RSS per worker is **5.4-8.0 GB with no useful
+dependence on kernel size at all** — BGS's 16 MB kernel costs 5.35 GB/worker and
+ELG2's 376 MB costs 7.12. It is a fixed per-worker cost in desilike/cosmoprimo,
+and the kernel is a minor addition on top.
+
+Consequence: ELG2 ran at 8 workers using 54 GB of a 251 GB box, and QSO was
+queued at 6. Both were badly under-provisioned. **Set `--workers` from total RAM
+and cores** — at ~7 GB/worker, 16 workers is ~110 GB with room to spare, and
+that is what QSO was restarted with.
+
+`maxtasksperchild=50` did its job: RSS sawtooths rather than climbing, and no
+run approached the box limit. That is the production-scale evidence §109 says it
+lacks.
+
+### What these labels do and do not carry
+
+Both scaling axes are live. Density arrives through the §122 block rescale —
+`core.py:2545` passes `n_factor=_nz_scale_factor(...)` per sample, spanning
+0.35-1.50 across the design box. Cosmology arrives through P(k) only; the kernel
+GEOMETRY stays frozen at the fiducial, both correction tiers gated.
+
+So the labels carry a known, and on this grid still UNMEASURED, density error:
+§157 measured the rescale at 0.8-3.0% in σ on the SHAPEFIT grid, and §152
+established that numbers do not transfer between the analyses.
+`joblist_bao_density.tsv` is what closes it. The cosmology axis is measured on
+five of six tracers (§108) — QSO's kernels are ~15% built — and only over the
+lower third of an `Om ~ U(0.01, 0.99)` prior.
+
+None of that changes these labels. It changes the error bar that can be quoted
+on them.
