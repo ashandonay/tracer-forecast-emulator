@@ -29,10 +29,16 @@ import numpy as np
 # density legend said just "rescaled", which names one arm and never says what
 # it is measured against -- the reference arm ("built", kernels constructed AT
 # that point) is the zero line and so never gets a legend entry of its own.
+# The dashed cosmology arm IS a rescale -- the same kind of analytic correction
+# to a frozen kernel that S122 applies on the density axis, but for geometry:
+# Tier 1 folds dV_fid/dV_new(z) into the shot-noise blocks, Tier 2 adds the
+# cosmic-variance volume factor on blocks 0-8. Calling it "frozen + full
+# correction" hid that parallel and made the cosmology figure look like it was
+# not testing a rescale at all.
 ARM_LABELS = {
-    "frozen": "frozen kernels  (production)",
-    "frozen+full": "frozen + full correction  (gated off)",
-    "rescaled": "§122 block rescale  (production)",
+    "frozen": "no rescale  (production)",
+    "frozen+full": "cosmology rescale: $dV$ Jacobian + CV volume  (gated off)",
+    "rescaled": "density rescale: §122 block algebra  (production)",
 }
 REFERENCE_NOTE = {
     "cosmology": "all curves are measured against kernels built at that "
