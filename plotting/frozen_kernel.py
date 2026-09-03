@@ -32,17 +32,12 @@ import numpy as np
 # The dashed cosmology arm IS a rescale -- the same kind of analytic correction
 # to a frozen kernel that S122 applies on the density axis, but for geometry:
 # Tier 1 folds dV_fid/dV_new(z) into the shot-noise blocks, Tier 2 adds the
-# cosmic-variance volume factor on blocks 0-8. Calling it "frozen + full
-# correction" hid that parallel and made the cosmology figure look like it was
-# not testing a rescale at all.
+# cosmic-variance volume factor on blocks 0-8. Which arm SHIPS, and what each
+# rescale does, live in the CHANGELOG and in windowed_cov -- not in a legend.
 ARM_LABELS = {
-    "frozen": "no rescale  (production)",
-    # What each rescale DOES stays in the CHANGELOG and in windowed_cov, not in
-    # a legend: the cosmology one folds dV_fid/dV_new(z) into the shot-noise
-    # blocks and multiplies the CV blocks by a volume factor, which is a slide's
-    # worth of explanation and unreadable crammed into a suptitle.
-    "frozen+full": "cosmology rescale  (gated off)",
-    "rescaled": "density rescale  (production)",
+    "frozen": "no rescale",
+    "frozen+full": "cosmology rescale",
+    "rescaled": "density rescale",
 }
 REFERENCE_NOTE = {
     "cosmology": "all curves are measured against kernels built at that "
@@ -308,9 +303,6 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
         handles += [plt.Line2D([], [], color="0.35", marker="s", mfc="none",
                                ls="--",
                                label=ARM_LABELS.get(arms[1][0], arms[1][0]))]
-    handles += [plt.Line2D([], [], color="0.5", marker=".", mfc="white",
-                           ls="none", ms=6,
-                           label="reference: exact zero, not measured")]
     axes[0].legend(handles=handles, fontsize=8.5, loc="upper left")
     what = ("frozen kernels vs kernels built at that $\\Omega_m$"
             if axis == "cosmology" else
