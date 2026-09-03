@@ -102,15 +102,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--maxtasksperchild", type=int, default=50,
-        help="Recycle each worker after this many tasks. The covar path leaks "
-             "~50 MB per accepted sample inside desilike/cosmoprimo, so "
-             "long-lived workers pass 4.5 GB in 10 h and a wide pool OOMs the "
-             "box on multi-hour runs (2026-07-29). 0 disables recycling. "
-             "`--windowed` makes this sharper, not softer: each worker also "
-             "holds a 3.3-6.5 GB kernel geometry, and a recycle DISCARDS it, so "
-             "the next task re-pays the ~25 s cold load. Too small a value "
-             "trades memory safety for throughput -- see the CHANGELOG for the "
-             "measured curve.",
+        help="Recycle each worker after this many tasks; 0 disables it. The "
+             "covar path leaks ~50 MB per accepted sample inside "
+             "desilike/cosmoprimo, which OOM'd the box overnight (2026-07-29) "
+             "and is why this exists. On the `--windowed` path, though, "
+             "LOWERING it buys no measurable memory and costs throughput: a "
+             "recycle DISCARDS the worker's 3.3-6.5 GB kernel geometry and the "
+             "next task re-pays the ~25 s cold load, while the leak stays "
+             "invisible underneath a footprint the KERNEL dominates. Measured "
+             "in S109: 4 tasks/child is 21%% slower than 25, and 25 is "
+             "indistinguishable from off. The default stays 50 as a safety "
+             "valve for runs long enough for the leak to matter (thousands of "
+             "samples; S109 measured 24). Set --workers from RAM -- ~3.8 GB per "
+             "worker on LRG2, more on ELG2 and QSO whose kernels are larger -- "
+             "not from this.",
     )
     p.add_argument(
         "--tracer-bin", dest="tracer_bin", type=str, default="LRG2",
