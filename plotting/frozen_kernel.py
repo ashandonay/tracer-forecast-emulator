@@ -249,6 +249,23 @@ def _grid(n):
                         squeeze=False)
 
 
+def _err(a, b, key):
+    """Relative for sigma, ABSOLUTE for rho.
+
+    A relative error on a correlation is not a meaningful quantity: rho is
+    already dimensionless and bounded, and it passes through zero. On the
+    shapefit grid rho(f_sigmar, m) runs +0.57 at Omega_m 0.20 down through
+    +0.10 at 0.50 to -0.43 at 0.80, so each tracer's relative error spikes at
+    whichever Omega_m happens to put that rho nearest zero -- LRG3 at 0.95 reads
+    +182% off a built value of -0.031, from an absolute miss of 0.057, while
+    LRG2 at 0.80 reads a mild +33% off an absolute miss of 0.142 that is
+    genuinely the worst on the grid. The spike is a property of the denominator,
+    not of the kernel. Delta rho ranks the same points the way the covariance
+    does.
+    """
+    return _rel(a, b) if key == "sigma" else float(a) - float(b)
+
+
 def _xlabel(axis):
     return ("$\\Omega_m$" if axis == "cosmology"
             else "$n_{\\rm factor}$  (design density / DR1)")
@@ -346,7 +363,7 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
             ax = axes[row][col]
             for i in idx:
                 for arm, ls, mk, fill in arms:
-                    y = [0.0] + [_rel(p[arm][key][i], p[f"{key}_true"][i])
+                    y = [0.0] + [_err(p[arm][key][i], p[f"{key}_true"][i], key)
                                  for p in pts]
                     _draw(ax, x, y, color=colors[i % len(colors)], ls=ls,
                           marker=mk, fill=fill, lw=1.4, ms=4.5,
@@ -354,12 +371,16 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
             ax.axhline(0, c="0.4", lw=1)
             ax.axvline(ref, ls=":", c="0.4", lw=1)
             ax.grid(alpha=0.3)
-            ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+            ax.yaxis.set_major_formatter(
+                (lambda v, _: f"{v:+.0%}") if key == "sigma"
+                else (lambda v, _: f"{v:+.3f}"))
             ax.set_ylabel(f"{t}\n$\\bar nP_0$ = {an.nbarp0[t]:g}"
                           if col == 0 else "")
             if row == 0:
-                ax.set_title("$\\sigma$ targets" if col == 0
-                             else "$\\rho$ targets", fontsize=12)
+                ax.set_title("$\\sigma$ targets     relative error"
+                             if col == 0 else
+                             "$\\rho$ targets     absolute error  "
+                             "$\\Delta\\rho$", fontsize=12)
             if row == n - 1:
                 ax.set_xlabel(_xlabel(axis))
             # Colours are consistent down each column, so one legend per column
