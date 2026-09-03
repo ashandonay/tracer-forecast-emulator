@@ -37,8 +37,12 @@ import numpy as np
 # not testing a rescale at all.
 ARM_LABELS = {
     "frozen": "no rescale  (production)",
-    "frozen+full": "cosmology rescale: $dV$ Jacobian + CV volume  (gated off)",
-    "rescaled": "density rescale: §122 block algebra  (production)",
+    # What each rescale DOES stays in the CHANGELOG and in windowed_cov, not in
+    # a legend: the cosmology one folds dV_fid/dV_new(z) into the shot-noise
+    # blocks and multiplies the CV blocks by a volume factor, which is a slide's
+    # worth of explanation and unreadable crammed into a suptitle.
+    "frozen+full": "cosmology rescale  (gated off)",
+    "rescaled": "density rescale  (production)",
 }
 REFERENCE_NOTE = {
     "cosmology": "all curves are measured against kernels built at that "
