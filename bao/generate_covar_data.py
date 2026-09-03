@@ -101,6 +101,18 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Number of parallel worker processes (default: 1 = serial).",
     )
     p.add_argument(
+        "--maxtasksperchild", type=int, default=50,
+        help="Recycle each worker after this many tasks. The covar path leaks "
+             "~50 MB per accepted sample inside desilike/cosmoprimo, so "
+             "long-lived workers pass 4.5 GB in 10 h and a wide pool OOMs the "
+             "box on multi-hour runs (2026-07-29). 0 disables recycling. "
+             "`--windowed` makes this sharper, not softer: each worker also "
+             "holds a 3.3-6.5 GB kernel geometry, and a recycle DISCARDS it, so "
+             "the next task re-pays the ~25 s cold load. Too small a value "
+             "trades memory safety for throughput -- see the CHANGELOG for the "
+             "measured curve.",
+    )
+    p.add_argument(
         "--tracer-bin", dest="tracer_bin", type=str, default="LRG2",
         choices=TRACER_TYPE_CHOICES,
         help="DESI tracer bin key (must match tracers.yaml).",
@@ -148,7 +160,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Effective survey area in deg^2 (fourier only; config is fixed by "
              "the DR1 bundle footprint). Default: resolved PER TRACER from "
              "tracers.yaml (DESI 2024 II Table 2). The old hard-coded 14000.0 "
-             "was ~2.4x the LRG footprint and split the two frames by 12-13%.",
+             "was ~2.4x the LRG footprint and split the two frames by 12-13%%.",
     )
     p.add_argument(
         "--nz-slices-path", type=str, default=None,
@@ -259,6 +271,7 @@ def main() -> None:
             seed=args.seed,
             sigma_clip=args.sigma_clip,
             workers=args.workers,
+            maxtasksperchild=args.maxtasksperchild or None,
             param_defaults=param_defaults,
             constraints=constraints,
             area=args.area,
