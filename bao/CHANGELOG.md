@@ -5536,7 +5536,7 @@ Also: `main()` skips a MISSING kernel but lets a PARTIAL one raise out of
 `compare()` uncaught, so a multi-point sweep dies on the first bad file instead
 of reporting the rest. Worth a try/except around `_report`.
 
-## §109 — `maxtasksperchild` on the windowed path: the trade runs the other way
+## §109 — 🔴 `maxtasksperchild`: the sweep was too short to conclude what it concluded
 
 `--maxtasksperchild` exists because the covar path leaks ~50 MB per accepted
 sample inside desilike/cosmoprimo and OOM'd the box overnight on 2026-07-29.
@@ -5555,29 +5555,45 @@ maxtasksperchild   accepted   wall (s)   s/accepted   peak RSS GB
              off         24      268.4        11.18         3.81
 ```
 
-**25 and off are indistinguishable** — 11.17 against 11.18 s/sample, 3.69
-against 3.81 GB. Recycling has no throughput cost past ~25 and no measurable
-memory benefit at any of these values.
+### 🔴 The design is broken, and it inverted the memory conclusion
 
-**The leak is invisible here.** At ~50 MB/sample it should have added ~1.2 GB
-across 24 uninterrupted samples; peak RSS moved 0.12 GB. The kernel geometry
-dominates the footprint at ~3 GB and the leak is lost inside it.
+26 tasks over 2 workers is **~13 tasks per worker**. So:
 
-**So what recycling costs on this path is the kernel, not the leak.** A recycle
-DISCARDS the worker's 3.3-6.5 GB geometry and the next task re-pays the ~25 s
-cold load — the 21% penalty visible at `maxtasksperchild=4`. The gain from
-raising it flattens as 1/N, as amortising one cold load over N tasks should:
-4 → 12 buys 12.5%, 12 → 25 buys 5.3%.
+```
+mtpc = 4     ~3 recycles per worker   <- the only setting that recycled
+mtpc = 12    ~1 recycle
+mtpc = 25     0 recycles  } the SAME experiment as "off"
+mtpc = off    0 recycles  }
+```
 
-The help string this replaced said too small a value "trades memory safety for
-throughput". At these values there is no memory safety being bought; only
-throughput is being spent.
+"25 and off are indistinguishable" is not a finding, it is arithmetic — they ran
+the same thing. There are two data points here, not four.
+
+**And the memory reading inverts once tasks-per-worker is accounted for.** At
+mtpc = 4 a worker accumulates ~4 samples of leak (~200 MB) before being
+recycled; at mtpc ≥ 12 it accumulates all ~13 (~650 MB). The measured gap is
+3.14 vs 3.7-3.8 GB — **~0.6 GB, exactly the ~50 MB/sample leak over the ~9 extra
+samples.** The leak is not invisible and the kernel does not swamp it.
+
+So recycling DID buy memory, which is the ordinary reading and what the help
+string said before this section rewrote it. The claim that "the trade runs the
+other way" was over-reading a null that the sample count had baked in.
+
+**What survives:** the throughput half. `mtpc = 4` really is 21% slower than not
+recycling, and the cold-load account of why is sound — a recycle discards a
+3.3-6.5 GB geometry and the next task re-pays ~25 s.
+
+**What a real measurement needs:** each worker seeing many multiples of the
+recycle interval — ~200 accepted on 2 workers (~100 per worker) across
+mtpc ∈ {10, 25, 50, off}, so that 50 and off can actually differ. ~3 h. The
+question that matters is whether RSS is still flat at hour 8, and nothing here
+speaks to it.
 
 ### What to set
 
-- **Leave `maxtasksperchild` at 50**, or higher. Not lower. It sits on the flat
-  part of the curve and keeps the safety valve for runs long enough for the leak
-  to matter — which 24 samples is emphatically not.
+- **`maxtasksperchild = 50` as a hedge, not an optimum.** High enough that the
+  cold load amortises, low enough to bound the leak over thousands of samples.
+  Nothing here justifies a stronger statement in either direction.
 - **Set `--workers` from RAM, not throughput**: ~3.8 GB peak per worker on LRG2,
   so 8 workers is ~30 GB. ELG2 and QSO carry larger kernels (ELG2's off-fiducial
   files are 269-520 MB on disk against LRG1's 30-55 MB), so size the pool from
@@ -5587,7 +5603,8 @@ throughput is being spent.
 
 ### Scope
 
-One tracer, 24 samples. The flat memory curve is evidence about the first few
-minutes, not about hour 8 — a 50 MB/sample leak needs hundreds of samples to
-surface, which is exactly why the default stays conservative rather than being
-turned off on the strength of this.
+One tracer, 24 samples, ~13 tasks per worker — a smoke test of the plumbing that
+was written up as a characterisation. It establishes that the flag works and
+that heavy recycling costs ~21%; it establishes nothing about behaviour at
+production scale, and its memory numbers were initially read backwards. Watch
+RSS on the first long run.
