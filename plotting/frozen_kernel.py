@@ -392,7 +392,12 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
         ax.axvline(ref, ls=":", c="0.4", lw=1)
         ax.set_title(f"{t}    $\\bar nP_0$ = {an.nbarp0[t]:g}", fontsize=11)
         ax.set_xlabel(_xlabel(axis))
-        ax.set_ylabel("target$_{\\rm arm}$ / target$_{\\rm true}$ $-$ 1")
+        # Both arms run the SAME Fisher pipeline on the SAME theory and window;
+        # the only difference is which kernel came off disk. So the quantity is
+        # the error a wrong kernel puts into the target, and the subtitle
+        # already names what "wrong" means on this axis. Naming the internal
+        # arm variables here said less and read worse.
+        ax.set_ylabel("relative error in the target")
         ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
         ax.grid(alpha=0.3)
         ax.legend(fontsize=7.5, ncol=2)
