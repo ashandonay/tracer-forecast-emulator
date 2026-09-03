@@ -1,0 +1,327 @@
+"""Frozen-kernel scaling error: collection, caching and figures, for both grids.
+
+The BAO and shapefit analyses ask the same two questions of the same machinery —
+how wrong are the labels when the kernels are frozen in cosmology, and when the
+density is reached by rescaling rather than rebuilding — but they compress to
+different targets (3 sigmas + 1 rho against 4 + 6) and run on different grids.
+Everything except that difference is shared, and lives here.
+
+The analysis passes itself in as an `Analysis`: its `frozen_kernel_check` module
+plus the target metadata. This file imports neither package, because `bao/` and
+`shapefit/` both define `core`, `fourier_space` and `comparison_plots`, and
+whichever is on `sys.path` first wins.
+
+ALL error views are SIGNED RELATIVE percentages, `arm/true - 1`. The sign is
+information -- on both grids the error crosses zero at the reference point and
+changes direction through it, which any `max|.|` summary discards.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Sequence
+
+import numpy as np
+
+
+@dataclass
+class Analysis:
+    """Everything the shared code needs that differs between the two grids."""
+    name: str                       # "bao" | "shapefit"
+    fkc: object                     # the analysis's frozen_kernel_check module
+    cache: Path
+    om_fid: float
+    sigma_labels: Sequence[str]
+    rho_labels: Sequence[str]
+    colors: dict
+    nbarp0: dict
+    # (record) -> (sigma indices to plot, rho indices to plot). BAO masks the
+    # degenerate channels of a qiso bin; shapefit has no such split.
+    channels: Callable[[dict], tuple]
+    sigma_colors: Sequence[str] = field(default_factory=lambda: (
+        "tab:pink", "tab:green", "tab:cyan", "tab:purple"))
+    rho_colors: Sequence[str] = field(default_factory=lambda: (
+        "tab:pink", "tab:green", "tab:cyan", "tab:purple", "tab:brown",
+        "tab:olive"))
+
+
+# ---------------------------------------------------------------------------
+# cache
+# ---------------------------------------------------------------------------
+def load(an: Analysis) -> dict:
+    return json.loads(an.cache.read_text()) if an.cache.exists() else {}
+
+
+def save(an: Analysis, d: dict) -> None:
+    an.cache.write_text(json.dumps(d, indent=1, sort_keys=True))
+
+
+def _as_list(v):
+    a = np.atleast_1d(np.asarray(v, dtype=float))
+    return [None if not np.isfinite(x) else float(x) for x in a]
+
+
+def _arm_record(an, arm, ref):
+    return {"dj_data": an.fkc.jeffreys(arm["C"], ref["C"]),
+            "dj_tgt": an.fkc.jeffreys(arm["Ctgt"], ref["Ctgt"]),
+            "sigma": _as_list(arm["sigma"]), "rho": _as_list(arm["rho"])}
+
+
+# ---------------------------------------------------------------------------
+# collection
+# ---------------------------------------------------------------------------
+def collect_cosmology(an: Analysis, tracers, omegas, refresh=False, iso=None):
+    """frozen / frozen+full against kernels built at that Omega_m."""
+    from util import thecov_kernel_path
+    data = load(an)
+    for t in tracers:
+        for om in omegas:
+            key = f"{t}@{om:.4f}"
+            if key in data and not refresh:
+                print(f"  {key}: cached")
+                continue
+            if not thecov_kernel_path(t, 1.0, an.fkc.KERNEL_KMIN, an.name,
+                                      an.fkc.KMAX_COV, omega_m=om).exists():
+                print(f"  {key}: no true kernel -- skipped")
+                continue
+            try:
+                res = an.fkc.compare(t, om)
+            except Exception as exc:
+                # A PARTIAL kernel raises here. Skip the point, keep the sweep:
+                # `frozen_kernel_check.main` aborts, which is wrong for a plot
+                # that should show whatever exists.
+                print(f"  {key}: SKIPPED -- {str(exc).splitlines()[0][:88]}")
+                continue
+            tr = res["true"]
+            rec = {"tracer": t, "omega_m": om,
+                   "sigma_true": _as_list(tr["sigma"]),
+                   "rho_true": _as_list(tr["rho"])}
+            if iso is not None:
+                rec["iso"] = bool(iso(t))
+            for a in ("frozen", "frozen+full"):
+                rec[a] = _arm_record(an, res[a], tr)
+            data[key] = rec
+            save(an, data)
+            print(f"  {key}: done  (D_J tgt frozen {rec['frozen']['dj_tgt']:.5f})")
+            _clear(an)
+    return data
+
+
+def collect_density(an: Analysis, tracers, n_factors, refresh=False, iso=None):
+    """The block rescale against kernels BUILT at that density.
+
+    Both arms at the FIDUCIAL cosmology, so the geometry is identical and this
+    isolates the rescale -- where the cosmology sweep isolates frozen geometry.
+    """
+    from util import thecov_kernel_path
+    data = load(an)
+    for t in tracers:
+        for nf in n_factors:
+            key = f"{t}@n{nf:g}"
+            if key in data and not refresh:
+                print(f"  {key}: cached")
+                continue
+            if not thecov_kernel_path(t, nf, an.fkc.KERNEL_KMIN, an.name,
+                                      an.fkc.KMAX_COV).exists():
+                print(f"  {key}: no kernel at this density -- skipped")
+                continue
+            try:
+                out = {}
+                for arm, extra in (("rescaled", dict()),
+                                   ("built", dict(frame_fixed=False))):
+                    C, sig, rho, pk, Ct = an.fkc.run_arm(t, an.om_fid, extra,
+                                                         n_factor=nf)
+                    out[arm] = dict(C=C, sigma=sig, rho=rho, Ctgt=Ct)
+                # Identical would mean frame_fixed never reached thecov and we
+                # scored the rescale against itself -- the one answer this
+                # measurement must not be able to fake.
+                if np.array_equal(out["rescaled"]["C"], out["built"]["C"]):
+                    raise RuntimeError("rescaled and built are IDENTICAL")
+            except Exception as exc:
+                print(f"  {key}: SKIPPED -- {str(exc).splitlines()[0][:88]}")
+                continue
+            b = out["built"]
+            rec = {"tracer": t, "n_factor": nf,
+                   "sigma_true": _as_list(b["sigma"]),
+                   "rho_true": _as_list(b["rho"]),
+                   "rescaled": _arm_record(an, out["rescaled"], b)}
+            if iso is not None:
+                rec["iso"] = bool(iso(t))
+            data[key] = rec
+            save(an, data)
+            print(f"  {key}: done  (D_J tgt {rec['rescaled']['dj_tgt']:.5f})")
+            _clear(an)
+    return data
+
+
+def _clear(an):
+    """Drop the cached geometries: each is a multi-GB pickle and a full sweep
+    would otherwise hold one per (tracer, Omega_m)."""
+    try:
+        import windowed_cov
+        windowed_cov.clear_cache()
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+def points(data, tracer, axis):
+    k = "omega_m" if axis == "cosmology" else "n_factor"
+    return sorted((r for r in data.values()
+                   if r["tracer"] == tracer and k in r), key=lambda r: r[k])
+
+
+def xs(an, pts, axis):
+    k = "omega_m" if axis == "cosmology" else "n_factor"
+    return [an.om_fid if axis == "cosmology" else 1.0] + [p[k] for p in pts]
+
+
+def _rel(a, b):
+    return np.nan if (a is None or not b) else (a / b - 1.0)
+
+
+def worst_signed(rec, arm, kind, idx):
+    """The largest-|.| channel's SIGNED relative error.
+
+    `max|.|` throws the sign away, which on these grids is the most legible
+    feature -- every tracer crosses zero at the reference and flips through it.
+    This keeps the magnitude of the worst channel AND its direction.
+    """
+    key = "sigma" if kind == "sigma" else "rho"
+    vals = [_rel(rec[arm][key][i], rec[f"{key}_true"][i]) for i in idx]
+    vals = [v for v in vals if np.isfinite(v)]
+    return max(vals, key=abs) if vals else np.nan
+
+
+# ---------------------------------------------------------------------------
+# figures -- all views are SIGNED RELATIVE percentages
+# ---------------------------------------------------------------------------
+def _grid(n):
+    import matplotlib.pyplot as plt
+    ncol = min(3, n)
+    nrow = int(np.ceil(n / ncol))
+    return plt.subplots(nrow, ncol, figsize=(6.2 * ncol, 4.6 * nrow),
+                        squeeze=False)
+
+
+def _xlabel(axis):
+    return ("$\\Omega_m$" if axis == "cosmology"
+            else "$n_{\\rm factor}$  (design density / DR1)")
+
+
+def figure_summary(an: Analysis, data, out, axis="cosmology"):
+    """Four panels: both D_J views, and the worst sigma / rho channel SIGNED.
+
+    Both D_J columns because they can rank the same two configurations
+    OPPOSITELY (shapefit/S152) -- the data covariance answers "is this the same
+    covariance", the target one "does it give the same forecast", and only the
+    second is what the labels carry.
+    """
+    import matplotlib.pyplot as plt
+    arms = (("frozen", "-", "o", True), ("frozen+full", "--", "s", False)) \
+        if axis == "cosmology" else (("rescaled", "-", "o", True),)
+    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+    axes = axes.ravel()
+    titles = [
+        "$D_J$   DATA covariance",
+        "$D_J$   TARGET covariance — what the LABELS carry",
+        "worst $\\sigma$ channel, SIGNED relative error",
+        "worst $\\rho$ channel, SIGNED relative error",
+    ]
+    ref = an.om_fid if axis == "cosmology" else 1.0
+    for ax, ti in zip(axes, titles):
+        ax.set_title(ti, fontsize=11)
+        ax.axvline(ref, ls=":", c="0.4", lw=1)
+        ax.set_xlabel(_xlabel(axis))
+        ax.grid(alpha=0.3)
+    for t, c in an.colors.items():
+        pts = points(data, t, axis)
+        if not pts:
+            continue
+        x = xs(an, pts, axis)
+        si, ri = an.channels(pts[0])
+        for arm, ls, mk, fill in arms:
+            kw = dict(color=c, ls=ls, marker=mk, ms=6,
+                      mfc=(c if fill else "none"), lw=1.6)
+            axes[0].plot(x, [0.0] + [p[arm]["dj_data"] for p in pts], **kw)
+            axes[1].plot(x, [0.0] + [p[arm]["dj_tgt"] for p in pts], **kw)
+            axes[2].plot(x, [0.0] + [worst_signed(p, arm, "sigma", si)
+                                     for p in pts], **kw)
+            if ri:
+                axes[3].plot(x, [0.0] + [worst_signed(p, arm, "rho", ri)
+                                         for p in pts], **kw)
+    axes[0].set_yscale("symlog", linthresh=1e-2)
+    axes[1].set_yscale("symlog", linthresh=1e-4)
+    for ax in axes[2:]:
+        ax.axhline(0, c="0.4", lw=1)
+        ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+    handles = [plt.Line2D([], [], color=c, marker="o", ls="-",
+                          label=f"{t}   $\\bar nP_0$={an.nbarp0[t]:g}")
+               for t, c in an.colors.items() if points(data, t, axis)]
+    handles += [plt.Line2D([], [], color="0.35", marker=m, mfc=f, ls=l,
+                           label=lb)
+                for m, f, l, lb in (("o", "0.35", "-", arms[0][0]),)]
+    if len(arms) > 1:
+        handles += [plt.Line2D([], [], color="0.35", marker="s", mfc="none",
+                               ls="--", label="frozen + full correction")]
+    axes[0].legend(handles=handles, fontsize=8.5, loc="upper left")
+    what = ("Frozen fiducial kernels vs kernels built at the sampled "
+            "$\\Omega_m$" if axis == "cosmology" else
+            "The block rescale vs kernels BUILT at that density")
+    fig.suptitle(f"{what}  ({an.name} grid, $k_{{\\rm max}}$ = "
+                 f"{an.fkc.KMAX_COV:.2f})", fontsize=13)
+    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    fig.savefig(out, dpi=130)
+    print(f"wrote {out}")
+
+
+def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
+    """One panel per tracer, every target it carries, SIGNED relative."""
+    import matplotlib.pyplot as plt
+    arms = (("frozen", "-", "o", True), ("frozen+full", "--", "s", False)) \
+        if axis == "cosmology" else (("rescaled", "-", "o", True),)
+    tracers = [t for t in an.colors if points(data, t, axis)]
+    if not tracers:
+        print(f"no {axis} points cached -- nothing to plot")
+        return
+    fig, axes = _grid(len(tracers))
+    labels = an.sigma_labels if kind == "sigma" else an.rho_labels
+    colors = an.sigma_colors if kind == "sigma" else an.rho_colors
+    ref = an.om_fid if axis == "cosmology" else 1.0
+    for ax, t in zip(axes.ravel(), tracers):
+        pts = points(data, t, axis)
+        x = xs(an, pts, axis)
+        si, ri = an.channels(pts[0])
+        idx = si if kind == "sigma" else ri
+        key = "sigma" if kind == "sigma" else "rho"
+        for i in idx:
+            for arm, ls, mk, fill in arms:
+                y = [0.0] + [_rel(p[arm][key][i], p[f"{key}_true"][i])
+                             for p in pts]
+                ax.plot(x, y, color=colors[i % len(colors)], ls=ls, marker=mk,
+                        ms=5, mfc=(colors[i % len(colors)] if fill else "none"),
+                        lw=1.5, label=labels[i] if arm == arms[0][0] else None)
+        ax.axhline(0, c="0.4", lw=1)
+        ax.axvline(ref, ls=":", c="0.4", lw=1)
+        ax.set_title(f"{t}    $\\bar nP_0$ = {an.nbarp0[t]:g}", fontsize=11)
+        ax.set_xlabel(_xlabel(axis))
+        ax.set_ylabel("target$_{\\rm arm}$ / target$_{\\rm true}$ $-$ 1")
+        ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+        ax.grid(alpha=0.3)
+        ax.legend(fontsize=7.5, ncol=2)
+    for ax in axes.ravel()[len(tracers):]:
+        ax.axis("off")
+    what = ("COSMOLOGY axis: frozen kernels vs kernels built at that "
+            "$\\Omega_m$" if axis == "cosmology" else
+            "DENSITY axis: the block rescale vs kernels BUILT at that density")
+    sym = "$\\sigma$" if kind == "sigma" else "$\\rho$"
+    arm_note = ("     solid = frozen (production), open = + full correction"
+                if len(arms) > 1 else "")
+    fig.suptitle(f"{what}   ({an.name} grid)\n"
+                 f"{sym} targets, SIGNED relative error{arm_note}", fontsize=12)
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.savefig(out, dpi=130)
+    print(f"wrote {out}")
