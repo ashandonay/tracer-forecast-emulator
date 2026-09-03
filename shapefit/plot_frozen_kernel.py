@@ -90,17 +90,18 @@ def main() -> int:
     if a.figure in ("summary", "all"):
         fk.figure_summary(ANALYSIS, data, d / "sf_frozen_kernel_summary.png")
     if a.figure in ("targets", "sigma", "rho", "all"):
-        # All ten targets in one panel per tracer, matching the BAO figures.
-        # Colour is the target, linestyle the arm, marker shape the sigma/rho
-        # split -- see `figure_targets`.
-        fk.figure_targets(ANALYSIS, data, d / "sf_frozen_kernel_targets.png",
-                          "all")
+        # One ROW per tracer, sigma left and rho right. The BAO figures put all
+        # targets in one panel, which works at three of them; ten need ten
+        # distinguishable colours, and the sigma/rho split is the natural place
+        # to cut -- see `figure_targets_grid`.
+        fk.figure_targets_grid(ANALYSIS, data,
+                               d / "sf_frozen_kernel_targets.png")
     if a.figure in ("density", "all") and any("n_factor" in r
                                               for r in data.values()):
         fk.figure_summary(ANALYSIS, data, d / "sf_density_summary.png",
                           "density")
-        fk.figure_targets(ANALYSIS, data, d / "sf_density_targets.png",
-                          "all", "density")
+        fk.figure_targets_grid(ANALYSIS, data,
+                               d / "sf_density_targets.png", "density")
     return 0
 
 

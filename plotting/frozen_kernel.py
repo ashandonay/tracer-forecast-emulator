@@ -315,6 +315,72 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
     print(f"wrote {out}")
 
 
+def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
+    """One ROW per tracer, sigma in the left column and rho in the right.
+
+    The alternative -- every target in one panel -- works at BAO's three but not
+    at shapefit's ten: four sigmas and six correlations need ten distinct
+    colours per panel, and the two families end up separable only by marker.
+    Splitting them into columns lets each family reuse a short palette and gives
+    each its own y-scale, which matters here because the ranges differ by two
+    orders of magnitude between tracers (BGS spans 25%, LRG3's rho reaches
+    -500%).
+    """
+    import matplotlib.pyplot as plt
+    arms = (("frozen", "-", "o", True), ("frozen+full", "--", "s", False)) \
+        if axis == "cosmology" else (("rescaled", "-", "o", True),)
+    tracers = [t for t in an.colors if points(data, t, axis)]
+    if not tracers:
+        print(f"no {axis} points cached -- nothing to plot")
+        return
+    n = len(tracers)
+    fig, axes = plt.subplots(n, 2, figsize=(13, 3.5 * n), squeeze=False)
+    ref = an.om_fid if axis == "cosmology" else 1.0
+    for row, t in enumerate(tracers):
+        pts = points(data, t, axis)
+        x = xs(an, pts, axis)
+        si, ri = an.channels(pts[0])
+        for col, (key, idx, labels, colors) in enumerate((
+                ("sigma", si, an.sigma_labels, an.sigma_colors),
+                ("rho", ri, an.rho_labels, an.rho_colors))):
+            ax = axes[row][col]
+            for i in idx:
+                for arm, ls, mk, fill in arms:
+                    y = [0.0] + [_rel(p[arm][key][i], p[f"{key}_true"][i])
+                                 for p in pts]
+                    _draw(ax, x, y, color=colors[i % len(colors)], ls=ls,
+                          marker=mk, fill=fill, lw=1.4, ms=4.5,
+                          label=labels[i] if arm == arms[0][0] else None)
+            ax.axhline(0, c="0.4", lw=1)
+            ax.axvline(ref, ls=":", c="0.4", lw=1)
+            ax.grid(alpha=0.3)
+            ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+            ax.set_ylabel(f"{t}\n$\\bar nP_0$ = {an.nbarp0[t]:g}"
+                          if col == 0 else "")
+            if row == 0:
+                ax.set_title("$\\sigma$ targets" if col == 0
+                             else "$\\rho$ targets", fontsize=12)
+            if row == n - 1:
+                ax.set_xlabel(_xlabel(axis))
+            # Colours are consistent down each column, so one legend per column
+            # is enough -- repeating it in every row would cost more space than
+            # the curves.
+            if row == 0 and idx:
+                ax.legend(fontsize=7.5, ncol=2, framealpha=0.85,
+                          loc="best")
+    what = ("COSMOLOGY axis: frozen kernels vs kernels built at that "
+            "$\\Omega_m$" if axis == "cosmology" else
+            "DENSITY axis: the block rescale vs kernels built at that density")
+    arm_note = ("     solid = " + ARM_LABELS.get(arms[0][0], arms[0][0])
+                + ", open = " + ARM_LABELS.get(arms[1][0], arms[1][0])
+                if len(arms) > 1 else "")
+    fig.suptitle(f"{what}   ({an.name} grid){arm_note}", fontsize=12)
+    fig.tight_layout()
+    fig.subplots_adjust(top=1 - 0.30 / n)
+    fig.savefig(out, dpi=130)
+    print(f"wrote {out}")
+
+
 def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
     """One panel per tracer, every target it carries, SIGNED relative.
 
