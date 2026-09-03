@@ -322,8 +322,6 @@ def figure_summary(an: Analysis, data, out, axis="cosmology", dj_only=False):
     for ax in axes[2:]:
         ax.axhline(0, c="0.4", lw=1)
         ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
-    if dj_only:
-        fig.subplots_adjust(top=0.80)
     handles = [plt.Line2D([], [], color=c, marker="o", ls="-",
                           label=f"{t}   $\\bar nP_0$={an.nbarp0[t]:g}")
                for t, c in an.colors.items() if points(data, t, axis)]
@@ -343,7 +341,10 @@ def figure_summary(an: Analysis, data, out, axis="cosmology", dj_only=False):
     fig.suptitle(f"{what}  ({an.name} grid, $k_{{\\rm max}}$ = "
                  f"{an.fkc.KMAX_COV:.2f})\n{REFERENCE_NOTE[axis]}",
                  fontsize=12)
-    fig.tight_layout(rect=(0, 0, 1, 0.95))
+    # tight_layout reserves a title band sized for the tallest layout, which
+    # leaves a wide gap on a single row of panels. Set it explicitly after.
+    fig.tight_layout()
+    fig.subplots_adjust(top=0.80 if dj_only else 0.90)
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
 
@@ -406,8 +407,10 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
                 if len(arms) > 1
                 else "     " + ARM_LABELS.get(arms[0][0], arms[0][0]))
     fig.suptitle(f"{what}   ({an.name} grid)\n"
-                 f"{sym} targets, SIGNED relative error{arm_note}\n"
+                 f"{sym} targets{arm_note}\n"
                  f"{REFERENCE_NOTE[axis]}", fontsize=11)
-    fig.tight_layout(rect=(0, 0, 1, 0.93))
+    nrow = int(np.ceil(len(tracers) / min(3, len(tracers))))
+    fig.tight_layout()
+    fig.subplots_adjust(top={1: 0.76, 2: 0.87}.get(nrow, 0.90))
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
