@@ -51,6 +51,12 @@ ANALYSIS = fk.Analysis(
             "ELG2": 0.593, "QSO": 0.165},
     # No iso/aniso split in full shape: every tracer carries all ten targets.
     channels=lambda rec: (tuple(range(4)), tuple(range(6))),
+    # Ten curves share a panel, so the two families get DISJOINT palettes on top
+    # of the marker-shape split. Sharing a four-colour set between them made
+    # sigma(q_iso) and rho(qiso, qap) the same pink, separable only by marker.
+    sigma_colors=("tab:red", "tab:blue", "tab:green", "tab:orange"),
+    rho_colors=("tab:purple", "tab:brown", "tab:pink", "tab:olive",
+                "tab:cyan", "tab:gray"),
 )
 
 
@@ -66,7 +72,7 @@ def main() -> int:
                     default="cosmology")
     ap.add_argument("--collect", action="store_true")
     ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--figure", choices=["summary", "sigma", "rho", "density",
+    ap.add_argument("--figure", choices=["summary", "targets", "density",
                                          "all"], default="all")
     a = ap.parse_args()
 
@@ -83,19 +89,18 @@ def main() -> int:
     d = plots_dir()
     if a.figure in ("summary", "all"):
         fk.figure_summary(ANALYSIS, data, d / "sf_frozen_kernel_summary.png")
-    if a.figure in ("sigma", "all"):
-        fk.figure_targets(ANALYSIS, data, d / "sf_frozen_kernel_sigma.png",
-                          "sigma")
-    if a.figure in ("rho", "all"):
-        fk.figure_targets(ANALYSIS, data, d / "sf_frozen_kernel_rho.png", "rho")
+    if a.figure in ("targets", "sigma", "rho", "all"):
+        # All ten targets in one panel per tracer, matching the BAO figures.
+        # Colour is the target, linestyle the arm, marker shape the sigma/rho
+        # split -- see `figure_targets`.
+        fk.figure_targets(ANALYSIS, data, d / "sf_frozen_kernel_targets.png",
+                          "all")
     if a.figure in ("density", "all") and any("n_factor" in r
                                               for r in data.values()):
         fk.figure_summary(ANALYSIS, data, d / "sf_density_summary.png",
                           "density")
-        fk.figure_targets(ANALYSIS, data, d / "sf_density_sigma.png",
-                          "sigma", "density")
-        fk.figure_targets(ANALYSIS, data, d / "sf_density_rho.png",
-                          "rho", "density")
+        fk.figure_targets(ANALYSIS, data, d / "sf_density_targets.png",
+                          "all", "density")
     return 0
 
 

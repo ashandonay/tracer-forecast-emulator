@@ -331,27 +331,34 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
         print(f"no {axis} points cached -- nothing to plot")
         return
     fig, axes = _grid(len(tracers))
+    # In "all" mode colour encodes WHICH target, linestyle encodes the arm, and
+    # MARKER SHAPE encodes sigma vs rho. shapefit puts ten curves per panel (4
+    # sigmas + 6 rhos) and colour alone cannot carry both the target identity
+    # and the sigma/rho split at that count; the marker does the grouping so the
+    # two families stay separable at a glance.
     if kind == "all":
-        series = [("sigma", an.sigma_labels, an.sigma_colors),
-                  ("rho", an.rho_labels, ("tab:orange", "tab:brown",
-                                          "tab:olive", "tab:gray",
-                                          "tab:blue", "tab:red"))]
+        series = [("sigma", an.sigma_labels, an.sigma_colors, ("o", "s")),
+                  ("rho", an.rho_labels, an.rho_colors, ("^", "v"))]
     else:
-        series = [(kind, an.sigma_labels if kind == "sigma" else an.rho_labels,
-                   an.sigma_colors if kind == "sigma" else an.rho_colors)]
+        series = [(kind,
+                   an.sigma_labels if kind == "sigma" else an.rho_labels,
+                   an.sigma_colors if kind == "sigma" else an.rho_colors,
+                   None)]
     ref = an.om_fid if axis == "cosmology" else 1.0
     for ax, t in zip(axes.ravel(), tracers):
         pts = points(data, t, axis)
         x = xs(an, pts, axis)
         si, ri = an.channels(pts[0])
-        for key, labels, colors in series:
+        for key, labels, colors, marks in series:
             idx = si if key == "sigma" else ri
             for i in idx:
-                for arm, ls, mk, fill in arms:
+                for j, (arm, ls, mk, fill) in enumerate(arms):
+                    if marks is not None:
+                        mk = marks[min(j, len(marks) - 1)]
                     y = [0.0] + [_rel(p[arm][key][i], p[f"{key}_true"][i])
                                  for p in pts]
                     _draw(ax, x, y, color=colors[i % len(colors)], ls=ls,
-                          marker=mk, fill=fill, lw=1.5, ms=5,
+                          marker=mk, fill=fill, lw=1.3, ms=4.5,
                           label=labels[i] if arm == arms[0][0] else None)
         ax.axhline(0, c="0.4", lw=1)
         ax.axvline(ref, ls=":", c="0.4", lw=1)
@@ -365,7 +372,9 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
         ax.set_ylabel("relative error in the target")
         ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
         ax.grid(alpha=0.3)
-        ax.legend(fontsize=7.5, ncol=2)
+        nlab = len(ax.get_legend_handles_labels()[1])
+        ax.legend(fontsize=6.5 if nlab > 6 else 7.5,
+                  ncol=3 if nlab > 6 else 2, framealpha=0.85)
     for ax in axes.ravel()[len(tracers):]:
         ax.axis("off")
     what = ("COSMOLOGY axis: frozen kernels vs kernels built at that "
