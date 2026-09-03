@@ -5410,3 +5410,128 @@ measured with the density RESCALED in both arms (shapefit/§152), which isolates
 the geometry error at a density but cannot test whether §122's block rescale
 itself survives off-fiducial geometry. That is the question the branch exists
 to answer and it is still open.
+
+## §156 — outside the measured region, in both Ω_m and n̄P₀, the BAO picture changes
+
+Every off-fiducial BAO measurement before this sat at Ω_m 0.20 or 0.50 and at
+n̄P₀ 2.37–3.88. Both boundaries turn out to matter, and neither was visible from
+inside.
+
+### LRG1 across the full Ω_m range
+
+`Om ~ U(0.01, 0.99)` is sampled DIRECTLY on this grid (`core.py:62`), so the
+median design point is 0.50 and 19% of the box sits above 0.80 — all of it above
+anything previously measured. Three cheap points (the box shrinks as Ω_m rises;
+each ran ~40 min against LRG2's 1.8 h at Ω_m 0.50) close that:
+
+```
+Omega_m   D_J data   D_J tgt   max|sig-1|   |drho|    sigma ratios (DH, DM, DV)
+  0.20      2.6805   0.00048      1.31%    0.00002    1.0131  1.0082  1.0100
+  0.50      5.0942   0.00436      4.28%    0.0028     0.9572  0.9841  0.9680
+  0.65     14.3425   0.01517      7.85%    0.0096     0.9215  0.9667  0.9325
+  0.80     24.4589   0.02651     10.23%    0.0156     0.8977  0.9526  0.9047
+  0.95     36.1089   0.03006     10.77%    0.0196     0.8923  0.9429  0.8987
+```
+
+**σ climbs nearly 8× to Ω_m 0.80 and then flattens** — 10.23% → 10.77% over the
+last leg. So the cost of freezing on the upper half of the box is ~11%, not the
+~5% shapefit saturates at (§155) and not the unbounded growth a naive
+extrapolation of the 0.20 → 0.50 slope suggests. shapefit's saturation does NOT
+transfer, which is another instance of §152's rule that no cosmology-axis number
+crosses between the two analyses.
+
+**The ρ migration is a shapefit phenomenon, not a kernel one.** §155 found LRG2
+at Ω_m 0.80 with σ flat at 5.15% while `max|Δρ|` hit 0.1416 — the error moving
+out of the diagonal. Here |Δρ| grows monotonically but reaches only 0.0196 at
+Ω_m 0.95, and 0.0156 at 0.80 — **9× smaller than shapefit at the same Ω_m** —
+while σ grows alongside it rather than in place of it. There is no migration on
+this grid, just uniform growth.
+
+That is evidence for the compression account: shapefit's `m` and `f σ_r` read
+k-structure that BAO's dilations are blind to, so the error only *appears* to
+leave the diagonal in the analysis that has non-dilation targets. It is a
+property of what you compress to, not of the kernels.
+
+### 🔴 The gated correction's verdict FLIPS with Ω_m
+
+```
+Omega_m    frozen    frozen+full    (target D_J)
+  0.20    0.00048      0.00696     hurts 14x
+  0.50    0.00436      0.00713     hurts 1.6x
+  0.65    0.01517      0.01314     HELPS 1.15x
+  0.80    0.02651      0.02013     HELPS 1.32x
+  0.95    0.03006      0.02698     HELPS 1.11x
+```
+
+Crossover between 0.50 and 0.65. **Every previous measurement was below it**,
+which is why `frozen+full` has only ever been seen to hurt, and why the flat
+statement "the correction makes things worse" needs qualifying wherever it
+appears.
+
+The gate still stands, on three grounds. In ABSOLUTE D_J the harm near the
+fiducial (+0.0065 at Ω_m 0.20) is the same size as the help far out (−0.0064 at
+0.80), so it is close to a wash over the box. The help is 1.1–1.3× where the
+harm is 14×. And it buys σ by spending ρ: at Ω_m 0.80 and 0.95 the correction
+overshoots ρ to +4.95% and +5.56%, against −2.92% and −3.58% frozen. A
+correction that changes sign mid-box is worse for an emulator than a smooth
+bias, which was the original argument and survives.
+
+### ELG2: the collapse breaks at the crossover, and it breaks in SIGN
+
+The three anisotropic tracers agreeing to 4.3–4.6% at Ω_m 0.50 across n̄P₀
+2.76–3.88 — one of them the combined bin on its own density path — was the
+strongest evidence in this axis. ELG2 is the first point at the CV/shot
+crossover (`<nP0>` **0.593**):
+
+```
+Om 0.50, frozen        max|sig-1|   diag/true   sigma ratios (DH, DM, DV)   nbarP0
+  BGS                      ~0.9%                                             2.37
+  LRG1                      4.28%     1.0009    0.9572  0.9841  0.9680       3.88
+  LRG2                      4.52%               0.955   0.988   0.970        3.88
+  LRG3_ELG1               4.3-4.6%                                           2.76
+  ELG2                      8.62%     1.1136    1.0357  1.0862  1.0783       0.593
+```
+
+**ELG2 is ~2× the LRG band and errs in the opposite direction.** Every LRG has
+σ ratios below 1 — frozen kernels UNDERestimate σ. ELG2's are above 1, and its
+covariance diagonal runs 11% high. That is a qualitative change, not a larger
+number.
+
+So the collapse is real but BOUNDED: it is evidence about the
+cosmic-variance-dominated regime, not about the frozen kernels generally. Any
+statement of the form "three independent tracers land on the same curve" must
+carry n̄P₀ 2.76–3.88 with it.
+
+It also reframes QSO. QSO's standing alone on nearly every diagnostic looked
+tracer-specific; ELG2 sitting between the LRGs and QSO in density and ALREADY
+departing suggests the crossover is the boundary and QSO is simply the far side
+of it. QSO remains the only tracer that can distinguish those, and both its
+off-fiducial kernels are partial checkpoints.
+
+`frozen+full` on ELG2 is the worst it has looked anywhere: D_J tgt 0.01618 →
+0.10656, a 6.6× degradation, σ overshooting +8.62% → −16.29%. And this is at
+Ω_m 0.50, BELOW the crossover found above, so ELG2 does not merely fail to
+benefit — it fails harder than the LRGs do at the same point.
+
+### Operational note: file size says NOTHING about completeness
+
+Three partial checkpoints surfaced while running this, all caught by
+`_load_geometry`'s NaN-row guard, none catchable any other way:
+
+- `ELG2 ... om0.2000` at 45/58 rows was **520 MB — LARGER than the completed
+  269 MB Ω_m 0.50 kernel.**
+- Re-pulling moved it 45 → 18 rows uncomputed at **byte-identical size**
+  (520,652,247 both times). The npz size is set by the fixed array allocation,
+  not by how much of it is filled, so a 0%-complete and a 100%-complete kernel
+  are the same size.
+- A kernel downloaded WHILE its job is still running is a resume checkpoint, and
+  the job printing `wrote ...` afterwards does not make the local copy valid.
+
+Sizes are also not comparable ACROSS Ω_m: the kernel shape is (58, 89, 15, 6) at
+Ω_m 0.20 and (58, 71, 15, 6) at 0.50, the mode-sampling axis growing with the
+box. Check completeness by loading and counting non-finite rows; nothing else
+works.
+
+Also: `main()` skips a MISSING kernel but lets a PARTIAL one raise out of
+`compare()` uncaught, so a multi-point sweep dies on the first bad file instead
+of reporting the rest. Worth a try/except around `_report`.
