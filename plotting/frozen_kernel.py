@@ -373,10 +373,11 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
             "DENSITY axis: the block rescale vs kernels built at that density")
     sym = {"sigma": "$\\sigma$", "rho": "$\\rho$"}.get(
         kind, "$\\sigma$ and $\\rho$")
+    # Only worth saying when there are two arms to tell apart. With one, the
+    # first title line already names it.
     arm_note = ("     solid = " + ARM_LABELS.get(arms[0][0], arms[0][0])
                 + ", open = " + ARM_LABELS.get(arms[1][0], arms[1][0])
-                if len(arms) > 1
-                else "     " + ARM_LABELS.get(arms[0][0], arms[0][0]))
+                if len(arms) > 1 else "")
     fig.suptitle(f"{what}   ({an.name} grid)\n"
                  f"{sym} targets{arm_note}", fontsize=11)
     nrow = int(np.ceil(len(tracers) / min(3, len(tracers))))
