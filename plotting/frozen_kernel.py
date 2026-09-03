@@ -35,9 +35,9 @@ ARM_LABELS = {
     "rescaled": "§122 block rescale  (production)",
 }
 REFERENCE_NOTE = {
-    "cosmology": "all curves are measured against kernels BUILT at that "
+    "cosmology": "all curves are measured against kernels built at that "
                  "$\\Omega_m$, which is the zero line",
-    "density": "all curves are measured against kernels BUILT at that density, "
+    "density": "all curves are measured against kernels built at that density, "
                "which is the zero line",
 }
 
@@ -335,9 +335,10 @@ def figure_summary(an: Analysis, data, out, axis="cosmology", dj_only=False):
                            ls="none", ms=6,
                            label="reference: exact zero, not measured")]
     axes[0].legend(handles=handles, fontsize=8.5, loc="upper left")
-    what = ("Frozen fiducial kernels vs kernels built at the sampled "
-            "$\\Omega_m$" if axis == "cosmology" else
-            "The block rescale vs kernels BUILT at that density")
+    what = ("frozen kernels vs kernels built at that $\\Omega_m$"
+            if axis == "cosmology" else
+            "the block rescale vs kernels built at that density")
+    what = ("COSMOLOGY axis: " if axis == "cosmology" else "DENSITY axis: ") + what
     fig.suptitle(f"{what}  ({an.name} grid, $k_{{\\rm max}}$ = "
                  f"{an.fkc.KMAX_COV:.2f})\n{REFERENCE_NOTE[axis]}",
                  fontsize=12)
@@ -399,7 +400,7 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
         ax.axis("off")
     what = ("COSMOLOGY axis: frozen kernels vs kernels built at that "
             "$\\Omega_m$" if axis == "cosmology" else
-            "DENSITY axis: the block rescale vs kernels BUILT at that density")
+            "DENSITY axis: the block rescale vs kernels built at that density")
     sym = {"sigma": "$\\sigma$", "rho": "$\\rho$"}.get(
         kind, "$\\sigma$ and $\\rho$")
     arm_note = ("     solid = " + ARM_LABELS.get(arms[0][0], arms[0][0])

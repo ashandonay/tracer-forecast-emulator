@@ -77,7 +77,7 @@ def main() -> int:
                          "joblist_bao_density.tsv is what builds them.")
     ap.add_argument("--collect", action="store_true")
     ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--figure", choices=["summary", "sigma", "rho", "density",
+    ap.add_argument("--figure", choices=["summary", "targets", "density",
                                          "all"], default="all")
     a = ap.parse_args()
 
@@ -95,12 +95,13 @@ def main() -> int:
     d = plots_dir()
     if a.figure in ("summary", "all"):
         fk.figure_summary(ANALYSIS, data, d / "bao_frozen_kernel_summary.png")
-    if a.figure in ("sigma", "all"):
-        fk.figure_targets(ANALYSIS, data, d / "bao_frozen_kernel_sigma.png",
-                          "sigma")
-    if a.figure in ("rho", "all"):
-        fk.figure_targets(ANALYSIS, data, d / "bao_frozen_kernel_rho.png",
-                          "rho")
+    if a.figure in ("targets", "sigma", "rho", "all"):
+        # One figure with sigma AND rho, matching the density axis. A BAO tracer
+        # carries at most two sigmas and one rho, so they fit in one panel and
+        # read better adjacent than across two files. (shapefit keeps them apart
+        # -- four sigmas and six rhos in one panel would be unreadable.)
+        fk.figure_targets(ANALYSIS, data, d / "bao_frozen_kernel_targets.png",
+                          "all")
     if a.figure in ("density", "all") and any("n_factor" in r
                                               for r in data.values()):
         # D_J only, and sigma+rho in one panel: a BAO tracer carries at most two
