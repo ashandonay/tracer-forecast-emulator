@@ -175,11 +175,49 @@ def points(data, tracer, axis):
 
 
 def xs(an, pts, axis):
+    """x values with the REFERENCE point prepended.
+
+    The reference (Omega_m fiducial, or n_factor 1) is exact by construction --
+    there both arms load the same kernel file, so the error is identically zero.
+    It is an ANCHOR, not a measurement, and `_draw` marks it differently for
+    that reason: with only two measured points a filled marker at the anchor
+    makes the curve read as a sharp V through a measured minimum, when the
+    underlying shape is a smooth quadratic (S145c's D_J ~ k(dV/V)^2) that
+    nobody has sampled near the bottom.
+    """
     k = "omega_m" if axis == "cosmology" else "n_factor"
     return [an.om_fid if axis == "cosmology" else 1.0] + [p[k] for p in pts]
 
 
+def _draw(ax, x, y, *, color, ls, marker, fill, lw=1.6, ms=6, label=None):
+    """Plot a series in which x[0] is the exact-by-construction ANCHOR.
+
+    The anchor (Omega_m fiducial, or n_factor 1) usually sits in the MIDDLE of
+    the sampled range, not at its start, so the series is sorted by x before
+    drawing -- otherwise the connecting line runs straight across the reference
+    at a large value, implying an error where there is exactly none.
+
+    The V that results is real: the error IS zero at the reference and grows
+    both ways. What is NOT measured is the shape near the bottom, so the anchor
+    carries a small hollow marker rather than the series marker, and with only
+    two measured points the sides are pure interpolation across territory
+    nobody has sampled (S145c's D_J ~ k(dV/V)^2 implies a smooth quadratic
+    minimum, not a cusp).
+    """
+    order = np.argsort(np.asarray(x, dtype=float))
+    xs_ = np.asarray(x, dtype=float)[order]
+    ys_ = np.asarray(y, dtype=float)[order]
+    anchor = int(np.where(order == 0)[0][0])
+    ax.plot(xs_, ys_, color=color, ls=ls, lw=lw, label=label)
+    meas = [i for i in range(len(xs_)) if i != anchor]
+    ax.plot(xs_[meas], ys_[meas], color=color, ls="none", marker=marker,
+            ms=ms, mfc=(color if fill else "none"), mec=color)
+    ax.plot(xs_[anchor], ys_[anchor], color=color, ls="none", marker=".",
+            ms=4.5, mfc="white", mec=color)
+
+
 def _rel(a, b):
+    """Signed relative error, arm against true. None/zero-safe."""
     return np.nan if (a is None or not b) else (a / b - 1.0)
 
 
@@ -187,8 +225,10 @@ def worst_signed(rec, arm, kind, idx):
     """The largest-|.| channel's SIGNED relative error.
 
     `max|.|` throws the sign away, which on these grids is the most legible
-    feature -- every tracer crosses zero at the reference and flips through it.
-    This keeps the magnitude of the worst channel AND its direction.
+    feature -- every tracer crosses zero at the reference and flips through it,
+    and ELG2's POSITIVE error at Omega_m 0.50 against every other tracer's
+    negative one (bao/S108's sign break) is invisible in an absolute summary.
+    This keeps the worst channel's magnitude AND its direction.
     """
     key = "sigma" if kind == "sigma" else "rho"
     vals = [_rel(rec[arm][key][i], rec[f"{key}_true"][i]) for i in idx]
@@ -244,15 +284,14 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
         x = xs(an, pts, axis)
         si, ri = an.channels(pts[0])
         for arm, ls, mk, fill in arms:
-            kw = dict(color=c, ls=ls, marker=mk, ms=6,
-                      mfc=(c if fill else "none"), lw=1.6)
-            axes[0].plot(x, [0.0] + [p[arm]["dj_data"] for p in pts], **kw)
-            axes[1].plot(x, [0.0] + [p[arm]["dj_tgt"] for p in pts], **kw)
-            axes[2].plot(x, [0.0] + [worst_signed(p, arm, "sigma", si)
-                                     for p in pts], **kw)
+            kw = dict(color=c, ls=ls, marker=mk, fill=fill)
+            _draw(axes[0], x, [0.0] + [p[arm]["dj_data"] for p in pts], **kw)
+            _draw(axes[1], x, [0.0] + [p[arm]["dj_tgt"] for p in pts], **kw)
+            _draw(axes[2], x, [0.0] + [worst_signed(p, arm, "sigma", si)
+                                       for p in pts], **kw)
             if ri:
-                axes[3].plot(x, [0.0] + [worst_signed(p, arm, "rho", ri)
-                                         for p in pts], **kw)
+                _draw(axes[3], x, [0.0] + [worst_signed(p, arm, "rho", ri)
+                                          for p in pts], **kw)
     axes[0].set_yscale("symlog", linthresh=1e-2)
     axes[1].set_yscale("symlog", linthresh=1e-4)
     for ax in axes[2:]:
@@ -301,9 +340,9 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
             for arm, ls, mk, fill in arms:
                 y = [0.0] + [_rel(p[arm][key][i], p[f"{key}_true"][i])
                              for p in pts]
-                ax.plot(x, y, color=colors[i % len(colors)], ls=ls, marker=mk,
-                        ms=5, mfc=(colors[i % len(colors)] if fill else "none"),
-                        lw=1.5, label=labels[i] if arm == arms[0][0] else None)
+                _draw(ax, x, y, color=colors[i % len(colors)], ls=ls,
+                      marker=mk, fill=fill, lw=1.5, ms=5,
+                      label=labels[i] if arm == arms[0][0] else None)
         ax.axhline(0, c="0.4", lw=1)
         ax.axvline(ref, ls=":", c="0.4", lw=1)
         ax.set_title(f"{t}    $\\bar nP_0$ = {an.nbarp0[t]:g}", fontsize=11)
