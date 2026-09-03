@@ -868,6 +868,18 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
     on the geometry itself rather than trusting the filename.
     """
     d = thecov_kernels_dir(analysis)
+    # ROUND before formatting. `n_factor` usually arrives as N_tracers / N_dr1,
+    # and that division does not round-trip in binary: BGS's design low of 0.45
+    # comes back as 0.44999999999999996, whose `!s` is that whole string, so the
+    # lookup asked for `kernels_BGS_n0.44999999999999996_...` and a COMPLETE
+    # kernel on disk was invisible. It failed as a plain FileNotFoundError, which
+    # reads like a kernel that was never built.
+    #
+    # Six decimals is far finer than any design point (the joblists write 0.35,
+    # 0.45, 1.35, 1.5, 1.6) and coarser than the float noise, and `!s` on the
+    # rounded value still renders 1.0 as "1.0" and 0.45 as "0.45", so every
+    # existing filename resolves unchanged.
+    n_factor = round(float(n_factor), 6)
     stem = f"kernels_{tracer_bin}_n{float(n_factor)!s}_kmin{kernel_kmin:g}"
     # S145. Off-fiducial kernels get their own suffix and NEVER fall back to a
     # fiducial file: a silent fallback would score the frozen-kernel
