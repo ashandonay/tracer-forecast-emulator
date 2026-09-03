@@ -252,7 +252,7 @@ def _xlabel(axis):
             else "$n_{\\rm factor}$  (design density / DR1)")
 
 
-def figure_summary(an: Analysis, data, out, axis="cosmology"):
+def figure_summary(an: Analysis, data, out, axis="cosmology", dj_only=False):
     """Four panels: both D_J views, and the worst sigma / rho channel SIGNED.
 
     Both D_J columns because they can rank the same two configurations
@@ -263,14 +263,21 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
     import matplotlib.pyplot as plt
     arms = (("frozen", "-", "o", True), ("frozen+full", "--", "s", False)) \
         if axis == "cosmology" else (("rescaled", "-", "o", True),)
-    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+    # `dj_only` drops the worst-channel panels. They summarise many channels
+    # into one number, which earns its place on the cosmology axis where six
+    # tracers are overlaid -- but on the density axis a tracer carries one or
+    # two sigmas and at most one rho, all of them already drawn individually in
+    # the targets figure, so the summary would just restate it.
+    titles = ["$D_J$   DATA covariance",
+              "$D_J$   TARGET covariance — what the LABELS carry"]
+    if not dj_only:
+        titles += ["worst $\\sigma$ channel, SIGNED relative error",
+                   "worst $\\rho$ channel, SIGNED relative error"]
+    if dj_only:
+        fig, axes = plt.subplots(1, 2, figsize=(14, 5.4))
+    else:
+        fig, axes = plt.subplots(2, 2, figsize=(14, 10))
     axes = axes.ravel()
-    titles = [
-        "$D_J$   DATA covariance",
-        "$D_J$   TARGET covariance — what the LABELS carry",
-        "worst $\\sigma$ channel, SIGNED relative error",
-        "worst $\\rho$ channel, SIGNED relative error",
-    ]
     ref = an.om_fid if axis == "cosmology" else 1.0
     for ax, ti in zip(axes, titles):
         ax.set_title(ti, fontsize=11)
@@ -287,16 +294,19 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
             kw = dict(color=c, ls=ls, marker=mk, fill=fill)
             _draw(axes[0], x, [0.0] + [p[arm]["dj_data"] for p in pts], **kw)
             _draw(axes[1], x, [0.0] + [p[arm]["dj_tgt"] for p in pts], **kw)
-            _draw(axes[2], x, [0.0] + [worst_signed(p, arm, "sigma", si)
-                                       for p in pts], **kw)
-            if ri:
-                _draw(axes[3], x, [0.0] + [worst_signed(p, arm, "rho", ri)
-                                          for p in pts], **kw)
+            if not dj_only:
+                _draw(axes[2], x, [0.0] + [worst_signed(p, arm, "sigma", si)
+                                           for p in pts], **kw)
+                if ri:
+                    _draw(axes[3], x, [0.0] + [worst_signed(p, arm, "rho", ri)
+                                              for p in pts], **kw)
     axes[0].set_yscale("symlog", linthresh=1e-2)
     axes[1].set_yscale("symlog", linthresh=1e-4)
     for ax in axes[2:]:
         ax.axhline(0, c="0.4", lw=1)
         ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
+    if dj_only:
+        fig.subplots_adjust(top=0.80)
     handles = [plt.Line2D([], [], color=c, marker="o", ls="-",
                           label=f"{t}   $\\bar nP_0$={an.nbarp0[t]:g}")
                for t, c in an.colors.items() if points(data, t, axis)]
@@ -318,7 +328,13 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
 
 
 def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
-    """One panel per tracer, every target it carries, SIGNED relative."""
+    """One panel per tracer, every target it carries, SIGNED relative.
+
+    `kind="all"` draws the sigmas AND the rhos in the same panel. That is right
+    when a tracer has few targets -- the BAO grid's two sigmas and one rho fit
+    comfortably and are easier to compare adjacent than across two figures --
+    and wrong for shapefit's four plus six, which is why the mode is opt-in.
+    """
     import matplotlib.pyplot as plt
     arms = (("frozen", "-", "o", True), ("frozen+full", "--", "s", False)) \
         if axis == "cosmology" else (("rescaled", "-", "o", True),)
@@ -327,22 +343,28 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
         print(f"no {axis} points cached -- nothing to plot")
         return
     fig, axes = _grid(len(tracers))
-    labels = an.sigma_labels if kind == "sigma" else an.rho_labels
-    colors = an.sigma_colors if kind == "sigma" else an.rho_colors
+    if kind == "all":
+        series = [("sigma", an.sigma_labels, an.sigma_colors),
+                  ("rho", an.rho_labels, ("tab:orange", "tab:brown",
+                                          "tab:olive", "tab:gray",
+                                          "tab:blue", "tab:red"))]
+    else:
+        series = [(kind, an.sigma_labels if kind == "sigma" else an.rho_labels,
+                   an.sigma_colors if kind == "sigma" else an.rho_colors)]
     ref = an.om_fid if axis == "cosmology" else 1.0
     for ax, t in zip(axes.ravel(), tracers):
         pts = points(data, t, axis)
         x = xs(an, pts, axis)
         si, ri = an.channels(pts[0])
-        idx = si if kind == "sigma" else ri
-        key = "sigma" if kind == "sigma" else "rho"
-        for i in idx:
-            for arm, ls, mk, fill in arms:
-                y = [0.0] + [_rel(p[arm][key][i], p[f"{key}_true"][i])
-                             for p in pts]
-                _draw(ax, x, y, color=colors[i % len(colors)], ls=ls,
-                      marker=mk, fill=fill, lw=1.5, ms=5,
-                      label=labels[i] if arm == arms[0][0] else None)
+        for key, labels, colors in series:
+            idx = si if key == "sigma" else ri
+            for i in idx:
+                for arm, ls, mk, fill in arms:
+                    y = [0.0] + [_rel(p[arm][key][i], p[f"{key}_true"][i])
+                                 for p in pts]
+                    _draw(ax, x, y, color=colors[i % len(colors)], ls=ls,
+                          marker=mk, fill=fill, lw=1.5, ms=5,
+                          label=labels[i] if arm == arms[0][0] else None)
         ax.axhline(0, c="0.4", lw=1)
         ax.axvline(ref, ls=":", c="0.4", lw=1)
         ax.set_title(f"{t}    $\\bar nP_0$ = {an.nbarp0[t]:g}", fontsize=11)
@@ -356,7 +378,8 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
     what = ("COSMOLOGY axis: frozen kernels vs kernels built at that "
             "$\\Omega_m$" if axis == "cosmology" else
             "DENSITY axis: the block rescale vs kernels BUILT at that density")
-    sym = "$\\sigma$" if kind == "sigma" else "$\\rho$"
+    sym = {"sigma": "$\\sigma$", "rho": "$\\rho$"}.get(
+        kind, "$\\sigma$ and $\\rho$")
     arm_note = ("     solid = frozen (production), open = + full correction"
                 if len(arms) > 1 else "")
     fig.suptitle(f"{what}   ({an.name} grid)\n"

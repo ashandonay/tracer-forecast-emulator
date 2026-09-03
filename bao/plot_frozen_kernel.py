@@ -103,12 +103,14 @@ def main() -> int:
                           "rho")
     if a.figure in ("density", "all") and any("n_factor" in r
                                               for r in data.values()):
+        # D_J only, and sigma+rho in one panel: a BAO tracer carries at most two
+        # sigmas and one rho on this axis, so worst-channel summaries would just
+        # restate the per-target figure, and splitting rho into its own file
+        # separates curves that are easier to read side by side.
         fk.figure_summary(ANALYSIS, data, d / "bao_density_summary.png",
-                          "density")
-        fk.figure_targets(ANALYSIS, data, d / "bao_density_sigma.png",
-                          "sigma", "density")
-        fk.figure_targets(ANALYSIS, data, d / "bao_density_rho.png",
-                          "rho", "density")
+                          "density", dj_only=True)
+        fk.figure_targets(ANALYSIS, data, d / "bao_density_targets.png",
+                          "all", "density")
     return 0
 
 
