@@ -5716,3 +5716,109 @@ lower third of an `Om ~ U(0.01, 0.99)` prior.
 
 None of that changes these labels. It changes the error bar that can be quoted
 on them.
+
+## §111 — both scaling axes, measured on the BAO grid
+
+§108 measured the cosmology axis on four tracers over Ω_m 0.20–0.50 and left the
+density axis with no measurement at all. Both are now filled in, on the grid
+they will be used on, in the metric the labels carry.
+
+`plot_frozen_kernel.py` collects and caches per point; `audit_kernels.py` says
+what is complete. Numbers below are the `frozen` / `rescaled` arm — production —
+against kernels built at that point.
+
+### Cosmology axis
+
+```
+tracer       n̄P₀    Om 0.20   0.50    0.65    0.80    0.95     worst σ
+BGS          2.37     -0.3%   -0.9%   -2.4%   -3.4%   -5.0%
+LRG1         3.88     +1.3%   -4.3%   -7.8%  -10.2%  -10.8%
+LRG2         3.67     +1.5%   -4.5%   -8.3%  -10.6%  -11.6%
+LRG3_ELG1    2.76     +1.4%   -4.6%   -8.0%  -11.1%  -12.9%
+ELG2         0.593    -4.2%   +8.6%     --      --      --
+QSO          0.165      --   +19.6%     --      --      --
+```
+
+**The flattening above Ω_m 0.80 is generic.** §108 saw it on LRG1 alone and it
+carried the claim that the upper half of the box is affordable. Four tracers now
+show it: they rise steeply to −10 to −13% and level off. The box's median design
+point is Ω_m 0.50 and 19% of it sits above 0.80, so this is most of the prior.
+
+**BGS is the outlier in the good direction**, −5.0% at Ω_m 0.95 against the
+LRGs' −11 to −13%, consistent with its being the lowest-ΔV bin.
+
+**🔴 ELG2's sign break is specific to high Ω_m, not to the tracer.** §108
+recorded ELG2 at Ω_m 0.50 as +8.6% where every LRG is negative and read that as
+a property of the CV/shot crossover. With Ω_m 0.20 measured it is **−4.2%** —
+the same sign as everyone else. So the break belongs to the high-Ω_m side; it is
+not that shot-dominated tracers behave oppositely everywhere.
+
+That reframes QSO's +19.6%, also at Ω_m 0.50 and still its only point. It may be
+the same high-Ω_m effect amplified by density rather than a separate
+shot-dominated phenomenon. QSO at Ω_m 0.20 (19 rows, ~11 h) settles it and is
+the single most valuable remaining job.
+
+### Density axis — first measurement on this grid
+
+Production's §122 block rescale against kernels BUILT at that density, both arms
+at the fiducial cosmology so only the rescale differs.
+
+```
+tracer      n 0.35/0.45   n 1.5/1.6     |Δρ|
+BGS            -1.5%        +0.7%       ~0.0000
+LRG2           -2.9%        +0.7%       ~0.0001
+```
+
+**0.7–2.9% in σ across both tracers' full design boxes**, which is the number
+the BAO grid has been borrowing from shapefit. Three things about it:
+
+**Asymmetric, in the safe direction.** Sparse costs 2–4× more than dense, and
+the rescale UNDERestimates σ when sparse. The sparse edge is where the
+shot-noise blocks dominate and `r` does the most work, so that is where the
+approximation is most stretched.
+
+**It leaves ρ alone.** |Δρ| ~1e-4 against σ swinging 3.6 percentage points. The
+two axes therefore damage different parts of the target covariance — cosmology
+moves ρ (to +0.025 by Ω_m 0.95) and density does not — so the two residuals
+should not be expected to compound in the same channel.
+
+**It agrees with shapefit at the same design point.** LRG2 n0.35 gives −2.9%
+here against §157's 2.97% there. §152 established that COSMOLOGY-axis numbers do
+not transfer between the grids; the density axis agreeing to a tenth of a
+percent suggests the block algebra is grid-independent in a way the
+frozen-geometry error is not. Worth stating because it was not safe to assume.
+
+⚠ Both measured tracers are CV-dominated (n̄P₀ 2.37 and 3.67), so this tests the
+rescale where the shot-noise blocks matter LEAST. ELG2 at 0.593 is the
+informative case and its pair is 15 rows short on each side.
+
+### The cosmology rescale stays gated, now on a fourth ground
+
+`frozen+full` pulls σ toward zero and pushes ρ the other way: at Ω_m 0.95 it
+reaches +7.5% on LRG2 and +10% on LRG3_ELG1 where frozen sits at −4 to −5%. It
+buys the diagonal by spending the correlation, and on LRG3_ELG1 it does not even
+buy the diagonal — σ goes from −12.9% frozen to −16.5% corrected.
+
+### Tooling
+
+- `audit_kernels.py` — loads every kernel and counts non-finite rows, because
+  completeness cannot be read from the filesystem: the array is allocated at
+  full size and filled row by row with NaN sentinels, so a 45/58 partial ELG2
+  kernel was 520 MB, LARGER than a COMPLETE 269 MB one at another Ω_m. Separates
+  PARTIAL (resume) from TRUNCATED (re-fetch), and estimates hours remaining from
+  measured per-row rates that span 64×.
+- `plot_frozen_kernel.py` in both analyses, over
+  `desilike_emulator.plotting.frozen_kernel` — collection, JSON caching and
+  figures for both axes. All views are signed relative percentages.
+- `util.thecov_kernel_path` now ROUNDS `n_factor` before formatting. It arrives
+  as N_tracers / N_dr1, which does not round-trip: BGS's 0.45 came back as
+  0.44999999999999996 and the lookup asked for a filename that does not exist
+  while a COMPLETE kernel sat on disk. It failed as a plain FileNotFoundError,
+  indistinguishable from a kernel that was never built, and the same path feeds
+  `windowed_gaussian_cov`'s density ground-truth branch.
+
+### Still open
+
+QSO at Ω_m 0.20 (19 rows, ~11 h) and ELG2's density pair (15 rows each, ~3.5 h).
+Nothing here blocks the §110 training set; it bounds the error that can be
+quoted on it.
