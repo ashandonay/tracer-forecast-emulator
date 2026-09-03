@@ -332,7 +332,7 @@ def _nxz_hist(g, tracer_bin: str, geom_n_factor: float = 1.0):
     is 1.0 for every frozen-kernel path -- those load the fiducial geometry --
     and n_factor for the joint-corner branch, whose kernels were built at that
     density. Dividing it out recovers the raw NX the ratio is defined on
-    (S153).
+    (S107).
 
     The 1-D `_nx_hist` compresses the randoms in NX alone, which is only valid
     because `n_factor` scales every object identically. A cosmology rescales
@@ -386,11 +386,11 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
     away from it. It is 1.0 for every frozen path -- those kernels are the
     fiducial ones -- and n_factor for the joint-corner branch, whose kernels
     were built at the design density already, leaving only the cosmology's
-    density Jacobian to apply (S153).
+    density Jacobian to apply (S107).
 
     `geom_n_factor` is what `g`'s NZ column is already scaled by; see
     `_nxz_hist`. With both at their defaults `g` must be the fiducial geometry,
-    whose NZ column is the raw NX -- which is what every caller before S153
+    whose NZ column is the raw NX -- which is what every caller before S107
     passed.
 
     alpha cancels in the ratio. The randoms enter only through (NX, WEIGHT), so
@@ -437,7 +437,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
     #
     # The REFERENCE is (n_ref, J=1): the state the kernels on disk were built
     # in, and r rescales away from it. n_ref is 1 for the frozen paths and
-    # n_factor for the joint corner (S153).
+    # n_factor for the joint corner (S107).
     nx2, z2, w2, p02 = _nxz_hist(g, tracer_bin, geom_n_factor=geom_n_factor)
     jz = _nz_jacobian(z2, cosmo)
 
@@ -596,7 +596,7 @@ def windowed_gaussian_cov(
             f"pk_ext must be (3, n_ext) for P0/P2/P4; got {pk_ext.shape}")
 
     if true_omega_m is not None and not frame_fixed:
-        # S153. THE FOURTH BRANCH: kernels built at BOTH axes -- this density
+        # S107. THE FOURTH BRANCH: kernels built at BOTH axes -- this density
         # AND this Omega_m. The other three each pin one axis (`true_omega_m`
         # forces n=1.0 below; `frame_fixed=False` forces the fiducial cosmology
         # above), so until now the 2-D design box could only ever be measured on
@@ -689,7 +689,7 @@ def windowed_gaussian_cov(
             g, tracer_bin, n_factor,
             # The geometry carries n_factor exactly when it was LOADED at it,
             # which is `not frame_fixed` -- both the density-truth branch and
-            # S153's joint corner. The old form keyed on `true_omega_m is not
+            # S107's joint corner. The old form keyed on `true_omega_m is not
             # None` as well, which was right while that branch always loaded
             # n=1.0 and wrong the moment a joint kernel could reach it.
             geom_n_factor=1.0 if frame_fixed else n_factor)

@@ -14730,7 +14730,7 @@ Threading the window improves the cosmology-axis error by 27% at LRG2 Ω_m 0.50
 and by under 3% everywhere else. Real but small, and nowhere near the 1.84×
 needed to reach §145c's 0.0363.
 
-### ~~🔴 Non-positive-definite covariances inside the box~~ RETRACTED (§153)
+### ~~🔴 Non-positive-definite covariances inside the box~~ RETRACTED (bao/§107)
 
 **This section was wrong and is retracted.** The covariance that reaches the
 likelihood is positive definite at every point checked, with healthy
@@ -14783,7 +14783,7 @@ fiducial Ω_m, wider than the entire Ω_m sweep.
 
 ## §154 — the first two-axis ground truth: §150's corner numbers are optimistic
 
-The LRG2 joint kernel (n 0.35, Ω_m 0.50) is local, so §153's fourth branch has
+The LRG2 joint kernel (n 0.35, Ω_m 0.50) is local, so bao/§107's fourth branch has
 something to load and the corner can be scored against kernels built at BOTH
 axes rather than against a rescaled stand-in.
 
@@ -14839,7 +14839,7 @@ built.
 
 ### Harness
 
-`--joint` adds §153's branch as a fourth arm and makes it the reference; `true`
+`--joint` adds bao/§107's branch as a fourth arm and makes it the reference; `true`
 then becomes a scored approximation rather than the yardstick. A first run of
 this reported `true` at D_J_tgt 0.00000, which was a reporting bug in this
 commit's own diff — the target-space term still named `res['true']` after the

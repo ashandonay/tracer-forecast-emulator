@@ -5339,7 +5339,7 @@ BEFORE the result was read, not after. The check is what identified `W`.
 
 ---
 
-## §153 — the fourth branch: kernels off-fiducial in BOTH axes
+## §107 — the fourth branch: kernels off-fiducial in BOTH axes
 
 `windowed_gaussian_cov` had three branches and each pinned one axis —
 `true_omega_m` loaded n = 1.0 unconditionally, `frame_fixed=False` loaded the
@@ -5351,14 +5351,14 @@ edge predicts the interior.
 The fourth branch (`true_omega_m is not None and not frame_fixed`) loads kernels
 built at both the design density and the design cosmology. The first such kernel
 exists as of today: `kernels_LRG2_n0.35_kmin0.01_kmax0.2_om0.5000.npz`, 38/38
-rows, `<nP0>` 1.284 against §150's 1.28.
+rows, `<nP0>` 1.284 against shapefit/§150's 1.28.
 
 ### The rescale is not "none", and that is the whole subtlety
 
 A joint kernel arrives with the right density MULTIPLIER and the wrong density
 FRAME. `--n-factor` scales NZ and recomputes `w_FKP`; `--omega-m` moves the
 randoms' POSITIONS; but `nz_raw` stays a comoving density in DESI's FIDUCIAL
-frame under both — exactly what §145c found for the geometry-only kernels, and
+frame under both — exactly what shapefit/§145c found for the geometry-only kernels, and
 the reason that section's true arm needed `cosmo=` at all. So what remains for a
 joint kernel is the cosmology's `J(z)` alone, applied from a reference of
 `n_factor` rather than 1.0:
@@ -5368,11 +5368,11 @@ joint kernel is the cosmology's `J(z)` alone, applied from a reference of
 `_shotnoise_ratio` therefore gains `n_ref` (the density the kernels on disk were
 built at) and `geom_n_factor` (what `g`'s NZ column is already scaled by, since
 `_load_geometry` reattaches randoms at the geometry's own n_factor). Both
-default to 1.0, which is every pre-§153 call unchanged.
+default to 1.0, which is every pre-§107 call unchanged.
 
 Measured, LRG2 at Ω_m 0.50: taking the kernel as built rather than
 frame-correcting it moves σ(q_iso) 0.04100 → 0.04475, **9.1%**. Using a joint
-kernel uncorrected would reintroduce §145c's failure mode — a true arm differing
+kernel uncorrected would reintroduce shapefit/§145c's failure mode — a true arm differing
 from the frozen one in density as well as geometry — at that size.
 
 ### Also fixed: `pk_renorm`'s geometry density
@@ -5407,11 +5407,11 @@ regression, D_J data vs true:  frozen 5.1871, frozen+full 5.5667
 The LRG2 joint kernel is on Perlmutter scratch and has not been fetched; QSO's
 (~10 h) has not been built. Until both are local, the joint corner is still
 measured with the density RESCALED in both arms (shapefit/§152), which isolates
-the geometry error at a density but cannot test whether §122's block rescale
+the geometry error at a density but cannot test whether shapefit/§122's block rescale
 itself survives off-fiducial geometry. That is the question the branch exists
 to answer and it is still open.
 
-## §156 — outside the measured region, in both Ω_m and n̄P₀, the BAO picture changes
+## §108 — outside the measured region, in both Ω_m and n̄P₀, the BAO picture changes
 
 Every off-fiducial BAO measurement before this sat at Ω_m 0.20 or 0.50 and at
 n̄P₀ 2.37–3.88. Both boundaries turn out to matter, and neither was visible from
@@ -5435,12 +5435,12 @@ Omega_m   D_J data   D_J tgt   max|sig-1|   |drho|    sigma ratios (DH, DM, DV)
 
 **σ climbs nearly 8× to Ω_m 0.80 and then flattens** — 10.23% → 10.77% over the
 last leg. So the cost of freezing on the upper half of the box is ~11%, not the
-~5% shapefit saturates at (§155) and not the unbounded growth a naive
+~5% shapefit saturates at (shapefit/§155) and not the unbounded growth a naive
 extrapolation of the 0.20 → 0.50 slope suggests. shapefit's saturation does NOT
-transfer, which is another instance of §152's rule that no cosmology-axis number
+transfer, which is another instance of shapefit/§152's rule that no cosmology-axis number
 crosses between the two analyses.
 
-**The ρ migration is a shapefit phenomenon, not a kernel one.** §155 found LRG2
+**The ρ migration is a shapefit phenomenon, not a kernel one.** shapefit/§155 found LRG2
 at Ω_m 0.80 with σ flat at 5.15% while `max|Δρ|` hit 0.1416 — the error moving
 out of the diagonal. Here |Δρ| grows monotonically but reaches only 0.0196 at
 Ω_m 0.95, and 0.0156 at 0.80 — **9× smaller than shapefit at the same Ω_m** —

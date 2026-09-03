@@ -189,7 +189,7 @@ def run_arm(tracer, om, extra, *, n_factor=1.0):
 def compare(tracer, om, n_factor=1.0, joint=False):
     """frozen / frozen+full / true (/ joint) at one (tracer, Omega_m).
 
-    `joint` adds §153's fourth branch -- kernels built at BOTH this density and
+    `joint` adds bao/§107's fourth branch -- kernels built at BOTH this density and
     this Omega_m -- and makes IT the reference. The `true` arm then stops being
     ground truth and becomes a scored approximation: it is kernels at the right
     geometry with the density REACHED BY §122's block rescale, so scoring it
@@ -317,7 +317,7 @@ def main() -> int:
                          "this measures, so the default holds N fixed; vary it "
                          "only to check the two axes do not interact (§150).")
     ap.add_argument("--joint", action="store_true",
-                    help="§153. Score against kernels built at BOTH n_factor "
+                    help="bao/§107. Score against kernels built at BOTH n_factor "
                          "and Omega_m, making `true` a scored approximation "
                          "rather than the reference. Needs a joint kernel.")
     ap.add_argument("--self-test", action="store_true")
