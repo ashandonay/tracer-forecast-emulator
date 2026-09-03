@@ -109,7 +109,7 @@ def main() -> int:
         # restate the per-target figure, and splitting rho into its own file
         # separates curves that are easier to read side by side.
         fk.figure_summary(ANALYSIS, data, d / "bao_density_summary.png",
-                          "density", dj_only=True)
+                          "density")
         fk.figure_targets(ANALYSIS, data, d / "bao_density_targets.png",
                           "all", "density")
     return 0

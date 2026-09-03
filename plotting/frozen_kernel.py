@@ -248,24 +248,6 @@ def _rel(a, b):
     return np.nan if (a is None or not b) else (a / b - 1.0)
 
 
-def worst_signed(rec, arm, kind, idx):
-    """The largest-|.| channel's SIGNED relative error.
-
-    `max|.|` throws the sign away, which on these grids is the most legible
-    feature -- every tracer crosses zero at the reference and flips through it,
-    and ELG2's POSITIVE error at Omega_m 0.50 against every other tracer's
-    negative one (bao/S108's sign break) is invisible in an absolute summary.
-    This keeps the worst channel's magnitude AND its direction.
-    """
-    key = "sigma" if kind == "sigma" else "rho"
-    vals = [_rel(rec[arm][key][i], rec[f"{key}_true"][i]) for i in idx]
-    vals = [v for v in vals if np.isfinite(v)]
-    return max(vals, key=abs) if vals else np.nan
-
-
-# ---------------------------------------------------------------------------
-# figures -- all views are SIGNED RELATIVE percentages
-# ---------------------------------------------------------------------------
 def _grid(n):
     import matplotlib.pyplot as plt
     ncol = min(3, n)
@@ -279,32 +261,27 @@ def _xlabel(axis):
             else "$n_{\\rm factor}$  (design density / DR1)")
 
 
-def figure_summary(an: Analysis, data, out, axis="cosmology", dj_only=False):
-    """Four panels: both D_J views, and the worst sigma / rho channel SIGNED.
+def figure_summary(an: Analysis, data, out, axis="cosmology"):
+    """Two panels: the Jeffreys divergence on the data and target covariances.
 
-    Both D_J columns because they can rank the same two configurations
-    OPPOSITELY (shapefit/S152) -- the data covariance answers "is this the same
-    covariance", the target one "does it give the same forecast", and only the
-    second is what the labels carry.
+    This figure exists to quantify OVERALL agreement with the target, which is
+    exactly what D_J is for: it folds every sigma, every rho, scale and
+    orientation together into one number per point. Per-channel behaviour
+    belongs in `figure_targets`, where each target is drawn individually --
+    summarising the channels back into a "worst one" here duplicated that at
+    lower resolution and invited reading one channel as the whole story.
+
+    Both D_J columns are kept, because they can rank the same two
+    configurations OPPOSITELY (shapefit/S152): the data covariance answers "is
+    this the same covariance", the target one "does it give the same forecast",
+    and only the second is what the labels carry.
     """
     import matplotlib.pyplot as plt
     arms = (("frozen", "-", "o", True), ("frozen+full", "--", "s", False)) \
         if axis == "cosmology" else (("rescaled", "-", "o", True),)
-    # `dj_only` drops the worst-channel panels. They summarise many channels
-    # into one number, which earns its place on the cosmology axis where six
-    # tracers are overlaid -- but on the density axis a tracer carries one or
-    # two sigmas and at most one rho, all of them already drawn individually in
-    # the targets figure, so the summary would just restate it.
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5.4))
     titles = ["$D_J$   DATA covariance",
               "$D_J$   TARGET covariance — what the LABELS carry"]
-    if not dj_only:
-        titles += ["worst $\\sigma$ channel, SIGNED relative error",
-                   "worst $\\rho$ channel, SIGNED relative error"]
-    if dj_only:
-        fig, axes = plt.subplots(1, 2, figsize=(14, 5.4))
-    else:
-        fig, axes = plt.subplots(2, 2, figsize=(14, 10))
-    axes = axes.ravel()
     ref = an.om_fid if axis == "cosmology" else 1.0
     for ax, ti in zip(axes, titles):
         ax.set_title(ti, fontsize=11)
@@ -316,22 +293,12 @@ def figure_summary(an: Analysis, data, out, axis="cosmology", dj_only=False):
         if not pts:
             continue
         x = xs(an, pts, axis)
-        si, ri = an.channels(pts[0])
         for arm, ls, mk, fill in arms:
             kw = dict(color=c, ls=ls, marker=mk, fill=fill)
             _draw(axes[0], x, [0.0] + [p[arm]["dj_data"] for p in pts], **kw)
             _draw(axes[1], x, [0.0] + [p[arm]["dj_tgt"] for p in pts], **kw)
-            if not dj_only:
-                _draw(axes[2], x, [0.0] + [worst_signed(p, arm, "sigma", si)
-                                           for p in pts], **kw)
-                if ri:
-                    _draw(axes[3], x, [0.0] + [worst_signed(p, arm, "rho", ri)
-                                              for p in pts], **kw)
     axes[0].set_yscale("symlog", linthresh=1e-2)
     axes[1].set_yscale("symlog", linthresh=1e-4)
-    for ax in axes[2:]:
-        ax.axhline(0, c="0.4", lw=1)
-        ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
     handles = [plt.Line2D([], [], color=c, marker="o", ls="-",
                           label=f"{t}   $\\bar nP_0$={an.nbarp0[t]:g}")
                for t, c in an.colors.items() if points(data, t, axis)]
@@ -348,14 +315,12 @@ def figure_summary(an: Analysis, data, out, axis="cosmology", dj_only=False):
     what = ("frozen kernels vs kernels built at that $\\Omega_m$"
             if axis == "cosmology" else
             "the block rescale vs kernels built at that density")
-    what = ("COSMOLOGY axis: " if axis == "cosmology" else "DENSITY axis: ") + what
+    what = ("COSMOLOGY axis: " if axis == "cosmology"
+            else "DENSITY axis: ") + what
     fig.suptitle(f"{what}  ({an.name} grid, $k_{{\\rm max}}$ = "
-                 f"{an.fkc.KMAX_COV:.2f})\n{REFERENCE_NOTE[axis]}",
-                 fontsize=12)
-    # tight_layout reserves a title band sized for the tallest layout, which
-    # leaves a wide gap on a single row of panels. Set it explicitly after.
+                 f"{an.fkc.KMAX_COV:.2f})\n{REFERENCE_NOTE[axis]}", fontsize=12)
     fig.tight_layout()
-    fig.subplots_adjust(top=0.80 if dj_only else 0.90)
+    fig.subplots_adjust(top=0.80)
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
 
