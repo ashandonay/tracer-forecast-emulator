@@ -351,32 +351,34 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
         print(f"no {axis} points cached -- nothing to plot")
         return
     n = len(tracers)
-    fig, axes = plt.subplots(n, 2, figsize=(13, 3.5 * n), squeeze=False)
+    # TRANSPOSED: tracers across, target family down. Two wide rows read better
+    # than two narrow columns -- every tracer's sigma sits on one eye line and
+    # every tracer's rho on another, so the comparison that matters (how a
+    # target behaves ACROSS tracers) is horizontal rather than diagonal.
+    fig, axes = plt.subplots(2, n, figsize=(3.6 * n, 8.4), squeeze=False)
     ref = an.om_fid if axis == "cosmology" else 1.0
-    # First row that actually carries curves in each column. On the BAO grid an
+    # First COLUMN that actually carries curves in each row. On the BAO grid an
     # isotropic bin has NO rho (`_channels` returns an empty tuple), so pinning
-    # the legend to row 0 would drop the rho legend entirely whenever BGS leads.
-    legend_row = {}
-    for col, which in ((0, 0), (1, 1)):
-        for row, t in enumerate(tracers):
+    # the legend to column 0 would drop the rho legend entirely when BGS leads.
+    legend_col = {}
+    for row, which in ((0, 0), (1, 1)):
+        for col, t in enumerate(tracers):
             if an.channels(points(data, t, axis)[0])[which]:
-                legend_row[col] = row
+                legend_col[row] = col
                 break
-    for row, t in enumerate(tracers):
+    for col, t in enumerate(tracers):
         pts = points(data, t, axis)
         x = xs(an, pts, axis)
         si, ri = an.channels(pts[0])
-        for col, (key, idx, labels, colors) in enumerate((
+        for row, (key, idx, labels, colors) in enumerate((
                 ("sigma", si, an.sigma_labels, an.sigma_colors),
                 ("rho", ri, an.rho_labels, an.rho_colors))):
             ax = axes[row][col]
-            # Set BEFORE the empty-panel bail-out: a blanked panel still needs
-            # its column heading when the leading tracer is the isotropic one.
+            # Set BEFORE the empty-panel bail-out: a blanked rho panel still
+            # leaves the tracer heading on the sigma panel above it.
             if row == 0:
-                ax.set_title("$\\sigma$ targets     relative error"
-                             if col == 0 else
-                             "$\\rho$ targets     absolute error  "
-                             "$\\Delta\\rho$", fontsize=12)
+                ax.set_title(f"{t}     $\\bar nP_0$ = {an.nbarp0[t]:g}",
+                             fontsize=11)
             if not idx:
                 # An isotropic BAO bin is rank-1 in (D_H, D_M), so it has one
                 # sigma and no correlation at all. Blank the panel entirely --
@@ -384,6 +386,8 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
                 # reference line at Omega_m fid, which reads as a real axis
                 # whose curves failed to draw.
                 ax.set_axis_off()
+                # The sigma panel above is now the bottom visible one here.
+                axes[0][col].set_xlabel(_xlabel(axis))
                 continue
             for i in idx:
                 for arm, ls, mk, fill in arms:
@@ -398,17 +402,17 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
             ax.yaxis.set_major_formatter(
                 (lambda v, _: f"{v:+.0%}") if key == "sigma"
                 else (lambda v, _: f"{v:+.3f}"))
-            ax.set_ylabel(f"{t}\n$\\bar nP_0$ = {an.nbarp0[t]:g}"
-                          if col == 0 else "")
-
-            if row == n - 1:
+            if col == 0:
+                ax.set_ylabel("$\\sigma$ targets\nrelative error" if row == 0
+                              else "$\\rho$ targets\nabsolute error "
+                                   "$\\Delta\\rho$")
+            if row == 1:
                 ax.set_xlabel(_xlabel(axis))
-            # Colours are consistent down each column, so one legend per column
-            # is enough -- repeating it in every row would cost more space than
-            # the curves.
-            if row == legend_row.get(col) and idx:
-                ax.legend(fontsize=7.5, ncol=2, framealpha=0.85,
-                          loc="best")
+            # Colours are consistent along each row, so one legend per row is
+            # enough -- repeating it under every tracer would cost more space
+            # than the curves.
+            if col == legend_col.get(row) and idx:
+                ax.legend(fontsize=7, ncol=2, framealpha=0.85, loc="best")
     what = ("COSMOLOGY axis: frozen kernels vs kernels built at that "
             "$\\Omega_m$" if axis == "cosmology" else
             "DENSITY axis: the block rescale vs kernels built at that density")
@@ -417,7 +421,7 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
                 if len(arms) > 1 else "")
     fig.suptitle(f"{what}   ({an.name} grid){arm_note}", fontsize=12)
     fig.tight_layout()
-    fig.subplots_adjust(top=1 - 0.30 / n)
+    fig.subplots_adjust(top=0.90)
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
 

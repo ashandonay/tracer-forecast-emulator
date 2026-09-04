@@ -119,10 +119,12 @@ def main() -> int:
 
     edges = np.linspace(0.05, 0.99, a.bins + 1)
     n = len(a.tracers)
-    fig, axes = plt.subplots(n, 2, figsize=(13, 3.4 * n), squeeze=False)
+    # Tracers across, target family down -- same orientation as the
+    # frozen-kernel figures, so the two sets of plots read the same way.
+    fig, axes = plt.subplots(2, n, figsize=(3.6 * n, 8.6), squeeze=False)
     C_OLD, C_NEW = "tab:gray", "tab:red"
 
-    for row, t in enumerate(a.tracers):
+    for col, t in enumerate(a.tracers):
         N0 = dr1_ntracers(t)
         series = {}
         for tag, ver, c in (("old", a.old, C_OLD), ("new", a.new, C_NEW)):
@@ -140,21 +142,21 @@ def main() -> int:
         nhi = min(s[0][:, 0].max() for s in series.values()) / N0
 
         iso = len(series["new"][2]) == 1
-        for col in (0, 1):
+        for row in (0, 1):
             ax = axes[row][col]
-            if col == 0:
-                ax.set_title("$\\sigma$ targets" if row == 0 else "")
-            else:
-                ax.set_title("$\\rho(D_H, D_M)$" if row == 0 else "")
-            if col == 1 and iso:
+            if row == 0:
+                ax.set_title(f"{t}     $\\bar nP_0$ = {NBARP0[t]:g}\n"
+                             f"N/DR1 in [{nlo:.2f}, {nhi:.2f}]", fontsize=10)
+            if row == 1 and iso:
                 ax.set_axis_off()
+                axes[0][col].set_xlabel("$\\Omega_m$")
                 continue
             for tag, (x, y, names, c, scales) in series.items():
                 keep = ((x[:, 0] / N0 >= nlo) & (x[:, 0] / N0 <= nhi))
                 om, hr = x[keep, 1], x[keep, 2]
                 for i, nm in enumerate(names):
                     is_rho = nm.startswith("rho")
-                    if is_rho != bool(col):
+                    if is_rho != bool(row):
                         continue
                     # sigma ~ 1/hrdrag EXACTLY where the law holds, so this
                     # removes that prior dimension outright. rho never scales
@@ -163,20 +165,19 @@ def main() -> int:
                          if scales and not is_rho else y[keep, i])
                     ctr, med, q1, q3 = binned(om, v, edges)
                     ls = "-" if i == 0 or is_rho else "--"
-                    tail = "" if is_rho else ("" if scales else "  (no hrdrag "
-                                              "dependence)")
                     ax.plot(ctr, med, ls, color=c, lw=1.6,
-                            label=f"{tag}  {nm}{tail}")
+                            label=f"{tag}  {nm}")
                     ax.fill_between(ctr, q1, q3, color=c, alpha=0.13, lw=0)
             ax.axvline(0.3152, ls=":", c="0.4", lw=1)
             ax.grid(alpha=0.3)
-            if col == 0:
+            if row == 0:
                 ax.set_yscale("log")
-                ax.set_ylabel(f"{t}\n$\\bar nP_0$ = {NBARP0[t]:g}"
-                              f"\nN/DR1 in [{nlo:.2f}, {nhi:.2f}]")
-            if row == n - 1:
+            if col == 0:
+                ax.set_ylabel("$\\sigma$ targets" if row == 0
+                              else "$\\rho(D_H, D_M)$")
+            if row == 1:
                 ax.set_xlabel("$\\Omega_m$")
-            ax.legend(fontsize=7.5, framealpha=0.85)
+            ax.legend(fontsize=7, framealpha=0.85)
 
     fig.suptitle(
         f"BAO training labels: {a.old} (June, config space) vs {a.new} "
@@ -187,7 +188,7 @@ def main() -> int:
         "holds -- the June sets predate S103 and do not carry it",
         fontsize=12)
     fig.tight_layout()
-    fig.subplots_adjust(top=1 - 0.42 / n)
+    fig.subplots_adjust(top=0.86)
     out = plots_dir() / a.out
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
