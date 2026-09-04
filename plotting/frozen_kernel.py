@@ -383,9 +383,6 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
                 # left framed it inherits matplotlib's empty 0-1 limits and a
                 # reference line at Omega_m fid, which reads as a real axis
                 # whose curves failed to draw.
-                ax.text(0.5, 0.5, "isotropic bin\nno $\\rho$",
-                        transform=ax.transAxes, ha="center", va="center",
-                        color="0.55", fontsize=10)
                 ax.set_axis_off()
                 continue
             for i in idx:
