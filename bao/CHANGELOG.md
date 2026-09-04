@@ -6047,3 +6047,102 @@ on the S110-buggy grid and cannot be used as-is. Not proposed now: at a 0.5-0.6%
 median on the dense tracers the rescale is well inside the frozen-kernel
 cosmology error it sits alongside (§111: LRG2 reaches 8.6% at Ω_m 0.95), and the
 density error is a deterministic bias, not scatter.
+
+## §114 — cell C as a CHAIN: the covariance's cosmology is worth ~1%, not 0.4%
+
+§102 named the configuration — derivatives at dr1_map with the covariance held
+at the fiducial, which is the Fisher-equivalent of DESI's own setup — and
+measured it by building the likelihood twice. It could not be **sampled**:
+`_sweep_fourier` drives theory, synthetic mock and covariance from one `theta`,
+so a chain could only move all three together. That is why cell C existed as a
+Fisher recasting and nowhere else.
+
+`core.build_bao_likelihood(cov_override=)` and `mcmc.py --cov-dir` /
+`--cov-at` close that, and `dump_fiducial_cov.py` writes the matrices.
+
+### Measured, 30 chains, against the matched sweep
+
+`mcmc_sweep_20260904_013711_cellC` against `mcmc_sweep_20260831_151307`,
+identical in EVERY setting except the covariance's cosmology. 5 seeds, 6
+tracers, 64 walkers x 3000 iterations, ~13.5 min/job.
+
+```
+tracer      q         ref    cellC   ratio  refRMS%  resolved?
+BGS         DV     0.1735   0.1732  0.9986     1.10  within noise
+LRG1        DH     0.6872   0.6935  1.0091     0.41  yes
+LRG1        DM     0.2228   0.2212  0.9931     0.65  yes
+LRG1        DV     0.1469   0.1466  0.9986     0.71  within noise
+LRG2        DH     0.4657   0.4633  0.9947     1.20  within noise
+LRG2        DM     0.2336   0.2277  0.9751     0.82  yes
+LRG2        DV     0.1495   0.1461  0.9772     0.80  yes
+LRG3_ELG1   DH     0.3261   0.3267  1.0016     1.00  within noise
+LRG3_ELG1   DM     0.2679   0.2649  0.9888     0.66  yes
+LRG3_ELG1   DV     0.1576   0.1554  0.9855     0.89  yes
+ELG2        DH     0.3945   0.3899  0.9883     0.63  yes
+ELG2        DM     0.6276   0.6142  0.9787     0.86  yes
+ELG2        DV     0.3363   0.3282  0.9761     0.95  yes
+QSO         DV     0.5302   0.5239  0.9882     0.91  yes
+```
+
+**Mean 0.9895, 12 of 14 channels below 1.0, 10 of 14 clearing their own seed
+noise.** Pinning the covariance at the fiducial lowers sigma ~1%, coherently.
+`refRMS%` is the scatter across the reference's own five seeds, so no single
+channel is decisive; the coherence across independent tracers is.
+
+### 🔴 That is about DOUBLE what the Fisher said, and it is NOT explained
+
+§102 put the covariance's cosmology at 0.4-0.6% on this grid. Building both
+covariances directly agrees with §102 and not with the chains:
+
+```
+C_fiducial / C_dr1map, LRG1 diagonal:  median 1.0039  [0.786, 1.023]
+implied sigma ratio:                   1.0019
+```
+
+So the covariance itself moves by 0.4%, and the marginalised posterior moves by
+1%. Marginalising 18 linear broadband parameters can amplify a small covariance
+change — the Schur complement depends on C — but that is a hypothesis, not a
+measurement. Do not quote the two as consistent.
+
+### D_J moves the OTHER WAY from sigma
+
+Re-scoring the forecast plots on these chains:
+
+```
+                        |sigma/DESI-1|   |drho|     D_J
+MCMC, old (both @ MAP)          0.098    0.028    0.049
+MCMC, cell C                    0.107    0.024    0.059
+```
+
+Mean sigma agreement gets WORSE and mean |drho| gets BETTER, and D_J — which
+sees both — gets worse. LRG2 drives it, 0.162 -> 0.193, while its own sigma
+ratios moved TOWARD DESI. The 1% is therefore a redistribution within the 2x2,
+not a uniform rescale.
+
+**Cell C is the more defensible CONFIGURATION and the worse SCORE.** Those are
+different claims and this entry asserts only the first: it matches what DESI
+did, which is what a closure test requires.
+
+### Now the default
+
+`--cov-at fiducial` is the default in BOTH pipelines (shapefit likewise). The
+previous default put both halves at dr1_map, which is nobody's configuration.
+Config space is unaffected — it fits DESI's real xi, so it was cell C already.
+
+`cov_at` is stamped in the provenance. Without it a cell-C sweep is
+indistinguishable from a plain dr1_map one: same cosmology stamp, same windowed
+flag.
+
+### Two launch errors, both found by diffing the log header
+
+Neither was found by the numbers looking wrong, which is the point.
+
+- **`--marg-linear` omitted.** 25 sampled dims instead of 7, acceptance 0.19
+  against 0.45, sigma +10-14% on LRG1/LRG2. That read as a covariance effect —
+  the very thing being measured — until the direct covariance build came back
+  at 1.0039. It is the BB-sampling noise already on record at ~9%.
+- **`--no-fast-marg` added.** Selected desilike's `.marg` rather than §104's
+  closed form. Same answer, ~6x slower: 160-280 min/job against 33.
+
+The header must read `18 linear broadband solved (closed form, S104)` and
+`7 sampled dims`. `RUN.md` in the sweep directory records both.
