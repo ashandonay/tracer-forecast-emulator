@@ -49,10 +49,37 @@ HRDRAG_FID = 99.08
 _CTX = {}
 
 
+_BAO = str(Path(__file__).resolve().parent)
+
+
+def _pin_bao_path():
+    """Force bao/ to the front and evict any same-named shapefit module.
+
+    `bao/` and `shapefit/` both define `core`, `fourier_space` and
+    `windowed_cov` as TOP-LEVEL module names, so which one an `import` resolves
+    to is a property of sys.path order rather than of this file. In a spawn
+    worker that order is inherited from the parent and is not reliably bao's:
+    the first run of this scan loaded shapefit's `fourier_space`, whose
+    `run_fisher` takes no `kmax_cov`, and every one of the 141 points died with
+    a TypeError in 3 seconds. Pinning the path here makes the worker's imports
+    independent of how it was started.
+    """
+    while _BAO in sys.path:
+        sys.path.remove(_BAO)
+    sys.path.insert(0, _BAO)
+    import sys as _s
+    for name in ("core", "fourier_space", "windowed_cov", "util"):
+        mod = _s.modules.get(name)
+        if mod is not None and name != "util" and not str(
+                getattr(mod, "__file__", "")).startswith(_BAO):
+            del _s.modules[name]
+
+
 def _init(tracer, kmax):
     """One wmatrix per worker. Building it is the expensive part and it does not
     depend on Omega_m -- the kernel geometry is frozen at fiducial, which is
     exactly the production configuration this scan is probing."""
+    _pin_bao_path()
     import core
     import windowed_cov as wc
     apmode = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
@@ -62,8 +89,10 @@ def _init(tracer, kmax):
 
 
 def _one(om):
+    _pin_bao_path()
     import core
     import fourier_space as fs
+    assert fs.__file__.startswith(_BAO), fs.__file__
     from util import get_tracer_config, tracer_area, dr1_ntracers
     t = _CTX["tracer"]
     cfg = get_tracer_config(t, data_release="dr1")

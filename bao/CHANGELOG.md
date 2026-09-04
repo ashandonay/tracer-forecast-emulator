@@ -5869,3 +5869,79 @@ buy the diagonal — σ goes from −12.9% frozen to −16.5% corrected.
 QSO at Ω_m 0.20 (19 rows, ~11 h) and ELG2's density pair (15 rows each, ~3.5 h).
 Nothing here blocks the §110 training set; it bounds the error that can be
 quoted on it.
+
+## §112 — the Ω_m-locked wiggle is a STEP, and it is in the labels
+
+§110 recorded a ~0.15% Ω_m-locked sawtooth from integer-argmax box snapping as
+a known, accepted artefact. It is bigger than that in `fourier/v1`, and the
+correlations carry it worst.
+
+### It is not sampling noise
+
+A split-half of `fourier/v1` reproduces LRG3_ELG1's ρ residuals bin for bin:
+
+```
+half A:  -4.3  +3.0  +6.5  +2.7  -6.4  -6.2  -0.9  +1.6   (x1000)
+half B:  -4.2  +3.0  +6.4  +3.2  -6.1  -5.5  -1.2  +1.8
+correlation +0.93
+```
+
+Roughness — mean |2nd difference of the binned median| over each set's own
+bootstrap floor, where 1.0 means "as smooth as this sample size allows":
+
+```
+              sigma_DH  sigma_DM  rho
+new LRG3_ELG1     2.73      2.30   2.83
+new ELG2          2.36      2.28   5.75
+old LRG3_ELG1     7.76      6.44   1.11
+old ELG2          5.38      5.64  10.80
+```
+
+⚠ Those ratios are NOT comparable between the two sets. `config/v4` holds 40000
+samples to `fourier/v1`'s 5000, so its bootstrap floor is ~3x lower and the same
+absolute structure scores higher. Read down a column within one set only. What
+they do establish is that every cell is far above 1.0 — the structure is in the
+June data too, and the new curves look jagged mainly because 277 samples per bin
+resolve it coarsely where 2814 do not.
+
+### The scan: one sharp step, not an oscillation
+
+`om_sawtooth_scan.py` holds N at DR1 and hrdrag at fiducial and walks Ω_m from
+0.10 to 0.45 in 141 steps of 0.0025 — far finer than the ~0.05 scale of the
+wiggle — so the shape is read directly instead of through a median. 318 s on 12
+workers.
+
+Second differences, which kill the smooth trend so a step shows as one spike:
+
+```
+target      typical |2nd diff|   largest         at Om     x typical
+sigma_DH         4.56e-05        -3.9e-04 / +4.4e-04   0.2175/0.2200    8.6 / 9.7
+sigma_DM         4.50e-05        -6.9e-04 / +8.3e-04   0.4450/0.4475   15.3 / 18.5
+rho              8.29e-06        -2.4e-03 / +2.5e-03   0.2175/0.2200  295 / 301
+```
+
+**A discontinuity at Ω_m = 0.2175 → 0.2200**, in all three targets at once, and
+in ρ it is 300x the typical curvature. A second, smaller one sits near 0.445.
+Everything between the steps is smooth — the red residual in the figure is a
+quintic failing to track genuine curvature, not structure.
+
+That shape is the discriminator the scan was built for. A step at a reproducible
+Ω_m is integer-argmax snapping; a smooth oscillation would have been the BAO
+feature drifting through fixed k bins. It is the former.
+
+Step size, relative to the label: **σ 0.22-0.35%, ρ 0.60%** — the same mechanism
+as §110's 0.15%, two to four times larger, and worst in exactly the target that
+§110 never measured.
+
+### What is NOT established
+
+Two steps of 0.2-0.6% do not obviously account for the full training-set wiggle,
+which reaches ~0.006 absolute in ρ (~1.5%). The scan fixes N and hrdrag; the
+training set marginalises over both, and if the snapping threshold moves with N
+the step smears in Ω_m rather than staying put. Whether that closes the gap is
+unmeasured. The scan also covers only 0.10-0.45 of an Ω_m ~ U(0.01, 0.99) prior.
+
+Nothing here is a reason to regenerate. A 0.6% step in ρ is small against the
+frozen-kernel cosmology error already accepted on this grid (§111), and it is
+deterministic, so it is a bias in the training target rather than noise the
+emulator must average over.
