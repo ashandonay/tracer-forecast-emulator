@@ -831,7 +831,7 @@ def _dj_equiv_sigma(dj, k):
     return float(np.sqrt(u) - 1.0)
 
 
-def _plot_score(rows, per_tracer, out_path, space):
+def _plot_score(rows, per_tracer, out_path, space, cosmology="fiducial"):
     """D_J split into the two questions it answers, following shapefit's
     `plot_score` layout.
 
@@ -935,14 +935,19 @@ def _plot_score(rows, per_tracer, out_path, space):
     axR.legend(fontsize=7.5, loc="best")
     axR.grid(alpha=0.3)
 
-    # One place for the cosmology, as in shapefit: config_space._FID is the
-    # single fiducial shared by all three paths here (Fisher, Grieb cov, MCMC).
+    # The cosmology this was EVALUATED at, not the pipeline fiducial. These
+    # are not the same thing once --cosmology is passed, and the title said
+    # "at the pipeline fiducial" for a dr1_map run whose own filename carried
+    # dr1_map -- a figure that contradicted its own name.
+    _p = {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)}
     _cos = (r"$\Omega_m$=%.4f, $h\,r_{\rm drag}$=%.2f Mpc"
-            % (cc._FID["Om"], cc._FID["hrdrag"]))
+            % (float(_p["Om"]), float(_p["hrdrag"])))
+    _at = ("the pipeline fiducial" if cosmology == "fiducial"
+           else f"DESI's {cosmology}")
     _what = ("config vs windowed-fourier frame, Fisher only" if frames
              else f"{space}-space target covariance")
     fig.suptitle(f"BAO {_what} vs DESI DR1 - Jeffreys divergence" + "\n"
-                 + "at the pipeline fiducial (" + _cos + ")", fontsize=12)
+                 + f"at {_at} (" + _cos + ")", fontsize=12)
     fig.tight_layout()
     fig.savefig(out_path, dpi=140)
     plt.close(fig)
@@ -1037,7 +1042,8 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
             + ("" if cosmology == "fiducial" else f"_{cosmology}")
             + ("_desikcov" if desi_kcov else "")
             + ("_mproj" if m_projected else ""))
-    _plot_score(plot_rows, plot_per, plots_dir() / f"{stem}.png", space)
+    _plot_score(plot_rows, plot_per, plots_dir() / f"{stem}.png", space,
+                cosmology=cosmology)
 
 
 # ===========================================================================

@@ -1973,8 +1973,8 @@ def main() -> int:
                         "against their published sigmas; it costs two "
                         "likelihood builds per tracer. Mean D_J on thecov: "
                         "0.827 desi, 0.828 fiducial, 0.784 chains, but the "
-                        "first two agree only in the MEAN (per tracer -4.9% to "
-                        "+11.7%). Non-default settings tag the output filename.")
+                        "first two agree only in the MEAN (per tracer -4.9%% to "
+                        "+11.7%%). Non-default settings tag the output filename.")
     p.add_argument("--mcmc-config", default="marg", choices=["marg", "plain"],
                    help="sigma plot: which --mcmc-dir config to read.")
     p.add_argument("--cov-series", nargs="+", default=None,
