@@ -391,8 +391,8 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
     """{cov: {seed: {DH,DM,DV}}} for the Fourier-space (desilike-P) frame.
 
     `cov_dir` pins the covariance to matrices on disk while `--cosmology` moves
-    the theory and the synthetic mock -- §102's cell C, derivatives at the MAP
-    with C at the fiducial, which is the Fisher-equivalent of DESI's own setup.
+    the theory and the synthetic mock: DERIVATIVES at the MAP, COVARIANCE at
+    the fiducial, which is DESI's own setup and what §102 measured.
     Without it one `theta` drives all three and a chain can only move them
     together, which is why that cell existed at Fisher level and nowhere else.
 
@@ -431,7 +431,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                     f"before running a windowed chain; this refuses to fall back "
                     f"to an unwindowed likelihood.")
             _wm = _wc.bao_fit_wmatrix(tracer, kmax=0.30, apmode=apmode)
-        # §102 cell C. Load ONCE per tracer, not inside `_fresh()`, which runs
+        # Load ONCE per tracer, not inside `_fresh()`, which runs
         # per seed. Refuses `--cov bundle`, which substitutes its own precision
         # further down and would silently discard this.
         _cov_ovr = None
@@ -460,7 +460,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                 or abs(hrdrag - pc.resolve_cosmology("fiducial")["hrdrag"])
                 > 1e-9):
             # DESI's configuration, and the DEFAULT: theory and synthetic mock
-            # at --cosmology, covariance at the fiducial. S102's cell C.
+            # at --cosmology, covariance at the fiducial (§102).
             #
             # Built here rather than read from disk so the default needs no
             # `dump_fiducial_cov.py` run first; --cov-dir stays the faster path
@@ -667,25 +667,28 @@ def main():
                     help="[fourier] which cosmology the COVARIANCE is built "
                          "at, independently of --cosmology, which places the "
                          "theory and the synthetic mock. 'fiducial' (DEFAULT) "
-                         "is S102's cell C, the Fisher-equivalent of DESI's "
-                         "own setup: their sigmas carry a mock covariance "
-                         "built at AbacusSummit c000 that CANNOT follow their "
-                         "best fit. Measured as a chain it lowers sigma ~1%% "
-                         "coherently, 12 of 14 channels. 'cosmology' is the "
-                         "old behaviour, both halves moving together. Config "
-                         "space ignores it: fitting DESI's real xi makes that "
-                         "frame cell C by construction already.")
+                         "is DESI's own setup (§102): their sigmas carry a "
+                         "mock covariance built at AbacusSummit c000 that "
+                         "CANNOT follow their best fit. Measured as a chain it "
+                         "lowers sigma ~1%% coherently, 12 of 14 channels "
+                         "(§114). 'cosmology' is the old behaviour, both "
+                         "halves moving together. Config space ignores it: "
+                         "fitting DESI's real xi already puts the covariance "
+                         "at the fiducial and the theory at the MAP.")
     ap.add_argument("--cov-dir", default=None,
                     help="[fourier] pin the covariance to "
                          "<dir>/cov_<TRACER>.npz while --cosmology moves the "
-                         "theory and the synthetic mock. That is S102's cell C "
-                         "-- derivatives at the MAP, covariance at the fiducial "
-                         "-- the Fisher-equivalent of DESI's own setup, which "
-                         "until now could not be run as a CHAIN because one "
-                         "theta drove theory, mock and covariance together. "
-                         "Worth 0.4-0.6%% against a ~16%% derivative effect "
-                         "(S102), so it closes a gap in what can be RUN rather "
-                         "than a known error. Incompatible with --cov bundle.")
+                         "theory and the synthetic mock -- derivatives at the "
+                         "MAP with the covariance at the fiducial, DESI's own "
+                         "setup (§102), which until now could not be run as a "
+                         "CHAIN because one theta drove theory, mock and "
+                         "covariance together. §102 put it at 0.4-0.6%% at "
+                         "FISHER level against a ~16%% derivative effect; "
+                         "measured as a chain it is ~1%% (§114), and that gap "
+                         "is not yet explained. Equivalent to the --cov-at "
+                         "fiducial default, but reuses matrices from "
+                         "dump_fiducial_cov.py instead of rebuilding one per "
+                         "job. Incompatible with --cov bundle.")
     ap.add_argument("--omega-m", type=float, default=None,
                     help="[fourier] override --cosmology's Om")
     ap.add_argument("--hrdrag", type=float, default=None,
@@ -795,8 +798,9 @@ def main():
         # fiducial one -- same `windowed` flag, newer timestamp -- so
         # `_resolve_mcmc` would silently serve it to every plot.
         "cosmology": getattr(args, "cosmology_name", "fiducial"),
-        # Same reasoning: without this a cell-C sweep is indistinguishable from
-        # a plain dr1_map one -- same cosmology stamp, same windowed flag.
+        # Same reasoning: without this a fiducial-covariance sweep is
+        # indistinguishable from a plain dr1_map one -- same cosmology stamp,
+        # same windowed flag.
         "cov_dir": getattr(args, "cov_dir", None),
         "cov_at": getattr(args, "cov_at", "fiducial"),
         "generated": _dt.date.today().isoformat(),

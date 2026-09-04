@@ -1,16 +1,16 @@
 #!/usr/bin/env python
 """Dump OUR windowed BAO covariance built at the FIDUCIAL, one file per tracer.
 
-The BAO twin of `shapefit/dump_fiducial_cov.py`, for §102's cell C: derivatives
-at DESI's MAP with the covariance pinned at the fiducial, which §102 calls the
-Fisher-equivalent of DESI's own configuration. Their error bars come from a mock
-suite built at one cosmology and never move with their best fit, so pinning C is
-what matching them means.
+The BAO twin of `shapefit/dump_fiducial_cov.py`. It writes the covariance for
+the configuration with the DERIVATIVES at DESI's MAP and the COVARIANCE pinned
+at the fiducial -- DESI's own setup, and what §102 measured at Fisher level.
+Their error bars come from a mock suite built at one cosmology and never move
+with their best fit, so pinning C is what matching them means.
 
 `mcmc.py` drives theory, synthetic mock and covariance from a single `theta`, so
-a chain could only ever move all three together -- which is why cell C existed
-as a Fisher recasting and nowhere else. `--cov-dir` is the lever that separates
-them and this writes what it reads:
+a chain could only ever move all three together -- which is why that
+configuration existed as a Fisher recasting and nowhere else. `--cov-dir` is the
+lever that separates them, and this writes what it reads:
 
     python dump_fiducial_cov.py --out-dir $SCRATCH/.../bao_cov_fiducial
 
