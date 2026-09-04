@@ -5633,10 +5633,38 @@ QSO             16     1.98 h    5000 / 5274            8.18          92.9
 ```
 
 Rejection is 273-275 in ~5274 for every tracer — a flat **5.2%** (QSO: 274 in
-5274 = 5.20%), which is the
-Ω_m < 0.0507 physicality cut (`_to_bao_cosmo_params` refuses ω_cdm < 0) and
-nothing else. A drifting rate would have meant workers failing for another
-reason; it does not drift.
+5274 = 5.20%). It does not drift, and the six tracers share the design's Ω_m and
+hrdrag columns, so they lose essentially the same points.
+
+⚠ **CORRECTION.** This entry first said the 5.2% "is the Ω_m < 0.0507
+physicality cut and nothing else". The cut is real and is the bulk of it —
+`_to_bao_cosmo_params` raises on ω_cdm ≤ 0 inside the worker, so it does land in
+the `failed` counter, and no accepted sample anywhere is below the threshold —
+but it is **not all of it**. Drawing from `_constrained_samples` with the `base`
+priors and counting directly, 4987 of 120000 fall under Ω_m ≤ 0.050721: exactly
+**4.16%**, matching the analytic (0.050721 − 0.01)/0.98. That leaves ~1.0
+percentage point, ~55 samples per run, failing for another reason.
+
+They sit just above the boundary. Against a flat 5323 accepted per unit Ω_m, the
+first two fine bins are depleted and nothing else is:
+
+```
+Om bin              accepted   flat expectation   ratio
+[0.0507, 0.060)         39           49.4          0.79
+[0.060,  0.070)         35           53.2          0.66
+[0.070,  0.080)         53           53.2          1.00
+[0.080,  0.090)         53           53.2          1.00
+```
+
+~28 ± 10 missing in a band where ω_cdm is within a few percent of zero. That is
+consistent with the Fisher or CLASS failing on near-zero cold dark matter rather
+than with a clean prior cut, and it is NOT yet confirmed by a direct run at those
+Ω_m — the marginals are evidence, not proof.
+
+Nothing here touches the labels. The accepted marginals are flat to a few percent
+in all three of Ω_m, hrdrag and N (octile counts within 0.95-1.06 of uniform),
+and the affected band is unphysical territory the emulator should not be trusted
+in regardless.
 
 ### Labels verified against the harness
 
