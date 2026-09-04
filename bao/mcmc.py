@@ -386,8 +386,20 @@ def _fast_marg(likelihood, observable, phys_names, bb_names, fid):
 def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                    fast_marg=True,
                    data_release, omega_m, hrdrag, alpha_low, alpha_high, apmode_arg,
-                   save_chain, windowed=False, marg_linear=False):
-    """{cov: {seed: {DH,DM,DV}}} for the Fourier-space (desilike-P) frame."""
+                   save_chain, windowed=False, marg_linear=False,
+                   cov_dir=None):
+    """{cov: {seed: {DH,DM,DV}}} for the Fourier-space (desilike-P) frame.
+
+    `cov_dir` pins the covariance to matrices on disk while `--cosmology` moves
+    the theory and the synthetic mock -- §102's cell C, derivatives at the MAP
+    with C at the fiducial, which is the Fisher-equivalent of DESI's own setup.
+    Without it one `theta` drives all three and a chain can only move them
+    together, which is why that cell existed at Fisher level and nowhere else.
+
+    Files are `<cov_dir>/cov_<TRACER>.npz` carrying `cov`, as
+    `dump_fiducial_cov.py` writes on the shapefit side. Incompatible with
+    `--cov bundle`, which replaces the covariance itself.
+    """
     import core as pc
 
     apmode = ("qiso" if tracer in _ISO else "qparqper") if apmode_arg == "auto" else apmode_arg
@@ -419,6 +431,31 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                     f"before running a windowed chain; this refuses to fall back "
                     f"to an unwindowed likelihood.")
             _wm = _wc.bao_fit_wmatrix(tracer, kmax=0.30, apmode=apmode)
+        # §102 cell C. Load ONCE per tracer, not inside `_fresh()`, which runs
+        # per seed. Refuses `--cov bundle`, which substitutes its own precision
+        # further down and would silently discard this.
+        _cov_ovr = None
+        if cov_dir is not None:
+            if cov == "bundle":
+                raise SystemExit(
+                    "--cov-dir is incompatible with --cov bundle: the bundle "
+                    "path REPLACES the precision with M^T cov_xi^-1 M, so the "
+                    "override would be built and then discarded.")
+            _cp = Path(cov_dir) / f"cov_{tracer}.npz"
+            if not _cp.exists():
+                raise FileNotFoundError(
+                    f"no covariance for {tracer} in {cov_dir}: {_cp}")
+            with np.load(_cp, allow_pickle=True) as _z:
+                _cov_ovr = np.asarray(_z["cov"], dtype=np.float64)
+                _stamp = {k: str(_z[k]) for k in ("cosmo", "windowed") if k in _z}
+            print(f"  cov_override {_cov_ovr.shape} from {_cp.name}  {_stamp}")
+            # The derivatives and the covariance must agree on the window --
+            # core.py refuses the half-set for the same reason.
+            if _stamp.get("windowed") not in (None, str(bool(windowed))):
+                raise SystemExit(
+                    f"cov_override was built windowed={_stamp['windowed']} but "
+                    f"this run is windowed={bool(windowed)}.")
+
         # Rebuild the likelihood FOR EVERY SEED. desilike's pipeline is
         # JAX-traced, and reusing one likelihood across successive samplers
         # leaks a tracer out of its transformation scope --
@@ -431,7 +468,8 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                 N_tracers=_get_ntracers("dr1" if cov == "bundle" else data_release, tracer),
                 theta_cosmo=theta, hrdrag=hrdrag_eff, tracer_bin=tracer,
                 zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]), area=area, apmode=apmode,
-                wmatrix=_wm, windowed_cov=bool(windowed))
+                wmatrix=_wm, windowed_cov=bool(windowed),
+                cov_override=_cov_ovr)
             likelihood = info["likelihood"]
             template = info["template"]
 
@@ -598,6 +636,17 @@ def main():
                          "the template alone. The thecov kernels and the window "
                          "stay fiducial either way (S102: worth 0.4-0.6%%, "
                          "against a ~16%% derivative effect).")
+    ap.add_argument("--cov-dir", default=None,
+                    help="[fourier] pin the covariance to "
+                         "<dir>/cov_<TRACER>.npz while --cosmology moves the "
+                         "theory and the synthetic mock. That is S102's cell C "
+                         "-- derivatives at the MAP, covariance at the fiducial "
+                         "-- the Fisher-equivalent of DESI's own setup, which "
+                         "until now could not be run as a CHAIN because one "
+                         "theta drove theory, mock and covariance together. "
+                         "Worth 0.4-0.6%% against a ~16%% derivative effect "
+                         "(S102), so it closes a gap in what can be RUN rather "
+                         "than a known error. Incompatible with --cov bundle.")
     ap.add_argument("--omega-m", type=float, default=None,
                     help="[fourier] override --cosmology's Om")
     ap.add_argument("--hrdrag", type=float, default=None,
@@ -707,6 +756,9 @@ def main():
         # fiducial one -- same `windowed` flag, newer timestamp -- so
         # `_resolve_mcmc` would silently serve it to every plot.
         "cosmology": getattr(args, "cosmology_name", "fiducial"),
+        # Same reasoning: without this a cell-C sweep is indistinguishable from
+        # a plain dr1_map one -- same cosmology stamp, same windowed flag.
+        "cov_dir": getattr(args, "cov_dir", None),
         "generated": _dt.date.today().isoformat(),
         "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                     f"max_iter={args.max_iterations}, burnin={args.burnin_frac}"
@@ -731,7 +783,8 @@ def main():
                                    save_chain=args.save_chain,
                                    windowed=args.windowed,
                                    marg_linear=args.marg_linear,
-                                   fast_marg=not args.no_fast_marg)
+                                   fast_marg=not args.no_fast_marg,
+                                   cov_dir=args.cov_dir)
         # merge per cov so a partial --cov run doesn't wipe the other cov's sweep
         combined.setdefault(t, {}).update(sweep)
         # Provenance PER (tracer, cov), not just in the file-level `_meta`.
@@ -745,6 +798,7 @@ def main():
                 "generated": _dt.date.today().isoformat(),
                 "windowed": bool(getattr(args, "windowed", False)),
                 "cosmology": getattr(args, "cosmology_name", "fiducial"),
+                "cov_dir": getattr(args, "cov_dir", None),
                 "space": args.space,
                 "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                             f"max_iter={args.max_iterations}, "

@@ -1892,6 +1892,7 @@ def build_bao_likelihood(
     wmatrix=None,
     windowed_cov: bool = False,
     kernel_kmin: float = 0.01,
+    cov_override: np.ndarray | None = None,
 ) -> Dict:
     """Build the BAO Gaussian likelihood and return it with the fiducial-value bookkeeping
     needed by downstream consumers (Fisher, MCMC, profile likelihood).
@@ -2655,6 +2656,35 @@ def build_bao_likelihood(
             )
 
             raise
+    # Validation hook, mirroring shapefit's `build_shapefit_likelihood`:
+    # substitute an externally-supplied covariance for the analytic one, holding
+    # the theory, the derivatives and the marginalization fixed.
+    #
+    # §102 named the configuration this exists for -- derivatives at dr1_map
+    # with the covariance pinned at the fiducial, which is the Fisher-equivalent
+    # of DESI's own setup. That cell was measurable at Fisher level by rebuilding
+    # twice, but NOT in a chain: `_sweep_fourier` drives theory, synthetic mock
+    # and covariance from one `theta`, so a chain could only move all three
+    # together. This is the lever that separates them.
+    #
+    # It matters less here than on the shapefit grid -- §102 puts the
+    # covariance's own cosmology dependence at 0.4-0.6% against a ~16%
+    # derivative effect, where §144c finds ~5% and 0.1% respectively for
+    # shapefit -- so this closes a gap in what CAN be run, not a known error.
+    #
+    # Never used by the generators (default None): every training sample must
+    # carry its own self-consistent covariance.
+    if cov_override is not None:
+        cov_override = np.asarray(cov_override, dtype=np.float64)
+        if cov_override.shape != C_full.shape:
+            raise ValueError(
+                f"cov_override shape {cov_override.shape} != observable "
+                f"covariance shape {C_full.shape}")
+        cov_components["C_analytic"] = np.array(C_full, copy=True)
+        C_full = cov_override.copy()
+        if not np.all(np.isfinite(C_full)):
+            raise ValueError("Non-finite entries in cov_override")
+
     # Gaussian likelihood used for Fisher differentiation. C_full is passed as a
     # plain ndarray rather than re-wrapped in the covariance object: the data
     # vector is already in the observable's own ordering (the covariance was
