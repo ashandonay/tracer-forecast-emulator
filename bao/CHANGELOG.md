@@ -5629,10 +5629,11 @@ LRG1            16     2.24 h    5000 / 5274            --            --
 BGS             16     2.24 h    5000 / 5275            5.35          83.0
 LRG3_ELG1       12     2.60 h    5000 / 5273            7.83          84.1
 ELG2             8     3.78 h    5000 / 5273            7.12          53.8
-QSO             16     running   -- / --                8.02          42.6
+QSO             16     1.98 h    5000 / 5274            8.18          92.9
 ```
 
-Rejection is 273-275 in ~5274 for every tracer — a flat **5.2%**, which is the
+Rejection is 273-275 in ~5274 for every tracer — a flat **5.2%** (QSO: 274 in
+5274 = 5.20%), which is the
 Ω_m < 0.0507 physicality cut (`_to_bao_cosmo_params` refuses ω_cdm < 0) and
 nothing else. A drifting rate would have meant workers failing for another
 reason; it does not drift.
@@ -5651,6 +5652,24 @@ rho              -0.39967             -0.3875
 §103's exact `1/hrdrag` law carries most of the gap (99.08/101.66 = 0.9746 gives
 0.4990 and 0.2558), and the residual ~1.5% goes the right way for 4% more
 tracers. End to end, the generator reproduces the harness.
+
+QSO, the isotropic case and the last tracer to finish, lands on the same design
+row (the Ω_m and hrdrag columns are shared across tracers; only N differs):
+
+```
+                              generated   harness @ exact fiducial
+row: Om 0.31408, hrdrag 101.657, N 0.8608 x DR1
+sigma_DV_over_rd               0.64065
+  x 101.657/99.08 = 1.0260  -> 0.65731             0.66291
+```
+
+**−0.84%**, at the same N so the density axis drops out of the comparison
+entirely — a cleaner test than LRG2's, where a 4% N gap sat inside the residual.
+The harness at DR1 density gives 0.60323, so the row's 14% fewer tracers cost
+**1.099× in σ**, which is the right direction and the right order.
+
+One target, not three: `_channels` gives a qiso bin `((2,), ())`, and the file
+carries `y` of shape (4000, 1) named `sigma_DV_over_rd`. BGS matches.
 
 The dynamic range is the PRIORS, not pathology: σ(D_H/r_d) spans 3.2e-5 to 166
 because `hrdrag ~ U(10, 1000)` alone is a factor 100 through the exact 1/hrdrag
