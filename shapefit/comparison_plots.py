@@ -1234,6 +1234,13 @@ def _desi_config_targets(name, tracer, theory):
         return _DESICFG_CACHE[key]
     _mcmc = _load_shapefit_mcmc()
     base_th, _ = _split_theory(theory)
+    # `windowed_conv_desicfg` differs from `windowed_conv` in its CHAINS only --
+    # `_cov_series_targets` says so and delegates. The two name tests below did
+    # not, so the desicfg series silently built its fiducial C UNWINDOWED and
+    # left the derivatives UNCONVOLVED: the `ours` configuration wearing the
+    # production label. It scored D_J 1.379 where windowed_conv scores 0.827,
+    # close enough to the pre-pk_renorm 1.381 to read as a stale covariance.
+    name = "windowed_conv" if name == "windowed_conv_desicfg" else name
     W, C = None, None
     try:
         if name in ("bundle", "bundle_rot", "bundle_full", "plain"):
