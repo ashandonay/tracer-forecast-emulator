@@ -387,7 +387,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                    fast_marg=True,
                    data_release, omega_m, hrdrag, alpha_low, alpha_high, apmode_arg,
                    save_chain, windowed=False, marg_linear=False,
-                   cov_dir=None):
+                   cov_dir=None, cov_at="fiducial"):
     """{cov: {seed: {DH,DM,DV}}} for the Fourier-space (desilike-P) frame.
 
     `cov_dir` pins the covariance to matrices on disk while `--cosmology` moves
@@ -455,6 +455,32 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                 raise SystemExit(
                     f"cov_override was built windowed={_stamp['windowed']} but "
                     f"this run is windowed={bool(windowed)}.")
+        elif cov_at == "fiducial" and cov != "bundle" and (
+                abs(omega_m - pc.resolve_cosmology("fiducial")["Om"]) > 1e-12
+                or abs(hrdrag - pc.resolve_cosmology("fiducial")["hrdrag"])
+                > 1e-9):
+            # DESI's configuration, and the DEFAULT: theory and synthetic mock
+            # at --cosmology, covariance at the fiducial. S102's cell C.
+            #
+            # Built here rather than read from disk so the default needs no
+            # `dump_fiducial_cov.py` run first; --cov-dir stays the faster path
+            # when the matrices already exist, and wins over this.
+            #
+            # `--cov bundle` is excluded: that path substitutes its own
+            # precision below and would discard this. It is also already the
+            # fiducial half by definition -- DESI's measured matrix does not
+            # move with our cosmology.
+            _thf, _hrf = pc._to_bao_cosmo_params(
+                {**pc.PARAM_DEFAULTS, **pc.resolve_cosmology("fiducial")})
+            _if = pc.build_bao_likelihood(
+                N_tracers=_get_ntracers(data_release, tracer),
+                theta_cosmo=_thf, hrdrag=_hrf, tracer_bin=tracer,
+                zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]), area=area,
+                apmode=apmode, wmatrix=_wm, windowed_cov=bool(windowed))
+            _cov_ovr = np.array(_if["cov_components"]["C_total"], dtype=float)
+            print(f"  {tracer}: cov built at FIDUCIAL, theory at "
+                  f"Om={omega_m:.5f} (--cov-at fiducial) {_cov_ovr.shape}",
+                  flush=True)
 
         # Rebuild the likelihood FOR EVERY SEED. desilike's pipeline is
         # JAX-traced, and reusing one likelihood across successive samplers
@@ -636,6 +662,19 @@ def main():
                          "the template alone. The thecov kernels and the window "
                          "stay fiducial either way (S102: worth 0.4-0.6%%, "
                          "against a ~16%% derivative effect).")
+    ap.add_argument("--cov-at", choices=["fiducial", "cosmology"],
+                    default="fiducial",
+                    help="[fourier] which cosmology the COVARIANCE is built "
+                         "at, independently of --cosmology, which places the "
+                         "theory and the synthetic mock. 'fiducial' (DEFAULT) "
+                         "is S102's cell C, the Fisher-equivalent of DESI's "
+                         "own setup: their sigmas carry a mock covariance "
+                         "built at AbacusSummit c000 that CANNOT follow their "
+                         "best fit. Measured as a chain it lowers sigma ~1%% "
+                         "coherently, 12 of 14 channels. 'cosmology' is the "
+                         "old behaviour, both halves moving together. Config "
+                         "space ignores it: fitting DESI's real xi makes that "
+                         "frame cell C by construction already.")
     ap.add_argument("--cov-dir", default=None,
                     help="[fourier] pin the covariance to "
                          "<dir>/cov_<TRACER>.npz while --cosmology moves the "
@@ -759,6 +798,7 @@ def main():
         # Same reasoning: without this a cell-C sweep is indistinguishable from
         # a plain dr1_map one -- same cosmology stamp, same windowed flag.
         "cov_dir": getattr(args, "cov_dir", None),
+        "cov_at": getattr(args, "cov_at", "fiducial"),
         "generated": _dt.date.today().isoformat(),
         "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                     f"max_iter={args.max_iterations}, burnin={args.burnin_frac}"
@@ -784,7 +824,8 @@ def main():
                                    windowed=args.windowed,
                                    marg_linear=args.marg_linear,
                                    fast_marg=not args.no_fast_marg,
-                                   cov_dir=args.cov_dir)
+                                   cov_dir=args.cov_dir,
+                                   cov_at=args.cov_at)
         # merge per cov so a partial --cov run doesn't wipe the other cov's sweep
         combined.setdefault(t, {}).update(sweep)
         # Provenance PER (tracer, cov), not just in the file-level `_meta`.
@@ -799,6 +840,7 @@ def main():
                 "windowed": bool(getattr(args, "windowed", False)),
                 "cosmology": getattr(args, "cosmology_name", "fiducial"),
                 "cov_dir": getattr(args, "cov_dir", None),
+                "cov_at": getattr(args, "cov_at", "fiducial"),
                 "space": args.space,
                 "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                             f"max_iter={args.max_iterations}, "
