@@ -55,13 +55,16 @@ WINDOWED_COV="${WINDOWED_COV:-0}"
 # 8-21% for b2p/bsp. Costs 15% per iteration, drops 6 of 13 dimensions.
 MARG_LINEAR="${MARG_LINEAR:-0}"
 # S148. Per-tracer covariance override, as `cov_<tracer>.npz` in this directory.
-# The DESI-configuration run needs derivatives at dr1_map with the covariance
-# held at the FIDUCIAL -- DESI's own setup (mcmc.py:cosmology, from S71) -- and
-# one `--cosmology` moves both, so the covariance has to come from a file:
-#   COSMO=dr1_map WINDOW=ours MARG_LINEAR=1 COV_DIR=<dir> ./run_mcmc_sweep.sh
-# Build the files with `dump_fiducial_cov.py --out-dir <dir>` first. Per tracer
-# because each job here is one (tracer, seed) and mcmc.py's --cov-file is a
-# single path.
+# DESI's configuration -- derivatives at dr1_map with the covariance held at the
+# FIDUCIAL -- is now mcmc.py's DEFAULT (`--cov-at fiducial`), so a plain
+#   COSMO=dr1_map WINDOW=ours MARG_LINEAR=1 ./run_mcmc_sweep.sh
+# already runs it: mcmc.py builds C at the fiducial itself and substitutes it.
+# COV_AT=cosmology restores the old behaviour, both halves moving together.
+COV_AT="${COV_AT:-fiducial}"
+# COV_DIR still works and WINS over COV_AT -- point it at a
+# `dump_fiducial_cov.py --out-dir` tree to reuse dumped matrices instead of
+# rebuilding one per job. Per tracer, because each job here is one
+# (tracer, seed) and mcmc.py's --cov-file is a single path.
 COV_DIR="${COV_DIR:-}"
 # S147. EFT nuisance fiducials as a JSON string, e.g.
 #   NUISANCE_FID='{"alpha0p": 44.6}' ./run_mcmc_sweep.sh
@@ -109,6 +112,7 @@ for t in $TRACERS; do
         --tracers "$t" --seeds "$s" --theory "$THEORY" \
         --max-iterations "$NITER" --burnin-frac "$BURN" \
         --cosmology "$COSMO" --window "$WINDOW" $COVARGS \
+        --cov-at "$COV_AT" \
         ${COV_DIR:+--cov-file "$COV_DIR/cov_${t}.npz"} \
         ${NUISANCE_FID:+--nuisance-fid "$NUISANCE_FID"} \
         --json "$RUNDIR/mcmc_${CONFIG}_${t}_seed${s}.json" \
@@ -126,7 +130,8 @@ window     $WINDOW
 desi-cov   $DESI_COV (bundle $BUNDLE)
 windowedC  $WINDOWED_COV
 marglinear $MARG_LINEAR
-covdir     ${COV_DIR:-(none)}
+cov-at     $COV_AT   (fiducial = DESI's configuration, the default)
+covdir     ${COV_DIR:-(none, C built at the fiducial in-process)}
 nuisance   ${NUISANCE_FID:-(prior centre)}
 pool       $POOL
 seeds      $SEEDS

@@ -582,7 +582,24 @@ def main():
                          "cutting 11 sampled dimensions to 7 (S116)")
     ap.add_argument("--cov-file", type=Path, default=None,
                     help="npz with a 'cov' array to substitute for the "
-                         "pipeline covariance (S108: the windowed one)")
+                         "pipeline covariance (S108: the windowed one). "
+                         "Explicit, and wins over --cov-at.")
+    ap.add_argument("--cov-at", choices=["fiducial", "cosmology"],
+                    default="fiducial",
+                    help="Which cosmology the COVARIANCE is built at, "
+                         "independently of --cosmology, which places the "
+                         "template, the synthetic data and the derivatives. "
+                         "'fiducial' (DEFAULT) is DESI's own configuration: "
+                         "their sigmas come from an EZmock covariance built at "
+                         "AbacusSummit c000 with only the theory at their best "
+                         "fit, and they CANNOT move it -- it would mean "
+                         "regenerating the mock suite. S71 tabulated this cell "
+                         "and S144c measured it: it reshuffles the per-tracer "
+                         "ranking by -4.9%% to +11.7%% while moving the mean "
+                         "D_J by 0.1%%, so a per-tracer closure claim needs it. "
+                         "'cosmology' is the old behaviour, both halves moving "
+                         "together, which is nobody's configuration once "
+                         "--cosmology is off the fiducial.")
     ap.add_argument("--pool", type=int, default=None,
                     help="emcee worker processes. The sampler is otherwise "
                          "SERIAL -- 32 walkers on one core while the rest idle")
@@ -667,6 +684,27 @@ def main():
             import numpy as _np
             cov = _np.load(a.cov_file)["cov"]
             print(f"  cov override from {a.cov_file}: {cov.shape}", flush=True)
+        elif (a.cov_at == "fiducial" and a.cosmology != "fiducial"
+              and cov is None):
+            # DESI's configuration, and now the DEFAULT: template, synthetic
+            # data and derivatives at --cosmology, covariance at the fiducial.
+            #
+            # `build` takes ONE cosmology for both halves, so the mixed cell has
+            # to be assembled -- build C at the fiducial, then rebuild at the
+            # sampled cosmology with that C substituted. Exactly what
+            # `comparison_plots._desicfg_targets` does on the Fisher side, so
+            # the two arms now match by construction instead of by remembering
+            # to pass COV_DIR.
+            #
+            # `--desi-cov` already supplied a covariance above; that bundle is
+            # DESI's own fixed matrix, which is the fiducial half by definition,
+            # so this must not overwrite it -- hence `cov is None`.
+            import numpy as _np
+            _i = build(t, a.theory, cosmo="fiducial", wmatrix=wm,
+                       windowed_cov=a.windowed_cov, nuisance_fid=_nf)
+            cov = _np.array(_i["cov_components"]["C_total"], dtype=float)
+            print(f"  {t}: cov built at FIDUCIAL, theory at {a.cosmology} "
+                  f"(--cov-at fiducial) {cov.shape}", flush=True)
         out[t] = sweep(t, a.seeds, a.nwalkers, a.max_iterations,
                        a.burnin_frac, a.theory, a.save_chain,
                        cov_override=cov, pool_size=a.pool,
@@ -685,7 +723,14 @@ def main():
                    # S135 provenance: WHICH covariance this chain sampled.
                    # Files without it predate the stamp and, if they came from
                    # a thecov-series run, sampled the unwindowed one.
-                   "cov": v.get("cov", "unknown")}
+                   "cov": v.get("cov", "unknown"),
+                   # S148/S144c: WHERE that covariance was built. Without it a
+                   # DESI-mode chain is indistinguishable from one whose
+                   # covariance followed --cosmology, and the two differ by
+                   # -4.9% to +11.7% per tracer.
+                   "cov_at": ("explicit" if a.cov_file is not None
+                              else "desi_bundle" if a.desi_cov
+                              else a.cov_at)}
                for t, v in out.items()}
         a.json.write_text(json.dumps(ser, indent=2, default=float))
         print(f"\nwrote {a.json}")
