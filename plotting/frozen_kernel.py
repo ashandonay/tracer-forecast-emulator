@@ -249,6 +249,34 @@ def _grid(n):
                         squeeze=False)
 
 
+def _tick_fmt(ax, key):
+    """Pick tick precision from the axis SPAN, not from a fixed guess.
+
+    A hardcoded "+.0%" / "+.3f" is right for the cosmology axis, where sigma
+    moves by tens of percent and rho by tenths, and wrong for the density axis,
+    where the block rescale is so accurate that the whole panel fits inside 2%
+    and 3e-5. There the fixed formats collapsed every rho tick to "+0.000" and
+    printed BGS's sigma axis as "-1%, -1%, +0%, +1%, +1%" -- five ticks, three
+    distinct labels.
+
+    Two significant figures on the tick SPACING is the rule; it reduces to the
+    old formats whenever the old formats were adequate.
+    """
+    import numpy as _np
+    t = ax.get_yticks()
+    step = _np.min(_np.abs(_np.diff(t))) if len(t) > 1 else abs(t[0] or 1.0)
+    if key == "sigma":
+        # step is a fraction; "%" moves the point two places.
+        d = max(0, int(_np.ceil(-_np.log10(step * 100))) + 1) if step > 0 else 0
+        ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.{min(d, 4)}%}")
+    else:
+        d = max(2, int(_np.ceil(-_np.log10(step))) + 1) if step > 0 else 3
+        if d > 5:      # below ~1e-5 a decimal string is unreadable
+            ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.1e}")
+        else:
+            ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.{d}f}")
+
+
 def _err(a, b, key):
     """Relative for sigma, ABSOLUTE for rho.
 
@@ -399,9 +427,7 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
             ax.axhline(0, c="0.4", lw=1)
             ax.axvline(ref, ls=":", c="0.4", lw=1)
             ax.grid(alpha=0.3)
-            ax.yaxis.set_major_formatter(
-                (lambda v, _: f"{v:+.0%}") if key == "sigma"
-                else (lambda v, _: f"{v:+.3f}"))
+            _tick_fmt(ax, key)
             if col == 0:
                 ax.set_ylabel("$\\sigma$ targets\nrelative error" if row == 0
                               else "$\\rho$ targets\nabsolute error "
