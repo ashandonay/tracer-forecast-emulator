@@ -96,22 +96,20 @@ def main() -> int:
     if a.figure in ("summary", "all"):
         fk.figure_summary(ANALYSIS, data, d / "bao_frozen_kernel_summary.png")
     if a.figure in ("targets", "sigma", "rho", "all"):
-        # One figure with sigma AND rho, matching the density axis. A BAO tracer
-        # carries at most two sigmas and one rho, so they fit in one panel and
-        # read better adjacent than across two files. (shapefit keeps them apart
-        # -- four sigmas and six rhos in one panel would be unreadable.)
-        fk.figure_targets(ANALYSIS, data, d / "bao_frozen_kernel_targets.png",
-                          "all")
+        # One ROW per tracer, sigma left and rho right -- the same layout as the
+        # shapefit figures. Two sigmas and one rho would still fit in a single
+        # panel here, but the split lets rho carry ABSOLUTE error while sigma
+        # stays relative, which is the measure a correlation actually wants.
+        fk.figure_targets_grid(ANALYSIS, data,
+                               d / "bao_frozen_kernel_targets.png")
     if a.figure in ("density", "all") and any("n_factor" in r
                                               for r in data.values()):
-        # D_J only, and sigma+rho in one panel: a BAO tracer carries at most two
-        # sigmas and one rho on this axis, so worst-channel summaries would just
-        # restate the per-target figure, and splitting rho into its own file
-        # separates curves that are easier to read side by side.
+        # D_J only: worst-channel summaries would just restate the per-target
+        # figure at two sigmas and one rho.
         fk.figure_summary(ANALYSIS, data, d / "bao_density_summary.png",
                           "density")
-        fk.figure_targets(ANALYSIS, data, d / "bao_density_targets.png",
-                          "all", "density")
+        fk.figure_targets_grid(ANALYSIS, data,
+                               d / "bao_density_targets.png", "density")
     return 0
 
 

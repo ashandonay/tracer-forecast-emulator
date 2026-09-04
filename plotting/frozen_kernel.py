@@ -353,6 +353,15 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
     n = len(tracers)
     fig, axes = plt.subplots(n, 2, figsize=(13, 3.5 * n), squeeze=False)
     ref = an.om_fid if axis == "cosmology" else 1.0
+    # First row that actually carries curves in each column. On the BAO grid an
+    # isotropic bin has NO rho (`_channels` returns an empty tuple), so pinning
+    # the legend to row 0 would drop the rho legend entirely whenever BGS leads.
+    legend_row = {}
+    for col, which in ((0, 0), (1, 1)):
+        for row, t in enumerate(tracers):
+            if an.channels(points(data, t, axis)[0])[which]:
+                legend_row[col] = row
+                break
     for row, t in enumerate(tracers):
         pts = points(data, t, axis)
         x = xs(an, pts, axis)
@@ -361,6 +370,24 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
                 ("sigma", si, an.sigma_labels, an.sigma_colors),
                 ("rho", ri, an.rho_labels, an.rho_colors))):
             ax = axes[row][col]
+            # Set BEFORE the empty-panel bail-out: a blanked panel still needs
+            # its column heading when the leading tracer is the isotropic one.
+            if row == 0:
+                ax.set_title("$\\sigma$ targets     relative error"
+                             if col == 0 else
+                             "$\\rho$ targets     absolute error  "
+                             "$\\Delta\\rho$", fontsize=12)
+            if not idx:
+                # An isotropic BAO bin is rank-1 in (D_H, D_M), so it has one
+                # sigma and no correlation at all. Blank the panel entirely --
+                # left framed it inherits matplotlib's empty 0-1 limits and a
+                # reference line at Omega_m fid, which reads as a real axis
+                # whose curves failed to draw.
+                ax.text(0.5, 0.5, "isotropic bin\nno $\\rho$",
+                        transform=ax.transAxes, ha="center", va="center",
+                        color="0.55", fontsize=10)
+                ax.set_axis_off()
+                continue
             for i in idx:
                 for arm, ls, mk, fill in arms:
                     y = [0.0] + [_err(p[arm][key][i], p[f"{key}_true"][i], key)
@@ -376,17 +403,13 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
                 else (lambda v, _: f"{v:+.3f}"))
             ax.set_ylabel(f"{t}\n$\\bar nP_0$ = {an.nbarp0[t]:g}"
                           if col == 0 else "")
-            if row == 0:
-                ax.set_title("$\\sigma$ targets     relative error"
-                             if col == 0 else
-                             "$\\rho$ targets     absolute error  "
-                             "$\\Delta\\rho$", fontsize=12)
+
             if row == n - 1:
                 ax.set_xlabel(_xlabel(axis))
             # Colours are consistent down each column, so one legend per column
             # is enough -- repeating it in every row would cost more space than
             # the curves.
-            if row == 0 and idx:
+            if row == legend_row.get(col) and idx:
                 ax.legend(fontsize=7.5, ncol=2, framealpha=0.85,
                           loc="best")
     what = ("COSMOLOGY axis: frozen kernels vs kernels built at that "
