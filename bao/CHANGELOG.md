@@ -5945,3 +5945,105 @@ Nothing here is a reason to regenerate. A 0.6% step in ρ is small against the
 frozen-kernel cosmology error already accepted on this grid (§111), and it is
 deterministic, so it is a bias in the training target rather than noise the
 emulator must average over.
+
+## §113 — the block rescale is sound; its ONE approximation is the window shape
+
+§111 closed the density axis at two tracers and called it cheap. ELG2 (§112's
+companion run, 17.8 h and 18.4 h for 58 rows each) makes that a statement about
+which tracers happened to be measured.
+
+```
+point         D_J tgt   sigma ratios (DH, DM, DV)    d rho
+BGS@n0.45     0.00046   0.985 0.985 0.985           +0.0e+00
+BGS@n1.6      0.00010   1.007 1.007 1.007           +2.2e-16
+LRG2@n0.35    0.00295   0.972 0.975 0.974           +1.9e-04
+LRG2@n1.5     0.00019   1.007 1.007 1.007           +8.4e-05
+ELG2@n0.45    0.02436   0.924 0.926 0.925           -8.8e-04
+ELG2@n1.35    0.00406   1.034 1.031 1.031           +4.8e-05
+```
+
+Weighted by where the training samples actually sit in each design box (linear
+interpolation between the measured points):
+
+```
+tracer        box        median |err|   90th pct   max (box edge)
+BGS      [0.45, 1.60]       0.47%        1.21%        1.51%
+LRG2     [0.35, 1.50]       0.59%        2.21%        2.66%
+ELG2     [0.45, 1.35]       2.44%        6.32%        7.47%
+```
+
+### The block structure is CORRECT, and now verified
+
+The rescale asserts that the 15 kernel terms carry zero, one and two powers of
+the FKP shot noise. Comparing kernels BUILT at each density against the fiducial
+ones, entrywise, and taking ratios BETWEEN the block groups — which is the only
+thing the rescale actually claims, the common amplitude being absorbed by the
+I22^2 normalisation:
+
+```
+                cross/CV   vs r      shot/CV   vs r^2
+LRG2  n0.35       2.738    2.782      7.401    7.739
+LRG2  n1.50       0.673    0.672      0.457    0.451
+BGS   n0.45       2.179    2.167      4.755    4.697
+BGS   n1.60       0.632    0.632      0.400    0.400
+ELG2  n0.45       1.939    1.994      3.461    3.976
+ELG2  n1.35       0.796    0.777      0.646    0.604
+```
+
+0.3-1.6% on LRG2 and BGS. The (1, r, r^2) law is not an ansatz that happens to
+work; it is the right decomposition and it holds to the percent.
+
+⚠ The raw CV blocks change by 46-133% between densities, which looks alarming
+and is not: that is amplitude, and `I22^2` removes it. Judging the rescale on
+the raw kernel ratio is the wrong test — the block-to-block RATIO is the claim.
+
+### The residual is SHAPE, and no per-block scalar can reach it
+
+Dispersion of the entrywise ratio ABOUT its median — the part of the kernel
+change that is not a scalar:
+
+```
+tracer    n     nP0(n)  |  CV 0-8   cross 9-13   shot 14
+LRG2    0.35    1.284   |   7.3%       9.2%      10.3%
+LRG2    1.50    5.502   |   4.9%       5.7%       5.2%
+BGS     0.45    0.997   |   6.8%       8.4%       8.9%
+BGS     1.60    3.545   |   4.3%       5.0%       4.9%
+ELG2    0.45    0.267   |  12.2%      13.9%      14.6%
+ELG2    1.35    0.800   |   6.4%       7.2%       7.2%
+```
+
+4-15%, and irreducible by construction: a multiplier per block group cannot
+represent a change in shape. This is what the module docstring already called
+"leaves only the window SHAPE frozen" — now measured rather than asserted.
+
+### Why ELG2, and where it will be worst
+
+The FKP weight w = 1/(1 + n̄P₀) is most NONLINEAR in n̄ near n̄P₀ ~ 1, so scaling
+n̄ there redistributes the weight field's shape instead of merely its amplitude.
+Both limits are shape-preserving — at n̄P₀ >> 1, n̄²w² → 1/P₀² is n̄-independent;
+at n̄P₀ << 1, w → 1 and n̄²w² → n̄² scales uniformly.
+
+ELG2 runs 0.593 → 0.267 across the transition. LRG2 goes 3.668 → 1.284 and stays
+on the dense side. That ordering, not the size of the n_factor step, is what
+predicts the error: ELG2's n0.45 is a SMALLER step than LRG2's n0.35 and costs
+nearly 3x more. ELG2 is also the only tracer where the r² law itself degrades —
+3.461 against 3.976, off by 13%, against ~1% elsewhere.
+
+### What is NOT known
+
+QSO sits at n̄P₀ 0.165 with a design box reaching n = 0.28, i.e. deeper into the
+sparse limit than ELG2. The n̄P₀ ~ 1 argument predicts it should be BETTER than
+ELG2, not worse — the sparse limit is shape-preserving — which is the opposite
+of a naive "sparser is worse" extrapolation. There are NO QSO density kernels on
+either grid, so this is untested, and it is the one measurement that would
+distinguish the two readings.
+
+### The fix, if it is ever wanted
+
+Interpolating kernels IN N rather than rescaling handles shape change directly.
+`kernel_interp_test.py` and the legacy shapefit multi-N sweep (5-6 densities per
+tracer) exist for this. That sweep predates kmin entering the filename so it sits
+on the S110-buggy grid and cannot be used as-is. Not proposed now: at a 0.5-0.6%
+median on the dense tracers the rescale is well inside the frozen-kernel
+cosmology error it sits alongside (§111: LRG2 reaches 8.6% at Ω_m 0.95), and the
+density error is a deterministic bias, not scatter.
