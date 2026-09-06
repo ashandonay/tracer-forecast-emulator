@@ -118,6 +118,7 @@ def _spy(extra):
     def patched(tracer_bin, pk_ext, ells, **kw):
         cap["pk"] = np.array(pk_ext, dtype=np.float64, copy=True)
         cap["kw"] = dict(kw)
+        cap["ells"] = tuple(int(l) for l in ells)
         C = orig(tracer_bin, pk_ext, ells, **{**kw, **extra})
         cap["C"] = np.asarray(C, dtype=np.float64)
         return C
@@ -155,8 +156,14 @@ def _cov_to_sigma_triplet_dv(targets):
     return float(np.asarray(fs._cov_to_sigma_triplet(targets))[2])
 
 
-def run_arm(tracer, om, extra, *, n_factor=1.0):
-    """One arm: returns (data cov, sigma triplet, rho, pk_ext, target cov)."""
+def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None):
+    """One arm: returns (data cov, sigma triplet, rho, pk_ext, target cov).
+
+    `cap_out`, if given, is updated with the raw spy capture -- `ells` in
+    particular, which the caller cannot otherwise recover: the fitted
+    multipoles come from `observable.ells` and so vary by tracer (a qiso bin
+    fits the monopole alone). Additive, so existing callers are untouched.
+    """
     cfg = get_tracer_config(tracer, data_release="dr1")
     apmode = ("qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper")
     wm = wc.bao_fit_wmatrix(tracer, kmax=KMAX_COV, apmode=apmode)
@@ -168,6 +175,8 @@ def run_arm(tracer, om, extra, *, n_factor=1.0):
             z_eff=float(cfg["z_eff"]), area=tracer_area(tracer, "dr1"),
             windowed_cov=True, wmatrix=wm, kmax_cov=KMAX_COV,
         )
+    if cap_out is not None:
+        cap_out.update(cap)
     if "C" not in cap:
         raise RuntimeError(f"{tracer}: windowed_gaussian_cov was never called -- "
                            f"the windowed path did not run")

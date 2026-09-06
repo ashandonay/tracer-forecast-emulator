@@ -6146,3 +6146,89 @@ Neither was found by the numbers looking wrong, which is the point.
 
 The header must read `18 linear broadband solved (closed form, S104)` and
 `7 sampled dims`. `RUN.md` in the sweep directory records both.
+
+## §115 — the rescale, element by element: structure survives, amplitude does not
+
+§122 and §157 scored the density rescale as scalars — a covariance diagonal, a
+D_J, a σ. None of them can say *where* in the matrix the error sits, and a
+scalar cannot distinguish "the block factors are wrong" from "the block factors
+are right and the frozen window shape is what costs". `figure_cov_matrix` in
+`plotting/frozen_kernel.py` draws it: |C| at n = 1 and at n_factor, both from
+kernels BUILT at that density, and a third panel for what the rescale costs.
+
+### The trap this exists to avoid
+
+A figure differencing production's C(n=1) against production's C(n_factor)
+would measure NOTHING. `core.py` calls `windowed_gaussian_cov` with
+`frame_fixed` at its default True, so both come from the SAME n = 1 kernel and
+the second is just `K[:,:,9:14] *= r; K[:,:,14] *= r²` applied to the first.
+Every element then lands inside `[0, r²−1]` **by construction** — the arithmetic
+drawn back, not a test of it. The first version of this figure did exactly that
+and the bound looked like a result.
+
+The `built` arm (`frame_fixed=False`) is what makes it a measurement, and the
+function now raises if the two arms come back bit-identical — the scalar twin of
+the guard `collect_density` already had.
+
+### Measured, fiducial cosmology, both grids
+
+```
+                      COVARIANCE          CORRELATION
+                      median  within±20%  median Δρ   max |Δρ|
+  bao  LRG2 @ 0.35     −7.42%     98.8%   −0.00017     0.0343
+  bao  ELG2 @ 0.45    −12.69%     95.8%   +0.00000     0.0333
+  bao  BGS  @ 0.45     −6.90%    100.0%   −0.00057     0.0117
+  sf   LRG2 @ 0.35     −8.14%     98.3%   −0.00024     0.0255
+```
+
+The rescale reproduces HOW the window couples modes almost exactly and misses
+HOW MUCH variance it produces. The correlation medians are all within 0.0006 of
+zero while the covariance runs 7–13% low.
+
+ELG2 is the worst tracer despite the MILDEST rescale (r ≈ 2.2 at 0.45, against
+≈ 2.8 for LRG2 at 0.35), so the error tracks n̄P₀ = 0.593 and not the size of
+the density move. On cells with |ρ| > 0.05 its correlation error is 2.1× LRG2's
+(0.0088 vs 0.0041) — ELG2 is worse on BOTH axes, not better on one.
+
+⚠ ELG2's unrestricted median |Δρ| (1.1e−4) is BETTER than LRG2's (5.0e−4) and
+this is an ARTEFACT: 40% of ELG2's band is near-zero coupling where Δρ is
+trivially ~0. Compare at fixed |ρ| or the ranking inverts.
+
+### `--cov-quantity corr`, and why the floor stays at 1e−3
+
+The percentage view needs floors — `100·ΔC/|C|` is undefined where C crosses
+zero (the same-k cross-multipole cells) and noise where |ρ| is tiny. Δρ needs
+none: it is bounded, so nothing is dropped but structural zeros and the
+diagonal, and it covers 1512 cells against the ratio's 1222. The trade is that
+the amplitude divides out, so it is blind to the ~4× variance growth the rescale
+exists to produce. Both modes ship; neither replaces the other.
+
+The 1e−3 correlation floor was checked, not assumed. ELG2 by |ρ| decade:
+
+```
+  [1e−4,1e−3)   182 cells   median +12.9%   IQR [ −7.9, +37.9]   10.4% |·|>50%
+  ---------------------------------- floor ----------------------------------
+  [1e−3,1e−2)   342 cells   median  −8.0%   IQR [−11.7,  −4.3]    0.6% |·|>50%
+  [1e−2,1e−1)   370 cells   median −14.9%   IQR [−17.2, −11.5]    1.6% |·|>50%
+```
+
+Above it the answer is coherent (IQR ~7 points, no outliers); below it the IQR
+is ~46 points and the sign wanders — kernel Monte-Carlo noise, not rescale
+error. ELG2 greys out 40.2% of its band against LRG2's 24.4% because its
+coupling is weaker at every rung, which is honest rather than a floor set too
+high.
+
+### Coverage gap
+
+Density kernels exist at mismatched n_factors — bao LRG2 at 0.35/1.5, ELG2 at
+0.45/1.35, BGS at 0.45/1.6; shapefit only LRG2. No tracer pair shares an
+n_factor, so per-tracer statements mix two different r. QSO (n̄P₀ = 0.165), where
+this should hurt most, has NO density kernel on either grid.
+
+### Also
+
+`run_cli` in `plotting/frozen_kernel.py` — the two drivers' `main()` were 48 of
+~75 lines identical and every difference was data (a prefix, two default grids,
+one help string, the qiso mask). 139+131 → 75+72 lines. `run_arm` gained an
+additive `cap_out=` in both `frozen_kernel_check` modules, the only way to
+recover the fitted `ells` (they vary — a qiso bin fits the monopole alone).

@@ -15023,3 +15023,32 @@ and `validate_kernel_grid` refuses it.
 density axis is validated only by borrowing this number — which §152 established
 does not transfer between the analyses. Two rows at `kmax 0.3` (LRG2 at n 0.35
 and 1.5, fiducial cosmology) would close it.
+
+## §158 — the density rescale drawn element by element (shared figure, bao/§115)
+
+§157 scored the rescale in the label metric; this is the same comparison
+resolved per matrix element rather than collapsed to a D_J.
+`plotting/frozen_kernel.figure_cov_matrix` is shared, so the full write-up —
+including the circularity it exists to avoid, and why the 1e−3 correlation floor
+is where it is — is in **bao/CHANGELOG §115** and is not repeated here.
+
+The shapefit number, LRG2 at n = 0.35, fiducial cosmology:
+
+```
+  COVARIANCE   median −8.14%,  98.3% of cells within ±20%
+  CORRELATION  median Δρ −0.00024,  max |Δρ| 0.0255
+```
+
+Consistent with the BAO grid (−7.42% / −0.00017 at the same tracer and density)
+despite different kmax (0.2 vs 0.30) and a different fit. The conclusion is the
+same on both grids: the (1, r, r²) block factors reproduce the window's coupling
+STRUCTURE almost exactly and miss its AMPLITUDE by 7–13%.
+
+⚠ shapefit has density kernels for LRG2 ONLY. The per-tracer spread that bao
+/§115 reports (ELG2 −12.7%, BGS −6.9%) cannot be checked here until the other
+five are generated.
+
+```
+cd shapefit && python plot_frozen_kernel.py --figure covmatrix \
+    --cov-tracer LRG2 --cov-n-factor 0.35 --cov-quantity corr
+```

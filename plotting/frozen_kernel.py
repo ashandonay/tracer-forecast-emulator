@@ -531,3 +531,282 @@ def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
     fig.subplots_adjust(top={1: 0.76, 2: 0.87}.get(nrow, 0.90))
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
+
+
+def figure_cov_matrix(an: Analysis, tracer, n_factor, out, *, quantity="cov",
+                      lim=None, corr_floor=1e-3, rho_floor=0.02):
+    """The density rescale drawn element by element, not compressed to a scalar.
+
+    `figure_summary` and `figure_targets_grid` report what the rescale costs the
+    LABELS -- one D_J, or a handful of sigmas and rhos. This shows the matrix the
+    rescale actually acts on, which is where a block-structure error would be
+    visible and a scalar summary would not be.
+
+    Left and centre are |C| on a shared log scale, at n=1 and at `n_factor`, BOTH
+    from kernels built at that density. Right is what the (1, r, r^2) block
+    rescale of the n=1 kernels costs against the built ones.
+
+    THE RIGHT PANEL IS THE ONLY ONE THAT MEASURES ANYTHING, and it has to be
+    built this way. Differencing production's C(n=1) against production's
+    C(n_factor) is CIRCULAR: `core.py` calls `windowed_gaussian_cov` with
+    `frame_fixed` at its default True, so both come from the SAME n=1 kernel and
+    every element then lands inside [0, r^2-1] by construction -- the arithmetic
+    drawn back, not a test of it. The `built` arm (`frame_fixed=False`) is what
+    makes it a measurement; `collect_density`'s "rescaled and built are
+    IDENTICAL" guard is the same concern in scalar form.
+
+    BLANK CELLS MEAN THREE DIFFERENT THINGS, kept visually apart because two of
+    them are easy to misread as "the rescale is exact here":
+
+      * white   -- lower triangle, or structurally zero. thecov couples modes
+                   only within +-dk_max bins (7 on the BAO grid), so outside
+                   that band the covariance is EXACTLY 0.0 rather than small:
+                   74% of the upper triangle at LRG2. They are blanked and not
+                   clipped, because log10(0 + eps) would otherwise render as the
+                   DARKEST colour in panels 1-2 -- "very small" where the truth
+                   is "absent" -- while panel 3 left them white, so the same
+                   cells would carry two meanings across one figure.
+      * grey    -- inside the band, but excluded from the ratio because
+                   |corr| < `corr_floor`: real, merely too small to divide by.
+    The same-k CROSS-multipole cells near a sign change of C fall in the grey
+    class too, via `rho_floor`. They were once ringed and labelled; that was
+    clutter. They are 6 of 1222 plotted cells at LRG2, carry |rho| < 0.02, and
+    are physically negligible -- Cov[P0, P2] simply passes through zero (the
+    quadrupole moment of [P + 1/n]^2 changes sign, near k ~ 0.11 at n = 0.35 and
+    k ~ 0.18 at n = 1). Excluding them is necessary; ADVERTISING them implied
+    they were a finding.
+
+    Note `rho_floor` is deliberately applied ONLY to the same-k cross-multipole
+    diagonal. Across two densities that whole diagonal is ill-conditioned, but
+    here both arms sit at the SAME density and their zero crossings nearly
+    coincide, so it is mostly sound (LRG2: median -8.4%, against -7.4% for the
+    matrix) and masking it wholesale would hide the very cells being measured.
+    """
+    import matplotlib.pyplot as plt
+    from matplotlib.colors import ListedColormap
+
+    cap = {}
+    arms = {}
+    for key, nf, extra in (("n1", 1.0, dict()),
+                           ("built", n_factor, dict(frame_fixed=False)),
+                           ("rescaled", n_factor, dict())):
+        C = an.fkc.run_arm(tracer, an.om_fid, extra, n_factor=nf,
+                           cap_out=cap)[0]
+        arms[key] = np.asarray(C, dtype=np.float64)
+    ells = cap.get("ells") or (0, 2)
+    B, R, C1 = arms["built"], arms["rescaled"], arms["n1"]
+    # The one answer this figure must not be able to fake.
+    if np.array_equal(R, B):
+        raise RuntimeError(
+            f"{tracer}@n{n_factor:g}: rescaled and built are IDENTICAL -- "
+            "frame_fixed never reached thecov, so panel 3 would be circular")
+
+    if quantity not in ("cov", "corr"):
+        raise ValueError(f"quantity must be 'cov' or 'corr', got {quantity!r}")
+
+    nk = B.shape[0] // len(ells)
+    tri = np.triu(np.ones_like(B, dtype=bool))
+    s = np.sqrt(np.outer(np.diag(B), np.diag(B)))
+    struct = (~tri) | (B == 0.0)              # symmetry, or outside the band
+    with np.errstate(divide="ignore", invalid="ignore"):
+        corr = np.abs(B) / s
+
+    def _corr(M):
+        sd = np.sqrt(np.diag(M))
+        return M / np.outer(sd, sd)
+
+    if quantity == "corr":
+        # rho is BOUNDED, and a difference of two rho needs no denominator, so
+        # the ratio view's entire conditioning problem disappears: no floors, no
+        # grey, nothing dropped but the structural zeros. The trade is real
+        # though -- the amplitude divides out (rho's diagonal is 1 by
+        # construction), so this view shows only whether the rescale distorts the
+        # correlation STRUCTURE and is blind to the ~4x variance growth that is
+        # the rescale's main job. The two modes are complementary, not
+        # substitutes.
+        struct = struct | np.eye(B.shape[0], dtype=bool)   # rho_ii == 1, no info
+        keep = ~struct
+        P = np.where(keep, _corr(R) - _corr(B), np.nan)
+        M1, M2 = np.where(struct, np.nan, _corr(C1)), np.where(struct, np.nan,
+                                                               _corr(B))
+        vmax = float(np.nanmax(np.abs(np.concatenate([M1[~struct],
+                                                      M2[~struct]]))))
+        vmin = -vmax
+        lim = float(lim) if lim is not None else float(
+            np.ceil(np.nanmax(np.abs(P)) * 100) / 100)
+    else:
+        keep = tri & ~struct & (corr > corr_floor)
+        # Same-k cross-multipole cells, every ell pair rather than just (0, 2).
+        idx = np.arange(nk)
+        for a in range(len(ells)):
+            for b in range(a + 1, len(ells)):
+                ii, jj = a * nk + idx, b * nk + idx
+                bad = corr[ii, jj] < rho_floor
+                keep[ii[bad], jj[bad]] = False
+        with np.errstate(divide="ignore", invalid="ignore"):
+            P = np.where(keep, 100.0 * (R - B) / np.abs(B), np.nan)
+        M1 = np.where(struct, np.nan, np.log10(np.abs(C1) + 1e-300))
+        M2 = np.where(struct, np.nan, np.log10(np.abs(B) + 1e-300))
+        vmax = float(np.nanmax(M2))
+        vmin = vmax - 5.0
+        lim = 20.0 if lim is None else float(lim)
+
+    # constrained_layout, NOT tight_layout: the latter does not reserve space
+    # for a colorbar created with `ax=`, and the shared log10|C| bar ended up
+    # drawn over panel 2.
+    #
+    # Two SUBFIGURES rather than a flat 1x3. Panels 1-2 are the same quantity on
+    # one shared scale and panel 3 is a different one with its own, so the pair
+    # is set tight together with their bar to the right of BOTH -- a flat row
+    # spaces all three equally and the shared bar then reads as belonging to
+    # panel 2 alone.
+    fig = plt.figure(figsize=(17, 5.4), constrained_layout=True)
+    sf_l, sf_r = fig.subfigures(1, 2, width_ratios=(2.02, 1.0), wspace=0.0)
+    ax_l = sf_l.subplots(1, 2, gridspec_kw=dict(wspace=0.06))
+    ax_r = sf_r.subplots(1, 1)
+    axes = [ax_l[0], ax_l[1], ax_r]
+    cm = plt.get_cmap("RdBu_r" if quantity == "corr" else "viridis").copy()
+    cm.set_bad("white")
+    for ax, M, lab in ((axes[0], M1, "$n_{\\rm factor}=1.0$"),
+                       (axes[1], M2, f"$n_{{\\rm factor}}={n_factor:g}$")):
+        im0 = ax.imshow(M, vmin=vmin, vmax=vmax, cmap=cm)
+        ax.set_title(f"{lab}   —   kernels BUILT at this $n$", fontsize=11)
+    cb0 = sf_l.colorbar(im0, ax=list(ax_l), fraction=0.030, pad=0.015,
+                        extend="neither" if quantity == "corr" else "min")
+    cb0.set_label("$\\rho$   (diagonal blanked: $\\rho_{ii}=1$)"
+                  if quantity == "corr" else "$\\log_{10}|C|$", fontsize=10)
+
+    cm2 = plt.get_cmap("RdBu_r").copy()
+    cm2.set_bad("0.86")                       # grey = excluded, NOT zero
+    im = axes[2].imshow(P, cmap=cm2, vmin=-lim, vmax=lim)
+    # Repaint the structural cells white, so grey keeps its one meaning.
+    axes[2].imshow(np.where(struct, 1.0, np.nan),
+                   cmap=ListedColormap(["white"]), vmin=0, vmax=1)
+    med = float(np.nanmedian(P))
+    axes[2].set_title(
+        "density rescale $-$ built\n"
+        "$\\Delta\\rho = \\rho_{\\rm resc}-\\rho_{\\rm built}$"
+        if quantity == "corr" else
+        "density rescale $-$ built, relative to built\n"
+        "$100\\,[\\,C_{\\rm resc}-C_{\\rm built}\\,]"
+        "/|C_{\\rm built}|$", fontsize=11)
+    # extend= is not decoration: in cov mode the tails are otherwise clipped
+    # SILENTLY, and they are exactly the near-zero-crossing cells. In corr mode
+    # `lim` is derived from the data, so nothing is out of range.
+    cb = sf_r.colorbar(im, ax=axes[2], fraction=0.046, pad=0.03,
+                       extend="neither" if quantity == "corr" else "both")
+    cb.set_label("$\\Delta\\rho$" if quantity == "corr"
+                 else "rescale error  [%]", fontsize=10)
+
+    for ax in axes:
+        for q in range(1, len(ells)):
+            ax.axhline(q * nk - 0.5, c="0.5", lw=0.9)
+            ax.axvline(q * nk - 0.5, c="0.5", lw=0.9)
+        ticks = [q * nk + nk // 2 for q in range(len(ells))]
+        labs = [f"$P_{{{l}}}$" for l in ells]
+        ax.set_xticks(ticks), ax.set_xticklabels(labs)
+        ax.set_yticks(ticks), ax.set_yticklabels(labs)
+
+    frac = float(np.mean(np.abs(P[np.isfinite(P)]) <= lim))
+    if quantity == "corr":
+        p95 = float(np.nanpercentile(np.abs(P), 95))
+        head = (f"CORRELATION. The $(1, r, r^2)$ block rescale shifts $\\rho$ by "
+                f"a median ${med:+.4f}$ against rebuilt kernels\n"
+                f"(95% of cells within $|\\Delta\\rho| < {p95:.3f}$) — the "
+                f"correlation STRUCTURE survives; the amplitude, which this view "
+                f"divides out, does not")
+    else:
+        head = (f"COVARIANCE. The $(1, r, r^2)$ block rescale costs a median "
+                f"${med:+.1f}\\%$ against rebuilt kernels\n"
+                f"({frac * 100:.1f}% of cells within $\\pm{lim:g}\\%$) — the "
+                f"frozen window SHAPE, which the rescale cannot move")
+    fig.suptitle(f"{tracer} windowed Gaussian, $\\Omega_m={an.om_fid:g}$ — "
+                 f"upper triangle.  {head}", fontsize=11.5)
+    fig.savefig(out, dpi=140)
+    if quantity == "corr":
+        print(f"wrote {out}  (median d_rho {med:+.5f}, "
+              f"max |d_rho| {np.nanmax(np.abs(P)):.4f})")
+    else:
+        print(f"wrote {out}  (median {med:+.2f}%, {frac:.1%} within ±{lim:g}%)")
+
+
+def run_cli(an: Analysis, argv=None, *, prefix, doc, omega_default,
+            nfac_default, tracers, iso=None, density_help=None):
+    """The shared `main()` for both grids' `plot_frozen_kernel.py`.
+
+    The two drivers' `main()` bodies were 48 of ~75 lines identical, and every
+    difference between them is data rather than logic: a filename prefix, two
+    default grids, one help string, and whether the grid has a qiso split. So
+    they are arguments here and the flow lives once.
+
+    What stays in each driver is what genuinely differs -- the `Analysis` itself
+    (its `frozen_kernel_check` module, target labels, colours, channel mask) and
+    the module docstring. That was already the split for the figures; this
+    extends it to the CLI, which had drifted out of it.
+    """
+    import argparse
+    from util import plots_dir
+
+    ap = argparse.ArgumentParser(
+        description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--tracers", nargs="+", default=list(tracers),
+                    choices=list(tracers))
+    ap.add_argument("--omega-m", nargs="+", type=float,
+                    default=list(omega_default))
+    ap.add_argument("--n-factors", nargs="+", type=float,
+                    default=list(nfac_default))
+    ap.add_argument("--axis", choices=["cosmology", "density"],
+                    default="cosmology", help=density_help)
+    ap.add_argument("--collect", action="store_true")
+    ap.add_argument("--refresh", action="store_true")
+    ap.add_argument("--figure", choices=["summary", "targets", "density",
+                                         "covmatrix", "all"], default="all")
+    ap.add_argument("--cov-tracer", default="LRG2",
+                    help="tracer for --figure covmatrix")
+    ap.add_argument("--cov-n-factor", type=float, default=0.35,
+                    help="needs kernels BUILT at this density -- the figure "
+                         "refuses to draw a rescale against itself")
+    ap.add_argument("--cov-quantity", choices=["cov", "corr"], default="cov",
+                    help="'cov' shows the rescale error as a PERCENTAGE, which "
+                         "needs floors where C passes through zero; 'corr' "
+                         "shows an absolute delta-rho, which needs none but "
+                         "divides the amplitude out. Complementary.")
+    a = ap.parse_args(argv)
+
+    d = plots_dir()
+    if a.figure == "covmatrix":
+        # Deliberately NOT part of "all", and deliberately ahead of the cache
+        # guard: it rebuilds three covariances from scratch and reads none of
+        # the cached scalars, so requiring --collect first would be spurious.
+        figure_cov_matrix(an, a.cov_tracer, a.cov_n_factor,
+                          d / f"{prefix}_{a.cov_quantity}_matrix_"
+                              f"{a.cov_tracer}_n{a.cov_n_factor:g}.png",
+                          quantity=a.cov_quantity)
+        return 0
+
+    if a.collect:
+        data = (collect_density(an, a.tracers, a.n_factors, a.refresh, iso)
+                if a.axis == "density"
+                else collect_cosmology(an, a.tracers, a.omega_m, a.refresh,
+                                       iso))
+    else:
+        data = load(an)
+    if not data:
+        print("no cached points -- run with --collect first")
+        return 1
+    if a.figure in ("summary", "all"):
+        figure_summary(an, data, d / f"{prefix}_frozen_kernel_summary.png")
+    if a.figure in ("targets", "sigma", "rho", "all"):
+        # One ROW per tracer, sigma left and rho right. The split lets rho carry
+        # ABSOLUTE error while sigma stays relative, which is the measure a
+        # correlation actually wants -- and on the shapefit grid ten targets in
+        # one panel would need ten distinguishable colours.
+        figure_targets_grid(an, data, d / f"{prefix}_frozen_kernel_targets.png")
+    if a.figure in ("density", "all") and any("n_factor" in r
+                                              for r in data.values()):
+        # D_J only: worst-channel summaries would just restate the per-target
+        # figure.
+        figure_summary(an, data, d / f"{prefix}_density_summary.png", "density")
+        figure_targets_grid(an, data, d / f"{prefix}_density_targets.png",
+                            "density")
+    return 0

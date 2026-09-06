@@ -133,6 +133,7 @@ def _spy(extra):
     def patched(tracer_bin, pk_ext, ells, **kw):
         cap["pk"] = np.array(pk_ext, dtype=np.float64, copy=True)
         cap["kw"] = dict(kw)
+        cap["ells"] = tuple(int(l) for l in ells)
         C = orig(tracer_bin, pk_ext, ells, **{**kw, **extra})
         cap["C"] = np.asarray(C, dtype=np.float64)
         return C
@@ -166,8 +167,14 @@ def _sample_for(tracer, om, n_factor):
             "N_tracers": float(ntracers(tracer, "dr1")) * float(n_factor)}
 
 
-def run_arm(tracer, om, extra, *, n_factor=1.0):
-    """One arm: (data cov, sigmas, rhos, pk_ext, target cov)."""
+def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None):
+    """One arm: (data cov, sigmas, rhos, pk_ext, target cov).
+
+    `cap_out`, if given, is updated with the raw spy capture -- `ells` in
+    particular, which the caller cannot otherwise recover: the fitted
+    multipoles come from `observable.ells`. Additive, so existing callers
+    are untouched.
+    """
     cfg = get_tracer_config(tracer, data_release="dr1")
     W = wmx.fit_wmatrix(tracer)
     sample = _sample_for(tracer, om, n_factor)
@@ -177,6 +184,8 @@ def run_arm(tracer, om, extra, *, n_factor=1.0):
             z_eff=float(cfg["z_eff"]), area=tracer_area(tracer, "dr1"),
             windowed_cov=True, wmatrix=W,
         )
+    if cap_out is not None:
+        cap_out.update(cap)
     if "C" not in cap:
         raise RuntimeError(f"{tracer}: windowed_gaussian_cov was never called -- "
                            f"the windowed path did not run")

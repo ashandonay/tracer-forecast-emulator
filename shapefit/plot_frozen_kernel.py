@@ -14,6 +14,7 @@ Usage (from shapefit/, emulator env):
     python plot_frozen_kernel.py --collect --omega-m 0.10 0.20 0.35 0.50 0.80 0.95
     python plot_frozen_kernel.py --collect --axis density --n-factors 0.35 1.5
     python plot_frozen_kernel.py --figure all
+    python plot_frozen_kernel.py --figure covmatrix --cov-quantity corr
 """
 from __future__ import annotations
 
@@ -22,7 +23,6 @@ import os
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-import argparse
 import sys
 from pathlib import Path
 
@@ -31,7 +31,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import core as sf_core                                  # noqa: E402
 import frozen_kernel_check as fkc                       # noqa: E402
 from plotting import frozen_kernel as fk                # noqa: E402
-from util import plots_dir                              # noqa: E402
 
 _SIG = ("$\\sigma(q_{\\rm iso})$", "$\\sigma(q_{\\rm ap})$",
         "$\\sigma(f\\sigma_r)$", "$\\sigma(m)$")
@@ -61,48 +60,13 @@ ANALYSIS = fk.Analysis(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--tracers", nargs="+", default=fkc.TRACERS,
-                    choices=fkc.TRACERS)
-    ap.add_argument("--omega-m", nargs="+", type=float,
-                    default=[0.10, 0.20, 0.35, 0.50, 0.80, 0.95])
-    ap.add_argument("--n-factors", nargs="+", type=float, default=[0.35, 1.5])
-    ap.add_argument("--axis", choices=["cosmology", "density"],
-                    default="cosmology")
-    ap.add_argument("--collect", action="store_true")
-    ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--figure", choices=["summary", "targets", "density",
-                                         "all"], default="all")
-    a = ap.parse_args()
-
-    if a.collect:
-        data = (fk.collect_density(ANALYSIS, a.tracers, a.n_factors, a.refresh)
-                if a.axis == "density"
-                else fk.collect_cosmology(ANALYSIS, a.tracers, a.omega_m,
-                                          a.refresh))
-    else:
-        data = fk.load(ANALYSIS)
-    if not data:
-        print("no cached points -- run with --collect first")
-        return 1
-    d = plots_dir()
-    if a.figure in ("summary", "all"):
-        fk.figure_summary(ANALYSIS, data, d / "sf_frozen_kernel_summary.png")
-    if a.figure in ("targets", "sigma", "rho", "all"):
-        # One ROW per tracer, sigma left and rho right. The BAO figures put all
-        # targets in one panel, which works at three of them; ten need ten
-        # distinguishable colours, and the sigma/rho split is the natural place
-        # to cut -- see `figure_targets_grid`.
-        fk.figure_targets_grid(ANALYSIS, data,
-                               d / "sf_frozen_kernel_targets.png")
-    if a.figure in ("density", "all") and any("n_factor" in r
-                                              for r in data.values()):
-        fk.figure_summary(ANALYSIS, data, d / "sf_density_summary.png",
-                          "density")
-        fk.figure_targets_grid(ANALYSIS, data,
-                               d / "sf_density_targets.png", "density")
-    return 0
+    return fk.run_cli(
+        ANALYSIS, prefix="sf", doc=__doc__,
+        tracers=fkc.TRACERS,
+        omega_default=(0.10, 0.20, 0.35, 0.50, 0.80, 0.95),
+        nfac_default=(0.35, 1.5),
+        iso=None,
+        density_help=None)
 
 
 if __name__ == "__main__":

@@ -11,6 +11,8 @@ Usage (from bao/, emulator env):
     python plot_frozen_kernel.py --collect --omega-m 0.20 0.50 0.65 0.80 0.95
     python plot_frozen_kernel.py --collect --axis density
     python plot_frozen_kernel.py --figure all
+    python plot_frozen_kernel.py --figure covmatrix --cov-tracer ELG2 \
+        --cov-n-factor 0.45 --cov-quantity corr
 """
 from __future__ import annotations
 
@@ -19,7 +21,6 @@ import os
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-import argparse
 import sys
 from pathlib import Path
 
@@ -28,7 +29,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import core                                             # noqa: E402
 import frozen_kernel_check as fkc                       # noqa: E402
 from plotting import frozen_kernel as fk                # noqa: E402
-from util import plots_dir                              # noqa: E402
 
 
 def _channels(rec):
@@ -63,54 +63,14 @@ ANALYSIS = fk.Analysis(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--tracers", nargs="+", default=fkc.TRACERS,
-                    choices=fkc.TRACERS)
-    ap.add_argument("--omega-m", nargs="+", type=float,
-                    default=[0.20, 0.50, 0.65, 0.80, 0.95])
-    ap.add_argument("--n-factors", nargs="+", type=float,
-                    default=[0.35, 0.45, 1.35, 1.5, 1.6])
-    ap.add_argument("--axis", choices=["cosmology", "density"],
-                    default="cosmology",
-                    help="'density' needs kernels built at those densities -- "
-                         "joblist_bao_density.tsv is what builds them.")
-    ap.add_argument("--collect", action="store_true")
-    ap.add_argument("--refresh", action="store_true")
-    ap.add_argument("--figure", choices=["summary", "targets", "density",
-                                         "all"], default="all")
-    a = ap.parse_args()
-
-    iso = lambda t: core.is_iso_tracer_bin(t, "dr1")  # noqa: E731
-    if a.collect:
-        data = (fk.collect_density(ANALYSIS, a.tracers, a.n_factors, a.refresh, iso)
-                if a.axis == "density"
-                else fk.collect_cosmology(ANALYSIS, a.tracers, a.omega_m,
-                                          a.refresh, iso))
-    else:
-        data = fk.load(ANALYSIS)
-    if not data:
-        print("no cached points -- run with --collect first")
-        return 1
-    d = plots_dir()
-    if a.figure in ("summary", "all"):
-        fk.figure_summary(ANALYSIS, data, d / "bao_frozen_kernel_summary.png")
-    if a.figure in ("targets", "sigma", "rho", "all"):
-        # One ROW per tracer, sigma left and rho right -- the same layout as the
-        # shapefit figures. Two sigmas and one rho would still fit in a single
-        # panel here, but the split lets rho carry ABSOLUTE error while sigma
-        # stays relative, which is the measure a correlation actually wants.
-        fk.figure_targets_grid(ANALYSIS, data,
-                               d / "bao_frozen_kernel_targets.png")
-    if a.figure in ("density", "all") and any("n_factor" in r
-                                              for r in data.values()):
-        # D_J only: worst-channel summaries would just restate the per-target
-        # figure at two sigmas and one rho.
-        fk.figure_summary(ANALYSIS, data, d / "bao_density_summary.png",
-                          "density")
-        fk.figure_targets_grid(ANALYSIS, data,
-                               d / "bao_density_targets.png", "density")
-    return 0
+    return fk.run_cli(
+        ANALYSIS, prefix="bao", doc=__doc__,
+        tracers=fkc.TRACERS,
+        omega_default=(0.20, 0.50, 0.65, 0.80, 0.95),
+        nfac_default=(0.35, 0.45, 1.35, 1.5, 1.6),
+        iso=lambda t: core.is_iso_tracer_bin(t, "dr1"),
+        density_help=("'density' needs kernels built at those densities -- "
+                      "joblist_bao_density.tsv is what builds them."))
 
 
 if __name__ == "__main__":
