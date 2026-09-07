@@ -214,16 +214,28 @@ _S121_COMBINED_BINS = {
         "combined bin: `NX` is each object's PARENT density, so a per-object "
         "TOTAL has to be reconstructed. `make_fkp_moments.py` does that from the "
         "WEIGHT_RF split and reproduces the authoritative per-slice `nbar_total` "
-        "to 0.02% median / 0.2% max -- the MEAN is right. But the moments are "
-        "sensitive to the VARIANCE of n within a slice, and the reconstruction "
-        "gives two objects at the same position different totals (an ELG object "
-        "gets ELG(x) + <LRG>(z), an LRG object gets LRG(x) + <ELG>(z)). That is "
-        "unphysical scatter, and by Jensen it inflates exactly the higher moments "
-        "S121 is about: I22/I44/I34/I24 ratios come out 1.41-1.47 against "
-        "0.775-1.04 for the five single-parent bins, and sigma moves -16%, the "
-        "opposite sign to every other tracer. A correct total needs both parents' "
-        "density fields at a COMMON set of positions, which the catalogue does not "
-        "directly provide. Until that exists this bin keeps the slice sum."),
+        "to 0.02% median / 0.2% max. Its randoms/slice ratios are 1.41-1.47 "
+        "against 0.775-1.04 for the five single-parent bins, and sigma moves "
+        "-15 to -16%, the opposite sign to every other tracer (S121 moved those "
+        "five +0.6% to +14%). "
+        "MEASURED S116 -- THAT GAP IS NOT THE RECONSTRUCTION. Against thecov's "
+        "own SurveyGeometry.I() the five reproduce to 1.0000 on all four "
+        "integrals and this bin to 1.033/1.061/1.043/0.830, and the two sides "
+        "differ ONLY in the density (thecov carries S100's WEIGHT_FKP inversion, "
+        "the table carries the reconstruction). Split against the slice sum: "
+        "thecov 1.401, table 1.448, so the reconstruction's OWN share is 1.033. "
+        "~40% is present using DESI's own weights through an independent "
+        "implementation, and is the combined-vs-parent density factor 1.907 that "
+        "S100 established. "
+        "So this is a HOLD, not a diagnosis. It rests on what is still "
+        "unexplained: the SIGN (every other bin's randoms integral falls BELOW "
+        "its slice sum, this one rises above it), I24 disagreeing by 17% between "
+        "the two implementations where the others agree to 3-6%, and a -15% move "
+        "on a production sigma. Three mechanisms have been tested and REFUTED: "
+        "(angle,z) binning of the second parent (flat across 3.4 decades of cell "
+        "count), a parent-split mixture (4.0% of the variance), and DESI's "
+        "bias-weighted n_eff (Valcin+ 2508.05467 Eq 4.12; leaves 1.47). Do not "
+        "attempt a fourth without reading bao/CHANGELOG S100 and S116."),
 }
 
 
@@ -317,8 +329,15 @@ def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT,
                 raise
             if tracer_bin not in _S121_WARNED:
                 _S121_WARNED.add(tracer_bin)
+                # ONE line at runtime. The full measured rationale lives in
+                # `_S121_COMBINED_BINS` (and reaches callers verbatim through
+                # the exception under strict=True); dumping 1.6 kB of it into
+                # every log is noise, not provenance.
                 print(f"NOTE {tracer_bin}: FKP moments stay on the SKY-AVERAGED "
-                      f"slice sum -- {exc}", file=_sys.stderr, flush=True)
+                      f"slice sum -- combined bin, held pending an unexplained "
+                      f"sign flip. See bao/CHANGELOG S116 and "
+                      f"`_S121_COMBINED_BINS` for the measurements.",
+                      file=_sys.stderr, flush=True)
             return _fkp_integrals(slices, P_FKP=P_FKP)
         except FileNotFoundError:
             pass

@@ -6232,3 +6232,89 @@ this should hurt most, has NO density kernel on either grid.
 one help string, the qiso mask). 139+131 → 75+72 lines. `run_arm` gained an
 additive `cap_out=` in both `frozen_kernel_check` modules, the only way to
 recover the fitted `ells` (they vary — a qiso bin fits the monopole alone).
+
+## §116 — LRG3_ELG1: the gate's reason is 3%, not 45%. It is a hold, not a diagnosis.
+
+`_S121_COMBINED_BINS` has gated this bin since §121 on the reasoning that the
+WEIGHT_RF reconstruction "gives two objects at the same position different
+totals... unphysical scatter... inflates exactly the higher moments". That
+mechanism is now measured, and it is not what makes this bin an outlier.
+
+### The check the other five get, finally run here
+
+§100 rebuilt the LRG3_ELG1 kernel on the inverted density, so thecov's
+`SurveyGeometry.I()` exists for it. Our vendored table against it:
+
+```
+  BGS LRG1 LRG2 ELG2 QSO   1.0000 1.0000 1.0000 1.0000   (all four integrals)
+  LRG3_ELG1                1.0331 1.0612 1.0434 0.8298
+```
+
+The reduction is EXACT where both sides share an input. The two sides differ
+only in the density -- thecov carries §100's `(1/WEIGHT_FKP - 1)/P0` inversion
+(it logs `density from WEIGHT_FKP, not NX (x1.907)`), the table carries the
+reconstruction -- so the gap is localised to the density with an independent
+implementation opposite.
+
+### That splits the 45%
+
+Slice-sum baseline I22 = 59.25:
+
+```
+  thecov / slice   83.04 / 59.25 = 1.401    <- DESI's own density, independent code
+  table  / slice   85.79 / 59.25 = 1.448
+  table  / thecov                 = 1.033    <- the reconstruction's OWN share
+```
+
+The reconstruction accounts for **3.3%**. The other ~40% is present using DESI's
+own weights through thecov, and is the combined-vs-parent density factor 1.907
+§100 established. The gate has been blocking a 45% change on the strength of a
+defect explaining a fifteenth of it.
+
+### Refuted this session
+
+Three candidate mechanisms, all tested against the DR1 randoms, all dead:
+
+* **(angle, z) binning of the second parent.** Equal-area cells via (RA, sin
+  dec). I22 FLAT at 1.45 from 200 to 680,251 cells -- 3.4 decades -- while the
+  mean validation degraded as predicted (-0.022% -> -0.952%), so the sweep was
+  sensitive and there is simply no angular signal. I24 got monotonically WORSE.
+* **A parent-split mixture.** Within-group 96.0% of the variance, BETWEEN-group
+  4.0%; group means differ by 13.7%. 4% cannot make 45%.
+* **DESI's bias-weighted `n_eff`** (Valcin+ [2508.05467](https://arxiv.org/abs/2508.05467)
+  Eq 4.11-4.13, bL=2, bE=1.2). Leaves 1.47. NB `nbar_total` is NOT `n_eff` and
+  should not be -- `nbar_total` is the TRUE total density (what shot noise
+  needs), `n_eff` an EFFECTIVE density for FKP-weighting a bias-weighted field,
+  below the total whenever bL != bE (measured 0.944, exactly b=2 vs 1.2).
+
+Also established from the catalogue, by TARGETID match against the parent files
+(7.87M in-bin, 100% matched): `NX` is INHERITED EXACTLY (identical in 100.00% of
+matches), `WEIGHT_FKP` is NOT (0.00% identical, ratio 0.73 LRG / 0.70 ELG). The
+parent files' implied pivot is exactly 10000 and 4000 with ZERO spread, so the
+back-solve is exact when density and pivot match -- the 32-90% spreads on this
+bin are signal, not method noise.
+
+### What the hold now rests on
+
+Not the reconstruction. Three things that remain unexplained:
+
+* **the SIGN.** Every other bin's randoms integral falls BELOW its slice sum
+  (I22 randoms/slice: BGS 0.973, LRG1/2 0.980, ELG2 0.775, QSO 0.989); this one
+  rises above it at 1.45. ELG2 is the patchiest single-parent bin and moves
+  hardest DOWN, so "a patchier bin" does not explain an upward move.
+* **I24 disagrees by 17%** between the two implementations where the others
+  agree to 3-6%.
+* **un-gating moves production sigma -15%**, matching the gate's recorded -16%.
+
+The argument AGAINST the gate is also stronger than the old docstring allowed:
+the slice sum is a documented approximation, wrong by up to 22% on the five, and
+a bin superposing two selection functions should be MORE patchy, not less -- so
+the gate may be keeping this bin on the less accurate estimator. Nothing measured
+distinguishes those. It stays gated because the sign is unexplained, not because
+the slice sum is known to be better.
+
+### Trap
+
+`_fkp_integrals_from_randoms` hardcodes shapefit's `_GEOM_GRID` (kmax=0.2), so it
+`FileNotFoundError`s on EVERY BAO bin. Call `_load_geometry(t, 1.0, 0.01, 0.02,
+0.30, 0.005, analysis="bao")` directly until that is parameterised.
