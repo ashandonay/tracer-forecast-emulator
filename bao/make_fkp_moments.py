@@ -68,6 +68,15 @@ _LSS = Path.home() / "data" / "desi" / "lss_dr1"
 _NBINS = 2000
 _ZPROFILE_BINS = 200
 
+# Valcin et al. 2508.05467 Eq 4.14: the COMBINED catalogue's WEIGHT carries the
+# linear bias, W_t = b_t * w_t * w_FKPeff, which the single-parent catalogues do
+# not. Measured against the parents by TARGETID (S118): LRG rows x1.9900,
+# ELG rows x1.6207 = 1.2 x 1.3506, the latter including Eq 4.14c's
+# data-to-random renormalisation on ELG RANDOMS. Dividing by b_t alone therefore
+# removes the bias and KEEPS the renormalisation, which is what we want -- the
+# renormalisation is part of making the randoms represent the combined selection.
+B_PARENT = {"LRG": 2.0, "ELG": 1.2}
+
 # (parent catalogue stem, zmin, zmax) per BAO bin -- config_space._BUNDLES.
 SAMPLES = {
     "BGS":       ("BGS_BRIGHT-21.5", 0.1, 0.4),
@@ -104,15 +113,34 @@ def _read_randoms(stem: str, zmin: float, zmax: float, want_rf: bool):
     return r
 
 
-def _alpha(stem: str, zmin: float, zmax: float, w_ran_sum: float) -> float:
-    """sum(data WEIGHT) / sum(randoms WEIGHT), over the same bin."""
+def _debias(w, rf):
+    """WEIGHT with the per-parent linear bias divided out (combined bins only).
+
+    WEIGHT_RF is finite for ELG rows and NaN for LRG rows -- the same split
+    `_total_density_combined` used before S117.
+    """
+    return w / np.where(np.isfinite(rf), B_PARENT["ELG"], B_PARENT["LRG"])
+
+
+def _alpha(stem: str, zmin: float, zmax: float, w_ran_sum: float,
+           debias: bool = False) -> float:
+    """sum(data WEIGHT) / sum(randoms WEIGHT), over the same bin.
+
+    `debias` divides BOTH sides by the per-parent bias, so alpha stays the
+    data-to-randoms ratio of the SAME quantity. S118: without it alpha*sum_R W
+    is a bias-weighted sum rather than a galaxy count, and the I integrals
+    inherit that -- alpha*sumW / sum(n_i V_i) = 1.496 against LRG2's 0.990.
+    """
     import fitsio
     tot = 0.0
+    cols = ["Z", "WEIGHT"] + (["WEIGHT_RF"] if debias else [])
     for cap in ("NGC", "SGC"):
         p = _LSS / f"{stem}_{cap}_clustering.dat.fits"
-        d = fitsio.read(str(p), columns=["Z", "WEIGHT"])
+        d = fitsio.read(str(p), columns=cols)
         m = (d["Z"] > zmin) & (d["Z"] < zmax)
-        tot += float(d["WEIGHT"][m].sum())
+        w = np.asarray(d["WEIGHT"][m], dtype="f8")
+        tot += float(_debias(w, np.asarray(d["WEIGHT_RF"][m], dtype="f8")).sum()
+                     if debias else w.sum())
     a = tot / w_ran_sum
     print(f"  alpha = {tot:,.0f} / {w_ran_sum:,.0f} = {a:.6f}", flush=True)
     return a
@@ -187,14 +215,18 @@ def build(tracer: str, check: bool = False):
     print(f"\n=== {tracer} (parent {stem}, {zmin}<z<{zmax}, P0={p0:.0f}) ===", flush=True)
 
     r = _read_randoms(stem, zmin, zmax, want_rf=combined)
-    alpha = _alpha(stem, zmin, zmax, float(r["WEIGHT"].sum()))
+    # S118: the combined catalogue's WEIGHT carries b_t, so the randoms sum and
+    # alpha's data sum must BOTH have it removed or the moments come out
+    # bias-weighted. Single-parent bins are untouched.
+    w_ran = _debias(r["WEIGHT"], r["WEIGHT_RF"]) if combined else r["WEIGHT"]
+    alpha = _alpha(stem, zmin, zmax, float(w_ran.sum()), debias=combined)
     nx = _total_density_combined(r, p0) if combined else r["NX"]
     med = mx = 0.0
     if combined:
         med, mx = _validate_combined(
             tracer, r["Z"], r["WEIGHT"] * r["WEIGHT_FKP"], nx)
 
-    w = r["WEIGHT"]
+    w = w_ran
     lo, hi = float(nx.min()), float(nx.max())
     edges = np.linspace(lo, hi, _NBINS + 1)
     idx = np.clip(np.digitize(nx, edges) - 1, 0, _NBINS - 1)

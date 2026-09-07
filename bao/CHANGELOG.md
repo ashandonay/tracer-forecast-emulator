@@ -6478,3 +6478,63 @@ Two things to carry into that work:
 * do NOT touch thecov's kernels on the strength of this. They use the same
   biased WEIGHT and score in-family against DESI, so that path is evidently
   self-consistent; changing it needs its own evidence.
+
+## §119 — the LRG3_ELG1 gate comes off
+
+§118 diagnosed the sign flip as a bias-weight double count and specified the fix
+with a numeric acceptance test. Both are now done.
+
+### The fix
+
+`make_fkp_moments` divides the per-parent linear bias out of `WEIGHT` for
+combined bins — `B_PARENT = {"LRG": 2.0, "ELG": 1.2}` (Valcin et al.
+[2508.05467](https://arxiv.org/abs/2508.05467) Eq. 4.14a) — on BOTH sides of
+`alpha`, so it stays the data-to-randoms ratio of the same quantity. Eq. 4.14c's
+1.3506 renormalisation lives on the ELG **randoms** and is deliberately kept: it
+is part of making the randoms represent the combined selection, not part of the
+bias. Single-parent bins take neither branch and are untouched.
+
+The choice of factor barely matters — DESI's own `EFFECTIVE_BIAS` column (which
+is `b_eff`, uniform, two values one per cap), the paper's nominal (2.0, 1.2) and
+our measured (1.99, 1.2) all agree to 0.2%.
+
+### Acceptance
+
+```
+  alpha*sumW / sum(n_i V_i)     1.496  ->  0.953     (LRG2 control 0.990)
+  I_randoms / I_slice, I22       1.40  ->  0.921     (family band 0.775-1.04)
+  config vs DESI, un-gating    -14.9/-14.0/-14.3%  ->  +5.4/+7.7/+7.0%
+```
+
+The last line is the one that matters. Un-gating used to move sigma AWAY from
+DESI, opposite in sign to every other tracer; it now moves it TOWARD DESI, in
+the same direction and magnitude as S121 moved the other five (+0.6% to +14%).
+The anomaly the gate existed for is gone.
+
+`_S121_COMBINED_BINS` is now empty. Kept as an extension point rather than
+deleted — DR2 has combined bins too and the machinery (raise under `strict`,
+loud fallback otherwise) is the right shape for one that turns up unverified.
+
+### What moves
+
+**This is a production change.** LRG3_ELG1's config I22 goes 59.2531 -> 54.5759
+and its sigma rises ~5-8%, so its training labels change. Everything else is
+bit-identical:
+
+* the five single-parent bins, on every integral and every sigma;
+* the windowed Fourier path, verified directly — LRG3_ELG1 0.36316/0.30368/
+  0.17702 and LRG2 0.51203/0.26252/0.16667 before and after.
+  `core._fkp_band_weight_sq_randoms` consults the same registry and so now runs
+  for this bin, but it feeds `v_eff`/`n_eff`, which the windowed covariance does
+  not use. Measured as a no-op, not assumed.
+
+### Still open
+
+The internal test lands at 0.953 where LRG2's control is 0.990 — a **4.6%
+residual**, unexplained. The bias weighting was the dominant term
+(49.6% -> 4.6%) but not the whole of it. Not chased; the next candidate is
+config's `area = 5740` for this bin, which is the LRG footprint.
+
+Also note the un-gated DM ratio, 0.873, sits ~3% above the five-bin DM family
+max (LRG1's 0.847). DH and DV are inside. Worth watching rather than acting on —
+LRG1's own DH runs 1.099 against the same family, a recorded per-bin anomaly.

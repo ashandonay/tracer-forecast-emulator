@@ -206,53 +206,26 @@ class _CombinedBinUnverified(RuntimeError):
     """Raised when a bin's randoms-derived moments are built but not trusted."""
 
 
-# Bins whose randoms reduction is NOT trusted for the FKP moments, and why.
-# These keep the slice sum; the table is still built, because its slice-level
-# validation is worth having and because settling this needs it.
-_S121_COMBINED_BINS = {
-    "LRG3_ELG1": (
-        "combined bin: `NX` is each object's PARENT density, so a per-object "
-        "TOTAL has to be reconstructed. `make_fkp_moments.py` does that from the "
-        "WEIGHT_RF split and reproduces the authoritative per-slice `nbar_total` "
-        "to 0.02% median / 0.2% max. Its randoms/slice ratios are 1.41-1.47 "
-        "against 0.775-1.04 for the five single-parent bins, and sigma moves "
-        "-15 to -16%, the opposite sign to every other tracer (S121 moved those "
-        "five +0.6% to +14%). "
-        "MEASURED S116 -- THAT GAP IS NOT THE RECONSTRUCTION. Against thecov's "
-        "own SurveyGeometry.I() the five reproduce to 1.0000 on all four "
-        "integrals and this bin came to 1.033/1.061/1.043/0.830, differing ONLY "
-        "in the density. S117 removed that difference: `make_fkp_moments` now "
-        "inverts the density out of DESI's own WEIGHT_FKP, the convention "
-        "`thecov_kernels` has used since S100, and this bin reproduces thecov to "
-        "1.0000 on all four as well. Split against the slice sum, the "
-        "reconstruction's own share was 1.033 (1.448 -> 1.401): ~40% remains, "
-        "using DESI's own weights through an independent implementation, and is "
-        "the combined-vs-parent density factor 1.907 S100 established. "
-        "S118 EXPLAINS THE REST, and it is a CONVENTION MISMATCH, not an error "
-        "in either half. This catalogue's WEIGHT column carries the linear bias "
-        "(Valcin+ 2508.05467 Eq 4.14): measured against the standalone parents "
-        "by TARGETID, LRG randoms x1.9900 (= b_LRG) and ELG randoms x1.6207 "
-        "(= b_ELG x 1.3506, Eq 4.14c's data-to-random renormalisation), constant "
-        "to four figures. So `alpha * sum_R W` here is a BIAS-WEIGHTED sum, not "
-        "a galaxy count, and the I integrals inherit it: alpha*sumW / "
-        "sum(n_i V_i) is 1.496 against LRG2's 0.990. config's slice sum is RAW, "
-        "so un-gating puts bias-weighted moments into a covariance whose theory "
-        "P and volume V are raw -- which is why sigma moves AWAY from DESI "
-        "(0.852/0.811/0.821 gated -> 0.725/0.697/0.703, against a five-bin "
-        "family of 0.717-1.099). Fourier is unaffected: thecov builds from the "
-        "same weighted randoms and normalises by I22^2, staying in ONE "
-        "convention throughout, so the same density scores in-family there "
-        "(1.063/1.100/1.089) and out of family here. "
-        "THIS IS FIXABLE. config already sets bias_recon = 1.6 (= b_eff) and "
-        "tracer_type = MIX, i.e. the bias belongs in the THEORY, so the moments "
-        "must be RAW: de-bias the weights (drop b_LRG / b_ELG, KEEP the 1.3506 "
-        "renormalisation) and recompute alpha. The acceptance test is a number, "
-        "not a judgement -- alpha*sumW / sum(n_i V_i) must land near 1.0 as it "
-        "does for LRG2. Until that is done and verified, the gate stays. "
-        "REFUTED along the way, do not retry: (angle,z) binning of the second "
-        "parent, a parent-split mixture, DESI's n_eff, the four-scalar "
-        "compression, and the footprint. Read bao/CHANGELOG S100, S116, S117 "
-        "and S118 first."),
+# Registry of bins whose randoms reduction is NOT trusted for the FKP moments.
+# Such a bin keeps the slice sum, loudly; `strict` turns that into an error.
+#
+# EMPTY SINCE S119. LRG3_ELG1 was the only entry, from S121 (2026-08-25) until
+# S119 (2026-09-06). Its whole story is in bao/CHANGELOG S116-S119; the short
+# version is that the gate's stated mechanism was refuted (S116: the WEIGHT_RF
+# reconstruction was worth 3.3% of a 45% gap), the reconstruction was then
+# removed entirely in favour of S100's WEIGHT_FKP inversion (S117, after which
+# the bin reproduces thecov to 1.0000 on all four integrals like the other
+# five), and the residual sign flip turned out to be a BIAS-WEIGHT DOUBLE COUNT
+# (S118): this catalogue's WEIGHT carries b_t per Valcin+ 2508.05467 Eq 4.14,
+# so `alpha * sum_R W` was a bias-weighted sum rather than a galaxy count.
+# `make_fkp_moments` now divides b_t out, and un-gating moves sigma the SAME
+# way it moved the other five when S121 landed: +5.4/+7.7/+7.0% TOWARD DESI,
+# against -14.9/-14.0/-14.3% away from it before the fix.
+#
+# Kept as an extension point rather than deleted: DR2 has combined bins too, and
+# the machinery below (raise under `strict`, loud fallback otherwise) is the
+# right shape for one that turns up unverified. Add an entry with its REASON.
+_S121_COMBINED_BINS: dict = {
 }
 
 
