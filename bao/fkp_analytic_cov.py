@@ -206,34 +206,16 @@ def _fkp_integrals_from_randoms(tracer_bin: str, n_factor: float = 1.0,
     return tuple(float(g.I(ij)) for ij in ("22", "44", "34", "24"))
 
 
-_S121_WARNED: set = set()
-
-
-class _CombinedBinUnverified(RuntimeError):
-    """Raised when a bin's randoms-derived moments are built but not trusted."""
-
-
-# Registry of bins whose randoms reduction is NOT trusted for the FKP moments.
-# Such a bin keeps the slice sum, loudly; `strict` turns that into an error.
-#
-# EMPTY SINCE S119. LRG3_ELG1 was the only entry, from S121 (2026-08-25) until
-# S119 (2026-09-06). Its whole story is in bao/CHANGELOG S116-S119; the short
-# version is that the gate's stated mechanism was refuted (S116: the WEIGHT_RF
-# reconstruction was worth 3.3% of a 45% gap), the reconstruction was then
-# removed entirely in favour of S100's WEIGHT_FKP inversion (S117, after which
-# the bin reproduces thecov to 1.0000 on all four integrals like the other
-# five), and the residual sign flip turned out to be a BIAS-WEIGHT DOUBLE COUNT
-# (S118): this catalogue's WEIGHT carries b_t per Valcin+ 2508.05467 Eq 4.14,
-# so `alpha * sum_R W` was a bias-weighted sum rather than a galaxy count.
-# `make_fkp_moments` now divides b_t out, and un-gating moves sigma the SAME
-# way it moved the other five when S121 landed: +5.4/+7.7/+7.0% TOWARD DESI,
-# against -14.9/-14.0/-14.3% away from it before the fix.
-#
-# Kept as an extension point rather than deleted: DR2 has combined bins too, and
-# the machinery below (raise under `strict`, loud fallback otherwise) is the
-# right shape for one that turns up unverified. Add an entry with its REASON.
-_S121_COMBINED_BINS: dict = {
-}
+# NO COMBINED-BIN REGISTRY. `_S121_COMBINED_BINS` / `_CombinedBinUnverified`
+# gated LRG3_ELG1 onto the sky-averaged slice sum from S121 (2026-08-25) until
+# S119 (2026-09-07), when the cause was found -- the combined catalogue's WEIGHT
+# carries the linear bias (Valcin+ 2508.05467 Eq 4.14), so the moments were
+# bias-weighted rather than counts. `make_fkp_moments` divides it out and all six
+# bins now reproduce thecov's SurveyGeometry.I() to 1.0000 on all four integrals.
+# The registry was kept empty for a while as an "extension point"; it was
+# unreachable code inviting a reader to think a gate still existed, so it is
+# gone. bao/CHANGELOG S116-S119 has the measurements if a future combined bin
+# needs gating -- write the mechanism it needs then, not this one.
 
 
 def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
@@ -250,12 +232,8 @@ def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
 
     Build with `bao/make_fkp_moments.py --install`.
 
-    Serves EVERY bin since S119. `_S121_COMBINED_BINS` gated LRG3_ELG1 onto the
-    slice sum until then; the registry is now empty and the raise below is the
-    extension point for a future combined bin, not a live path.
+    Serves EVERY bin since S119, LRG3_ELG1 included.
     """
-    if tracer_bin in _S121_COMBINED_BINS:
-        raise _CombinedBinUnverified(_S121_COMBINED_BINS[tracer_bin])
     import numpy as _np
     from pathlib import Path as _Path
     from util import reference_table_path
@@ -323,21 +301,6 @@ def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT,
             # that covers LRG3_ELG1. Falls through to thecov's geometry so the
             # shapefit callers keep working if the tables are ever absent.
             return _fkp_integrals_from_table(tracer_bin, n_factor)
-        except _CombinedBinUnverified as exc:
-            if strict:
-                raise
-            if tracer_bin not in _S121_WARNED:
-                _S121_WARNED.add(tracer_bin)
-                # ONE line at runtime. The full measured rationale lives in
-                # `_S121_COMBINED_BINS` (and reaches callers verbatim through
-                # the exception under strict=True); dumping 1.6 kB of it into
-                # every log is noise, not provenance.
-                print(f"NOTE {tracer_bin}: FKP moments stay on the SKY-AVERAGED "
-                      f"slice sum -- combined bin, held pending an unexplained "
-                      f"sign flip. See bao/CHANGELOG S116 and "
-                      f"`_S121_COMBINED_BINS` for the measurements.",
-                      file=_sys.stderr, flush=True)
-            return _fkp_integrals(slices, P_FKP=P_FKP)
         except FileNotFoundError:
             pass
         try:

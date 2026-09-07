@@ -914,12 +914,10 @@ def _fkp_band_weight_sq_randoms(tracer_bin: str, i_slice: int,
     Returns None when the bin has no usable table, so the caller keeps the
     scalar form rather than silently getting a different quantity.
     """
-    from fkp_analytic_cov import _S121_COMBINED_BINS
-    if tracer_bin in _S121_COMBINED_BINS:
-        # Shares the I-integral registry so a bin can never be trusted here and
-        # distrusted there. EMPTY since S119, so this returns None for nothing
-        # today; it stays as the same extension point.
-        return None
+    # No combined-bin gate here either: this consulted
+    # `fkp_analytic_cov._S121_COMBINED_BINS` so a bin could not be trusted for the
+    # band weight while distrusted for the I integrals. Both are gone since S119
+    # -- see the note at the top of `fkp_analytic_cov`.
     try:
         nx_all, w_all, offs = _slice_nx_hist(tracer_bin, data_release)
     except FileNotFoundError:
