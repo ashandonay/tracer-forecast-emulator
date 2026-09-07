@@ -40,9 +40,22 @@ THE COMBINED BIN
 For LRG3_ELG1 the catalogue's `NX` is each object's PARENT-sample density, while
 the covariance needs the TOTAL (S85's mixed-bin trap). Measured:
 `<nbar_total>/<NX from randoms> = 1.9997`, so using NX raw inflates I_24 by 4.25x
-and is an ARTEFACT, not a correction. `WEIGHT_RF` splits the parents (finite for
-ELG rows, NaN for LRG), so each parent's NX(z) profile is built and every object
-is assigned `NX_own + NX_other(z)`. Validated per slice against `nbar_total` in
+and is an ARTEFACT, not a correction.
+
+Two things are therefore done for this bin, and only this bin:
+
+  * the density is INVERTED out of DESI's own FKP weight, n = (1/w_FKP - 1)/P0
+    (S117, the convention `thecov_kernels` has used since S100). A `WEIGHT_RF`
+    reconstruction -- each parent's NX(z) profile, every object assigned
+    `NX_own + NX_other(z)` -- stood here from 2026-08-25 and is SUPERSEDED: it
+    modelled a quantity DESI already publishes. See `_total_density_combined`.
+  * the per-parent linear bias is DIVIDED OUT of `WEIGHT` (S118/S119). The
+    combined catalogue carries it per Valcin+ 2508.05467 Eq 4.14, so without
+    this `alpha * sum_R W` is a bias-weighted sum rather than a galaxy count and
+    every moment inherits the factor. See `_debias`.
+
+`WEIGHT_RF` is still read -- it is how the parents are split for the de-biasing
+-- but no longer to build a density. Validated per slice against `nbar_total` in
 `LRG3_ELG1_desi_nx.csv`, which is the authoritative total.
 
 Usage (from bao/, emulator env):
@@ -171,10 +184,10 @@ def _total_density_combined(r, p0) -> np.ndarray:
     here, i.e. the reconstruction contributed 3.3% of a 45% gap and the rest is
     the combined-vs-parent density factor 1.907 that S100 established.
 
-    The two paths now use one convention. NB this does NOT lift
-    `_S121_COMBINED_BINS`: at 1.401 the un-gating still moves sigma ~-15% and
-    the SIGN is still unexplained -- but that question is now about DESI's own
-    density rather than about anything we modelled.
+    The two paths now use one convention. S118 then explained the residual (a
+    bias-weight double count -- see `_debias`) and S119 lifted
+    `_S121_COMBINED_BINS` entirely, so this bin is no longer gated and all six
+    reproduce thecov's `SurveyGeometry.I()` to 1.0000 on all four integrals.
     """
     nz = (1.0 / r["WEIGHT_FKP"] - 1.0) / float(p0)
     rf = r.get("WEIGHT_RF")

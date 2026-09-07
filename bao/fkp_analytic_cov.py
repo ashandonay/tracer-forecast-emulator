@@ -149,10 +149,17 @@ def fkp_p0_for(tracer_bin: str, data_release: str = "dr1") -> float:
     _P0_CACHE[key] = p0
     return p0
 
-# Calibration knob — initialized to 1.0 (pure FKP-1994 formula). After
-# comparing per-k diagonal to thecov at fid, set this to the geometric-mean
-# ratio so the formula reproduces thecov to ~1% before angular shape is
-# checked. Stays as a single scalar constant — not per-tracer or per-k.
+# LEAVE THIS AT 1.0. It is the pure FKP-1994 normalisation, untuned.
+#
+# The comment here used to say: measure the per-k diagonal against thecov at the
+# fiducial and set this to the geometric-mean ratio so the formula reproduces
+# thecov to ~1%. Do NOT do that. A scalar fitted so one calculation reproduces
+# another is a fudge factor, which this project does not accept, and it would be
+# fitting the WRONG WAY besides: §106 measured the unwindowed analytic
+# covariance at 3.8-4.3x thecov for a cutsky survey and concluded thecov is the
+# correct object, not the target to be matched. The answer is to use the
+# windowed covariance (which both pipelines now do), not to rescale this one
+# toward it.
 NORM_CALIB = 1.0
 
 
@@ -243,7 +250,9 @@ def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
 
     Build with `bao/make_fkp_moments.py --install`.
 
-    NOT USED FOR COMBINED BINS -- see `_S121_COMBINED_BINS`.
+    Serves EVERY bin since S119. `_S121_COMBINED_BINS` gated LRG3_ELG1 onto the
+    slice sum until then; the registry is now empty and the raise below is the
+    extension point for a future combined bin, not a live path.
     """
     if tracer_bin in _S121_COMBINED_BINS:
         raise _CombinedBinUnverified(_S121_COMBINED_BINS[tracer_bin])

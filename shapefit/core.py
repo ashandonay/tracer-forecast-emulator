@@ -204,31 +204,21 @@ MEAN_TARGET_NAMES = list(_PHYS_NAMES)
 _ELLS = (0, 2)
 _KLIM = (0.02, 0.2, 0.005)
 
-# Effective survey area per data release [deg^2]. Mirrors the convention
-# already established in bao/mcmc.py:66 (_DATASET_AREAS) and used by the
-# production config-space driver (bao/config_space.py:56 _AREA = 7500) and
-# bao/desi_reference.py:33.
+# NO PER-RELEASE AREA CONSTANT. Footprints are PER TRACER and resolve through
+# `util.tracer_area(tracer, data_release)` (DESI 2024 II Table 2: BGS 7473,
+# LRG 5740, ELG 5924, QSO 7249). A `DATASET_AREAS` dict and a `dataset_area()`
+# accessor lived here until 2026-09-07, by then with no caller left -- every
+# production path had moved to `tracer_area` in S54, and the accessor's own
+# docstring told readers to route through it, which was the opposite of current
+# practice.
 #
-# shapefit previously defaulted to 14000, which is the DR2 footprint, while
-# being a DR1-only pipeline -- so every forecast ran DR1 galaxy counts over
-# roughly twice the sky. That inflates V, depresses nbar = N/V, and pushes the
-# HOD to a higher b1 for the same sample. Measured on LRG2 at the fiducial:
-# b1 2.418 -> 2.171 and P0/DESI_measured 1.250 -> 1.032, i.e. the theory
-# amplitude discrepancy against DESI's own spectra essentially closes.
-DATASET_AREAS = {"dr1": 7500.0, "dr2": 14000.0}
-
-
-def dataset_area(data_release: str = "dr1") -> float:
-    """Effective footprint for a data release. Callers should route through
-    this (or pass ``data_release=``) rather than hardcoding a number: freezing one
-    release's area as a module default is exactly how the DR2 footprint ended
-    up in a DR1-only pipeline."""
-    try:
-        return DATASET_AREAS[data_release]
-    except KeyError:
-        raise ValueError(
-            f"No footprint area for data_release {data_release!r}; "
-            f"known: {sorted(DATASET_AREAS)}") from None
+# Kept because the failure it records is worth not repeating: shapefit once
+# defaulted to 14000, the DR2 footprint, in a DR1-only pipeline -- every
+# forecast ran DR1 galaxy counts over roughly twice the sky. That inflates V,
+# depresses nbar = N/V and pushes the HOD to a higher b1 for the same sample.
+# Measured on LRG2 at the fiducial: b1 2.418 -> 2.171 and P0/DESI_measured
+# 1.250 -> 1.032, i.e. the theory amplitude discrepancy against DESI's own
+# spectra essentially closes. A uniform 7500 is the same error, smaller.
 
 # ShapeFit template pivot/slope conventions (desilike defaults; DESI/Brieden+21).
 _SHAPEFIT_KP = 0.03

@@ -56,19 +56,15 @@ from util import tracer_area as _tracer_area
 # ---------------------------------------------------------------------------
 _FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below
 core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
-# Nominal DR1 footprint. NOT the per-tracer area -- priority and imaging vetoes
-# remove different sky per sample (DESI 2024 II Table 2: BGS 7473, LRG 5740,
-# ELG 5924, QSO 7249). Use `_tracer_area(tracer)`; this remains only for call
-# sites with no tracer in hand. See shapefit CHANGELOG S54.
-#
-# S55 (e77905b) moved this module's n(z)/covariance geometry onto
-# `_tracer_area` and left the three `build_bao_likelihood` calls on the uniform
-# value, so one sigma evaluation carried per-tracer volumes in its covariance
-# and 7500 in the nuisance fiducials that set Sigma_nl and sigma_s. Measured
-# cost of that seam: +0.02% (BGS) to +3.5% (ELG2 DM). Closed 2026-08-25 -- every
-# call site here has the tracer in hand, which is exactly the condition the
-# comment above names. Kept as the documented nominal footprint only.
-_AREA = 7500.0
+# NO MODULE-LEVEL AREA. Every call site here has the tracer in hand and uses
+# `_tracer_area(tracer)` (DESI 2024 II Table 2: BGS 7473, LRG 5740, ELG 5924,
+# QSO 7249). A uniform 7500 lived here until 2026-08-25: S55 (e77905b) moved the
+# n(z)/covariance geometry onto `_tracer_area` but left the three
+# `build_bao_likelihood` calls on the uniform value, so one sigma evaluation
+# carried per-tracer volumes in its covariance and 7500 in the nuisance
+# fiducials setting Sigma_nl and sigma_s -- worth +0.02% (BGS) to +3.5%
+# (ELG2 DM). That seam is closed and the constant is gone, so it cannot be
+# reintroduced by reflex.
 
 
 def _pivot(tracer: str) -> float:
@@ -492,7 +488,7 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
     slices, _ = _nz_slices_nx(
         tracer, cosmo, _tracer_area(tracer),
         # This module is DR1-only by construction: _get_ntracers reads
-        # desi_data.csv's `passed` and _AREA is the DR1 footprint (S62c).
+        # desi_data.csv's `passed`, which is DR1-only (S62c).
         float(_get_ntracers(tracer)), data_release="dr1",
     )
 

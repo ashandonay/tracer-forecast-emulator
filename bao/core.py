@@ -916,7 +916,10 @@ def _fkp_band_weight_sq_randoms(tracer_bin: str, i_slice: int,
     """
     from fkp_analytic_cov import _S121_COMBINED_BINS
     if tracer_bin in _S121_COMBINED_BINS:
-        return None                      # same variance objection as the I integrals
+        # Shares the I-integral registry so a bin can never be trusted here and
+        # distrusted there. EMPTY since S119, so this returns None for nothing
+        # today; it stays as the same extension point.
+        return None
     try:
         nx_all, w_all, offs = _slice_nx_hist(tracer_bin, data_release)
     except FileNotFoundError:

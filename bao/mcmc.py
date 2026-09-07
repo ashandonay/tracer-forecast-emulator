@@ -71,7 +71,12 @@ core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
 # sample (DESI 2024 II Table 2). `_sweep_fourier` passed the uniform dr1 value
 # to every tracer until 2026-08-25 -- the same seam `e77905b` left in
 # config_space, closed there but missed here, so the Fourier chains carry it.
-_DATASET_AREAS = {"dr1": 7500.0, "dr2": 14000.0}
+# Valid --data-release values. NOT an area source: this was a {release: area}
+# dict whose values nothing ever read, while shapefit/core.py cited it as the
+# authority for footprints. Areas resolve PER TRACER through
+# `util.tracer_area` (DESI 2024 II Table 2); a uniform 14000 for dr2 would be
+# the same class of error e77905b made on the Fourier path.
+_DATA_RELEASES = ("dr1", "dr2")
 _DR1_DIR = Path.home() / "data" / "desi" / "bao_dr1"
 _LIK_DIR = _DR1_DIR / "likelihoods"
 _NAME_MAP = {"LRG3_ELG1": "LRG3+ELG1", "Lya_QSO": "Lya QSO"}
@@ -646,7 +651,7 @@ def main():
     ap.add_argument("--max-iterations", type=int, default=3000)
     ap.add_argument("--burnin-frac", type=float, default=0.3)
     # fourier-only knobs (ignored for --space config)
-    ap.add_argument("--data-release", choices=list(_DATASET_AREAS.keys()), default="dr1",
+    ap.add_argument("--data-release", choices=list(_DATA_RELEASES), default="dr1",
                     help="[fourier] survey area for analytic cov (bundle forces dr1).")
     ap.add_argument("--apmode", choices=["auto", "qparqper", "qiso"], default="auto",
                     help="[fourier] auto = qiso for BGS/QSO, qparqper otherwise.")
