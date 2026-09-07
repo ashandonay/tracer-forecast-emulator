@@ -6377,3 +6377,104 @@ falls BELOW its slice sum (I22 randoms/slice 0.775–0.989, ELG2 lowest and
 patchiest), this one rises above it at 1.40, and un-gating still moves sigma
 ~-15%. That question is now entirely about DESI's own density reached through
 DESI's own weights, with nothing of ours left in it.
+
+## §118 — the LRG3_ELG1 sign flip is a BIAS-WEIGHT double count, and it is fixable
+
+§116 refuted the gate's stated mechanism and §117 removed the reconstruction
+from the question. What was left was the sign: every single-parent bin's randoms
+integral falls BELOW its slice sum (I22 randoms/slice 0.775–0.989), this one
+rises above it at 1.40. That is now explained, and it is not a density effect at
+all.
+
+### The measurement
+
+The combined catalogue's `WEIGHT` column is not the parent's. TARGETID match,
+combined vs standalone parent randoms, 7.87M in-bin rows, 100% matched:
+
+```
+  === LRG parent ===   WEIGHT  ratio comb/parent   p16 1.9900  med 1.9900  p84 1.9900
+  === ELG parent ===   WEIGHT  ratio comb/parent   p16 1.6207  med 1.6207  p84 1.6207
+```
+
+Constant to four figures across the distribution — a pure multiplicative
+rescaling, and exactly Valcin et al.
+[2508.05467](https://arxiv.org/abs/2508.05467) Eq. 4.14:
+
+* LRG randoms **1.9900 ≈ b_LRG = 2** (Eq. 4.14b, `W_L,r = b_L w_L,r w_FKPeff`)
+* ELG randoms **1.6207 = 1.2 × 1.3506** — `b_ELG` times the data-to-random
+  renormalisation Eq. 4.14c applies to ELG randoms alone
+
+So `alpha * sum_R W` over this catalogue is a BIAS-WEIGHTED sum, not a galaxy
+count, and `I_ij = alpha sum NZ^(i-1) w^j WEIGHT` inherits it — for this bin and
+no other. Measured directly against config's own construction:
+
+```
+  tracer         alpha*sumW   sum n_i V_i    ratio
+  LRG2           7.7962e+05    7.8769e+05    0.990    <- control
+  LRG3_ELG1      2.8984e+06    1.9379e+06    1.496
+```
+
+### It is a CONVENTION MISMATCH, not an error in either half
+
+The randoms path computes bias-weighted moments; config's slice sum
+`sum_i V_i n_i^a w_i^b` computes raw ones. Un-gating swaps one convention into a
+covariance whose other terms — the theory `P`, the volume `V` — are on the
+other. Hence sigma moving AWAY from DESI (§ above: 0.852/0.811/0.821 gated,
+0.725/0.697/0.703 un-gated, against a five-bin family of 0.717–1.099).
+
+Fourier is unaffected because thecov builds its kernels from the same weighted
+randoms and normalises by `I22**2`, staying in one convention throughout. That
+is why the same density is right there (1.063/1.100/1.089 vs DESI, in family)
+and wrong here.
+
+### What this rules out
+
+Everything tried before it, now with a positive alternative:
+
+* **not the density** — four constructions give the same ~1.4 (§116)
+* **not within-slice scatter** — computed on identical slices, the combination
+  costs 1.7% on I22, and each parent ALONE behaves normally:
+
+```
+                    subset     I22     I44     I34     I24
+     ELG rows only, NX_ELG   0.969   0.863   0.949   1.394
+     LRG rows only, NX_LRG   0.995   0.972   0.994   1.046
+      COMBINED, inverted n   1.017   0.927   1.065   1.619
+```
+
+* **not the four-scalar compression** — the per-parent test above kills it: if
+  compressing a two-component selection were the problem, the combination would
+  invert while each parent stayed normal. The combination does NOT invert (1.017).
+* **not the footprint.** Occupied-cell sky area (equal-area cells in
+  (RA, sin dec)): LRG 9040, ELG 9077, LRG+ELG 9083 deg². The union adds nothing,
+  so "the combined bin spans more sky than the LRG area config assigns it" is
+  wrong. (Raw coverage overcounts DESI's completeness-weighted Table 2 areas by
+  ~1.57x, so only the RATIOS are meaningful here.)
+
+### The fix, and its acceptance test
+
+Config already assigns this bin `bias_recon = 1.6` (= DESI's `b_eff`) and
+`tracer_type = MIX`, i.e. it already models the bias-weighted effective tracer
+with the bias in the THEORY. In that picture the density moments must be RAW,
+and the randoms path is double-counting `b`.
+
+De-bias the weights when computing the moments for this bin — remove `b_LRG`
+from LRG randoms and `b_ELG` from ELG randoms, KEEPING Eq. 4.14c's 1.3506
+renormalisation (it is part of making the randoms represent the combined
+selection), then recompute `alpha` consistently.
+
+**Acceptance test, a hard number rather than a judgement:** `alpha*sumW /
+sum n_i V_i` must land near 1.0, as it does for LRG2 (0.990). Then the I ratios
+should fall into the 0.775–1.04 band and the config-vs-DESI score into the
+family — at which point the gate has no reason left.
+
+Two things to carry into that work:
+
+* the factors are 1.9900 and 1.6207, not exactly 2.0 and 1.2. Understand the
+  residual rather than rounding it away.
+* a second, smaller inconsistency belongs in the same change: config pairs
+  `b_eff = 1.6` with `nbar_total` (the raw total) where Eq. 4.12 pairs `b_eff`
+  with `n_eff`, 5.6% lower.
+* do NOT touch thecov's kernels on the strength of this. They use the same
+  biased WEIGHT and score in-family against DESI, so that path is evidently
+  self-consistent; changing it needs its own evidence.
