@@ -32,6 +32,24 @@ code identifier `fkp_analytic_cov._S121_COMBINED_BINS`.
 of the affected entry, where anyone has remembered to. Absence of a marker is
 not evidence an entry still stands.
 
+### Index of entries a later one corrects  (11 of them)
+
+Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
+RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
+
+```
+§2 -> §37   §13 -> §31   §16d -> §17   §21 -> §22, §23   §22 -> §23
+§22a -> §23   §22b -> §24   §23a -> §24, §25   §28d -> §30   §30 -> §31
+§36 -> §37
+```
+
+This is a keyword scan, so treat it as a prompt to check rather than a verdict:
+a few pairs are passing mentions rather than real corrections, and an entry
+absent from this list is NOT thereby confirmed — a later section can refute an
+earlier one without using any of those words. Only two targets (§116, §118 in
+bao) carry an in-place marker at their top; the rest are listed only here.
+
+
 ### Chains where the conclusion moved more than once
 
 Read these to the END of the chain or you will act on a retracted finding:

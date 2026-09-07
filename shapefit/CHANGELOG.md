@@ -30,6 +30,30 @@ not evidence an entry still stands. This file carries 11 `CORRECTION`s, 8
 `WRONG`s and a `RETRACTION` in its body — that density is normal for the
 notebook and is the point of it, but it means later entries beat earlier ones.
 
+### Index of entries a later one corrects  (41 of them)
+
+Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
+RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
+
+```
+§1 -> §5   §7 -> §8   §8 -> §10   §14 -> §21   §17 -> §60   §19 -> §44
+§21 -> §22   §26a -> §29   §26c -> §29   §27 -> §28, §29   §27a -> §43
+§31 -> §32   §42 -> §54   §43 -> §46   §44 -> §45   §48 -> §49, §50, §79
+§49 -> §50   §53 -> §58   §54 -> §58   §55 -> §58   §57 -> §58, §63
+§61c -> §62   §64 -> §126   §68 -> §70   §73 -> §75, §126   §74 -> §75
+§83 -> §84   §85 -> §86, §87   §105 -> §106   §106 -> §108   §107 -> §152
+§109 -> §111   §118 -> §140   §131 -> §132   §132 -> §145a   §133 -> §145a
+§134c -> §147   §145a -> §151   §145c -> §151   §150 -> §151, §152
+§155 -> §156
+```
+
+This is a keyword scan, so treat it as a prompt to check rather than a verdict:
+a few pairs are passing mentions rather than real corrections, and an entry
+absent from this list is NOT thereby confirmed — a later section can refute an
+earlier one without using any of those words. Only two targets (§116, §118 in
+bao) carry an in-place marker at their top; the rest are listed only here.
+
+
 **Policy inherited from bao/CHANGELOG.md**: no fudge factors; physics
 correctness beats reference-matching; every number that becomes a training label
 gets a regression harness. Randoms-derived survey geometry IS permitted (it is
