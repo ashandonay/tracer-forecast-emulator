@@ -194,15 +194,9 @@ def dv_dhdm_at(z: float, params: Dict[str, float] | None = None) -> Tuple[float,
 #   - full-shape ALONE, no BAO — the compressed vectors carry no BAO either;
 #   - `-nolya`, so exactly the six tracers transcribed here.
 #
-# It supersedes an earlier version of this block that assembled a cosmology
-# from DESI 2024 VII Eq. (3.1) (Omega_m, sigma8, H0 as separate 1D marginals,
-# FS+BAO). That was a stand-in for want of the chains; two of its three
-# caveats are now gone (CHANGELOG S70):
-#   - it is a genuine joint MAP, not a centre-of-mass of 1D marginals;
-#   - ln10A_s is published (`logA`), not inverted from sigma8;
-#   - FS+BAO vs FS-alone is resolved.
-# What remains: this is still CLOSURE, not validation — the MAP was fitted to
-# the same compressed vectors we compare against.
+# CAVEAT: this is CLOSURE, not validation. The MAP was fitted to the same
+# compressed vectors we compare against, so agreement with it is a
+# consistency check on our pipeline, not independent evidence.
 #
 # NB omega_b and n_s are priored (BBN, ns10) but NOT frozen: the MAP moves
 # them off the prior centres (n_s 0.9649 -> 0.97267, omega_b 0.02218 ->
