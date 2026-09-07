@@ -896,17 +896,29 @@ def build_shapefit_likelihood(
     #
     # The last clause of the original note -- "the residual ~20% gap to DESI is
     # nuisance freedom and non-Gaussian covariance, not geometry" -- is
-    # therefore backwards. It is largely geometry. What remains after window +
-    # SSC is ~4% on LRG2 (S109).
+    # therefore backwards. It is largely geometry.
     #
-    # Production is still windowless AS OF THIS COMMENT; the replacement is
-    # being built on shapefit-windowed-covariance and lands where C_gauss_arr is
-    # assigned below.
+    # *** THE THREE PARAGRAPHS THAT STOOD HERE ARE STALE; the branch they were
+    # waiting on landed. *** They said production was windowless, that the
+    # replacement "is being built", that ~4% remains "after window + SSC"
+    # (S109), and that the frame question made this diagnostic-only. Current:
     #
-    # Also unresolved for production: W is DR1 geometry derived from the random
-    # catalogue at fiducial-cosmology distances, so windowing while also
-    # recomputing V/nbar/z_eff per cosmology mixes frames (the issue
-    # bao/config_space.py:626-632 documents). Diagnostic use only.
+    #   - the replacement IS here -- `windowed_cov=True` below. The production
+    #     cell is `windowed_conv`, the windowed covariance WITH the derivatives
+    #     convolved (S151, D_J 0.828). `--windowed` ALONE is not it: that is the
+    #     bare-derivative corner and S151 measured it as S149's WORST at 1.572,
+    #     so passing one without the other is worse than neither.
+    #   - `windowed_cov` still defaults to False at this signature, so callers
+    #     opt in; it is the generator's `--windowed` that selects it.
+    #   - "window + SSC" is not a shipping configuration. S111 found C_SSC is
+    #     rank-one and 5x too large once the Gaussian is windowed (0.357 of it
+    #     against DESI's 0.093), so the windowed branch OMITS it -- see the
+    #     `if not windowed_cov:` guard below. The ~4% is a number for a pairing
+    #     that no longer exists.
+    #   - the frame question is handled by FREEZING, not by solving: the kernels
+    #     stay at the fiducial and both cosmology-correction tiers are gated off
+    #     (S145a/S145c). What that approximation costs is measured, not assumed
+    #     -- see bao/S113 and S115. It is no longer diagnostic-only.
     # The window's OUT grid must equal the fit grid bin for bin. A caller builds
     # the wmatrix BEFORE this function exists to define that grid
     # (window_matrix.fit_wmatrix), so the two carry independent copies of
