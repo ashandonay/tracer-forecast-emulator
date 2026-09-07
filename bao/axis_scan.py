@@ -18,9 +18,19 @@ the reason the tool is worth generalising:
     be fixed upstream or accepted as a noise floor.
   * a smooth oscillation says something physical -- the BAO feature moving
     through fixed k bins as the comoving distance changes.
-  * a clean power law says the axis is nearly free: `hrdrag` is expected to be
-    exactly sigma ~ 1/hrdrag since S103, so the scan should return slope -1.00
-    and a flat residual. Anything else there is a bug, not a feature to learn.
+  * a clean power law says the axis is nearly free. MEASURED (S120): `hrdrag`
+    is EXACTLY a scale. All six tracers on the Fourier path and LRG2/LRG3_ELG1/
+    QSO on the config path return slope -1.0000 over the full two-decade prior,
+    with sigma*hrdrag constant to 2.2e-14 % and rho's spread 0.00 (config) /
+    1.1e-16 (Fourier). It is structural, not numerical: hrdrag enters
+    `_to_bao_cosmo_params` as a pure scale on D/r_d, so it sets the VALUE of the
+    target and never its relative precision. Anything other than -1.0000 there
+    is a bug, not a feature to learn.
+
+    CONSEQUENCE FOR THE EMULATOR: this is not a real input dimension. Train on
+    `sigma * hrdrag / hrdrag_fid` (equivalently the relative error) and the axis
+    drops out EXACTLY; rho needs only (N_tracers, Omega_m). A design that
+    samples it uniformly spends a third of its dimensionality on a closed form.
 
 The measured log-log slope is printed for every axis, which is the cheapest
 statement of how much of each axis is trivial.

@@ -6538,3 +6538,42 @@ config's `area = 5740` for this bin, which is the LRG footprint.
 Also note the un-gated DM ratio, 0.873, sits ~3% above the five-bin DM family
 max (LRG1's 0.847). DH and DV are inside. Worth watching rather than acting on —
 LRG1's own DH runs 1.099 against the same family, a recorded per-bin anomaly.
+
+## §120 — hrdrag is exactly a scale, on both pipelines. The emulator has two inputs, not three.
+
+`axis_scan.py` (§ above) sweeps one emulator input at a time with the other two
+pinned. Run on `hrdrag` over its full prior, 10.5–1000:
+
+```
+  FOURIER   d log sigma / d log hrdrag = -1.0000   BGS LRG1 LRG2 LRG3_ELG1 ELG2 QSO
+            sigma*hrdrag constant to 2.2e-14 %,  rho to 1.1e-16
+  CONFIG    d log sigma / d log hrdrag = -1.0000   LRG2, LRG3_ELG1, QSO (all three targets)
+            sigma*hrdrag constant to 2.2e-14 %,  rho spread EXACTLY 0.00
+```
+
+Not a coincidence of implementation. `hrdrag` enters `_to_bao_cosmo_params` as a
+pure scale on `D/r_d`: it sets the target's VALUE and never its relative
+precision, so `sigma ~ 1/hrdrag` exactly and `rho` cannot depend on it at all.
+This is S103's law confirmed to 14 digits along the whole axis and across both
+frames, rather than inferred at a point.
+
+### What it means for the training design
+
+The BAO emulator has **two** real input dimensions:
+
+* train on `sigma * hrdrag / hrdrag_fid` and the axis drops out EXACTLY — not
+  approximately, and with no modelling choice;
+* `rho` needs only `(N_tracers, Omega_m)`.
+
+The current box samples `hrdrag` over 10.47–999.7, the widest-dynamic-range
+input, median draw 515. Combined with the other axis scans on LRG2 — N_tracers
+slope -0.285/-0.303 with a quintic fitting sigma to ±0.05% and rho's residual at
+1e-7 (numerical), against Omega_m's four decades in sigma, ±20–55% residual and
+the §112 step at Omega_m 0.218 — essentially ALL the difficulty is Omega_m.
+
+Recommendation: keep `hrdrag` in the design and train on `sigma*hrdrag`.
+Generation costs the same, and the sampled rows then serve as a running check
+that the law still holds at every (Omega_m, N) rather than only along the axes
+scanned here. Fixing it at fiducial would buy more Omega_m resolution for the
+same wall-clock but would lose the ability to notice a break — and a silent
+break there rescales every label.
