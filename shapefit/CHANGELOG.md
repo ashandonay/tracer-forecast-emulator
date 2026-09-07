@@ -5,6 +5,38 @@ policies are inherited from `bao/CHANGELOG.md` (no fudge factors; physics
 correctness beats reference-matching; every number that becomes a training
 label gets a regression harness).
 
+## READ THIS FIRST — conventions, and how to not be misled
+
+This is a dated lab notebook, ~15k lines. Entries are NOT revised when a later
+one overturns them, so **an entry read in isolation may state a conclusion that
+was subsequently refuted.** Before acting on any section, grep forward for its
+number.
+
+**Numbering.** Early entries are `## N.`; from §19 on they are `## §N —`, with
+letter suffixes for follow-ups written later (`§126`/`§126d`, `§127`/`§127g`,
+`§145`/`§145a`/`§145b`/`§145c` are separate entries, not duplicates). Missing
+numbers — 89-92, 120, 121, 136, 137, 141, 143, 148, 153 — were skipped, not
+deleted.
+
+**`S<N>` means `§<N>` IN THIS SAME FILE**, the same convention bao uses for its
+own sections. The prefixes are interchangeable and file-local. Since
+bao/CHANGELOG.md also numbers §N and the ranges overlap — bao §104 and shapefit
+§104 are entirely different entries — **always qualify cross-file citations as
+`bao/§104` / `shapefit/§104`.**
+
+**Supersession is marked in-place** as `**SUPERSEDED by §N (date):**` at the top
+of the affected entry, where anyone has remembered to. Absence of a marker is
+not evidence an entry still stands. This file carries 11 `CORRECTION`s, 8
+`WRONG`s and a `RETRACTION` in its body — that density is normal for the
+notebook and is the point of it, but it means later entries beat earlier ones.
+
+**Policy inherited from bao/CHANGELOG.md**: no fudge factors; physics
+correctness beats reference-matching; every number that becomes a training label
+gets a regression harness. Randoms-derived survey geometry IS permitted (it is
+instrument design, not DESI results); anything tuned to reproduce DESI\'s answer
+is not.
+
+
 ## 1. 2026-07-27 — Ground-up rebuild on the production BAO machinery
 
 The pre-existing `shapefit/` content (`prep_covar.py`, `prep_mean.py`,

@@ -4,6 +4,49 @@ Running log of attempts to make the BAO Fisher forecast pipeline
 fully cosmology-driven (no DESI-derived inputs, no fudge factors) and
 to close residuals against the published DESI Y1/Y3 σ(DM), σ(DH).
 
+## READ THIS FIRST — conventions, and how to not be misled
+
+This is a dated lab notebook, ~6.6k lines. Entries are NOT revised when a later
+one overturns them, so **an entry read in isolation may state a conclusion that
+was subsequently refuted.** Before acting on any section, grep forward for its
+number.
+
+**Numbering.** Early entries are `## N.`; from §89 on they are `## §N —`, with
+`a`/`b` suffixes for follow-ups written later (`§102`, `§102a`, `§102b` are three
+different entries, not a duplicate). bao is missing §93; nothing was deleted, the
+number was skipped.
+
+**`S<N>` means `§<N>` IN THIS SAME FILE.** The two prefixes are used
+interchangeably and always refer to bao's own sections — `S103` is bao §103, not
+shapefit's. This trips people up (it cost a full session in 2026-09), because
+shapefit/CHANGELOG.md ALSO numbers its sections §N and the ranges overlap: bao
+§104 and shapefit §104 are entirely different entries. **When citing across
+files, always qualify: `bao/§104`, `shapefit/§104`.**
+
+**`S121` is a dangling reference.** It is cited 7 times here and no §121 exists
+in either changelog. It names the 2026-08-25 change that took the FKP moments
+from the randoms rather than a sky-averaged slice sum, and survives only as the
+code identifier `fkp_analytic_cov._S121_COMBINED_BINS`.
+
+**Supersession is marked in-place** as `**SUPERSEDED by §N (date):**` at the top
+of the affected entry, where anyone has remembered to. Absence of a marker is
+not evidence an entry still stands.
+
+### Chains where the conclusion moved more than once
+
+Read these to the END of the chain or you will act on a retracted finding:
+
+* **thecov's windowed covariance on the BAO Fourier path** — §100 → "don't
+  adopt" → **CORRECTION** → **REVERSAL** → adopted, and the windowed path is
+  production since §101. Two of the intermediate verdicts were wrong, and one of
+  them was reached with the WRONG YARDSTICK (scoring against the other frame
+  rather than against DESI — an error made twice).
+* **LRG3_ELG1's FKP moments** — §116 → §117 → §118 → §119. §116's stated
+  mechanism was refuted BY §116 ITSELF; the gate's rationale then changed twice
+  more before the gate came off in §119. **Current state: no gate, all six bins
+  on one estimator.** §116 and §118 both describe a hold that no longer exists.
+
+
 > **Renames (current names ← historical names used in entries below).** This is a
 > dated log, so older entries keep the filenames they used at the time. Current
 > mapping:
@@ -6233,7 +6276,12 @@ one help string, the qiso mask). 139+131 → 75+72 lines. `run_arm` gained an
 additive `cap_out=` in both `frozen_kernel_check` modules, the only way to
 recover the fitted `ells` (they vary — a qiso bin fits the monopole alone).
 
-## §116 — LRG3_ELG1: the gate's reason is 3%, not 45%. It is a hold, not a diagnosis.
+## §116 — LRG3_ELG1: the gate's reason is 3%, not 45%. It is a hold, not a diagnosis
+
+**PARTLY SUPERSEDED by §118 and §119 (2026-09-06/07).** The measurement below
+stands — the reconstruction was worth 3.3% of a 45% gap. The CONCLUSION does
+not: the residual was explained in §118 (a bias-weight double count, not an
+unexplained sign flip) and the gate came off in §119. **There is no gate now.**.
 
 `_S121_COMBINED_BINS` has gated this bin since §121 on the reasoning that the
 WEIGHT_RF reconstruction "gives two objects at the same position different
@@ -6379,6 +6427,12 @@ patchiest), this one rises above it at 1.40, and un-gating still moves sigma
 DESI's own weights, with nothing of ours left in it.
 
 ## §118 — the LRG3_ELG1 sign flip is a BIAS-WEIGHT double count, and it is fixable
+
+**CONCLUSION SUPERSEDED by §119 (2026-09-07).** The diagnosis below is correct
+and was confirmed by the fix. Its closing "the gate stays" is not: the fix was
+applied, the acceptance test passed, and `_S121_COMBINED_BINS` is now EMPTY.
+Also retracted here: the suggestion that `n_eff` vs `nbar_total` (5.6%) explains
+the residual — DESI's own weights invert to `nbar_total`, not `n_eff`.
 
 §116 refuted the gate's stated mechanism and §117 removed the reconstruction
 from the question. What was left was the sign: every single-parent bin's randoms

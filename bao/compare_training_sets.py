@@ -179,13 +179,21 @@ def main() -> int:
                 ax.set_xlabel("$\\Omega_m$")
             ax.legend(fontsize=7, framealpha=0.85)
 
+    # The subtitle is DERIVED, not hardcoded: which corrections the gap bundles
+    # depends entirely on which two sets are being compared, and a stale caption
+    # here is worse than none. config/v5 vs fourier/v1 (both 2026-09) is a PURE
+    # ESTIMATOR comparison -- same de-wiggling, same n(z), same S121, same
+    # areas -- where config/v4 vs fourier/v1 bundled four changes at once.
+    scaled = [tag for tag, s_ in series.items() if s_[4]]
     fig.suptitle(
-        f"BAO training labels: {a.old} (June, config space) vs {a.new} "
-        f"(September, windowed Fourier)\n"
-        "binned median and IQR; the gap bundles estimator, de-wiggling fix, "
-        "n(z) rework and windowing\n"
-        "$\\sigma$ rescaled to fiducial hrdrag ONLY where the 1/hrdrag law "
-        "holds -- the June sets predate S103 and do not carry it",
+        f"BAO training labels: {a.old} vs {a.new}\n"
+        "binned median and IQR; $\\sigma$ rescaled to fiducial hrdrag where "
+        f"the 1/hrdrag law holds (measured per set: {', '.join(scaled)})\n"
+        + ("SAME EPOCH -- the gap is the ESTIMATOR (config Gaussian vs windowed "
+           "Fourier) and nothing else"
+           if a.old.startswith("config/v5") else
+           "the gap bundles every change between the two sets, and attributes "
+           "none of them"),
         fontsize=12)
     fig.tight_layout()
     fig.subplots_adjust(top=0.86)
