@@ -6318,3 +6318,62 @@ the slice sum is known to be better.
 `_fkp_integrals_from_randoms` hardcodes shapefit's `_GEOM_GRID` (kmax=0.2), so it
 `FileNotFoundError`s on EVERY BAO bin. Call `_load_geometry(t, 1.0, 0.01, 0.02,
 0.30, 0.005, analysis="bao")` directly until that is parameterised.
+
+## §117 — config and windowed Fourier now describe LRG3_ELG1 the same way
+
+§116 localised the table-vs-thecov gap on this bin to the density and nothing
+else. The reason the two differed turns out to be ordering, not judgement:
+
+```
+2026-08-25  8729676  S121 for the BAO config driver: FKP moments from the randoms
+2026-08-26  144bead  bao/thecov: take the kernel density from WEIGHT_FKP, not NX
+```
+
+`make_fkp_moments._total_density_combined` reconstructed the per-object total
+from the WEIGHT_RF parent split. `thecov_kernels.py` moved to inverting it out of
+DESI's own weight the NEXT DAY, and this file was never revisited — so the config
+path and the windowed Fourier path described one bin two ways for a day's worth
+of accident, and it stood for twelve.
+
+`make_fkp_moments` now uses the same inversion:
+
+    n = (1 / w_FKP - 1) / P0
+
+which returns whatever density DESI weighted with — for this bin the
+bias-weighted effective density of Valcin et al.
+[2508.05467](https://arxiv.org/abs/2508.05467) Eq 4.11–4.13. No reconstruction,
+no parent profiles, nothing modelled. The rebuild logs `x1.907`, matching
+`thecov_kernels`' own line exactly.
+
+### Result
+
+```
+  LRG3_ELG1 table vs thecov SurveyGeometry.I()
+                    I22         I44         I34         I24
+  thecov     8.3041e+01  1.1353e-06  2.4887e-03  7.7081e+00
+  NEW table  8.3041e+01  1.1353e-06  2.4887e-03  7.7081e+00   1.0000 x4
+  OLD table  8.5787e+01  1.2048e-06  2.5967e-03  6.3960e+00   1.033 1.061 1.043 0.830
+```
+
+All six bins now reproduce thecov to 1.0000 on all four integrals. **The I24
+outlier is gone** — it was the reconstruction, not the bin.
+
+### What changed, and what did not
+
+* Only LRG3_ELG1's table is rebuilt: `build()` takes the inversion branch only
+  for combined bins, and the other five `.npz` are untouched on disk (still
+  2026-08-25).
+* **No production output moves.** LRG3_ELG1 stays gated, so its I22 is 59.2531
+  before and after; LRG2 is 12.9078, matching thecov's 1.2908e+01.
+* Slice-mean validation still holds: +0.029% median / 0.572% max against
+  `nbar_total` (the reconstruction gave 0.023% / 0.199% — marginally tighter,
+  which is expected since it was built to match that column and this is not).
+
+### The hold is now down to one reason
+
+§116 listed three: the reconstruction (refuted there), I24 at 17% (removed
+here), and the sign. Only the sign survives — every other bin's randoms integral
+falls BELOW its slice sum (I22 randoms/slice 0.775–0.989, ELG2 lowest and
+patchiest), this one rises above it at 1.40, and un-gating still moves sigma
+~-15%. That question is now entirely about DESI's own density reached through
+DESI's own weights, with nothing of ours left in it.

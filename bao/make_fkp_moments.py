@@ -118,40 +118,45 @@ def _alpha(stem: str, zmin: float, zmax: float, w_ran_sum: float) -> float:
     return a
 
 
-def _total_density_combined(r) -> np.ndarray:
-    """NX_own + NX_other(z) for a two-parent catalogue (LRG3_ELG1).
+def _total_density_combined(r, p0) -> np.ndarray:
+    """The sample's TOTAL density for a two-parent catalogue, inverted out of
+    DESI's OWN FKP weight.
 
-    `NX` is the object's PARENT density; the covariance needs the sum. WEIGHT_RF
-    is finite for ELG rows and NaN for LRG rows, so each parent's WEIGHT-weighted
-    NX(z) profile is built and added to the other parent's objects.
+    `NX` is each object's PARENT density -- verified directly: a TARGETID match
+    against the standalone LRG and ELG_LOPnotqso randoms finds it identical in
+    100.00% of rows, while `WEIGHT_FKP` is identical in 0.00% (S116). So the
+    combined total is a quantity the file never stores. But
+
+        w_FKP = 1 / (1 + n P0)   BY DEFINITION   =>   n = (1/w_FKP - 1) / P0
+
+    returns exactly the density DESI weighted with, whatever it is and however
+    it was constructed -- here the bias-weighted effective density of Valcin et
+    al. 2508.05467 Eq 4.11-4.13. No reconstruction, no parent profiles, nothing
+    modelled.
+
+    SUPERSEDES the WEIGHT_RF reconstruction that stood here from 2026-08-25
+    (`NX_own(x) + <NX_other>(z)`). `thecov_kernels.py` moved to this inversion
+    the NEXT DAY and this file was never revisited, so the config path and the
+    windowed Fourier path described the same bin two different ways for no
+    reason other than ordering. Cost of that difference, measured in S116: the
+    moments ran 1.448x the slice sum under the reconstruction against 1.401x
+    here, i.e. the reconstruction contributed 3.3% of a 45% gap and the rest is
+    the combined-vs-parent density factor 1.907 that S100 established.
+
+    The two paths now use one convention. NB this does NOT lift
+    `_S121_COMBINED_BINS`: at 1.401 the un-gating still moves sigma ~-15% and
+    the SIGN is still unexplained -- but that question is now about DESI's own
+    density rather than about anything we modelled.
     """
-    nx, z, w, rf = r["NX"], r["Z"], r["WEIGHT"], r["WEIGHT_RF"]
-    # `nbar_total` sums each parent's WEIGHT*WEIGHT_FKP-weighted mean NX
-    # (make_desi_nx.py:199), so the profiles must carry the SAME weight or the
-    # reconstruction lands ~14% off -- the catalogue's w_fkp differs sharply
-    # between the halves (the LRG rows' back-solved pivot runs 11298->51652
-    # across the bin, PROVENANCE S88), so WEIGHT alone is not a proxy for it.
-    u = w * r["WEIGHT_FKP"]
-    is_elg = np.isfinite(rf)
-    print(f"  parent split: ELG {is_elg.sum():,}  LRG {(~is_elg).sum():,}", flush=True)
-    if is_elg.sum() == 0 or (~is_elg).sum() == 0:
-        raise ValueError("WEIGHT_RF did not split the catalogue into two parents")
-    edges = np.linspace(z.min(), z.max(), _ZPROFILE_BINS + 1)
-    idx = np.clip(np.digitize(z, edges) - 1, 0, _ZPROFILE_BINS - 1)
-
-    def profile(mask):
-        num = np.bincount(idx[mask], weights=(nx * u)[mask], minlength=_ZPROFILE_BINS)
-        den = np.bincount(idx[mask], weights=u[mask], minlength=_ZPROFILE_BINS)
-        prof = np.divide(num, den, out=np.zeros_like(num), where=den > 0)
-        if (den <= 0).any():                       # fill empty bins by interpolation
-            good = den > 0
-            xs = 0.5 * (edges[:-1] + edges[1:])
-            prof[~good] = np.interp(xs[~good], xs[good], prof[good])
-        return prof
-
-    p_elg, p_lrg = profile(is_elg), profile(~is_elg)
-    other = np.where(is_elg, p_lrg[idx], p_elg[idx])
-    return nx + other
+    nz = (1.0 / r["WEIGHT_FKP"] - 1.0) / float(p0)
+    rf = r.get("WEIGHT_RF")
+    if rf is not None:
+        is_elg = np.isfinite(rf)
+        print(f"  parent split: ELG {is_elg.sum():,}  LRG {(~is_elg).sum():,}",
+              flush=True)
+    print(f"  density from WEIGHT_FKP, not NX "
+          f"(x{np.mean(nz) / np.mean(r['NX']):.3f})", flush=True)
+    return nz
 
 
 def _validate_combined(tracer, z, w, nx_tot):
@@ -183,7 +188,7 @@ def build(tracer: str, check: bool = False):
 
     r = _read_randoms(stem, zmin, zmax, want_rf=combined)
     alpha = _alpha(stem, zmin, zmax, float(r["WEIGHT"].sum()))
-    nx = _total_density_combined(r) if combined else r["NX"]
+    nx = _total_density_combined(r, p0) if combined else r["NX"]
     med = mx = 0.0
     if combined:
         med, mx = _validate_combined(
