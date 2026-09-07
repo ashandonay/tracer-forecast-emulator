@@ -855,70 +855,43 @@ def build_shapefit_likelihood(
     #    That drops the 3 systematic-template columns DESI marginalizes over,
     #    so the resulting Fisher is mildly optimistic on that account.
     #
-    # 2. *** THE COVARIANCE DOES NOT FOLLOW. *** desilike's
-    #    ObservablesCovarianceMatrix has no window handling whatsoever (grep
-    #    wmatrix/window in observables/galaxy_clustering/covariance.py: no
-    #    hits), so it returns the unconvolved Gaussian covariance regardless.
-    #    Measured on LRG2: passing W changes the covariance diagonal by 0.5%
-    #    and the P0 nearest-neighbour correlation from 0.059 to 0.063, while
-    #    DESI's own covariance for the same estimator sits at 0.666. So a run
-    #    with wmatrix set has SMOOTHED DERIVATIVES AND AN UNSMOOTHED
-    #    COVARIANCE, which double-counts the window's information loss and
-    #    inflates sigma (LRG2: 1.38x on qiso, 1.30x on qap). Do not read those
-    #    sigmas as "the windowed answer". The consistent object is
-    #    C_obs = M C_kin M^T, with C_kin the Gaussian+SSC covariance on the
-    #    window's own theory grid -- build it by calling this function again
-    #    with ells=(0,2,4), klim_spec=the window k-edges, skip_kmin_guard=True,
-    #    and pass the result back through cov_override alongside wmatrix.
+    # 2. desilike's covariance does NOT follow the window. `ObservablesCovariance
+    #    Matrix` has no window handling at all (grep wmatrix/window in
+    #    observables/galaxy_clustering/covariance.py: no hits), so it returns the
+    #    unconvolved Gaussian regardless. Passing `wmatrix` alone therefore gives
+    #    SMOOTHED DERIVATIVES AND AN UNSMOOTHED COVARIANCE -- it double-counts the
+    #    window's information loss and inflates sigma (LRG2: 1.38x qiso, 1.30x
+    #    qap). Do not read those sigmas as "the windowed answer".
     #
-    # Doing that (CHANGELOG S19) shows the window is very nearly a NO-OP for
-    # the compressed parameters: on LRG2 the consistently-windowed sigmas are
-    # 0.81/0.79/0.85/0.80 of DESI against 0.82/0.85/0.91/0.87 unwindowed, and
-    # every rho moves by <0.03. Derivative smoothing and covariance correlation
-    # cancel.
+    # WHAT THIS FUNCTION DOES INSTEAD (`windowed_cov=True`, the branch below):
+    # the Gaussian covariance is built from thecov's survey kernels (Wadekar &
+    # Scoccimarro 2019) on the randoms, and the derivatives are convolved. Both
+    # halves or neither -- S151 measured `--windowed` ALONE, bare derivatives
+    # against a windowed covariance, as S149's WORST corner (D_J 1.572) against
+    # 0.828 for the pair. `windowed_cov` defaults to False here; the generator's
+    # `--windowed` selects it.
     #
-    # *** THE ~36 s/cosmology COST QUOTED HERE WAS WRONG (S127h). *** Measured
-    # on LRG2, REPT, identical settings apart from `wmatrix`: 14.3 s windowless
-    # vs 13.6 s windowed, a factor 0.95 -- no overhead at all, the REPT loop
-    # integrals dominate either way. Cost is NOT a reason to stay windowless,
-    # and this line had been standing as the justification for it.
+    # `C_obs = M C_kin M^T` -- post-multiplying the unwindowed covariance by the
+    # window -- is NOT a cheaper version of this. It is the wrong object, the
+    # double convolution S44 warned about: it moves the P0 nearest-neighbour
+    # correlation 0.059 -> 0.063 where DESI's is 0.666, while an actual windowed
+    # Gaussian reaches 0.529 against DESI's 0.550 (LRG1), and all six tracers to
+    # within 3-14%.
     #
-    # *** S19's MEASUREMENT STANDS, ITS CONCLUSION DOES NOT (S108-S110). ***
-    # `C_obs = M C_kin M^T` is not a weaker version of the windowed covariance,
-    # it is the wrong object -- the double-convolution S44 warned about. The
-    # numbers two paragraphs up say so outright: post-multiplying W moves the P0
-    # nearest-neighbour correlation 0.059 -> 0.063 where DESI's is 0.666. An
-    # actual windowed Gaussian, built from the randoms by thecov's survey
-    # kernels (Wadekar & Scoccimarro 2019), gets LRG1 to 0.529 against DESI's
-    # 0.550, and all six tracers to within 3-14%. So the window is NOT a no-op:
-    # it is worth 1.7-3.8x on the covariance diagonal, monotonic in nbar*P0, and
-    # ~30% in sigma.
+    # So the window is NOT a no-op: 1.7-3.8x on the covariance diagonal,
+    # monotonic in nbar*P0, ~30% in sigma. C_SSC is omitted on this path -- once
+    # the Gaussian is windowed the same rank-one term is 0.357 of it against
+    # DESI's 0.093, 5x too heavy (S111); see the `if not windowed_cov:` guard
+    # below. The kernels stay frozen at the fiducial with both cosmology tiers
+    # gated (S145a/S145c); what that approximation costs is measured, not
+    # assumed (bao/S113, S115).
     #
-    # The last clause of the original note -- "the residual ~20% gap to DESI is
-    # nuisance freedom and non-Gaussian covariance, not geometry" -- is
-    # therefore backwards. It is largely geometry.
+    # History -- an S19 "the window is a no-op" measurement whose conclusion
+    # S108-S110 reversed, a cost figure S127h disproved, and a stale
+    # "production is windowless" note -- is in shapefit/CHANGELOG S19, S44,
+    # S108-S111, S127h and S151. It is not repeated here: this comment states
+    # what the code does, and the changelog holds how it got there.
     #
-    # *** THE THREE PARAGRAPHS THAT STOOD HERE ARE STALE; the branch they were
-    # waiting on landed. *** They said production was windowless, that the
-    # replacement "is being built", that ~4% remains "after window + SSC"
-    # (S109), and that the frame question made this diagnostic-only. Current:
-    #
-    #   - the replacement IS here -- `windowed_cov=True` below. The production
-    #     cell is `windowed_conv`, the windowed covariance WITH the derivatives
-    #     convolved (S151, D_J 0.828). `--windowed` ALONE is not it: that is the
-    #     bare-derivative corner and S151 measured it as S149's WORST at 1.572,
-    #     so passing one without the other is worse than neither.
-    #   - `windowed_cov` still defaults to False at this signature, so callers
-    #     opt in; it is the generator's `--windowed` that selects it.
-    #   - "window + SSC" is not a shipping configuration. S111 found C_SSC is
-    #     rank-one and 5x too large once the Gaussian is windowed (0.357 of it
-    #     against DESI's 0.093), so the windowed branch OMITS it -- see the
-    #     `if not windowed_cov:` guard below. The ~4% is a number for a pairing
-    #     that no longer exists.
-    #   - the frame question is handled by FREEZING, not by solving: the kernels
-    #     stay at the fiducial and both cosmology-correction tiers are gated off
-    #     (S145a/S145c). What that approximation costs is measured, not assumed
-    #     -- see bao/S113 and S115. It is no longer diagnostic-only.
     # The window's OUT grid must equal the fit grid bin for bin. A caller builds
     # the wmatrix BEFORE this function exists to define that grid
     # (window_matrix.fit_wmatrix), so the two carry independent copies of
