@@ -95,7 +95,7 @@ transfer — the arm follows the DATA's tail structure, not the space.
 
 **Decision: `dr1_base_fourier` = 6/4/4, `log_normalize: true`, base LR schedule.**
 
-## E4 — eval-side blocker found and fixed (commit a40959e)
+## E4 — eval-side blocker found and fixed (NOT on this branch)
 
 `--space fourier --windowed` writes labels to the `fourier/` quantity segment,
 but `get_pipeline` knew only 'config'/'covar', and 'covar' calls `run_fisher`
@@ -104,3 +104,58 @@ would have reported a fake ~18–22% error. Added 'fourier' as its own quantity
 carrying `windowed_cov=True` + `bao_fit_wmatrix` + `kmax_cov=0.30`. Verified by
 re-computing REAL v2 rows through the eval path: max |ratio−1| = 0.000% for
 'fourier' vs 20.2% for 'covar'. Same defaults-off trap as S106, eval side.
+
+The fix is a `util.py` change — real production code, not sandbox work — so it
+lives on its OWN branch off main, `fix/bao-eval-windowed-fourier` (commit
+a40959e), and deliberately NOT here. This branch carries only the durable
+autoresearch output that `program.md` calls for: the `bao/model_config.yaml`
+entry and this log. The two are independent: training the promoted config needs
+no util.py change (it runs `--skip-eval`); only EVALUATING the trained model
+does, so merge the fix branch before running eval.py against a fourier
+checkpoint.
+## E5 — production training, all 6 tracers (promoted config)
+
+`train.py --analysis bao --data-release dr1 --cosmo-model base --quantity fourier
+--data-dir v2 --nn-model dr1_base_fourier --epochs 10000`, one process per
+tracer. `--skip-eval`: train.py's auto-eval hardcodes n_samples=1000 and the live
+WINDOWED ground truth costs ~9-25 s/sample single-process (2.5-7 h/tracer), so
+eval is run separately. All 6 completed, no errors, all deployed to
+`bao/models/dr1/base/fourier/v2/{TRACER}.pt`.
+
+Per-sample relative error on the held-out test split (MAE/RMSE are
+outlier-dominated on these targets and were NOT used):
+
+| tracer | σ median | σ p90 | ρ median (abs) | best epoch |
+|---|---|---|---|---|
+| BGS | 0.490% | 1.86% | — | 9651 |
+| LRG1 | 0.747% | 2.43% | 0.0006 | 9759 |
+| LRG2 | 0.816% | 2.79–3.00% | 0.0010 | 5904 |
+| LRG3_ELG1 | 1.224% | 3.72% | 0.0007 | 1922 |
+| ELG2 | 0.827% | 2.68–3.65% | 0.0003 | 1339 |
+| QSO | 0.488% | 1.63% | — | 5162 |
+
+**Tracer transfer confirmed.** The search ran on LRG2 only, and one YAML key
+serves all six, so the single-output tracers (BGS/QSO, `sigma_DV_over_rd`, the
+heaviest-tailed of the six) were the transfer risk. They are in fact the MOST
+accurate at 0.49%. 6/4/4 is not LRG2-specific.
+
+Production beats the sandbox estimate (LRG2 0.82% vs arm_compare's 1.73%)
+because `train.py` selects the checkpoint on its physical score
+(`--select-metric phys`, the default), not on standardized MSE.
+
+### Trap worth recording: rho is arctanh, NOT symlog
+
+A first scoring pass reported ρ median abs error 0.14-0.17 — catastrophic, and
+150x worse than arm_compare's 0.0010 for the same architecture. The model was
+fine; the SCORING was wrong. `transform_emulator_targets_forward` (util.py:1164)
+splits by target family:
+
+  * `sigma_*` -> symlog, only when `log_normalize`
+  * `rho_*`   -> **arctanh, ALWAYS, regardless of `log_normalize`**
+
+Hand-rolling "the inverse of log_normalize" applies symlog's inverse to every
+column and never applies tanh, which mangles ρ while leaving σ correct — so it
+fails in a way that looks like a real model defect in one target only. Always
+decode with `transform_emulator_targets_inverse`. Note `dev/arm_compare.py` has
+the same hand-rolled inverse and so its ρ column does not match production
+either; its σ columns (which drove the E3 arm decision) do.
