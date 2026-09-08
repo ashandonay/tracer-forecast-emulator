@@ -651,6 +651,20 @@ def main():
                          "30.6%% vs 16.9%% against DESI on sigma.")
     a = ap.parse_args()
 
+    # S151: the two window halves are independent flags here (bao/mcmc.py has a
+    # single --windowed that sets both), so this CLI can express the corner
+    # S149 measured as its WORST -- a windowed covariance against bare
+    # derivatives, D_J 1.572, against 0.828 for the pair and ~1.0 for neither.
+    # Half is worse than none, so say so rather than let it run silently.
+    if bool(a.windowed_cov) != (a.window != "none"):
+        _on = "--windowed-cov" if a.windowed_cov else f"--window {a.window}"
+        _off = "--window" if a.windowed_cov else "--windowed-cov"
+        print(f"WARNING: {_on} without {_off} windows only ONE half. S151 "
+              f"measured that corner at D_J 1.572 against 0.828 for the pair "
+              f"and ~1.0 for neither -- half the window is WORSE than none. "
+              f"Pass both, or neither, unless this is a deliberate corner scan.",
+              file=sys.stderr, flush=True)
+
     out = {}
     import json as _json
     _nf = _json.loads(a.nuisance_fid) if a.nuisance_fid else None
