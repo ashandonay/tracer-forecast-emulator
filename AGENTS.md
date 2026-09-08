@@ -129,13 +129,17 @@ silently. Do not reintroduce it.
   is per-cosmo-model, not a global generation — judge a dataset by date, not by
   version number.
 - **Score against the quantity the labels were generated with.** `eval.py`
-  resolves it from the checkpoint (`train.py` records it) — let it. Bao's
-  segments are the two covariance frames the analysis uses, `config` (ξ(s),
-  Grieb) and `fourier` (P(k), windowed thecov), plus `covar`, which is
-  `fourier`'s frame with the window off. The frames are a real cross-check and
-  agree to ~1–2% at fiducial; the window is not, and `run_fisher` defaults it
-  off. Every segment carries the same σ-triplet, so nothing raises on a
+  resolves it from the checkpoint (`train.py` records it) — let it. Bao's two
+  frames, `config` (ξ(s), Grieb) and `fourier` (P(k), windowed thecov), carry
+  the same σ-triplet and agree to ~1–2% at fiducial, so nothing raises on a
   mismatch — it just reports a fake error (~12% once, ~18–22% again in #16).
+  Generation windows by default now; `--no-windowed` still writes to
+  `fourier/`, where eval will read it as windowed.
+- **`covar` is not a third frame.** As a bao path segment it is the legacy
+  `fourier_space.py main()`'s older 2×2 covariance contract
+  (`cov_DH_over_rd_DH_over_rd`, …); as an eval quantity in `util.get_pipeline`
+  it is the σ-triplet from an unwindowed Fourier `run_fisher`. Same name, two
+  meanings, and no `covar/` on disk. For ShapeFit, `covar` is unambiguous.
 - **Keep `--maxtasksperchild`.** The covar workers leak; a wide pool has
   OOM-killed the box. Default is 50; do not disable it.
 - **Do not read σ off a saved PNG.** Recompute. Saved figures lag committed

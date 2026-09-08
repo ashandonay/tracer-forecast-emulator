@@ -71,33 +71,35 @@ the path segment. Each `.npz` holds `x` `(n_samples, n_params)`, `y`
 `(n_samples, n_targets)`, and the string arrays `param_names` /
 `target_names`.
 
-### The three bao segments
+### The bao segments
 
-Bao forecasts the same σ-triplet in **two independent covariance frames** — the
-two data types the analysis works in — plus the unwindowed variant of one:
+`--space {config,fourier}` is the **covariance frame** — the two data types the
+BAO analysis works in — and the generator reuses that value verbatim as the
+path segment:
 
-| segment | frame | data | covariance |
-|---|---|---|---|
-| `config` | configuration space | ξ(s) multipoles | Grieb 2016 Gaussian ξ-cov |
-| `fourier` | Fourier space | P(k) multipoles | windowed thecov |
-| `covar` | Fourier space | P(k) multipoles | the same forecast, window **off** |
+| segment | frame | data | covariance | written by |
+|---|---|---|---|---|
+| `config` | configuration space | ξ(s) multipoles | Grieb 2016 Gaussian ξ-cov | `generate_covar_data.py --space config` |
+| `fourier` | Fourier space | P(k) multipoles | thecov survey kernels, windowed | `generate_covar_data.py --space fourier` |
 
-`config` and `fourier` are a genuine cross-check: independent routes to the
-same numbers, agreeing to ~1–2% at the fiducial cosmology and DR1 counts.
-`covar` and `fourier` are not — they are one frame under two window
-conventions. `run_fisher` defaults windowing **off**, which is how eval came to
-score windowed-trained models against an unwindowed ground truth (~18–22% on
-LRG2, #16). Both segments are kept so the unwindowed forecast stays reachable
-and no existing `covar` result moves.
+Both carry the same target contract, `core.SIGMA_TARGET_NAMES` — so they are a
+genuine cross-check, independent routes to the same numbers, agreeing to ~1–2%
+at the fiducial cosmology and DR1 counts.
 
-⚠ The generator writes to `quantity=args.space`, so `--space fourier` lands in
-`fourier/` **whether or not `--windowed` is passed** — while eval's `fourier`
-quantity always applies the window. An unwindowed `--space fourier` run
-therefore produces labels that the matching eval will misread. Pass
-`--windowed`, or keep unwindowed Fourier labels in `covar/`.
+Windowing is **on by default** for `--space fourier`; `--no-windowed` gives the
+unwindowed desilike covariance. Both arms still land in `fourier/`, since the
+segment is the `--space` value, so an explicit `--no-windowed` run produces
+labels that eval's `fourier` quantity will misread — it always applies the
+window. That mismatch is not visible in the numbers, only in their size (#16).
 
-`train.py` mirrors the same path under `models/` and deploys the chosen
-checkpoint there as `{tracer}.pt` (`util.deploy_checkpoint_path`).
+> **A third name, `covar`, means two unrelated things — do not assume it is a
+> frame.** As a *path segment* it belongs to the legacy `fourier_space.py`
+> `main()`, whose target contract is the older 2×2 covariance
+> (`cov_DH_over_rd_DH_over_rd`, …), **not** the σ-triplet. As an *eval
+> quantity* in `util.get_pipeline` it means the σ-triplet from an unwindowed
+> Fourier `run_fisher`. Those are different things sharing a name, and no
+> `covar/` directory exists on this box. If you are choosing a frame, the
+> choice is `config` or `fourier`.
 
 ### DESI inputs
 
@@ -120,6 +122,7 @@ auto-incremented `v{N}`. Details and flags in the analysis READMEs.
 
 ```bash
 bao/generate_training_data.sh       --space config   --cosmo-model base --n-samples 10000
+bao/generate_training_data.sh       --space fourier  --cosmo-model base --n-samples 10000
 shapefit/generate_training_data.sh  --quantity covar --cosmo-model base --n-samples 5000
 ```
 
@@ -154,9 +157,9 @@ precedence order — `--model-path` is ignored if either of the others is set.
 
 > **`--quantity` must match the generator that wrote the labels.** It defaults
 > to `None`, meaning *resolve from the checkpoint* (`train.py` records it) —
-> leave it that way. Every bao label is the same σ-triplet, so a mismatch does
-> not raise; it silently reports a large "error" that is pure convention
-> mismatch, and it has happened twice.
+> leave it that way. `config` and `fourier` labels are both the σ-triplet, so a
+> mismatch does not raise; it silently reports a large "error" that is pure
+> convention mismatch, and it has happened twice.
 
 ## Key arguments
 
@@ -165,7 +168,7 @@ Both CLIs are `--help`-documented; these are the ones with consequences.
 | | |
 |---|---|
 | `--analysis` | `bao` or `shapefit`. Default `shapefit`; must match the checkpoint at eval. |
-| `--quantity` | bao: `config`, `fourier`, `covar` (above). ShapeFit: `covar`, `mean`. Selects both the data path and the ground-truth generator. |
+| `--quantity` | bao: `config` or `fourier` (the two frames, above; `covar` is legacy). ShapeFit: `covar`, `mean`. Selects both the data path and the ground-truth generator. |
 | `--cosmo-model` | `base`, `base_w`, `base_w_wa`, `base_omegak`, `base_omegak_w_wa` — which cosmological parameters vary. |
 | `--data-release` | `dr1` / `dr2`, bao only. Anchors the `N_tracers` box and forms a path segment; must match the data. |
 | `--tracer-bin` | One bin. `BGS LRG1 LRG2 LRG3_ELG1 ELG2 QSO` for bao, `LRG3` in place of `LRG3_ELG1` for ShapeFit (ELG1 is excluded from full shape). `Lya_QSO` exists in the schema but is gated off. Scopes the priors, `zrange` and `z_eff`. |
