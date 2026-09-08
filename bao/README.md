@@ -25,7 +25,12 @@ generate_covar_data.py   unified Fisher training-data runner   (--space fourier|
 generate_training_data.sh   all-tracer driver -> shared auto-versioned folder
 mcmc.py                 unified BAO MCMC                      (--space fourier|config)
 
-reference_sigmas.py      DESI reference σ (bao-recon, desi_data.csv) — frame-agnostic
+windowed_cov.py          thecov survey-kernel covariance (the --windowed default)
+windowed_ssc.py          SSC term on the windowed path
+thecov_kernels.py        build / cache the per-tracer thecov kernels
+
+desi_reference.py        DESI reference σ (bao-recon) + --regen-syst — frame-agnostic
+desi_syst.py             DESI_SYST_INFLATION table + apply_desi_syst
 comparison_plots.py      comparison plots: [forecast|cov|theory] (default forecast)
 alpha_sn_check.py        α_SN fit to the bundle cov + amplitude/structure decomposition
 
@@ -33,7 +38,17 @@ model.py                 production emulator architecture(s) (autoresearch promo
 analyze_training_data.py physical sanity checks + plot for the generated training data
 parse_desi_nz.py         parse DESI _nz.txt -> BAO-bin redshift slices (input prep)
 plot_nz_cov_scaling.py   diagnostic: emulator inputs/outputs vs N_tracers, fiducial cosmo
+emulator_vs_desi.py      trained emulator's σ against the DESI reference
 ```
+
+Diagnostics and one-off validators not listed above — `audit_kernels.py`,
+`axis_scan.py`, `compare_training_sets.py`, `dump_fiducial_cov.py`,
+`frozen_kernel_check.py`, `plot_frozen_kernel.py`, `i_integral_audit.py`,
+`kernel_interp_test.py`, `make_fkp_moments.py`, `nsweep_sigma_impact.py`,
+`regress_report.py`, `validate_thecov_lrg2.py`,
+`validate_thecov_survey_lrg2.py`, `verify_syst_inflation.py`,
+`window_factor_per_tracer.py` — are each documented by their own module
+docstring and the CHANGELOG section that prompted them.
 
 The N_tracers box itself is anchored by `ntracers_range` in the repo-root
 `util.py`, reading repo-root `tracers.yaml` / `hod.yaml` (shared with `../train.py`).
@@ -149,6 +164,23 @@ python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG
 - **`--space config` ignores `--area`/`--zrange`/`--z-eff`/`--nz-slices-path`** — its
   survey frame (window + footprint) is fixed by the DESI DR1 bundle. Those flags
   only affect `--space fourier`.
+- **`--windowed` is the default for `--space fourier`**; `--no-windowed` gives
+  desilike's unwindowed covariance. The windowed arm builds the covariance from
+  the cached thecov survey kernels (`windowed_cov.py`), needs a BAO-grid kernel
+  per tracer at `--kmax-cov 0.30`, and costs ~9 s and 3.3–6.5 GB per sample per
+  worker. It is the default because the labels are written to the quantity
+  segment named by `--space`, so **both arms land in `fourier/`** — while
+  `util.get_pipeline`'s `fourier` eval quantity always applies the window. With
+  windowing off by default, the plain call produced labels the matching eval
+  misread, and nothing raised (~18–22% on LRG2, pure convention). §101 measures this arm at 0.88–1.23 of
+  DESI, four of six tracers within ~10%. (The 0.72–0.85 it is recorded against
+  is **config-space Grieb**, not the unwindowed Fourier arm — §106 states the
+  pairing explicitly. No section gives unwindowed Fourier's own ratio.)
+  `--no-windowed` output still lands in `fourier/`, so keep it out of a
+  directory an emulator will be trained from, or expect the same mismatch.
+- **`--windowed` and `--nz-slices-path` are mutually exclusive** — the
+  sliced-n(z) path has no windowing support. Since windowing is now on by
+  default, using slices means passing `--no-windowed` explicitly.
 
 ### Legacy Fourier covariance-triplet CLI
 
@@ -194,7 +226,7 @@ python mcmc.py --space config --tracers LRG1 --seeds 42 43 44 45 46  # merge-upd
   points (mean over seeds) and the σ-of-σ error bars.
 
 Reference σ for both is **DESI bao-recon stat-only** (not `desi_data.csv`, whose
-published σ folds in the systematic budget); see `reference_sigmas.py`.
+published σ folds in the systematic budget); see `desi_reference.py`.
 
 ## 3. Comparison plots (`comparison_plots.py`)
 
@@ -242,7 +274,7 @@ emulated across cosmology/N_tracers, so it is applied as a fixed, opt-in scaling
 **after** the emulator — the training data stays clean σ_stat.
 
 ```python
-from reference_sigmas import apply_desi_syst, DESI_SYST_INFLATION
+from desi_syst import apply_desi_syst, DESI_SYST_INFLATION
 sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dict
 ```
 
@@ -254,7 +286,9 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
   one assumption is that `σ_sys/σ_stat` is roughly cosmology- and n̄-independent (a
   second-order error since the budget is ≤7 %).
 - Regenerate / verify the table from the `_syst` .h5 files (must be downloaded):
-  `python reference_sigmas.py --regen-syst` (flags any drift vs the frozen table).
+  `python desi_reference.py --regen-syst` (flags any drift vs the frozen table).
+  The table and `apply_desi_syst` live in `desi_syst.py`; the regeneration CLI
+  is on `desi_reference.py`, which reads the `_syst` .h5 files.
 
 ---
 

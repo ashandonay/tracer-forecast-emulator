@@ -59,12 +59,12 @@ Dependency direction: `core.py` → (`bao/core.py`, `util.py`); `fourier_space.p
 | Recon | none (pre-recon everywhere) | Full shape is a pre-recon analysis: no Σ_post, no smoothing_scale/bias_recon, no shifted-random shot term. |
 | Damping | `theory_fiducial_params` per theory; under REPT only `b1p` is set | The BAO de-wiggling scales must NOT be fed into a full-spectrum Gaussian damping — doing so drove P2 negative above k≈0.155 (§14). `float_sigma_damp` is a no-op under REPT, which has no `sigmapar`. |
 | Broadband | none polynomial; the EFT counterterms and stochastic terms above ARE the small-scale freedom | DESI full-shape has no polynomial broadband either. Do not graft the BAO `pcs` basis onto FS, and do not tune nuisance choices to close the ratio to DESI (bao §33r error-cancellation lesson). |
-| Window | **none** (diagnostic hook only) | Measured, not assumed: applying DESI's window consistently (`C_obs = M C_kin Mᵀ`) changes LRG2's σ from 0.82/0.85/0.91/0.87 of DESI to 0.81/0.79/0.85/0.80, and every ρ by <0.03. Derivative smoothing and covariance correlation cancel. Worth ~36 s/cosmology to move σ ~5% in the wrong direction (§19). ⚠ `wmatrix=` alone convolves the derivatives but NOT the covariance — read the `core.py` comment before using it. |
+| Window | **the DESI survey window, on by default** | The window is part of the measurement, not an option. `--windowed` (default; `--no-windowed` to revert) moves thecov's windowed covariance AND the matching window matrix on the theory together — §149's production cell, D_J **0.828** against **1.448** for no window at all. It was opt-in only because it could not be built: `run_fisher` took no wmatrix until §151, so every earlier default was the one reachable arm rather than a choice. ⚠ Setting `windowed_cov` ALONE is §149's *worst* corner (windowed covariance, unwindowed derivatives, D_J 1.572) — labels made with the old opt-in `--windowed` are that cell and must be regenerated, not trusted. The earlier "moves σ ~5% the wrong way" reading (§19) predates all of this. |
 | Cosmology basis | `omega_cdm, omega_b, h, ln10A_s, n_s` (+ `w0`, `wa`) | Full shape constrains the P(k) shape/amplitude — no (Om, hrdrag) compression. No Ω_k models yet. |
 | Domain constraint | derived Ω_m ∈ [0.01, 0.99] (`core._check_omega_m`, fail-fast) | The raw omega box reaches Ω_m ~ 17; ~58% of the raw LHS box is out-of-domain and rejected before any CLASS init (measured acceptance 42.2%, §22). In-domain failure rate is 0 for **both** theories. **The bedcosmo prior must carry the same constraint.** |
 | FS band kernel | `dF/dk ∝ k²` over [0.02, 0.2] | Replaces the BAO Silk kernel in the FKP V_eff → n_eff mapping and the z_eff weight. |
 | Fiducial cosmology | cosmoprimo `("DESI", …)` = AbacusSummit c000 | DESI 2024 V Table 6 row 1; §4.7 item 10 uses this one cosmology as BOTH grid and template cosmology. Verified: our fiducial distances reproduce their Table 11 to ≤0.13%. |
-| Cov | Gaussian (FKP-effective volume) + SSC | Shared `bao/core.py` machinery; recon-shot term dropped (pre-recon). |
+| Cov | thecov survey-kernel covariance on the default windowed path (SSC dropped, §112); Gaussian FKP-effective-volume + SSC under `--no-windowed`, which is what `covar/v1`–`v3` hold | Shared `bao/core.py` machinery; recon-shot term dropped (pre-recon). Windowed needs kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid, and raises rather than falling back. |
 
 **Target contract.** `TARGET_NAMES` = 4 `sigma_*` + 6 `rho_*`. The name
 prefixes are load-bearing: `util.transform_emulator_targets_*` and the
@@ -157,42 +157,47 @@ python comparison_plots.py score --cov-series windowed_conv bundle_full=$LOGDIR/
 `--relative` means `σ/σ_DESI − 1` for σ and the residual `ρ − ρ_DESI` for ρ; a
 ratio is not used for ρ because ρ crosses zero and changes sign (§124).
 
-**Current scorecard** (σ generator/DESI, REPT, DR1 counts):
+**For current σ/σ_DESI per tracer, run the plot** — `comparison_plots.py
+sigma --relative` draws it live, per tracer and quantity; `comparison_plots.py
+score` prints the aggregate (mean |σ/DESI−1|, |Δρ| and Jeffreys D_J per
+method), which is the number to compare configurations on. Neither reproduces
+a 6×4 text grid; read the values off the σ figure. This README used to carry a
+frozen 6×4 table; it was measured on the unwindowed pre-`pk_renorm` pipeline
+and both §133 (shot noise) and §149/§151 (the windowed cell, D_J 1.448 → 0.828)
+moved the forecast afterwards, so it had become a snapshot of a pipeline that
+no longer exists. `bao/README.md` quotes no such table either, for the same
+reason: a number pinned in prose ages while the code moves.
 
-| | σ(qiso) | σ(qap) | σ(fσ_r) | σ(m) |
-|---|---|---|---|---|
-| BGS | 0.61 | 0.95 | 0.67 | 0.67 |
-| LRG1 | 0.99 | 1.01 | 1.03 | 1.07 |
-| LRG2 | 0.81 | 0.85 | 0.91 | 0.87 |
-| LRG3 | 0.68 | 0.66 | 0.73 | 0.73 |
-| ELG2 | 0.65 | 0.58 | 0.54 | 0.87 |
-| QSO | 0.80 | 0.83 | 0.74 | 0.98 |
+Two findings from that era are structural rather than numeric, and stand:
 
-The forecast is systematically tighter than DESI. There is **no trend with
-redshift or density** — corr(ratio, z_eff) = −0.128 and corr(ratio, n̄P₀) =
-+0.199, and BGS is the worst agreement at the *lowest* redshift (§33; an
-earlier "degrades with redshift" claim was a five-of-six cherry-pick). LRG1 is
-the only tracer that matches on all four.
+- The forecast is systematically **tighter** than DESI, and there is **no trend
+  with redshift or density** — corr(ratio, z_eff) = −0.128, corr(ratio, n̄P₀) =
+  +0.199, and BGS is the worst agreement at the *lowest* redshift (§33; an
+  earlier "degrades with redshift" claim was a five-of-six cherry-pick).
+- Two ρ offsets are systematic across all six tracers: ρ(qap, fσ_r) too strong,
+  ρ(fσ_r, m) too weak (§124 for why ρ is compared as a residual, not a ratio).
 
-Two ρ offsets are systematic across all six tracers: ρ(qap, fσ_r) too strong
-by 0.09–0.16, ρ(fσ_r, m) too weak by 0.17–0.36.
+Both predate the windowed cell, so treat the *direction* as established and
+re-measure the size before quoting it.
 
 The **mean** pipeline is separately validated and in good shape: it reproduces
 DESI's Table 11 fiducial fσ_s8 to ≤0.4% on four tracers (LRG1 exact to 4
 decimals), with LRG3 and QSO off by 0.7% and 4.4% for known sample and z_eff
 reasons. qiso/qap reproduce independent distance ratios to 7e−5.
 
-**Leading explanation for the σ deficit, unresolved.** Our shot-noise floor is
-`V/N` = 3595 for LRG2 against DESI's measured `num_shotnoise/norm` = 5229.5 —
-a factor **1.4545**. Propagating that alone predicts a covariance ratio of
-0.852 against the 0.815 measured on the correctly-rotated comparison, so it
-accounts for most of the gap; the residual is Fisher-vs-MCMC. What is *ruled
-out*: the V_eff-vs-I₁₂/I₂₂ definition (§26a), mean completeness (§26c/§27,
-both by Cauchy–Schwarz and empirically), and the slice parser bug (§28). What
-is *not* established: the cause. Three area normalisations disagree, and the
-required area (10,908 deg²) matches none of them. **The same n̄ construction is
-shared with `bao/`** (§29). Read CHANGELOG §26–§29 before reopening — several
-plausible mechanisms have already been proposed and killed.
+**The σ deficit: the covariance half is settled, the rest is not.** The
+shot-noise discrepancy that led this section — our `V/N` = 3595 for LRG2
+against DESI's measured `num_shotnoise/norm` = 5229.5, a factor **1.4545** — is
+resolved in **§133**: the gap is `(P + Pshot)²`, a normalisation convention
+still live inside thecov's covariance, not the survey geometry. The `pk_renorm`
+fix follows from it. Ruled out along the way and *not* worth reopening: the
+V_eff-vs-I₁₂/I₂₂ definition (§26a), mean completeness (§26c/§27, both by
+Cauchy–Schwarz and empirically), the slice parser bug (§28), and the area
+normalisations (§29 — the same n̄ construction is shared with `bao/`).
+
+What remains open is the *theory* side rather than the covariance. Read
+§133 and §149–§158 before reopening any of it; the §26–§29 thread is closed and
+several plausible mechanisms in it have already been killed.
 
 ## 3. Regression harness
 
@@ -212,12 +217,6 @@ emulator training labels. Baseline: `golden_post_pr7.npz` (gitignored).
 
 ## Follow-ups
 
-- **Fetch the 5 missing DR1 full-shape bundles.** Only LRG2 is local, and the
-  covariance files carry placeholder shot-noise fields (`num_shotnoise = 0,
-  norm = 1`). They unblock the cross-tracer shot-noise test, the window
-  question beyond LRG2, and the ELG2 disagreement.
-- Resolve the shot-noise / effective-area discrepancy (above). Not a fudge
-  factor — a constant would not vary with the design variable.
 - bedcosmo integration: `models.yaml` `shapefit:` block, extend
   `_build_emulator_input` to the omega basis, and 4×4 assembly with a PSD
   guard. No `m` conversion is needed — the emulator already emits DESI's

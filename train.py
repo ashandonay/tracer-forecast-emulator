@@ -312,7 +312,14 @@ def main() -> None:
         "--quantity",
         type=str,
         default="mean",
-        help="Quantity: 'mean' or 'covar'.",
+        help="Which generator's labels to train on -- it selects the data path "
+             "segment and must match what wrote it. shapefit: 'mean' or "
+             "'covar'. bao: 'config' or 'fourier' (the two covariance frames, "
+             "which the generator names by --space), plus legacy 'covar'. "
+             "Recorded in the checkpoint so eval.py resolves the matching "
+             "ground truth; the frames carry the same target contract, so a "
+             "mismatch does not raise, it just scores against the wrong "
+             "observable.",
     )
     parser.add_argument(
         "--cosmo-model",

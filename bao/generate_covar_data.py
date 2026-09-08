@@ -78,13 +78,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "or 'config' (first-principles Grieb ξ-space Fisher).",
     )
     p.add_argument(
-        "--windowed", action="store_true",
+        "--windowed", action=argparse.BooleanOptionalAction, default=True,
         help="--space fourier only: build the covariance from the cached thecov "
-             "survey kernels instead of desilike's unwindowed one. This is the "
-             "arm S101 measured at 0.88-1.23 of DESI, against the unwindowed "
-             "default's 0.72-0.85, and it carries N_tracers through the S122 "
-             "block rescale. Needs a BAO-grid kernel per tracer (kmax 0.30) and "
-             "costs ~9 s and 3.3-6.5 GB per sample per worker.")
+             "survey kernels instead of desilike's unwindowed one. ON BY "
+             "DEFAULT; pass --no-windowed for the unwindowed forecast. This is "
+             "the arm S101 measured at 0.88-1.23 of DESI (the 0.72-0.85 it "
+             "is recorded against is CONFIG-space Grieb, not the unwindowed "
+             "Fourier arm -- S106 states the pairing), and it carries "
+             "N_tracers through the S122 block rescale. Needs a BAO-grid kernel per tracer (kmax 0.30) and "
+             "costs ~9 s and 3.3-6.5 GB per sample per worker.\n"
+             "The default is ON because the labels are written to the quantity "
+             "segment named by --space, so BOTH arms land in fourier/ -- while "
+             "util.get_pipeline's 'fourier' eval quantity always applies the "
+             "window. Defaulting off meant the common call produced labels the "
+             "matching eval misread, with nothing raising (#16).")
     p.add_argument(
         "--kmax-cov", type=float, default=0.30,
         help="Fourier covariance kmax. MUST match the cached kernels' grid "
@@ -223,10 +230,16 @@ def main() -> None:
         if args.windowed and args.nz_slices_path:
             # `run_fisher` raises on this pairing, but only once a worker has
             # already been spawned and a sample dispatched -- fail here instead.
+            # Reachable without --windowed since it became the default, so the
+            # message has to name the opt-out rather than assume it was asked
+            # for: the alternative is resolving it to False on the caller's
+            # behalf, which is the silent-unwindowed-labels bug again.
             raise SystemExit(
                 "--windowed and --nz-slices-path are mutually exclusive: the "
                 "sliced-n(z) path has no windowing support, and would return "
-                "an UNWINDOWED forecast under a windowed-looking call.")
+                "an UNWINDOWED forecast under a windowed-looking call. "
+                "Windowing is ON by default -- pass --no-windowed to use the "
+                "sliced-n(z) path, and expect unwindowed labels in fourier/.")
         make_task = lambda s: (  # noqa: E731
             s, args.tracer_bin, zrange, z_eff, param_defaults, args.area,
             args.nz_slices_path, args.data_release, args.windowed,
