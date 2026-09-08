@@ -585,7 +585,23 @@ def _print_table(data, space):
                   f"{r(sFa):>6.3f} {r(sMa):>6.3f} {r(sFb):>6.3f} {r(sMb):>6.3f}")
 
 
-def _plot_forecast(data, out_path, space, relative=False, windowed=False):
+def _cosmology_label(cosmology):
+    """"at <where> (Om=..., h r_drag=...)" for a figure title.
+
+    The cosmology a figure was EVALUATED at is not recoverable from the numbers
+    on it -- fiducial and dr1_map move every sigma by ~20% near-uniformly, so
+    two runs are separable only by being told apart. The filename encodes it;
+    so must the title, or the two render identically labelled.
+    """
+    pars = {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)}
+    where = ("the pipeline fiducial" if cosmology == "fiducial"
+             else f"DESI's {cosmology}")
+    return (f"at {where} " + r"($\Omega_m$=%.4f, $h\,r_{\rm drag}$=%.2f Mpc)"
+            % (float(pars["Om"]), float(pars["hrdrag"])))
+
+
+def _plot_forecast(data, out_path, space, relative=False, windowed=False,
+                   cosmology="fiducial"):
     """Fisher + MCMC against DESI bao-recon, via the shared forecast figure.
 
     Everything about how this is DRAWN -- panels, glyphs, relative mode, the
@@ -637,7 +653,8 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False):
         title=(f"{space.capitalize()}-space BAO forecast vs DESI DR1 published"
                + ("  [all series at kmax=0.20; MCMC dropped]" if has_kcov else "")
                + ("  --  RELATIVE" if relative else "")
-               + "  --  color = covariance, shape = estimator"))
+               + "  --  color = covariance, shape = estimator\n"
+               + _cosmology_label(cosmology)))
 
 
 def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
@@ -666,7 +683,7 @@ def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
             + ("_desikcov" if desi_kcov else "")
             + ("_mproj" if m_projected else ""))
     _plot_forecast(data, plots_dir() / f"{stem}.png", space,
-                   relative=relative, windowed=windowed)
+                   relative=relative, windowed=windowed, cosmology=cosmology)
 
 
 # ===========================================================================
@@ -765,13 +782,6 @@ def _plot_score(rows, per_tracer, out_path, space, cosmology="fiducial"):
         if tr:
             per_cov[cov] = tr
 
-    # The cosmology this was EVALUATED at, not the pipeline fiducial. These are
-    # not the same thing once --cosmology is passed.
-    pars = {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)}
-    cos = (r"$\Omega_m$=%.4f, $h\,r_{\rm drag}$=%.2f Mpc"
-           % (float(pars["Om"]), float(pars["hrdrag"])))
-    at = ("the pipeline fiducial" if cosmology == "fiducial"
-          else f"DESI's {cosmology}")
     what = ("config vs windowed-fourier frame, Fisher only" if frames
             else f"{space}-space target covariance")
     score_figure(
@@ -780,7 +790,7 @@ def _plot_score(rows, per_tracer, out_path, space, cosmology="fiducial"):
                     else "Covariance choice, both estimators"),
         right_title="Per tracer" if frames else "Estimator effect, per tracer",
         suptitle=(f"BAO {what} vs DESI DR1 - Jeffreys divergence\n"
-                  f"at {at} ({cos})"))
+                  + _cosmology_label(cosmology)))
 
 
 def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
