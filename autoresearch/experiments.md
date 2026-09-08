@@ -159,3 +159,35 @@ fails in a way that looks like a real model defect in one target only. Always
 decode with `transform_emulator_targets_inverse`. Note `dev/arm_compare.py` has
 the same hand-rolled inverse and so its ρ column does not match production
 either; its σ columns (which drove the E3 arm decision) do.
+## E6 — is the 21x smaller knee the TAILS, or just 5x less data?
+
+`dr1_base_config`'s 24/6/4 was chosen on `config/v2` with **40 000** training
+samples; this search ran on `fourier/v2` with **8 000**. A smaller optimal model
+on 5x less data is an utterly standard result, so E1's attribution of the shrink
+to tail structure was, on its own, unproven — two explanations fit.
+
+Probe: the same ladder, same schedule, same raw arm, on `config/v2` SUBSAMPLED
+to 8 000 train / 2 000 test (`config/v2_sub8k`), i.e. config data at fourier's
+data volume. 3 seeds:
+
+| arch | params | mean test_mse | sd |
+|---|---:|---|---|
+| 6/4/4 | 1317 | 9.399e-07 | 5.5e-08 |
+| 12/4/4 | 4935 | 8.537e-07 | 2.3e-08 |
+| **24/6/4** | **28539** | **7.886e-07** | 3.2e-09 |
+| 48/6/4 | 112371 | 7.929e-07 | 6.6e-09 |
+
+**Data volume is NOT the driver.** At identical sample count config still wants
+24/6/4 — the same knee the full 40k campaign picked — with error DECREASING to
+24/6/4 then flattening, the exact opposite of fourier/v2's monotone increase
+from 6/4/4. The E1 attribution stands: the 21x difference is the label
+distribution, not the row count.
+
+Note the two datasets differ by ~26 000x in achievable MSE at the same size
+(7.9e-07 config vs 2.1e-02 fourier), which is the same tail showing up as
+learnability rather than as capacity.
+
+**Consequence for data generation:** generating more windowed Fourier data would
+NOT move the architecture choice — 6/4/4 does not become 24/6/4 with more rows.
+It may still buy accuracy (untested here; this probe fixed size and varied
+capacity, not the reverse), but the promoted entry is correct at any volume.
