@@ -43,8 +43,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from desilike import Fisher
 from desilike.theories.galaxy_clustering import BAOPowerSpectrumTemplate
 
-import core
-from core import (
+from desilike_emulator.bao import core
+from desilike_emulator.bao.core import (
     COSMO_MODELS,
     CONSTRAINTS,
     DEFAULT_PRIORS,
@@ -532,7 +532,7 @@ def _worker_run_fisher_sigma(args_tuple):
         # for it once. Shipping one per sample would pay it every sample.
         wmatrix = None
         if windowed:
-            import windowed_cov as _wc
+            from desilike_emulator.bao import windowed_cov as _wc
             apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
                       else "qparqper")
             wmatrix = _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov),

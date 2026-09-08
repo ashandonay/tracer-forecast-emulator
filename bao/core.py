@@ -418,7 +418,7 @@ def _fkp_p0_for_tracer(tracer_bin: str, data_release: str = "dr1") -> float:
     # warning was swallowed by config_space's filterwarnings("ignore"). Both
     # raise now. Safe import: fkp_analytic_cov is numpy-only and never imports
     # core, so there is no cycle.
-    from fkp_analytic_cov import fkp_p0_for
+    from desilike_emulator.bao.fkp_analytic_cov import fkp_p0_for
     return fkp_p0_for(tracer_bin, data_release=data_release)
 
 
@@ -2525,7 +2525,7 @@ def build_bao_likelihood(
         # grid-specific: kmax and dk must equal the fit grid exactly, which is
         # why the BAO kernels are built at kmax=0.30 rather than reusing
         # shapefit's 0.20 set (util.thecov_kernel_path).
-        import windowed_cov as _wc
+        from desilike_emulator.bao import windowed_cov as _wc
         _dk = 0.005
         _k_ext = np.arange(kernel_kmin + _dk / 2.0, _kmax, _dk)
         _theory_ext = DampedBAOWigglesTracerPowerSpectrumMultipoles(

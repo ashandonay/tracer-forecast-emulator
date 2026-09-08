@@ -19,9 +19,9 @@ from pathlib import Path
 
 import numpy as np
 
-import mcmc
-import window_matrix as wmx
-import compare_to_desi as ctd
+from desilike_emulator.shapefit import mcmc
+from desilike_emulator.shapefit import window_matrix as wmx
+from desilike_emulator.shapefit import compare_to_desi as ctd
 
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 

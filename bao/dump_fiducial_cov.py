@@ -43,8 +43,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import core as pc                                          # noqa: E402
-import windowed_cov as wc                                  # noqa: E402
+from desilike_emulator.bao import core as pc  # noqa: E402
+from desilike_emulator.bao import windowed_cov as wc  # noqa: E402
 from util import get_tracer_config, ntracers, tracer_area  # noqa: E402
 
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO")

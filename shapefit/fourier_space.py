@@ -36,7 +36,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from desilike import Fisher
 
-import desi_reference
+from desilike_emulator.shapefit import desi_reference
 
 # Robust import of the sibling core module (never a bare `import core`, which
 # is ambiguous once both bao/ and shapefit/ have been put on sys.path).
@@ -292,7 +292,7 @@ def _worker_run_fisher_targets(args_tuple):
         # pairing outright.
         wmatrix = None
         if windowed_cov:
-            import window_matrix as _wmx
+            from desilike_emulator.shapefit import window_matrix as _wmx
             wmatrix = _wmx.fit_wmatrix(tracer_bin)
         targets = run_fisher(
             sample,

@@ -52,8 +52,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
-import config_space as cc
-import desi_reference as rs
+from desilike_emulator.bao import config_space as cc
+from desilike_emulator.bao import desi_reference as rs
 from util import build_model, decode_emulator_outputs, plots_dir
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]

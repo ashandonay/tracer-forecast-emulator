@@ -61,8 +61,8 @@ def main() -> int:
     p.add_argument("--n-factor", default="1.0")
     args = p.parse_args()
 
-    import fkp_analytic_cov as fac
-    import window_factor_per_tracer as wf
+    from desilike_emulator.bao import fkp_analytic_cov as fac
+    from desilike_emulator.bao import window_factor_per_tracer as wf
 
     kmin, kmax, dk = wf._KLIM
     k = np.arange(kmin + dk / 2, kmax, dk)

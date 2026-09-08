@@ -55,10 +55,10 @@ def build_window(tracer_bin: str, out: Path | None = None) -> Path:
     for p in (str(_here), str(_here.parent), str(_here.parent / "bao")):
         if p not in sys.path:
             sys.path.insert(0, p)
-    from thecov_kernels import _load_randoms
-    from windowed_cov import _LSS_DIR
-    from compare_to_desi import _DESI_SAMPLE
-    from windowed_cov import _BAO_SAMPLE
+    from desilike_emulator.bao.thecov_kernels import _load_randoms
+    from desilike_emulator.bao.windowed_cov import _LSS_DIR
+    from desilike_emulator.shapefit.compare_to_desi import _DESI_SAMPLE
+    from desilike_emulator.bao.windowed_cov import _BAO_SAMPLE
     # The two analyses do not share 0.8<z<1.1: shapefit fits LRG3 (LRG only),
     # BAO fits the combined LRG3_ELG1 (LRG+ELG_LOPnotqso). DESI split them
     # deliberately -- ELG1 failed the pre-unblinding fibre-collision tests for
@@ -70,7 +70,7 @@ def build_window(tracer_bin: str, out: Path | None = None) -> Path:
     # is why one shared tree of window matrices is correct here where the
     # kernels needed per-analysis scoping.
     _DESI_SAMPLE = {**_BAO_SAMPLE, **_DESI_SAMPLE}
-    import fkp_analytic_cov as fac
+    from desilike_emulator.bao import fkp_analytic_cov as fac
     from pypower import CatalogSmoothWindow, PowerSpectrumSmoothWindow
 
     m = re.match(r"(.+)_GCcomb_z([\d.]+)-([\d.]+)$", _DESI_SAMPLE[tracer_bin])

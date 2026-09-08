@@ -21,9 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-import core as sf_core, fourier_space as fs, window_matrix as wmx
-import frozen_kernel_check as fkc
-from compare_to_desi import FID_SAMPLE
+from desilike_emulator.shapefit import core as sf_core
+from desilike_emulator.shapefit import fourier_space as fs
+from desilike_emulator.shapefit import window_matrix as wmx
+from desilike_emulator.shapefit import frozen_kernel_check as fkc
+from desilike_emulator.shapefit.compare_to_desi import FID_SAMPLE
 from util import get_tracer_config, tracer_area, ntracers
 
 # LRG2 is the only tracer with off-density kernels on the CORRECTED kmin=0.01

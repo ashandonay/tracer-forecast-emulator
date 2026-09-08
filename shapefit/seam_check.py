@@ -42,8 +42,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np  # noqa: E402
 
-import core as sf_core        # noqa: E402
-import fourier_space as fs    # noqa: E402
+from desilike_emulator.shapefit import core as sf_core  # noqa: E402
+from desilike_emulator.shapefit import fourier_space as fs  # noqa: E402
 from util import ntracers, tracer_area, nz_slices_path  # noqa: E402
 
 _ALL = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
@@ -113,7 +113,7 @@ class Seam:
 
 
 def _samples() -> Dict[str, Dict[str, float]]:
-    import desi_reference as dr
+    from desilike_emulator.shapefit import desi_reference as dr
     out = {"MAP": dr.dr1_bestfit_cosmology()}
     # An off-fiducial point: a seam that only agrees at the fiducial (because
     # one side froze something there) passes a fiducial-only test. S42 was

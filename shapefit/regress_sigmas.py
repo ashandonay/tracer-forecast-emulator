@@ -63,8 +63,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
-import fourier_space
-from fourier_space import sf_core
+from desilike_emulator.shapefit import fourier_space
+from desilike_emulator.shapefit.fourier_space import sf_core
 from util import ntracers, tracer_area
 
 

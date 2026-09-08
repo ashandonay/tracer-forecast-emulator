@@ -19,7 +19,7 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-from regress_sigmas import COSMO_GRID, TRACERS
+from desilike_emulator.bao.regress_sigmas import COSMO_GRID, TRACERS
 
 SIGMA_KEYS = ("DH_over_rs", "DM_over_rs", "DV_over_rs")
 COSMO_LABELS = [row[0] for row in COSMO_GRID]

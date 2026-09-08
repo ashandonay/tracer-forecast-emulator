@@ -29,8 +29,8 @@ _BAO = Path("/home/ashandonay/desilike-emulator/bao")
 sys.path.insert(0, str(_BAO))
 sys.path.insert(0, str(_BAO.parent))
 
-import config_space as cc          # noqa: E402
-import desi_reference as desi_ref      # noqa: E402
+from desilike_emulator.bao import config_space as cc  # noqa: E402
+from desilike_emulator.bao import desi_reference as desi_ref  # noqa: E402
 from util import TRACER_CONFIGS, get_tracer_config, plots_dir    # noqa: E402
 
 _DEFAULT_DIR = "/home/ashandonay/scratch/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v1"

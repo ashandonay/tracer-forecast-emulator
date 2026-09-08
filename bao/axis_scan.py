@@ -109,8 +109,8 @@ def _init(tracer, kmax, axis):
     fiducial cosmology and DR1 density, which is exactly the production
     configuration this scan is probing."""
     _pin_bao_path()
-    import core
-    import windowed_cov as wc
+    from desilike_emulator.bao import core
+    from desilike_emulator.bao import windowed_cov as wc
     apmode = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
     _CTX["wm"] = wc.bao_fit_wmatrix(tracer, kmax=kmax, apmode=apmode)
     _CTX.update(tracer=tracer, kmax=kmax, axis=axis, apmode=apmode)
@@ -118,8 +118,8 @@ def _init(tracer, kmax, axis):
 
 def _one(value):
     _pin_bao_path()
-    import core
-    import fourier_space as fs
+    from desilike_emulator.bao import core
+    from desilike_emulator.bao import fourier_space as fs
     assert fs.__file__.startswith(_BAO), fs.__file__
     from util import get_tracer_config, tracer_area, dr1_ntracers
     t, axis = _CTX["tracer"], _CTX["axis"]
@@ -246,7 +246,7 @@ def main() -> int:
         print(f"\nwrote {cache}  ({time.perf_counter() - t0:.0f}s)")
 
     d = np.load(cache, allow_pickle=True)
-    import core
+    from desilike_emulator.bao import core
     import matplotlib.pyplot as plt
     x = d["x"]
     iso = bool(core.is_iso_tracer_bin(a.tracer, "dr1"))

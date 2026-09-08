@@ -26,8 +26,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import core                                             # noqa: E402
-import frozen_kernel_check as fkc                       # noqa: E402
+from desilike_emulator.bao import core  # noqa: E402
+from desilike_emulator.bao import frozen_kernel_check as fkc  # noqa: E402
 from plotting import frozen_kernel as fk                # noqa: E402
 from util import NBAR_P0, TRACER_COLORS                 # noqa: E402
 

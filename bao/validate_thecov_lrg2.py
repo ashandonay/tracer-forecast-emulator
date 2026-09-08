@@ -70,7 +70,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
-import fkp_analytic_cov as ours
+from desilike_emulator.bao import fkp_analytic_cov as ours
 
 # LRG2, DR1 z 0.6-0.8. nbar is mid-range from the vendored LRG2_desi_nx.csv
 # (shapefit S86 quotes 3.5-4.0e-4 across the bin); volume is the geometric

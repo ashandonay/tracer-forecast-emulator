@@ -1110,7 +1110,7 @@ def build_shapefit_likelihood(
     # Off by default: it changes the labels, so v4 turns it on deliberately.
     # See theory_error.py for why none of k_NL/p/dk_corr may be tuned.
     if theory_error:
-        import theory_error as te
+        from desilike_emulator.shapefit import theory_error as te
         kw = dict(theory_error_kwargs or {})
         k_nl = kw.pop("k_nl", None)
         if k_nl is None:

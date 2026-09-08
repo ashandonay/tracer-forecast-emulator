@@ -44,9 +44,9 @@ _HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HERE))
 sys.path.insert(0, str(_HERE.parent))
 
-import core
-import config_space as cc
-from fourier_space import _q_fisher_from_bao_likelihood_info
+from desilike_emulator.bao import core
+from desilike_emulator.bao import config_space as cc
+from desilike_emulator.bao.fourier_space import _q_fisher_from_bao_likelihood_info
 from util import (TRACER_COLORS, TRACER_CONFIGS, get_tracer_config,
                   ntracers, plots_dir,
                   tracer_area)

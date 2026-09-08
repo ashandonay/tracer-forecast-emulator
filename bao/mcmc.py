@@ -52,8 +52,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
-import core
-from desi_reference import _recon_sigmas
+from desilike_emulator.bao import core
+from desilike_emulator.bao.desi_reference import _recon_sigmas
 from util import TRACER_CONFIGS, get_tracer_config, tracer_area, chains_dir
 
 _HERE = Path(__file__).resolve().parent
@@ -176,7 +176,7 @@ def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
     template the alphas are measured against. That is the D@MAP + C@fiducial
     configuration by construction here.
     """
-    import config_space as M
+    from desilike_emulator.bao import config_space as M
 
     apmode = "qiso" if tracer in _ISO else "qparqper"
     info, native, bundle = M.build_native_theory_mcmc(tracer, apmode,
@@ -405,7 +405,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
     `dump_fiducial_cov.py` writes on the shapefit side. Incompatible with
     `--cov bundle`, which replaces the covariance itself.
     """
-    import core as pc
+    from desilike_emulator.bao import core as pc
 
     apmode = ("qiso" if tracer in _ISO else "qparqper") if apmode_arg == "auto" else apmode_arg
     out = {}
@@ -427,7 +427,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                     "REPLACES the covariance with M^T cov_xi^-1 M, so a windowed "
                     "Gaussian would be built and then discarded, leaving only "
                     "windowed derivatives -- the half-set core.py refuses.")
-            import windowed_cov as _wc
+            from desilike_emulator.bao import windowed_cov as _wc
             from util import thecov_kernel_path
             _kp = thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30)
             if not _kp.exists():

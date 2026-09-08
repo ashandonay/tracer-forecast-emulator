@@ -49,7 +49,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import core                                              # noqa: E402
+from desilike_emulator.bao import core  # noqa: E402
 from util import NBAR_P0, dr1_ntracers, plots_dir        # noqa: E402
 
 ROOT = Path("/home/ashandonay/scratch/bedcosmo/num_tracers/emulator/bao"

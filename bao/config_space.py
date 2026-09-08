@@ -41,13 +41,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
-import core
+from desilike_emulator.bao import core
 from util import TRACER_CONFIGS, get_tracer_config
 from desilike.theories.galaxy_clustering import (
     DampedBAOWigglesTracerCorrelationFunctionMultipoles,
     DampedBAOWigglesTracerPowerSpectrumMultipoles,
 )
-from fkp_analytic_cov import (NZSlices, _fkp_integrals, P_FKP_DEFAULT,
+from desilike_emulator.bao.fkp_analytic_cov import (NZSlices, _fkp_integrals, P_FKP_DEFAULT,
                               fkp_p0_for, load_nz_slices)
 from util import tracer_area as _tracer_area
 
