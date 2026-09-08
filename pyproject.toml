@@ -30,3 +30,8 @@ testpaths = ["tests"]
 # it is an argparse CLI and pytest would fail collecting it. Confining
 # collection to tests/ keeps `pytest` working from the repo root.
 norecursedirs = ["bao", "shapefit", "autoresearch", "emulator", "training_data"]
+markers = [
+    # Needs the DESI bundles / cached thecov kernels and computes a real
+    # forecast, so it costs ~40 s rather than ~3 s. Deselect with -m "not slow".
+    "slow: exercises the live ground-truth generators (heavy data + compute)",
+]
