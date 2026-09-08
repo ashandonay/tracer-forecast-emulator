@@ -31,11 +31,24 @@ import numpy as np
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-for _p in (str(_ROOT), str(_ROOT / "bao")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
+# ONLY the repo root, and deliberately NOT `bao/`. bao/ and shapefit/ define
+# ELEVEN colliding module names (core, mcmc, fourier_space, desi_reference,
+# comparison_plots, model, generate_covar_data, dump_fiducial_cov, ...),
+# so putting either on sys.path silently shadows the other's -- and at module
+# scope that happens during COLLECTION, poisoning every later test in the
+# session, with a symptom that never names the collision. See the docstring on
+# tests/bao/test_hrdrag_scaling.py::_bao, and shapefit/core.py:_load_bao_module.
+# `util.get_pipeline` adds bao/ itself, at call time, which is contained.
+if str(_ROOT) not in sys.path:
+    sys.path.insert(0, str(_ROOT))
 
-TRACER = "LRG2"
+TRACER = "LRG2"          # anisotropic: qparqper, 3 targets
+ISO_TRACER = "QSO"       # isotropic: qiso, monopole-only, 1 target
+# Stated, not imported from the code under test: an isotropic bin fits the
+# monopole alone, so projsout must follow the FIT. Hard-coding it keeps the
+# oracle independent of `core.is_iso_tracer_bin` (and avoids importing a `core`
+# that resolves to shapefit's module in a full-suite run).
+EXPECTED_APMODE = {"LRG2": "qparqper", "QSO": "qiso"}
 # The grid the cached BAO kernels are built on (kmin0.01_kmax0.3) and the
 # generator's --kmax-cov default. A mismatch here does not raise; it convolves
 # onto the wrong k and rescales sigma, so the value is pinned deliberately.
@@ -61,14 +74,24 @@ def test_unknown_quantity_still_rejected():
         util.get_pipeline("bao", "windowed", tracer_bin=TRACER)
 
 
-def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch):
-    """Wiring only: what reaches run_fisher, without computing a forecast."""
-    try:
-        import util
-        import fourier_space
-        import windowed_cov
-    except Exception as exc:                                   # pragma: no cover
-        pytest.skip(f"bao modules unavailable: {exc}")
+@pytest.mark.parametrize("tracer", [TRACER, ISO_TRACER])
+def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer):
+    """Wiring only: what reaches run_fisher, without computing a forecast.
+
+    Both apmodes are exercised. An isotropic bin fits the monopole ALONE, so a
+    qiso tracer handed projsout=(0, 2) builds a window whose second half has no
+    data vector to land on -- and BGS/QSO are two of the six tracers this
+    emulator serves, so the branch is not hypothetical.
+    """
+    import util
+    # bao/ goes on sys.path HERE, not at module scope, and via monkeypatch so
+    # pytest removes it at teardown -- `util.get_pipeline` adds it the same way
+    # at call time, so this adds no exposure the code under test does not.
+    # A module-scope insert would instead fire during collection and shadow
+    # shapefit's same-named modules for the rest of the session.
+    monkeypatch.syspath_prepend(str(_ROOT / "bao"))
+    import fourier_space
+    import windowed_cov
 
     seen = {}
 
@@ -86,12 +109,21 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch):
     # The real wmatrix needs the cached kernels; the identity of the object is
     # what matters here, not its contents.
     sentinel = object()
-    monkeypatch.setattr(windowed_cov, "bao_fit_wmatrix",
-                        lambda *a, **k: sentinel, raising=False)
+    wm_calls = []
+
+    def _fake_wmatrix(*a, **k):
+        wm_calls.append((a, k))
+        return sentinel
+
+    monkeypatch.setattr(windowed_cov, "bao_fit_wmatrix", _fake_wmatrix,
+                        raising=False)
+
+    expected_apmode = EXPECTED_APMODE[tracer]
 
     for quantity, expect_window in (("fourier", True), ("covar", False)):
+        wm_calls.clear()          # per-quantity, else 'fourier' leaks into 'covar'
         _, _, ground_truth_fn, _ = util.get_pipeline(
-            "bao", quantity, tracer_bin=TRACER,
+            "bao", quantity, tracer_bin=tracer,
             param_names=["N_tracers", "Om", "hrdrag"])
         with pytest.raises(_Captured):
             ground_truth_fn(None, dict(_SAMPLE))
@@ -106,7 +138,15 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch):
             assert seen.get("kmax_cov") == pytest.approx(EXPECTED_KMAX_COV), (
                 f"kmax_cov must match the cached kernels' grid "
                 f"({EXPECTED_KMAX_COV}); a mismatch silently rescales sigma")
+            assert wm_calls, "'fourier' must build a wmatrix"
+            _, wm_kw = wm_calls[-1]
+            assert wm_kw.get("apmode") == expected_apmode, (
+                f"{tracer} is {expected_apmode}; projsout follows the FIT, so "
+                f"the wrong apmode builds a window whose output half has no "
+                f"data vector to land on")
+            assert wm_kw.get("kmax") == pytest.approx(EXPECTED_KMAX_COV)
         else:
+            assert not wm_calls, "'covar' must not build a window at all"
             assert not seen.get("windowed_cov"), (
                 "'covar' is the UNWINDOWED forecast; changing it would move "
                 "every existing covar result")
