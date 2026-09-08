@@ -1065,8 +1065,8 @@ def _shear_mcmc_targets(d):
     return out
 
 
-def _desi_cfg_sweep(config="marg"):
-    """Newest complete sweep run in DESI's configuration, or None.
+def _desi_cfg_sweep(config="marg", windowed=True):
+    """Newest complete sweep in DESI's configuration AND window, or None.
 
     DESI's configuration is theory and derivatives at dr1_map with the
     covariance pinned at the FIDUCIAL (S148), which `run_mcmc_sweep.sh` records
@@ -1074,6 +1074,14 @@ def _desi_cfg_sweep(config="marg"):
     what `mcmc.py` itself now defaults to, so the closure figures read chains
     from the same configuration rather than from whatever the legacy glob
     happens to union.
+
+    `windowed` says what the FISHER half of the figure is, and a sweep only
+    qualifies if it matches. Every sweep on disk is windowed (`window ours` or
+    `desi`, never `none`), so an unwindowed Fisher gets no chains at all rather
+    than chains from a different experiment -- the window is worth 20-30% on
+    sigma (S108-S113), which is larger than the estimator effect the pairing is
+    supposed to show. That is bao's rule too: it would rather draw no MCMC
+    series than pair one against a Fisher it does not match.
 
     Matched on the RECORDED provenance rather than a hardcoded directory: sweeps
     are written per run and a pinned name goes stale the next time one is done.
@@ -1097,6 +1105,8 @@ def _desi_cfg_sweep(config="marg"):
                 fields.setdefault(parts[0], parts[1].strip())
         if fields.get("cosmology") != "dr1_map":
             continue
+        if (fields.get("window", "none") != "none") != bool(windowed):
+            continue
         if "fiducial" not in fields.get("covdir", ""):
             continue
         if len({p.name.split("_")[2] for p in run.glob(f"mcmc_{config}_*.json")}
@@ -1108,7 +1118,8 @@ def _desi_cfg_sweep(config="marg"):
     return best[1] if best else None
 
 
-def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True):
+def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True,
+               windowed=True):
     """{tracer: {key: (mean, rms)}} merged over every mcmc.py --json output.
 
     The sweep runs one process per (tracer, seed) -- the log_prob closure is
@@ -1134,8 +1145,16 @@ def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True):
 
     why = ""
     if run_dir is None:
-        run_dir = _desi_cfg_sweep(config)
+        run_dir = _desi_cfg_sweep(config, windowed)
         why = "  [DESI cfg: dr1_map theory, fiducial covariance]"
+        if run_dir is None:
+            print(f"  [mcmc] NO series: no complete DESI-cfg sweep with "
+                  f"windowed={windowed} to match this Fisher. Every sweep on "
+                  f"disk is windowed, so an unwindowed forecast has no chains "
+                  f"of its own; pairing it with windowed ones would put a "
+                  f"20-30% window effect (S108-S113) on the estimator axis. "
+                  f"Pass --mcmc-dir to override deliberately.")
+            return {}
     if run_dir is not None:
         run_dir = Path(run_dir)
         paths = sorted(run_dir.glob(f"mcmc_{config}_*.json"))
@@ -1730,7 +1749,12 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
     one x there is no room for more, so the labelled pair is whichever
     comparison the flags asked for.
     """
-    mcmc = _load_mcmc(tracers, run_dir=mcmc_dir, config=mcmc_config)
+    # The MCMC pairs with the PRIMARY Fisher, which is `our_forecast(
+    # windowed=False)` whatever `windowed` does -- that flag ADDS a windowed
+    # Fisher as a further series, it does not move this one. So the chains have
+    # to be unwindowed to belong on the same axis.
+    mcmc = _load_mcmc(tracers, run_dir=mcmc_dir, config=mcmc_config,
+                      windowed=False)
 
     def _targets(per_tracer):
         return {t: {p.key: (tg["fsr_frac"] if p.key == "sigma_f_sigmar_frac"
