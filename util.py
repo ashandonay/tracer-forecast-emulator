@@ -733,14 +733,12 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             raise ValueError(
                 "bao eval requires a tracer_bin (the σ generator needs the tracer geometry)."
             )
-        # Lazy + heavy: pulls desilike + the DESI bundles. The bao modules use
-        # sibling imports (e.g. `import core`), so put bao/ on sys.path like the
-        # bao runtime does (cwd=bao/) before importing them.
-        import sys
-        _bao_dir = os.path.join(_here, "bao")
-        if _bao_dir not in sys.path:
-            sys.path.insert(0, _bao_dir)
-        import core as bao_core
+        # Lazy + heavy: pulls desilike + the DESI bundles. Imported by PACKAGE
+        # path, not bare name: bao/ and shapefit/ have eleven same-named modules,
+        # and a bare `import core` caches bao's under the key "core" for the
+        # whole process -- which then hands shapefit's callers the wrong module.
+        # get_pipeline serves BOTH analyses, so it is exactly where that bites.
+        from desilike_emulator.bao import core as bao_core
 
         target_names = list(bao_core.emulator_target_names(tracer_bin, data_release="dr1"))
 
@@ -756,7 +754,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
 
         if quantity == "config":
             # Config-space ξ-covariance σ — the emulator's training-data generator.
-            import config_space
+            from desilike_emulator.bao import config_space
             gen = config_space.XiSigmaGenerator(tracer_bin)  # built once, reused per sample
             def ground_truth_fn(_setup, sample, _gen=gen):
                 cosmo = {k: v for k, v in sample.items() if k != "N_tracers"}
@@ -776,12 +774,12 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         # the same defaults-off trap that made the GENERATOR emit unwindowed
         # labels (S106, fourier_space._worker_run_fisher_sigma). Hence a
         # separate quantity rather than a changed default on 'covar'.
-        import fourier_space
+        from desilike_emulator.bao import fourier_space
         kw = {"tracer_bin": tracer_bin}
         if tracer_bin_cfg:
             kw.update(zrange=tracer_bin_cfg["zrange"], z_eff=tracer_bin_cfg["z_eff"])
         if quantity == "fourier":
-            import windowed_cov as _wc
+            from desilike_emulator.bao import windowed_cov as _wc
             # Grid must match the cached BAO kernels (kmin0.01_kmax0.3) and the
             # generator's --kmax-cov default; projsout follows the fit, so the
             # apmode split is the isotropic/anisotropic one core.py uses.
