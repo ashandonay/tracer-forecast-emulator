@@ -34,10 +34,10 @@ cd ~/desilike-emulator/bao        # or shapefit/
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH ~/miniconda3/envs/emulator/bin/python comparison_plots.py forecast
 ```
 
-A plain import works without it. Keep it anyway: any path that pulls in torch
-*after* something has already loaded the system libstdc++ dies with
-`GLIBCXX_3.4.30 not found (required by libtorch_python.so)`, and which paths
-those are is not obvious from the command line.
+It is not optional. `import comparison_plots` happens to succeed without it,
+but `config_space` does not — `scipy.optimize` pulls in `_highspy`, which dies
+with `GLIBCXX_3.4.29 not found`, and torch fails the same way at 3.4.30. Which
+paths hit it is not predictable from the command line, so always set it.
 
 `$LOGDIR` in the ShapeFit examples below is
 `~/scratch/bedcosmo/num_tracers/emulator/shapefit/logs`.
@@ -261,7 +261,6 @@ Outputs, with `prefix` = `bao` or `sf`:
 | `figure_summary(an, data, out, axis="cosmology")` | the two D_J panels. |
 | `figure_targets_grid(an, data, out, axis="cosmology")` | one row per tracer. |
 | `figure_cov_matrix(an, tracer, n_factor, out, *, quantity="cov", lim=None, corr_floor=1e-3, rho_floor=0.02)` | the rescale element by element. Only the **right** panel measures anything, and it must use the `built` arm — differencing production's `C(n=1)` against production's `C(n_factor)` is circular, since `frame_fixed=True` makes both come from the same n=1 kernel. |
-| `figure_targets(an, data, out, kind="sigma", axis="cosmology")` | one panel per tracer, all targets. **Not wired to the CLI** — reachable only from Python. |
 | `load(an)` / `save(an, d)` | the JSON point cache at `an.cache`. |
 
 `Analysis` is the per-grid record each driver builds: `name`, `fkc` (that

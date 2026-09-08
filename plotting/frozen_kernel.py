@@ -305,7 +305,7 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
     This figure exists to quantify OVERALL agreement with the target, which is
     exactly what D_J is for: it folds every sigma, every rho, scale and
     orientation together into one number per point. Per-channel behaviour
-    belongs in `figure_targets`, where each target is drawn individually --
+    belongs in `figure_targets_grid`, where each target is drawn individually --
     summarising the channels back into a "worst one" here duplicated that at
     lower resolution and invited reading one channel as the whole story.
 
@@ -448,87 +448,6 @@ def figure_targets_grid(an: Analysis, data, out, axis="cosmology"):
     fig.suptitle(f"{what}   ({an.name} grid){arm_note}", fontsize=12)
     fig.tight_layout()
     fig.subplots_adjust(top=0.90)
-    fig.savefig(out, dpi=130)
-    print(f"wrote {out}")
-
-
-def figure_targets(an: Analysis, data, out, kind="sigma", axis="cosmology"):
-    """One panel per tracer, every target it carries, SIGNED relative.
-
-    `kind="all"` draws the sigmas AND the rhos in the same panel. That is right
-    when a tracer has few targets -- the BAO grid's two sigmas and one rho fit
-    comfortably and are easier to compare adjacent than across two figures --
-    and wrong for shapefit's four plus six, which is why the mode is opt-in.
-    """
-    import matplotlib.pyplot as plt
-    arms = (("frozen", "-", "o", True), ("frozen+full", "--", "s", False)) \
-        if axis == "cosmology" else (("rescaled", "-", "o", True),)
-    tracers = [t for t in an.colors if points(data, t, axis)]
-    if not tracers:
-        print(f"no {axis} points cached -- nothing to plot")
-        return
-    fig, axes = _grid(len(tracers))
-    # In "all" mode colour encodes WHICH target, linestyle encodes the arm, and
-    # MARKER SHAPE encodes sigma vs rho. shapefit puts ten curves per panel (4
-    # sigmas + 6 rhos) and colour alone cannot carry both the target identity
-    # and the sigma/rho split at that count; the marker does the grouping so the
-    # two families stay separable at a glance.
-    if kind == "all":
-        series = [("sigma", an.sigma_labels, an.sigma_colors, ("o", "s")),
-                  ("rho", an.rho_labels, an.rho_colors, ("^", "v"))]
-    else:
-        series = [(kind,
-                   an.sigma_labels if kind == "sigma" else an.rho_labels,
-                   an.sigma_colors if kind == "sigma" else an.rho_colors,
-                   None)]
-    ref = an.om_fid if axis == "cosmology" else 1.0
-    for ax, t in zip(axes.ravel(), tracers):
-        pts = points(data, t, axis)
-        x = xs(an, pts, axis)
-        si, ri = an.channels(pts[0])
-        for key, labels, colors, marks in series:
-            idx = si if key == "sigma" else ri
-            for i in idx:
-                for j, (arm, ls, mk, fill) in enumerate(arms):
-                    if marks is not None:
-                        mk = marks[min(j, len(marks) - 1)]
-                    y = [0.0] + [_rel(p[arm][key][i], p[f"{key}_true"][i])
-                                 for p in pts]
-                    _draw(ax, x, y, color=colors[i % len(colors)], ls=ls,
-                          marker=mk, fill=fill, lw=1.3, ms=4.5,
-                          label=labels[i] if arm == arms[0][0] else None)
-        ax.axhline(0, c="0.4", lw=1)
-        ax.axvline(ref, ls=":", c="0.4", lw=1)
-        ax.set_title(f"{t}    $\\bar nP_0$ = {an.nbarp0[t]:g}", fontsize=11)
-        ax.set_xlabel(_xlabel(axis))
-        # Both arms run the SAME Fisher pipeline on the SAME theory and window;
-        # the only difference is which kernel came off disk. So the quantity is
-        # the error a wrong kernel puts into the target, and the subtitle
-        # already names what "wrong" means on this axis. Naming the internal
-        # arm variables here said less and read worse.
-        ax.set_ylabel("relative error in the target")
-        ax.yaxis.set_major_formatter(lambda v, _: f"{v:+.0%}")
-        ax.grid(alpha=0.3)
-        nlab = len(ax.get_legend_handles_labels()[1])
-        ax.legend(fontsize=6.5 if nlab > 6 else 7.5,
-                  ncol=3 if nlab > 6 else 2, framealpha=0.85)
-    for ax in axes.ravel()[len(tracers):]:
-        ax.axis("off")
-    what = ("COSMOLOGY axis: frozen kernels vs kernels built at that "
-            "$\\Omega_m$" if axis == "cosmology" else
-            "DENSITY axis: the block rescale vs kernels built at that density")
-    sym = {"sigma": "$\\sigma$", "rho": "$\\rho$"}.get(
-        kind, "$\\sigma$ and $\\rho$")
-    # Only worth saying when there are two arms to tell apart. With one, the
-    # first title line already names it.
-    arm_note = ("     solid = " + ARM_LABELS.get(arms[0][0], arms[0][0])
-                + ", open = " + ARM_LABELS.get(arms[1][0], arms[1][0])
-                if len(arms) > 1 else "")
-    fig.suptitle(f"{what}   ({an.name} grid)\n"
-                 f"{sym} targets{arm_note}", fontsize=11)
-    nrow = int(np.ceil(len(tracers) / min(3, len(tracers))))
-    fig.tight_layout()
-    fig.subplots_adjust(top={1: 0.76, 2: 0.87}.get(nrow, 0.90))
     fig.savefig(out, dpi=130)
     print(f"wrote {out}")
 
