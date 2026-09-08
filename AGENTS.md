@@ -160,9 +160,11 @@ mind:
 
 - The two CHANGELOGs are append-only lab notebooks by design — see the reading
   protocol above rather than treating any single entry as current.
-- `shapefit/README.md`'s scorecard table is explicitly marked as pre-dating the
-  §133 shot-noise fix and the §149/§151 windowed cell. The numbers in it have
-  not been re-measured; the surrounding prose says so.
+- No README quotes per-tracer σ/σ_DESI numbers any more. ShapeFit's frozen 6×4
+  scorecard was removed rather than re-measured — it predated §133 and the
+  §149/§151 windowed cell — and bao never had one. Get current values from
+  `comparison_plots.py` (`sigma --relative` for the per-tracer figure, `score`
+  for the aggregate); the surviving prose claims are directional, not numeric.
 - Citations in code comments are not all sound. Two found while writing this:
   `util.py`'s attribution of the generator's unwindowed-labels trap to `S106`
   does not match bao/§106's subject, and the `--windowed` help text described

@@ -157,29 +157,28 @@ python comparison_plots.py score --cov-series windowed_conv bundle_full=$LOGDIR/
 `--relative` means `σ/σ_DESI − 1` for σ and the residual `ρ − ρ_DESI` for ρ; a
 ratio is not used for ρ because ρ crosses zero and changes sign (§124).
 
-**Scorecard** (σ generator/DESI, REPT, DR1 counts) — ⚠ **measured on the
-unwindowed pre-`pk_renorm` pipeline and NOT re-measured since.** Both §133
-(shot noise) and §149/§151 (the windowed cell, D_J 1.448 → 0.828) moved the
-forecast after these numbers were taken. Treat the table as history and read
-the changelog for current values:
+**For current σ/σ_DESI per tracer, run the plot** — `comparison_plots.py
+sigma --relative` draws it live, per tracer and quantity; `comparison_plots.py
+score` prints the aggregate (mean |σ/DESI−1|, |Δρ| and Jeffreys D_J per
+method), which is the number to compare configurations on. Neither reproduces
+a 6×4 text grid; read the values off the σ figure. This README used to carry a
+frozen 6×4 table; it was measured on the unwindowed pre-`pk_renorm` pipeline
+and both §133 (shot noise) and §149/§151 (the windowed cell, D_J 1.448 → 0.828)
+moved the forecast afterwards, so it had become a snapshot of a pipeline that
+no longer exists. `bao/README.md` quotes no such table either, for the same
+reason: a number pinned in prose ages while the code moves.
 
-| | σ(qiso) | σ(qap) | σ(fσ_r) | σ(m) |
-|---|---|---|---|---|
-| BGS | 0.61 | 0.95 | 0.67 | 0.67 |
-| LRG1 | 0.99 | 1.01 | 1.03 | 1.07 |
-| LRG2 | 0.81 | 0.85 | 0.91 | 0.87 |
-| LRG3 | 0.68 | 0.66 | 0.73 | 0.73 |
-| ELG2 | 0.65 | 0.58 | 0.54 | 0.87 |
-| QSO | 0.80 | 0.83 | 0.74 | 0.98 |
+Two findings from that era are structural rather than numeric, and stand:
 
-The forecast is systematically tighter than DESI. There is **no trend with
-redshift or density** — corr(ratio, z_eff) = −0.128 and corr(ratio, n̄P₀) =
-+0.199, and BGS is the worst agreement at the *lowest* redshift (§33; an
-earlier "degrades with redshift" claim was a five-of-six cherry-pick). LRG1 is
-the only tracer that matches on all four.
+- The forecast is systematically **tighter** than DESI, and there is **no trend
+  with redshift or density** — corr(ratio, z_eff) = −0.128, corr(ratio, n̄P₀) =
+  +0.199, and BGS is the worst agreement at the *lowest* redshift (§33; an
+  earlier "degrades with redshift" claim was a five-of-six cherry-pick).
+- Two ρ offsets are systematic across all six tracers: ρ(qap, fσ_r) too strong,
+  ρ(fσ_r, m) too weak (§124 for why ρ is compared as a residual, not a ratio).
 
-Two ρ offsets are systematic across all six tracers: ρ(qap, fσ_r) too strong
-by 0.09–0.16, ρ(fσ_r, m) too weak by 0.17–0.36.
+Both predate the windowed cell, so treat the *direction* as established and
+re-measure the size before quoting it.
 
 The **mean** pipeline is separately validated and in good shape: it reproduces
 DESI's Table 11 fiducial fσ_s8 to ≤0.4% on four tracers (LRG1 exact to 4
