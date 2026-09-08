@@ -65,6 +65,7 @@ import numpy as np               # noqa: E402
 import fourier_space as fs       # noqa: E402
 import windowed_cov as wc        # noqa: E402
 from util import (get_tracer_config, tracer_area, ntracers,  # noqa: E402
+                  jeffreys,
                   thecov_kernel_path)
 
 TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
@@ -75,20 +76,9 @@ KERNEL_KMIN = 0.01
 # ---------------------------------------------------------------------------
 # scoring
 # ---------------------------------------------------------------------------
-def jeffreys(A: np.ndarray, B: np.ndarray) -> float:
-    """D_J = 0.5 [tr(B^-1 A) + tr(A^-1 B) - 2k].
-
-    Symmetric, zero iff A == B, and roughly 2e^2 for a uniform fractional
-    error e -- so D_J 0.02 is a ~10% covariance error. Solves rather than
-    inverting: these are 100+ square and thecov's can be ill-conditioned at
-    the sparse edge.
-    """
-    A = np.asarray(A, dtype=np.float64)
-    B = np.asarray(B, dtype=np.float64)
-    k = A.shape[0]
-    t1 = np.trace(np.linalg.solve(B, A))
-    t2 = np.trace(np.linalg.solve(A, B))
-    return 0.5 * float(t1 + t2 - 2 * k)
+# `jeffreys` is util's -- one implementation for both grids and both plotters.
+# It RAISES on a singular input, which is what a validation harness wants: a
+# NaN here would be scored as "no disagreement".
 
 
 def _rho(targets) -> float:

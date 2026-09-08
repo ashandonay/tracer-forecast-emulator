@@ -70,6 +70,7 @@ import fourier_space as fs       # noqa: E402
 import window_matrix as wmx      # noqa: E402
 from compare_to_desi import FID_SAMPLE  # noqa: E402
 from util import (get_tracer_config, tracer_area, ntracers,  # noqa: E402
+                  jeffreys,
                   thecov_kernel_path)
 
 bao_core = sf_core.bao_core
@@ -87,13 +88,7 @@ _PAIRS = list(zip(*np.triu_indices(4, k=1)))
 # ---------------------------------------------------------------------------
 # scoring
 # ---------------------------------------------------------------------------
-def jeffreys(A: np.ndarray, B: np.ndarray) -> float:
-    """D_J = 0.5 [tr(B^-1 A) + tr(A^-1 B) - 2k]. Symmetric, zero iff A == B."""
-    A = np.asarray(A, dtype=np.float64)
-    B = np.asarray(B, dtype=np.float64)
-    k = A.shape[0]
-    return 0.5 * float(np.trace(np.linalg.solve(B, A))
-                       + np.trace(np.linalg.solve(A, B)) - 2 * k)
+# `jeffreys` is util's -- see the note in bao/frozen_kernel_check.
 
 
 def target_cov(targets) -> np.ndarray:

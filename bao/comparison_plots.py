@@ -42,7 +42,8 @@ import core
 import config_space as cc
 import fourier_space
 import desi_reference as desi_ref
-from util import TRACER_CONFIGS, get_tracer_config, plots_dir, tracer_area
+from util import (TRACER_CONFIGS, get_tracer_config, jeffreys, plots_dir,
+                  tracer_area)
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _HERE = Path(__file__).resolve().parent
@@ -813,8 +814,7 @@ def _jeffreys(A, B):
     if A is None or B is None or A.shape != B.shape:
         return float("nan")
     try:
-        return float(0.5 * (np.trace(np.linalg.solve(B, A))
-                            + np.trace(np.linalg.solve(A, B)) - 2 * A.shape[0]))
+        return jeffreys(A, B)
     except np.linalg.LinAlgError:
         return float("nan")
 

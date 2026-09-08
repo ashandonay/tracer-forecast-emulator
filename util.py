@@ -437,6 +437,37 @@ def build_model(analysis: str, architecture: str, **kwargs) -> nn.Module:
         )
     return registry[architecture](**kwargs)
 
+def jeffreys(A, B) -> float:
+    """Jeffreys divergence between two zero-mean Gaussians.
+
+        D_J = 0.5 [ tr(B^-1 A) + tr(A^-1 B) - 2k ]
+
+    Symmetric, zero iff A == B, and roughly 2e^2 for a uniform fractional error
+    e -- so D_J 0.02 is a ~10% covariance error. It is the only summary that
+    sees SCALE and ORIENTATION together: an emulator consumer draws from the
+    full matrix, not from sigmas and a rho separately.
+
+    `k` is taken from `A.shape[0]`, never hardcoded. One of the five copies this
+    replaces had `- 8.0` written in, correct only while shapefit carries four
+    targets, and with a loop variable named `k` shadowing the dimension three
+    lines above it.
+
+    Solves rather than inverting: these are 100+ square and thecov's can be
+    ill-conditioned at the sparse edge. RAISES `numpy.linalg.LinAlgError` on a
+    singular input -- callers that want a gap in a figure rather than a failure
+    catch it themselves, which keeps that choice visible at the call site
+    instead of buried here.
+    """
+    import numpy as _np
+    A = _np.asarray(A, dtype=_np.float64)
+    B = _np.asarray(B, dtype=_np.float64)
+    if A.shape != B.shape or A.ndim != 2 or A.shape[0] != A.shape[1]:
+        raise ValueError(f"jeffreys needs two square matrices of equal shape, "
+                         f"got {A.shape} and {B.shape}")
+    return float(0.5 * (_np.trace(_np.linalg.solve(B, A))
+                        + _np.trace(_np.linalg.solve(A, B)) - 2 * A.shape[0]))
+
+
 def latin_hypercube_samples(
     priors: Dict[str, Dict[str, float]],
     n_samples: int,

@@ -127,7 +127,7 @@ import fourier_space
 from compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
                              read_desi_cov)
 from fourier_space import sf_core
-from util import ntracers, plots_dir, subset_tag, tracer_area
+from util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _DISPLAY = {}
@@ -1376,8 +1376,7 @@ def _dj_pair(sig, rho, dsig, drho):
 
     A, B = mat(sig, rho), mat(dsig, drho)
     try:
-        return 0.5 * (np.trace(np.linalg.solve(B, A))
-                      + np.trace(np.linalg.solve(A, B)) - 8.0)
+        return jeffreys(A, B)          # k from A.shape[0]; was hardcoded -8.0
     except np.linalg.LinAlgError:
         return float("nan")
 
@@ -1599,13 +1598,13 @@ def score_vs_desi(data, tracers, series, theory="rept", mcmc_config="marg",
             C[i, j] = C[j, i] = rho[k] * sig[i] * sig[j]
         return C
 
-    def jeffreys(A, B):
+    def _dj_or_nan(A, B):
+        """util.jeffreys, but a singular pair leaves a GAP in the figure rather
+        than failing the whole plot."""
         try:
-            t1 = np.trace(np.linalg.solve(B, A))
-            t2 = np.trace(np.linalg.solve(A, B))
+            return jeffreys(A, B)
         except np.linalg.LinAlgError:
             return float("nan")
-        return 0.5 * (t1 + t2 - 2 * A.shape[0])
 
     rows = []
     for name, run_dir in series:
@@ -1645,7 +1644,8 @@ def score_vs_desi(data, tracers, series, theory="rept", mcmc_config="marg",
                     rho = [m[n][0] for n in _RHO_NAMES]
                 acc["sigma"].append(np.mean(np.abs(np.array(sig) / np.array(dsig) - 1)))
                 acc["rho"].append(np.mean(np.abs(np.array(rho) - np.array(drho))))
-                acc["DJ"].append(jeffreys(matrix(sig, rho), matrix(dsig, drho)))
+                acc["DJ"].append(_dj_or_nan(matrix(sig, rho),
+                                            matrix(dsig, drho)))
             if acc["sigma"]:
                 # Mark a row whose Fisher had to fall back to the fiducial
                 # cosmology, so it is never silently ranked against dr1_map ones.

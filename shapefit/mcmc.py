@@ -651,19 +651,32 @@ def main():
                          "30.6%% vs 16.9%% against DESI on sigma.")
     a = ap.parse_args()
 
-    # S151: the two window halves are independent flags here (bao/mcmc.py has a
-    # single --windowed that sets both), so this CLI can express the corner
-    # S149 measured as its WORST -- a windowed covariance against bare
-    # derivatives, D_J 1.572, against 0.828 for the pair and ~1.0 for neither.
-    # Half is worse than none, so say so rather than let it run silently.
+    # Half a window is a CATEGORY ERROR, not a cruder approximation. A windowed
+    # covariance describes the convolved band powers; bare derivatives describe
+    # the unconvolved ones, so the Fisher pairs the covariance of one quantity
+    # with the derivatives of another (S127g's failure mode, and why S44 calls
+    # `M C_kin M^T` the WRONG OBJECT rather than a weaker one). Measured:
+    #
+    #   windowed cov + bare derivs    D_J 1.572   <- S149's worst corner
+    #   windowed cov + convolved      D_J 0.828   <- the pair
+    #   unwindowed   + bare           D_J ~1.0    <- neither
+    #
+    # bao/mcmc.py cannot express this: its single `--windowed` sets both halves.
+    # Here they are separate flags, so refuse. There is deliberately no override:
+    # a corner scan calls `sweep()` directly, which still takes `wmatrix` and
+    # `windowed_cov` separately, so the diagnostic stays reachable without the
+    # CLI offering a wrong configuration to anyone who has not read S149.
     if bool(a.windowed_cov) != (a.window != "none"):
         _on = "--windowed-cov" if a.windowed_cov else f"--window {a.window}"
         _off = "--window" if a.windowed_cov else "--windowed-cov"
-        print(f"WARNING: {_on} without {_off} windows only ONE half. S151 "
-              f"measured that corner at D_J 1.572 against 0.828 for the pair "
-              f"and ~1.0 for neither -- half the window is WORSE than none. "
-              f"Pass both, or neither, unless this is a deliberate corner scan.",
-              file=sys.stderr, flush=True)
+        ap.error(
+            f"{_on} without {_off} windows only ONE half, which pairs the "
+            f"covariance of the convolved band powers with derivatives of the "
+            f"unconvolved ones (S127g). S149 measured that corner at D_J 1.572 "
+            f"against 0.828 for the pair and ~1.0 for neither -- it is worse "
+            f"than not windowing at all. Pass both, or neither. There is no "
+            f"flag for it: a deliberate corner scan calls sweep() directly, "
+            f"which still takes wmatrix and windowed_cov separately.")
 
     out = {}
     import json as _json
