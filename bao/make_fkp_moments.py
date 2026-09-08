@@ -220,7 +220,7 @@ def _validate_combined(tracer, z, w, nx_tot):
 
 def build(tracer: str, check: bool = False):
     stem, zmin, zmax = SAMPLES[tracer]
-    from fkp_analytic_cov import fkp_p0_for
+    from desilike_emulator.bao.fkp_analytic_cov import fkp_p0_for
     p0 = float(fkp_p0_for(tracer))
     combined = tracer == "LRG3_ELG1"
     print(f"\n=== {tracer} (parent {stem}, {zmin}<z<{zmax}, P0={p0:.0f}) ===", flush=True)
@@ -283,7 +283,7 @@ def _per_slice_hist(tracer, z, nx, w):
     element-wise with the `nbar_slice` the Fourier path builds -- the shape check
     in `config_space._nz_slices_nx` is the guard if that ever drifts.
     """
-    import core
+    from desilike_emulator.bao import core
     _, z_edges, _, _ = core._load_nz_slice_fractions(tracer, data_release="dr1")
     edges = np.append(z_edges[:, 0], z_edges[-1, 1])
     idx = np.digitize(z, edges) - 1

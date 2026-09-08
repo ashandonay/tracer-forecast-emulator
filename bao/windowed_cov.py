@@ -142,7 +142,7 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
             sys.path.insert(0, p)
 
     from util import thecov_kernel_path
-    from thecov_kernels import _load_randoms, validate_kernel_grid
+    from desilike_emulator.bao.thecov_kernels import _load_randoms, validate_kernel_grid
 
     path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis, kmax,
                               omega_m)
@@ -200,13 +200,13 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
         # no LRG3_ELG1 entry -- that bin is BAO-only. Fall back to the BAO
         # sample map, which config_space._BUNDLES already defines.
         try:
-            from compare_to_desi import _DESI_SAMPLE
+            from desilike_emulator.shapefit.compare_to_desi import _DESI_SAMPLE
         except Exception:
             _DESI_SAMPLE = _BAO_SAMPLE
         if tracer_bin not in _DESI_SAMPLE:
             _DESI_SAMPLE = {**_BAO_SAMPLE, **_DESI_SAMPLE}
         import re
-        import fkp_analytic_cov as fac
+        from desilike_emulator.bao import fkp_analytic_cov as fac
         m = re.match(r"(.+)_GCcomb_z([\d.]+)-([\d.]+)$", _DESI_SAMPLE[tracer_bin])
         cat, _ = _load_randoms(str(_LSS_DIR), m.group(1), float(m.group(2)),
                                float(m.group(3)), fac.fkp_p0_for(tracer_bin),
@@ -288,7 +288,7 @@ def _zrange(tracer_bin: str):
     """(zmin, zmax) for a tracer bin, from the same sample map the kernels use."""
     import re
     try:
-        from compare_to_desi import _DESI_SAMPLE
+        from desilike_emulator.shapefit.compare_to_desi import _DESI_SAMPLE
         smap = {**_BAO_SAMPLE, **_DESI_SAMPLE}
     except Exception:
         smap = dict(_BAO_SAMPLE)
@@ -350,7 +350,7 @@ def _nxz_hist(g, tracer_bin: str, geom_n_factor: float = 1.0):
             f"{g._nxz_hist_gnf} but asked for {float(geom_n_factor)}. One "
             f"geometry has ONE density, so this means a cache key collided.")
     if not hasattr(g, "_nxz_hist_cache"):
-        import fkp_analytic_cov as fac
+        from desilike_emulator.bao import fkp_analytic_cov as fac
         nx = (np.asarray(g._randoms["NZ"], dtype=np.float64)
               / float(geom_n_factor))
         wt = np.asarray(g._randoms["WEIGHT"], dtype=np.float64)
@@ -412,7 +412,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
             f"_nx_hist cached at geom_n_factor={g._nx_hist_gnf} but asked for "
             f"{float(geom_n_factor)}; a geometry cache key must have collided.")
     if not hasattr(g, "_nx_hist"):
-        import fkp_analytic_cov as fac
+        from desilike_emulator.bao import fkp_analytic_cov as fac
         nx = (np.asarray(g._randoms["NZ"], dtype=np.float64)
               / float(geom_n_factor))
         wt = np.asarray(g._randoms["WEIGHT"], dtype=np.float64)
@@ -495,7 +495,7 @@ def _desi_shot_renorm(g, tracer_bin: str, n_factor: float,
     w_fkp is RECOMPUTED at the design density, so both pieces keep their
     N-dependence -- freezing them is the failure mode §47 warns about.
     """
-    import fkp_analytic_cov as fac
+    from desilike_emulator.bao import fkp_analytic_cov as fac
     r = g._randoms
     nx = np.asarray(r["NZ"], dtype=np.float64) / float(geom_n_factor)
     w = np.asarray(r["WEIGHT"], dtype=np.float64)
@@ -777,7 +777,7 @@ def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
     import sys as _sys
     from pathlib import Path as _P
     _sys.path.insert(0, str(_P(__file__).resolve().parent.parent / "shapefit"))
-    from window_matrix import load_wmatrix
+    from desilike_emulator.shapefit.window_matrix import load_wmatrix
 
     kout = np.arange(fit_kmin + dk / 2.0, kmax, dk)
     projsout = (0,) if apmode == "qiso" else (0, 2)

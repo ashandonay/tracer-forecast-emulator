@@ -53,9 +53,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
-import core as sf_core
-import fourier_space as fs
-import desi_reference as dr
+from desilike_emulator.shapefit import core as sf_core
+from desilike_emulator.shapefit import fourier_space as fs
+from desilike_emulator.shapefit import desi_reference as dr
 from util import ntracers
 
 _TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
@@ -686,12 +686,12 @@ def main():
         # covariance is windowed, which is what every pre-S128a chain sampled.
         wm = None
         if a.window == "ours":
-            import window_matrix as wmx
-            import compare_to_desi as _ctd
+            from desilike_emulator.shapefit import window_matrix as wmx
+            from desilike_emulator.shapefit import compare_to_desi as _ctd
             _b = _ctd.our_forecast(t, theory=a.theory, windowed=True)
             wm = wmx.load_wmatrix(t, _np_k(_b))
         elif a.window == "desi":
-            import compare_to_desi as _ctd
+            from desilike_emulator.shapefit import compare_to_desi as _ctd
             wm = _ctd.rotated_window(_ctd.fs_bundle(t, a.bundle))
         cov = None
         if _nf:
@@ -701,7 +701,7 @@ def main():
             # different variants would pair a covariance that has absorbed the
             # rotation/photo systematics with a window that still carries them
             # as templates, double-counting.
-            import compare_to_desi as _ctd
+            from desilike_emulator.shapefit import compare_to_desi as _ctd
             _b = _ctd.our_forecast(t, theory=a.theory, windowed=True)
             cov = _ctd.read_desi_bundle(_ctd.fs_bundle(t, a.bundle),
                                         _b["k_edges"])["cov"]

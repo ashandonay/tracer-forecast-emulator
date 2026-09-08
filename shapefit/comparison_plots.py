@@ -123,11 +123,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
-import desi_reference as desi_ref
-import fourier_space
-from compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
+from desilike_emulator.shapefit import desi_reference as desi_ref
+from desilike_emulator.shapefit import fourier_space
+from desilike_emulator.shapefit.compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
                              read_desi_cov)
-from fourier_space import sf_core
+from desilike_emulator.shapefit.fourier_space import sf_core
 from util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
 from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
                                   MARKER_FISHER, MARKER_MCMC, MS_DESI,
@@ -241,7 +241,7 @@ def _ours_desi_cov(tracer: str, theory: str, source: str = "plain") -> dict | No
             try:
                 W = None
                 if source in ("bundle", "bundle_rot", "bundle_full"):
-                    from compare_to_desi import (fs_bundle, read_desi_bundle,
+                    from desilike_emulator.shapefit.compare_to_desi import (fs_bundle, read_desi_bundle,
                                                  rotated_window)
                     # Covariance and window from the SAME bundle: mixing them
                     # pairs a covariance that has absorbed rotation/photo with a
@@ -303,7 +303,7 @@ def _mean_targets(tracer, sample=None):
     f*sigma_r(8s)), and this plot is about the MEAN pipeline.
     """
     if sample is None:
-        from compare_to_desi import FID_SAMPLE
+        from desilike_emulator.shapefit.compare_to_desi import FID_SAMPLE
         sample = dict(FID_SAMPLE)
     key = (tracer,) + tuple(sorted((k, round(float(v), 12))
                                    for k, v in sample.items()))
@@ -980,7 +980,7 @@ def _cov_series_targets(name, tracer, theory):
         # +windowed build because that is what the wmatrix maps onto.
         key = (tracer, theory, "conv_only")
         if key not in _CACHE:
-            import window_matrix as wmx
+            from desilike_emulator.shapefit import window_matrix as wmx
             base_th, _ = _split_theory(theory)
             base = _ours(tracer, f"{base_th}+windowed")
             kout = np.asarray(base["info"]["observable"].k[0])
@@ -995,7 +995,7 @@ def _cov_series_targets(name, tracer, theory):
     if name == "windowed_conv":
         key = (tracer, theory, "windowed_conv")
         if key not in _CACHE:
-            import window_matrix as wmx
+            from desilike_emulator.shapefit import window_matrix as wmx
             base_th, _ = _split_theory(theory)
             base = _ours(tracer, f"{base_th}+windowed")
             kout = np.asarray(base["info"]["observable"].k[0])
@@ -1267,7 +1267,7 @@ def _load_shapefit_mcmc():
 
 def _fisher_targets_from_info(info):
     """(sigma, rho) targets from a built likelihood, in `_cov_series_targets` keys."""
-    import fourier_space as _fs
+    from desilike_emulator.shapefit import fourier_space as _fs
     cov_f, _, _ = _fs._sf_fisher_reduction(info, return_full=True)
     s = np.sqrt(np.diag(cov_f))
     R = cov_f / np.outer(s, s)
@@ -1325,7 +1325,7 @@ def _desi_config_targets(name, tracer, theory):
                     return None
                 C = read_desi_cov(path, base["k_edges"])
             else:
-                from compare_to_desi import (fs_bundle, read_desi_bundle,
+                from desilike_emulator.shapefit.compare_to_desi import (fs_bundle, read_desi_bundle,
                                              rotated_window)
                 bp = fs_bundle(tracer, "full" if name == "bundle_full" else "hod")
                 C = read_desi_bundle(bp, base["k_edges"])["cov"]
@@ -1334,7 +1334,7 @@ def _desi_config_targets(name, tracer, theory):
         else:
             # thecov series: build OUR covariance at the fiducial first.
             if name == "windowed_conv":
-                import window_matrix as wmx
+                from desilike_emulator.shapefit import window_matrix as wmx
                 base = _ours(tracer, f"{base_th}+windowed")
                 W = wmx.load_wmatrix(tracer, np.asarray(base["info"]["observable"].k[0]))
             i_fid = _mcmc.build(tracer, base_th, cosmo="fiducial", wmatrix=W,

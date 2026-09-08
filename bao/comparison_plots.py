@@ -45,10 +45,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
-import core
-import config_space as cc
-import fourier_space
-import desi_reference as desi_ref
+from desilike_emulator.bao import core
+from desilike_emulator.bao import config_space as cc
+from desilike_emulator.bao import fourier_space
+from desilike_emulator.bao import desi_reference as desi_ref
 from util import get_tracer_config, jeffreys, plots_dir, tracer_area
 from plotting.closure import Panel, Series, closure_figure
 from plotting.score import ScoreRow, dj_equiv_sigma, score_figure
@@ -268,7 +268,7 @@ def _mcmc_sweep(tracer, mcmc_raw, which):
 def _fourier_bundle_fisher(tracer, kmax_cov=None):
     """Fisher with the DESI bundle ξ-cov substituted as the Fourier precision
     (precision = Mᵀ cov_ξ⁻¹ M, M = W·H_Hankel — same path as mcmc --space fourier --cov bundle)."""
-    from mcmc import _load_bundle, _build_M, _precision_from_cov_xi
+    from desilike_emulator.bao.mcmc import _load_bundle, _build_M, _precision_from_cov_xi
 
     cfg = get_tracer_config(tracer, data_release="dr1")
     apmode = "qiso" if _is_sparse(tracer) else "qparqper"

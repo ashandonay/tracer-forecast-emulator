@@ -63,9 +63,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
-import core
-import config_space
-import fourier_space
+from desilike_emulator.bao import core
+from desilike_emulator.bao import config_space
+from desilike_emulator.bao import fourier_space
 from util import ntracers
 
 
@@ -273,7 +273,7 @@ def cmd_compare_frames(args) -> int:
     """
     # Imported here, not at module scope: regress_report imports COSMO_GRID and
     # TRACERS from this module, so a top-level import is circular.
-    from regress_report import _fourier_sigmas, SIGMA_KEYS
+    from desilike_emulator.bao.regress_report import _fourier_sigmas, SIGMA_KEYS
 
     a = np.load(args.dump)
     tol = float(args.tol)

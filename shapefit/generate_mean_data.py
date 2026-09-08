@@ -36,8 +36,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import fourier_space
-from fourier_space import sf_core
+from desilike_emulator.shapefit import fourier_space
+from desilike_emulator.shapefit.fourier_space import sf_core
 from util import (
     TRACER_TYPE_CHOICES,
     get_default_save_path,

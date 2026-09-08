@@ -36,8 +36,8 @@ import numpy as np
 
 sys.path.insert(0, str(__file__.rsplit("/", 1)[0]))
 
-import core as sf_core          # noqa: E402
-import fourier_space as fs      # noqa: E402
+from desilike_emulator.shapefit import core as sf_core  # noqa: E402
+from desilike_emulator.shapefit import fourier_space as fs  # noqa: E402
 from desilike_emulator.util import ntracers, tracer_area  # noqa: E402
 
 _ENGINES = ("peakaverage", "wallish2018")
@@ -50,7 +50,7 @@ _FID_B, _FID_NS = 0.02218, 0.9649
 
 
 def _box_samples(n_tracers: float) -> Dict[str, Dict[str, float]]:
-    import desi_reference as dr
+    from desilike_emulator.shapefit import desi_reference as dr
 
     out: Dict[str, Dict[str, float]] = {}
     m = dr.dr1_bestfit_cosmology()

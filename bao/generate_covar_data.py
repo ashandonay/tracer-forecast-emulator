@@ -47,7 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from core import (
+from desilike_emulator.bao.core import (
     CONSTRAINTS,
     COSMO_MODELS,
     DEFAULT_PRIORS,
@@ -218,7 +218,7 @@ def main() -> None:
     # and the per-sample task payload. generate_dataset routes every sample
     # through worker_fn(make_task(sample)) in both the serial and parallel paths.
     if args.space == "fourier":
-        import fourier_space
+        from desilike_emulator.bao import fourier_space
         worker_fn = fourier_space._worker_run_fisher_sigma
         if args.windowed and args.nz_slices_path:
             # `run_fisher` raises on this pairing, but only once a worker has
@@ -233,7 +233,7 @@ def main() -> None:
             args.kmax_cov,
         )
     else:
-        import config_space
+        from desilike_emulator.bao import config_space
         tracer = args.tracer_bin
         worker_fn = config_space._worker_xi_sigma
         make_task = lambda s: (s, tracer, args.data_release)  # noqa: E731

@@ -29,8 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from util import plots_dir
 warnings.filterwarnings("ignore")
 
-import config_space as cc
-import desi_reference as rs
+from desilike_emulator.bao import config_space as cc
+from desilike_emulator.bao import desi_reference as rs
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _DISPLAY = {"LRG3_ELG1": "LRG3+ELG1"}

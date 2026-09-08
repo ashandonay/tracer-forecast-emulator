@@ -35,7 +35,7 @@ sys.path.insert(0, str(_HERE.parent / "bao"))
 
 warnings.filterwarnings("ignore")
 
-import core as bao_core  # noqa: E402  (bao/core.py)
+from desilike_emulator.bao import core as bao_core  # noqa: E402  (bao/core.py)
 from util import ntracers, tracer_area  # noqa: E402
 from desilike.theories.primordial_cosmology import get_cosmo  # noqa: E402
 

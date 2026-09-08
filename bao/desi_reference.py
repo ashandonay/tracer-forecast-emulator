@@ -26,8 +26,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
-import core
-import fourier_space
+from desilike_emulator.bao import core
+from desilike_emulator.bao import fourier_space
 from typing import Dict
 from util import TRACER_CONFIGS, get_tracer_config, tracer_area
 
@@ -48,7 +48,7 @@ _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 
 # DR1's BAO-alone MAP now lives in core, beside the fiducial it must never
 # be confused with; re-exported here because this is where callers look.
-from core import (DR1_BESTFIT, DR1_BESTFIT_DERIVED,  # noqa: F401
+from desilike_emulator.bao.core import (DR1_BESTFIT, DR1_BESTFIT_DERIVED,  # noqa: F401
                   DR1_BESTFIT_CHI2, dr1_bestfit_cosmology)
 
 
@@ -79,7 +79,7 @@ _BAO_RECON_SYST_FILE = {t: f.replace("stat-only", "syst") for t, f in _BAO_RECON
 # the dependency-free `desi_syst` module (importable without desilike), so the
 # bedcosmo runtime can reuse them. Re-exported here so this stays the canonical
 # reference module. Regenerate with `python desi_reference.py --regen-syst`.
-from desi_syst import DESI_SYST_INFLATION, _SIGMA_KEYS, apply_desi_syst  # noqa: E402,F401
+from desilike_emulator.bao.desi_syst import DESI_SYST_INFLATION, _SIGMA_KEYS, apply_desi_syst  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +125,7 @@ def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False,
     sample = {**core.PARAM_DEFAULTS, **_cos, "N_tracers": _get_ntracers(tracer)}
     _wm = None
     if windowed:
-        import windowed_cov as _wc
+        from desilike_emulator.bao import windowed_cov as _wc
         from util import thecov_kernel_path
         _apm = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
         _kx = 0.30 if kmax_cov is None else float(kmax_cov)

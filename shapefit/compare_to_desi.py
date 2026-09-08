@@ -98,8 +98,8 @@ warnings.filterwarnings("ignore")
 
 import h5py
 
-import fourier_space
-from fourier_space import sf_core
+from desilike_emulator.shapefit import fourier_space
+from desilike_emulator.shapefit.fourier_space import sf_core
 from util import ntracers, plots_dir, subset_tag, tracer_area
 
 _LIK_DIR = Path.home() / "data" / "desi" / "bao_dr1" / "likelihoods"
@@ -682,9 +682,9 @@ def _windowed_analytic_cov(tracer: str, win: Dict, P_ells: np.ndarray,
     """
     from desilike.theories.primordial_cosmology import get_cosmo
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bao"))
-    import fkp_analytic_cov as fac
+    from desilike_emulator.bao import fkp_analytic_cov as fac
 
-    import config_space as _cs
+    from desilike_emulator.bao import config_space as _cs
 
     cosmo = get_cosmo(("DESI", dict(theta)))
     # DESI NX density, same as the production covariance (S90); previously this
@@ -718,7 +718,7 @@ def _analytic_cov_on_obs_grid(tracer: str, ours: Dict) -> np.ndarray:
         ShapeFitPowerSpectrumTemplate, KaiserTracerPowerSpectrumMultipoles)
     from desilike.theories.primordial_cosmology import get_cosmo
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bao"))
-    import fkp_analytic_cov as fac
+    from desilike_emulator.bao import fkp_analytic_cov as fac
 
     base = ours["base"]
     k = base["k"]
@@ -731,7 +731,7 @@ def _analytic_cov_on_obs_grid(tracer: str, ours: Dict) -> np.ndarray:
         template=template, k=k, ells=(0, 2, 4))
     theory(**{kk: v for kk, v in base["info"]["params"].items()
               if kk in ("b1", "sn0", "sigmapar", "sigmaper")})
-    import config_space as _cs
+    from desilike_emulator.bao import config_space as _cs
 
     cosmo = get_cosmo(("DESI", dict(ours["theta"])))
     # DESI NX density, as above (S90).
@@ -842,7 +842,7 @@ def check_compressed(tracers: List[str], theory: str = "rept",
     no window, no covariance surgery and no volume rescaling. See
     desi_reference.py for the transcription and its caveats.
     """
-    import desi_reference as dr
+    from desilike_emulator.shapefit import desi_reference as dr
 
     print(f"\n=== 6. Our targets vs DESI DR1 published ShapeFit ({theory}) ===")
     print("    DESI 2024 V (2411.12021) Appendix A, ShapeFit-alone fits.")

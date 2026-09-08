@@ -31,14 +31,10 @@ import numpy as np
 import pytest
 
 _ROOT = Path(__file__).resolve().parents[2]
-# ONLY the repo root, and deliberately NOT `bao/`. bao/ and shapefit/ define
-# ELEVEN colliding module names (core, mcmc, fourier_space, desi_reference,
-# comparison_plots, model, generate_covar_data, dump_fiducial_cov, ...),
-# so putting either on sys.path silently shadows the other's -- and at module
-# scope that happens during COLLECTION, poisoning every later test in the
-# session, with a symptom that never names the collision. See the docstring on
-# tests/bao/test_hrdrag_scaling.py::_bao, and shapefit/core.py:_load_bao_module.
-# `util.get_pipeline` adds bao/ itself, at call time, which is contained.
+# Repo root only, for `import util`. Deliberately NOT bao/ or shapefit/: those
+# trees hold eleven same-named modules, and putting either on sys.path binds
+# them under bare keys that shadow the other's for the rest of the session.
+# Everything else here goes through desilike_emulator.<tree>.<module>.
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
@@ -84,14 +80,12 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
     emulator serves, so the branch is not hypothetical.
     """
     import util
-    # bao/ goes on sys.path HERE, not at module scope, and via monkeypatch so
-    # pytest removes it at teardown -- `util.get_pipeline` adds it the same way
-    # at call time, so this adds no exposure the code under test does not.
-    # A module-scope insert would instead fire during collection and shadow
-    # shapefit's same-named modules for the rest of the session.
-    monkeypatch.syspath_prepend(str(_ROOT / "bao"))
-    import fourier_space
-    import windowed_cov
+    # Imported by PACKAGE path, which is what util.get_pipeline now uses -- the
+    # bare-name modules are DIFFERENT sys.modules objects, so patching those
+    # would patch something the code under test never looks at. No sys.path
+    # manipulation is needed at all any more.
+    from desilike_emulator.bao import fourier_space
+    from desilike_emulator.bao import windowed_cov
 
     seen = {}
 

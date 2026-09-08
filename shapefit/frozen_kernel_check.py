@@ -64,11 +64,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import core as sf_core           # noqa: E402  (before h5py-importing modules)
+from desilike_emulator.shapefit import core as sf_core  # noqa: E402  (before h5py-importing modules)
 import numpy as np               # noqa: E402
-import fourier_space as fs       # noqa: E402
-import window_matrix as wmx      # noqa: E402
-from compare_to_desi import FID_SAMPLE  # noqa: E402
+from desilike_emulator.shapefit import fourier_space as fs  # noqa: E402
+from desilike_emulator.shapefit import window_matrix as wmx  # noqa: E402
+from desilike_emulator.shapefit.compare_to_desi import FID_SAMPLE  # noqa: E402
 from util import (get_tracer_config, tracer_area, ntracers,  # noqa: E402
                   jeffreys,
                   thecov_kernel_path)
