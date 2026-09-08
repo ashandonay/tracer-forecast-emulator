@@ -22,6 +22,17 @@
 #                      shared: --gpus-per-task=1 + 32 CPUs; regular/debug: --gpus-per-node=1 + 32 CPUs
 #   --tracers "A B C"  space-separated subset     (default: all 6 DR1 bins)
 #   --tracer-bin NAME  train a single tracer      (alias for --tracers NAME)
+#   --parallel N       --local only: run N tracers CONCURRENTLY (default 1, i.e.
+#                      the previous sequential behaviour). Six tracers take
+#                      ~50 min sequentially and ~12 min at --parallel 6; the nets
+#                      are tiny (~1.3k params, 8k x 3 inputs, ~340 MB of GPU per
+#                      process) and launch-bound, so they barely contend. Each
+#                      job still gets its own log; with N > 1 they go to file
+#                      only, since concurrent tees interleave unreadably.
+#                      Ignored under SLURM, which already parallelises by job.
+#   --gpu ID           --local only: CUDA_VISIBLE_DEVICES for every job
+#                      (default 0). This box shares GPU 1 with another user, so
+#                      the default deliberately does NOT spread across devices.
 #   --local            force local execution even if sbatch is available
 #   --slurm            force SLURM submission even if sbatch is not detected
 #   (default: auto-detect based on sbatch availability)
@@ -51,6 +62,8 @@ LOG_DIR="${SCRATCH}/bedcosmo/num_tracers/emulator/${_LOG_ANALYSIS}/logs"
 TIME="01:00:00"
 QUEUE="regular"
 TRACERS="BGS LRG1 LRG2 LRG3_ELG1 ELG2 QSO"
+PARALLEL=1
+GPU_ID=0
 FORCE_LOCAL=false
 FORCE_SLURM=false
 
@@ -71,6 +84,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --tracer-bin)
             TRACERS="$2"; shift 2 ;;
+        --parallel)
+            PARALLEL="$2"; shift 2 ;;
+        --gpu)
+            GPU_ID="$2"; shift 2 ;;
         --local)
             FORCE_LOCAL=true; shift ;;
         --slurm)
@@ -81,10 +98,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ ${#TRAIN_ARGS[@]} -eq 0 ]]; then
-    echo "Usage: bash submit_train.sh [--time HH:MM:SS] [--queue Q] [--tracers \"A B ...\"] [--local|--slurm] [train.py args ...]"
+    echo "Usage: bash submit_train.sh [--time HH:MM:SS] [--queue Q] [--tracers \"A B ...\"]"
+    echo "                            [--local|--slurm] [--parallel N] [--gpu ID] [train.py args ...]"
     echo "  One GPU job/process per tracer (default: all 6 DR1 bins)."
     echo "  Use --tracers or --tracer-bin to restrict to a subset."
     echo "  Mode: auto (sbatch if present), or --local / --slurm."
+    echo "  --local only: --parallel N runs N tracers at once (default 1);"
+    echo "                --gpu ID pins CUDA_VISIBLE_DEVICES (default 0)."
     exit 1
 fi
 
@@ -227,6 +247,9 @@ INNEREOF
         "$batch_script"
 }
 
+# Runs train.py for one tracer. With PARALLEL > 1 the caller backgrounds this,
+# so it must not write to the terminal: N concurrent tee streams interleave into
+# something unreadable. Sequential runs keep the live tee they always had.
 run_one_local() {
     local job_name="$1"
     local tracer_bin="$2"
@@ -251,7 +274,11 @@ run_one_local() {
     if [[ ! -x "$py" ]]; then
         py="python"
     fi
-    "$py" "$SCRIPT_DIR/train.py" "${args[@]}" > >(tee -a "$log_file") 2>&1
+    if (( PARALLEL > 1 )); then
+        "$py" "$SCRIPT_DIR/train.py" "${args[@]}" >> "$log_file" 2>&1
+    else
+        "$py" "$SCRIPT_DIR/train.py" "${args[@]}" > >(tee -a "$log_file") 2>&1
+    fi
 }
 
 read -r -a TRACER_NAMES <<< "$TRACERS"
@@ -311,14 +338,57 @@ if [[ "$EXECUTION_MODE" == "slurm" ]]; then
     echo "All jobs submitted (${#TRACER_NAMES[@]} tracers)."
 else
     _activate_emulator_env
+    if ! [[ "$PARALLEL" =~ ^[0-9]+$ ]] || (( PARALLEL < 1 )); then
+        echo "Error: --parallel must be a positive integer (got '$PARALLEL')" >&2
+        exit 1
+    fi
+    # Every job on one device by default. Spreading across GPUs is NOT the
+    # default: GPU 1 on this box carries another user's long-running job, and
+    # these nets are small enough that one card is no constraint.
+    export CUDA_VISIBLE_DEVICES="$GPU_ID"
+    echo "Local: GPU $GPU_ID, $PARALLEL job(s) at a time"
+
+    declare -a _pids=() _names=()
+    _reap() {  # wait for the oldest running job and record its outcome
+        local pid="${_pids[0]}" name="${_names[0]}" rc=0
+        wait "$pid" || rc=$?
+        _pids=("${_pids[@]:1}"); _names=("${_names[@]:1}")
+        if (( rc != 0 )); then
+            FAILED+=("$name (rc=$rc)")
+            echo "  FAILED: $name (rc=$rc)"
+        else
+            echo "  done: $name"
+        fi
+    }
+
+    declare -a FAILED=()
     for NAME in "${TRACER_NAMES[@]}"; do
         JOB_NAME="train_${ANALYSIS}"
         [[ -n "$QUANTITY" ]] && JOB_NAME+="_${QUANTITY}"
         [[ -n "$COSMO_MODEL" ]] && JOB_NAME+="_${COSMO_MODEL}"
         [[ -n "$NN_MODEL" ]] && JOB_NAME+="_${NN_MODEL}"
         JOB_NAME+="_${NAME}"
-        run_one_local "$JOB_NAME" "$NAME" "${TRAIN_ARGS[@]}"
+        if (( PARALLEL > 1 )); then
+            # Throttle to PARALLEL in flight, reaping the oldest when full.
+            while (( ${#_pids[@]} >= PARALLEL )); do _reap; done
+            run_one_local "$JOB_NAME" "$NAME" "${TRAIN_ARGS[@]}" &
+            _pids+=("$!"); _names+=("$NAME")
+            echo "  started: $NAME (pid $!)"
+        else
+            if ! run_one_local "$JOB_NAME" "$NAME" "${TRAIN_ARGS[@]}"; then
+                FAILED+=("$NAME")
+            fi
+        fi
     done
+    while (( ${#_pids[@]} > 0 )); do _reap; done
+
     echo
+    # A bare `wait` returns only the LAST job's status, so a crashed tracer
+    # would be reported as success. Each job's status is collected above.
+    if (( ${#FAILED[@]} > 0 )); then
+        echo "FAILED (${#FAILED[@]}/${#TRACER_NAMES[@]}): ${FAILED[*]}"
+        echo "Logs: $LOG_DIR"
+        exit 1
+    fi
     echo "All local runs finished (${#TRACER_NAMES[@]} tracers)."
 fi
