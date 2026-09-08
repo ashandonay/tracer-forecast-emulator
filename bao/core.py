@@ -362,11 +362,8 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
     the fallback for a bin with no NX table (LRG3_ELG1) and inside the retained
     non-default "fisher_veff" z_eff convention.
 
-    An earlier version of this docstring called it "the actual local density...
-    suitable for FKP weighting and shot-noise calculation", which is exactly
-    what S85 established it is not. That wording had ELG2's 0.825 read as a
-    corrupted table twice over -- it is the old definition behaving as
-    designed, in a column production stopped using.
+    NB ELG2's 0.825 in this column is NOT a corrupted table. It is this
+    definition behaving as designed, in a column no production quantity reads.
 
     Use `cov_nbar_per_slice` for any density that feeds a result.
 

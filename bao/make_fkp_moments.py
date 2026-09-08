@@ -45,10 +45,8 @@ and is an ARTEFACT, not a correction.
 Two things are therefore done for this bin, and only this bin:
 
   * the density is INVERTED out of DESI's own FKP weight, n = (1/w_FKP - 1)/P0
-    (S117, the convention `thecov_kernels` has used since S100). A `WEIGHT_RF`
-    reconstruction -- each parent's NX(z) profile, every object assigned
-    `NX_own + NX_other(z)` -- stood here from 2026-08-25 and is SUPERSEDED: it
-    modelled a quantity DESI already publishes. See `_total_density_combined`.
+    -- the quantity DESI already publishes, so nothing is modelled. Same
+    convention as `thecov_kernels`. See `_total_density_combined`.
   * the per-parent linear bias is DIVIDED OUT of `WEIGHT` (S118/S119). The
     combined catalogue carries it per Valcin+ 2508.05467 Eq 4.14, so without
     this `alpha * sum_R W` is a bias-weighted sum rather than a galaxy count and

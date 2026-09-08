@@ -745,15 +745,13 @@ def plot_mean(data, tracers, out_path, theory="rept", reference="fiducial"):
         centres are the mean and the MAP alike. The two separate only where the
         posterior is non-Gaussian -- which S63 measured, and found in the m row.
 
-    An earlier third mode put the generator at the FIDUCIAL cosmology against
-    the DR1 measurement. That asks whether DR1 agrees with Planck-LCDM, which
-    is a DESI result and not a statement about this code; removed (S69).
+    Deliberately no fiducial-vs-DR1 mode: that asks whether DR1 agrees with
+    Planck-LCDM, which is a DESI result rather than a statement about this code.
 
     The generator's AP entries are evaluated at OUR z_eff, so their offset
     mixes the distance/r_d convention (<=0.13%) with our Fisher-weighted z_eff
-    differing from DESI's. An earlier version drew a second open marker at
-    DESI's z_eff to separate the two; removed on request, restore it if the
-    residual ever needs attributing.
+    differing from DESI's. To attribute a residual between those two, draw a
+    second open marker at DESI's z_eff.
     """
     if reference not in _REFERENCE_CHOICES:
         raise ValueError(f"reference must be one of {_REFERENCE_CHOICES}, "
