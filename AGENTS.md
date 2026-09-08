@@ -1,130 +1,160 @@
 # AGENTS.md
 
-> **Note (2026-07-27):** parts of this file predate the June consolidation
-> (`prep_covar.py` → `core.py` etc.); `bao/README.md` + `bao/CHANGELOG.md` are
-> authoritative for current filenames. The full-shape (ShapeFit) pipeline
-> lives in `shapefit/` — see `shapefit/README.md`; it shares `bao/core.py`'s
-> survey physics and the same environment/pinning rules.
+Orientation for agents working in `desilike-emulator`. This file does **not**
+document the pipelines — the per-directory READMEs do, and they are
+authoritative. This file says where to look, how to run things, what the repo's
+standing rules are, and which traps have already cost real time.
 
-Guide to the primary BAO Fisher-forecast testing scripts and plots in `bao/`.
-This repo is a working tree for the DESI BAO Fisher/emulator forecast; the
-day-to-day work is comparing the production pipeline's forecast errors against
-DESI DR1 measurements.
+`CLAUDE.md` is a symlink to this file, so Claude Code loads it automatically.
+
+## What this repo is
+
+Two DESI forecast pipelines (`bao/`, `shapefit/`) that compute Fisher/MCMC
+errors as a function of `(cosmology, N_tracers)`, plus the PyTorch emulator
+stack (repo root: `train.py`, `eval.py`, `util.py`) that learns those errors for
+bedcosmo's `num_tracers` experiment. `plotting/` is the shared figure layer,
+`autoresearch/` the architecture-search sandbox, `tests/` the regression suite.
+
+Public repo. Omit session links from commits and PRs (`Co-Authored-By` is fine).
+
+## Where authority lives
+
+| Question | Read |
+|---|---|
+| How to run a pipeline, its CLIs, its conventions | `bao/README.md`, `shapefit/README.md` |
+| Emulator training / eval / data layout / `scale_data.py` | root `README.md` |
+| Shared figures, marker + colour scheme | `plotting/README.md` |
+| Architecture search and promotion protocol | `autoresearch/README.md`, `autoresearch/program.md` |
+| **Why** a choice was made, and whether it still stands | `bao/CHANGELOG.md`, `shapefit/CHANGELOG.md` |
+| Vendored DESI tables and their origin | `data/dr1/PROVENANCE.md` |
+
+### The changelogs are the real memory
+
+Both start with a `READ THIS FIRST` header — read it before citing any section.
+The short version:
+
+- They are dated lab notebooks (~6.6k and ~15k lines). **Entries are not revised
+  when a later one overturns them.** Each file carries a machine-derived index
+  of entries a later entry corrects; supersession is marked in-place only where
+  someone remembered.
+- `S<N>` and `§<N>` are interchangeable and **file-local**. bao §104 and
+  shapefit §104 are unrelated entries. Always qualify across files:
+  `bao/§104`, `shapefit/§104`.
+- Before acting on a section, grep forward for its number.
 
 ## Environment
 
-All `bao/` scripts must run with the `emulator` conda env, from inside `bao/`:
+Pinned: desilike @ `4cfd6bec`, cosmoprimo @ `1b100803`, `lsstypes`. Install
+**from the SHAs, never bare `main`** — neither is on PyPI and both report
+`Version: 1.0.0` forever, so `pip show` cannot tell two installs apart; read
+`direct_url.json` in the `.dist-info`. Commands in `bao/README.md` and
+`bao/CHANGELOG.md` §35. `mcmc.py` also needs `blackjax`; shapefit needs
+`velocileptors`. NERSC's `~/.conda/envs/emulator` is on older versions — match
+the pins before generating training data there.
+
+Run pipeline CLIs from their own directory, with the env's libstdc++ ahead:
 
 ```bash
-cd ~/desilike-emulator/bao
+cd ~/desilike-emulator/bao        # or shapefit/
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
-    ~/miniconda3/envs/emulator/bin/python <script>.py
+    ~/miniconda3/envs/emulator/bin/python <script>.py [args]
 ```
 
-Pinned deps: desilike @ `4cfd6bec`, cosmoprimo @ `1b100803`, `lsstypes`.
-Install these **from the pinned SHAs, not bare `main`** — neither is on PyPI and
-both report `Version: 1.0.0` forever, so `pip show` cannot distinguish installs;
-read `direct_url.json` in the `.dist-info` instead. Exact commands in CHANGELOG
-§35. `mcmc.py` additionally needs `blackjax`.
+`LD_LIBRARY_PATH` is not optional and not predictable from the command line:
+`scipy.optimize` pulls `_highspy` (`GLIBCXX_3.4.29 not found`) and torch fails
+the same way at 3.4.30. Set it always.
 
-The `cwd` must be `bao/` (scripts use relative imports of sibling modules such
-as `prep_covar`, `fisher_sigmas`, `util`).
+`SCRATCH` must be set, or output lands under `~/scratch` by the fallback in
+`util._scratch_root`.
 
-## DESI reference
+### Imports: package-qualified, since #17
 
-The forecast is compared against DESI DR1 per-tracer **`bao-recon` stat-only**
-likelihood files (`~/data/desi/bao_dr1/likelihoods/likelihood_bao-recon_*.h5`),
-which hold DESI's post-marginalization α-covariance. This is the authoritative
-reference for σ(D_H/r_d), σ(D_M/r_d), σ(D_V/r_d) — **not** `desi_data.csv`
-(which carries a fiducial-conversion offset). DESI publishes D_V for the sparse
-tracers (qiso: BGS, QSO) and (D_H, D_M) for the multipole tracers (qparqper:
-LRG/ELG); the unused channels are masked in plots.
+`bao/` and `shapefit/` define eleven same-named modules (`core`, `mcmc`,
+`fourier_space`, `desi_reference`, `comparison_plots`, `model`,
+`generate_covar_data`, `dump_fiducial_cov`, `frozen_kernel_check`,
+`plot_frozen_kernel`, `regress_sigmas`). Bare `import core` keyed `sys.modules`
+on the name, so whichever analysis imported first won and the other silently got
+the wrong module — a class of bug whose symptoms never name the cause.
 
-The `correlation-recon-poles` files are a *different* product (raw ξ + cov +
-window matrix W) used as the "bundle" — DESI's RascalC covariance — for cov
-substitution tests.
+**Write new cross-module imports as `desilike_emulator.<tree>.<module>.`** The
+editable install provides the package (flat layout: repo root *is*
+`desilike_emulator`, see `pyproject.toml`). Each module keeps its `sys.path`
+bootstrap, so running a CLI with `cwd=bao/` still works. `plotting/` may import
+from neither tree — analysis-specific objects are passed in by the caller.
 
-## 1. Forecast σ vs DESI bao-recon (the money plot)
-
-**`plot_fisher_vs_desi.py`** — writes a σ-comparison PNG into `bao/` (the
-filename embeds the fiducial Om/hrdrag, so it varies).
-
-Three stacked panels (D_H/r_d, D_M/r_d, D_V/r_d) over the 6 DR1 tracers, with
-five markers per (tracer, quantity):
-
-| marker | source |
-|---|---|
-| black ✕ | DESI bao-recon σ (the reference) |
-| blue ● | production Fisher, analytic Gaussian cov |
-| blue ▲ | production MCMC (analytic cov posterior σ) |
-| orange ■ | Fisher with DESI bundle (RascalC) cov substituted |
-| orange ◆ | MCMC with bundle cov |
+## Tests
 
 ```bash
-~/miniconda3/envs/emulator/bin/python plot_fisher_vs_desi.py
+python -m pytest tests/
 ```
 
-- The **Fisher** markers (●/■) recompute fresh on every run.
-- The **MCMC** markers (▲/◆) load cached chains from `mcmc_results/`,
-  `mcmc_results_bundle_native/`, and seed-sweep means in
-  `seed_sweep/sigma_of_sigma.json` — they do **not** re-run MCMC. Re-running the
-  chains (expensive; sparse-tracer chains need a seed sweep, see below) is a
-  separate step before the MCMC markers reflect pipeline changes.
+One process, both suites: **25 passed, 1 skipped in ~2m50s** (verified
+2026-09-08). `-m "not slow"` skips the tests that build a real forecast.
 
-**`fisher_sigmas.py`** — library (no `__main__`) backing the plot. Compute σ
-directly without the plot via:
-- `_prod_fisher_sigmas(tracer)` — production Fisher (analytic cov).
-- `_bundle_fisher_sigmas(tracer, cov_override=None)` — native ξ-theory Fisher
-  with the bundle cov (or any cov passed via `cov_override`).
-- `_recon_sigmas(tracer, fid)` — DESI bao-recon σ converted to σ(D/r_d).
+> `tests/README.md` is stale — it documents the pre-#17 collision and instructs
+> you to run the suites in separate processes. That is no longer necessary.
 
-> **Pitfall:** do not read σ values off a saved PNG — regenerate or compute via
-> `fisher_sigmas`. Saved plots can lag committed pipeline changes (the blue
-> Fisher markers in particular).
+`--ignore` (path-anchored), not `norecursedirs` (basename-matched), keeps the
+source trees out of collection; the old `norecursedirs` entry also pruned
+`tests/bao` and `tests/shapefit`, so a bare `pytest` collected zero tests
+silently. Do not reintroduce it.
 
-Current state: production analytic-cov Fisher under-predicts DESI bao-recon by
-a fairly uniform ~23% (the missing non-Gaussian/covariance-structure content);
-the bundle-cov cases bracket DESI well.
+## Standing rules
 
-## 2. Covariance correlation-matrix comparison
+- **No fudge factors.** Nothing tuned to reproduce DESI's answer — no
+  `covariance_scale`, no `α_stoch`, no free η. Survey *design* inputs (randoms-
+  derived window kernels, measured n(z), the DESI systematic table) are inputs;
+  DESI's *results* are not. Physics correctness beats reference-matching.
+- **Never hardcode `N_tracers`.** The box comes from `util.ntracers_range`,
+  reading `tracers.yaml` / `hod.yaml`. `tracers.yaml` is analysis-scoped
+  (shapefit uses LRG3, BAO uses LRG3+ELG1) — that is deliberate.
+- **Run the regression harness across any dependency change.**
+  `{bao,shapefit}/regress_sigmas.py dump` before and after, then `compare`. These
+  outputs are emulator training labels; the compare is exact-equality. Verify a
+  new baseline is reproducible by dumping twice.
+- **Run output does not live in the working tree.** Figures →
+  `util.plots_dir()` (gitignored; names must carry their analysis as a prefix
+  where the concept is shared). Logs → `util.logs_dir(analysis)`. Chains →
+  `util.chains_dir(analysis)`. MLflow is per-analysis, so run IDs resolve in
+  only one store.
+- **Write down what a later entry overturns.** When a change refutes an earlier
+  changelog section, say so in the new entry in the form the index greps for
+  (`CORRECTION`/`SUPERSEDES` naming the section).
 
-**`compare_cov_matrices.py`** — writes the correlation-matrix comparison PNG(s)
-into `bao/` (one for the full matrices, one for the diagonals).
+## Traps with a track record
 
-Side-by-side correlation matrices r[i,j] = C[i,j]/√(C[i,i]C[j,j]) for the
-analytic ξ-cov (left) vs the bundle RascalC ξ-cov (right), shared colorbar, per
-tracer — plus a diagonal-σ²(s) overlay. Shows *where* in the (s,s′) cov the
-analytic Gaussian approximation diverges from the bundle.
+- **`with_now` must be explicit.** desilike's `'peakaverage'` default is not
+  DESI's fiducial (`wallish2018`); it crashes chaotically and mislabels σ ~2×.
+  Every dataset generated before the 2026-07-16 fix needs regenerating. `v{N}`
+  is per-cosmo-model, not a global generation — judge a dataset by date, not by
+  version number.
+- **Score against the quantity the labels were generated with.** `eval.py`
+  resolves it from the checkpoint (`train.py` records it) — let it. Bao's
+  segments are the two covariance frames the analysis uses, `config` (ξ(s),
+  Grieb) and `fourier` (P(k), windowed thecov), plus `covar`, which is
+  `fourier`'s frame with the window off. The frames are a real cross-check and
+  agree to ~1–2% at fiducial; the window is not, and `run_fisher` defaults it
+  off. Every segment carries the same σ-triplet, so nothing raises on a
+  mismatch — it just reports a fake error (~12% once, ~18–22% again in #16).
+- **Keep `--maxtasksperchild`.** The covar workers leak; a wide pool has
+  OOM-killed the box. Default is 50; do not disable it.
+- **Do not read σ off a saved PNG.** Recompute. Saved figures lag committed
+  pipeline changes, and some checked-in plots are known stale.
+- **Wide priors reach unphysical cosmologies.** ~4% of the BAO Ω_m prior implies
+  `ω_cdm < 0`; ~58% of the shapefit raw omega box falls outside
+  Ω_m ∈ [0.01, 0.99] and is rejected before CLASS init. Failures there are the
+  prior's, not the pipeline's — say which.
 
-```bash
-~/miniconda3/envs/emulator/bin/python compare_cov_matrices.py
-```
+## Housekeeping
 
-## 3. Pipeline theory vs bundle data at fiducial
+Docs that have drifted and should not be trusted verbatim:
 
-**`compare_pipeline_theory_to_bundle.py`** — writes the pipeline-theory-vs-bundle
-comparison PNG into `bao/`.
-
-Checks whether the pipeline's theory ξ at the fiducial cosmology matches the
-DESI bundle data (per tracer: P-space theory → FFTLog to ξ on the bundle theory
-s-grid → apply bundle W → compare to bundle data with bundle cov, Schur-marg
-over DESI broadband {s⁰, s²}). Low χ²(fid) after BB-marg means the theory is
-fine and only the covariance differs from the bundle. Provides `load_bundle`
-and `bb_basis`, reused by `fisher_sigmas`.
-
-```bash
-~/miniconda3/envs/emulator/bin/python compare_pipeline_theory_to_bundle.py
-```
-
-## Supporting / diagnostic scripts in `bao/`
-
-- `prep_covar.py` — core pipeline: `build_bao_likelihood`, `run_fisher`,
-  `get_bao_fisher_covariance`. Has a `cov_engine` switch
-  (`desilike` default, `fkp_analytic`, `thecov_cached`, `thecov_hybrid`).
-- `gaussian_xi_cov.py` — analytic Gaussian config-space (ξ) multipole cov
-  (Grieb 2016); validated correct but Gaussian-only.
-- `fkp_analytic_cov.py` — FKP-1994 Gaussian P-space cov (matches desilike).
-- `analytic_xi_cov_diagnostic.py`, `compare_cov_matrices.py`,
-  `diagnose_*` / `validate_*` — covariance diagnostics.
-- `seed_sweep/` — per-seed MCMC σ for noise estimation (sparse tracers QSO/BGS
-  require this; single 2500-iter chains are not reproducible).
+- `tests/README.md` — superseded by #17 (above).
+- `bao/README.md` — `reference_sigmas.py` is gone, split into
+  `desi_reference.py` + `desi_syst.py`; four references to the old name remain.
+- `shapefit/README.md` — the "Window: **none** (diagnostic hook only)" row is
+  reversed: the survey window is now the default on the generator, the MCMC and
+  the closure figure (shapefit §149/§151). The σ scorecard and its "leading
+  explanation, unresolved" paragraph predate the `pk_renorm` shot-noise fix
+  (§133) and the windowed cell; check the follow-ups list against the changelog
+  before treating any of it as open.
