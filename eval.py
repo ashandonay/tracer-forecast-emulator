@@ -315,6 +315,15 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     param_rows = []
     skipped = 0
     batch_seed = seed
+    # `skipped` used to swallow EVERY exception with no escape: when the ground
+    # truth failed for all samples (e.g. the bao Fourier path raising
+    # KeyError('Ok') because the fixed cosmo params were never passed), this
+    # loop spun forever at 100% CPU, printing nothing. Hours of "the eval is
+    # slow" were a call that never once succeeded. Track consecutive failures
+    # and re-raise the real cause instead of retrying into the void.
+    last_exc = None
+    consecutive_failures = 0
+    MAX_CONSECUTIVE_FAILURES = 50
     while len(true_rows) < n_samples:
         remaining = n_samples - len(true_rows)
         draws = latin_hypercube_samples(default_priors, n_samples=remaining, seed=batch_seed)
@@ -325,12 +334,24 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
                 vals = [targets[t] for t in target_names]
                 if not all(np.isfinite(vals)):
                     skipped += 1
+                    consecutive_failures += 1
                     continue
                 true_rows.append(vals)
                 param_rows.append([sample[p] for p in param_names])
-            except Exception:
+                consecutive_failures = 0
+            except Exception as exc:
                 skipped += 1
+                consecutive_failures += 1
+                last_exc = exc
                 continue
+            finally:
+                if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                    raise RuntimeError(
+                        f"ground truth failed for {consecutive_failures} consecutive "
+                        f"samples (analysis={analysis!r}, quantity={quantity!r}, "
+                        f"tracer_bin={tracer_bin!r}); accepted {len(true_rows)} of "
+                        f"{n_samples}. Last error: {type(last_exc).__name__}: {last_exc}"
+                    ) from last_exc
             if len(true_rows) >= n_samples:
                 break
 

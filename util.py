@@ -778,6 +778,16 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         kw = {"tracer_bin": tracer_bin}
         if tracer_bin_cfg:
             kw.update(zrange=tracer_bin_cfg["zrange"], z_eff=tracer_bin_cfg["z_eff"])
+        # eval.py draws ONLY the varied params (`priors` above is restricted to
+        # `param_names`), so the fixed cosmo params never reached run_fisher and
+        # `_to_bao_cosmo_params` raised KeyError('Ok') on EVERY sample. eval.py's
+        # collection loop catches every exception and retries, so the failure
+        # never surfaced -- it spun forever at 100% CPU with no output. The
+        # generator has always passed these (generate_covar_data.py builds
+        # param_defaults from the non-varied keys); this path never did.
+        # run_fisher merges as {**param_defaults, **sample}, so whatever the
+        # cosmo model actually varies still wins.
+        kw["param_defaults"] = dict(bao_core.PARAM_DEFAULTS)
         if quantity == "fourier":
             from desilike_emulator.bao import windowed_cov as _wc
             # Grid must match the cached BAO kernels (kmin0.01_kmax0.3) and the

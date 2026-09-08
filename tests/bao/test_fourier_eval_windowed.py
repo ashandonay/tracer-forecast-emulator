@@ -50,6 +50,11 @@ EXPECTED_APMODE = {"LRG2": "qparqper", "QSO": "qiso"}
 # onto the wrong k and rescales sigma, so the value is pinned deliberately.
 EXPECTED_KMAX_COV = 0.30
 
+# The cosmo params a `base` run does NOT vary. eval.py never supplies these --
+# it samples only `param_names` -- so any test that adds them by hand is testing
+# a call shape eval.py cannot make. That is exactly how the KeyError('Ok') below
+# survived: the smoke test hit it, worked around it here, and the workaround
+# then hid it from the regression test too.
 _FIXED_COSMO = {"Ok": 0.0, "w0": -1.0, "wa": 0.0}
 _SAMPLE = {"N_tracers": 6.0e5, "Om": 0.31, "hrdrag": 101.0, **_FIXED_COSMO}
 
@@ -217,3 +222,41 @@ def test_fourier_reproduces_the_stored_windowed_labels():
     assert worst_unwindowed > 0.05, (
         f"'covar' should differ substantially from windowed labels (got "
         f"{worst_unwindowed:.3%}); if these now agree, this test proves nothing.")
+
+
+@pytest.mark.parametrize("quantity", ["fourier", "covar"])
+def test_ground_truth_works_with_only_the_varied_params(quantity):
+    """Call get_pipeline the way eval.py ACTUALLY does: varied params only.
+
+    eval.py builds samples from `default_priors`, which get_pipeline restricts to
+    `param_names` -- so a `base` run passes N_tracers/Om/hrdrag and nothing else.
+    `run_fisher` then needs Ok/w0/wa, which the GENERATOR supplies via
+    param_defaults but this path did not, so `_to_bao_cosmo_params` raised
+    KeyError('Ok') on every single sample.
+
+    That failure was invisible: eval.py's collection loop catches every
+    exception and redraws, so `while len(true_rows) < n_samples` never
+    terminated. It burned 100% CPU for hours, printed nothing, and produced no
+    plots -- and was mistaken for the ground truth simply being expensive.
+    Both bao Fourier quantities are covered; `covar` had the bug first.
+    """
+    try:
+        import util
+        from util import latin_hypercube_samples
+    except Exception as exc:                                   # pragma: no cover
+        pytest.skip(f"util unavailable: {exc}")
+    try:
+        priors, _, gt, setup = util.get_pipeline(
+            "bao", quantity, tracer_bin=TRACER,
+            param_names=["N_tracers", "Om", "hrdrag"])
+    except Exception as exc:
+        pytest.skip(f"needs the cached thecov BAO kernels: {exc}")
+
+    assert not (set(priors) & set(_FIXED_COSMO)), (
+        "priors should hold only the varied params, which is precisely why the "
+        "fixed ones must reach run_fisher some other way")
+
+    sample = {k: float(v) for k, v in
+              latin_hypercube_samples(priors, n_samples=2, seed=42)[0].items()}
+    out = gt(setup, dict(sample))          # NO _FIXED_COSMO -- that is the point
+    assert set(out) and all(np.isfinite(list(out.values()))), out
