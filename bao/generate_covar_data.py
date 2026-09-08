@@ -77,6 +77,19 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Covariance backend: 'fourier' (analytic P-space Gaussian Fisher) "
              "or 'config' (first-principles Grieb ξ-space Fisher).",
     )
+    p.add_argument(
+        "--windowed", action="store_true",
+        help="--space fourier only: build the covariance from the cached thecov "
+             "survey kernels instead of desilike's unwindowed one. This is the "
+             "arm S101 measured at 0.88-1.23 of DESI, against the unwindowed "
+             "default's 0.72-0.85, and it carries N_tracers through the S122 "
+             "block rescale. Needs a BAO-grid kernel per tracer (kmax 0.30) and "
+             "costs ~9 s and 3.3-6.5 GB per sample per worker.")
+    p.add_argument(
+        "--kmax-cov", type=float, default=0.30,
+        help="Fourier covariance kmax. MUST match the cached kernels' grid "
+             "(BAO kernels are kmin0.01_kmax0.3): the staleness guard responds "
+             "to a mismatch by RECOMPUTING, which silently burns hours.")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)
@@ -86,6 +99,23 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--workers", type=int, default=1,
         help="Number of parallel worker processes (default: 1 = serial).",
+    )
+    p.add_argument(
+        "--maxtasksperchild", type=int, default=50,
+        help="Recycle each worker after this many tasks; 0 disables it. The "
+             "covar path leaks ~50 MB per accepted sample inside "
+             "desilike/cosmoprimo, which OOM'd the box overnight (2026-07-29). "
+             "It is a genuine trade: recycling caps that accumulation, and pays "
+             "for it by DISCARDING the worker's 3.3-6.5 GB kernel geometry so "
+             "the next task re-pays the ~25 s cold load. S109 measured 4 "
+             "tasks/child at 21%% slower than no recycling, with ~0.6 GB less "
+             "peak RSS -- consistent with the leak, on a run far too short "
+             "(~13 tasks per worker) to say anything about a production one. "
+             "50 is a hedge, not an optimum: high enough that the cold load is "
+             "amortised, low enough to bound the leak over thousands of "
+             "samples. Set --workers from RAM (~3.8 GB per worker on LRG2, more "
+             "on ELG2 and QSO whose kernels are larger), and WATCH RSS on the "
+             "first long run -- nothing has measured it past a few minutes.",
     )
     p.add_argument(
         "--tracer-bin", dest="tracer_bin", type=str, default="LRG2",
@@ -131,9 +161,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Cosmology model determining which params are varied (default: base).",
     )
     p.add_argument(
-        "--area", type=float, default=14000.0,
+        "--area", type=float, default=None,
         help="Effective survey area in deg^2 (fourier only; config is fixed by "
-             "the DR1 bundle footprint).",
+             "the DR1 bundle footprint). Default: resolved PER TRACER from "
+             "tracers.yaml (DESI 2024 II Table 2). The old hard-coded 14000.0 "
+             "was ~2.4x the LRG footprint and split the two frames by 12-13%%.",
     )
     p.add_argument(
         "--nz-slices-path", type=str, default=None,
@@ -188,9 +220,17 @@ def main() -> None:
     if args.space == "fourier":
         import fourier_space
         worker_fn = fourier_space._worker_run_fisher_sigma
+        if args.windowed and args.nz_slices_path:
+            # `run_fisher` raises on this pairing, but only once a worker has
+            # already been spawned and a sample dispatched -- fail here instead.
+            raise SystemExit(
+                "--windowed and --nz-slices-path are mutually exclusive: the "
+                "sliced-n(z) path has no windowing support, and would return "
+                "an UNWINDOWED forecast under a windowed-looking call.")
         make_task = lambda s: (  # noqa: E731
             s, args.tracer_bin, zrange, z_eff, param_defaults, args.area,
-            args.nz_slices_path, args.data_release,
+            args.nz_slices_path, args.data_release, args.windowed,
+            args.kmax_cov,
         )
     else:
         import config_space
@@ -212,9 +252,13 @@ def main() -> None:
     print(f"Active constraints: {list(constraints.keys())}")
     if args.space == "fourier":
         print(f"Redshift range: {zrange}, z_eff = {z_eff:.3f}")
-        print(f"Area: {args.area:.3f} deg^2")
+        print(f"Area: "
+          f"{'per-tracer from tracers.yaml' if args.area is None else f'{args.area:.3f} deg^2'}")
         if args.nz_slices_path:
             print(f"Using n(z) slices: {args.nz_slices_path}")
+        cov_desc = (f"WINDOWED (thecov kernels, kmax {args.kmax_cov:g})"
+                    if args.windowed else "unwindowed (desilike)")
+        print(f"Covariance: {cov_desc}")
     else:
         print("Config space: survey frame (window + area + z_eff) fixed by the "
               "DESI DR1 bundle.")
@@ -232,6 +276,7 @@ def main() -> None:
             seed=args.seed,
             sigma_clip=args.sigma_clip,
             workers=args.workers,
+            maxtasksperchild=args.maxtasksperchild or None,
             param_defaults=param_defaults,
             constraints=constraints,
             area=args.area,

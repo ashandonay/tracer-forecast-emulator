@@ -262,10 +262,66 @@ def read_desi_bundle(path: Path, target_edges: np.ndarray) -> Dict:
 # ---------------------------------------------------------------------------
 # Our side
 # ---------------------------------------------------------------------------
+def fs_bundle(tracer: str, variant: str = "full") -> Path:
+    """Full-shape likelihood bundle for a tracer.
+
+    Two variants ship, and they are two EQUIVALENT treatments of the same
+    systematics rather than a big and a small budget:
+
+      'hod'   `syst-hod`. Window is (72, 1050): 1047 spectrum columns plus 3
+              rotation/photo nuisance TEMPLATES, to be marginalised at fit time.
+              Smaller covariance.
+      'full'  `syst-rotation-hod-photo`. Window is (72, 1047) -- no templates,
+              because those systematics are absorbed into the COVARIANCE
+              instead, which runs 1.03-2.67x larger per tracer. Matches the
+              three matrices 2411.12021 §5.8 lists, so this is the file behind
+              DESI's published constraints.
+
+    After selecting the spectrum block on both axes the two windows are
+    IDENTICAL, so 'full' is the self-contained choice: nothing has to be dropped
+    and nothing has to be marginalised separately. `_FS_BUNDLES` still resolves
+    to 'hod' for continuity with §123/§124/§128a; new work should pass 'full'.
+    """
+    p = Path(_FS_BUNDLES[tracer])
+    if variant == "full":
+        p = p.parent / p.name.replace("_syst-hod_", "_syst-rotation-hod-photo_")
+    elif variant != "hod":
+        raise ValueError(f"variant must be 'hod' or 'full', got {variant!r}")
+    if not p.exists():
+        raise FileNotFoundError(p)
+    return p
+
+
+def rotated_window(path: Path):
+    """The bundle's ROTATED window as a plain poles->poles matrix (S127a).
+
+    DR1 full-shape bundles ship an ObservableTree whose theory axis carries the
+    P0/P2/P4 block plus DESI's rotation and photo nuisance templates; desilike
+    wants poles->poles, so select the spectrum block on BOTH axes. The dropped
+    template columns are the ones DESI marginalise over, so a Fisher built on
+    this is mildly optimistic on that account (core.py:835).
+    """
+    import lsstypes
+    W = lsstypes.read(str(path)).window
+    return (W.at.theory.get(observables="spectrum")
+             .at.observable.get(observables="spectrum"))
+
+
 def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
-                 theory: str = "kaiser") -> Dict:
+                 theory: str = "kaiser", windowed: bool = False,
+                 wmatrix=None) -> Dict:
     """build_shapefit_likelihood at the DESI fiducial cosmology and the DR1
-    passed count, plus the marginalized sigmas."""
+    passed count, plus the marginalized sigmas.
+
+    `windowed` swaps the unwindowed ObservablesCovarianceMatrix Gaussian for the
+    thecov-kernel construction and drops the SSC term (S108-S112). It threads
+    through every --check and every plot rather than living in a separate
+    script, so the windowed and unwindowed answers come from the SAME code path
+    and differ only in the covariance. Needs kernels on disk for the tracer at
+    N=1.0 on the kmin=0.01 grid, and raises if they are missing.
+
+    Ignored when `cov_override` is given -- the override IS the covariance.
+    """
     theta = sf_core._to_shapefit_cosmo_params(
         {**FID_SAMPLE, "N_tracers": ntracers(tracer, "dr1")}
     )
@@ -289,6 +345,8 @@ def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
         theta_cosmo=theta,
         tracer_bin=tracer,
         cov_override=cov_override,
+        windowed_cov=bool(windowed) and cov_override is None,
+        wmatrix=wmatrix,
         **kw,
     )
     cov_phys = fourier_space._sf_fisher_reduction(info)
@@ -370,9 +428,12 @@ def check_pk(tracers: List[str]) -> None:
 
 def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
               plot: bool, theory: str = "rept",
-              matrix: bool = False) -> Dict[str, np.ndarray]:
+              matrix: bool = False, windowed: bool = False) -> Dict[str, np.ndarray]:
     label = ("rotated+thetacut" if rotated
              else ("thetacut" if thetacut else "plain"))
+    # Windowed figures get their own name. S101: a run that quietly
+    # overwrote a deliverable cost three regenerations.
+    label += "_windowed" if windowed else ""
     print(f"\n=== 3. Covariance: our Gaussian+SSC vs DESI EZmock ({label}) ===")
     print(f"{'tracer':>10s} {'diag ratio ours/DESI':>34s}  {'offdiag':>18s}")
     print(f"{'':>10s} {'median':>9s} {'ell=0':>8s} {'ell=2':>8s} {'k-trend':>7s}"
@@ -383,7 +444,7 @@ def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
         if path is None:
             print(f"{tracer:>10s} {'no covariance file':>34s}")
             continue
-        ours = our_forecast(tracer, theory=theory)
+        ours = our_forecast(tracer, theory=theory, windowed=windowed)
         try:
             C_desi = read_desi_cov(path, ours["k_edges"])
         except ValueError as exc:
@@ -635,7 +696,11 @@ def _windowed_analytic_cov(tracer: str, win: Dict, P_ells: np.ndarray,
         k=win["th_k"], P_ells_in=P_ells, ells_in=win["th_ells"],
         ells_obs=win["th_ells"], slices=slices,
         # Eq. (8.4) pivot for THIS tracer, not the uniform LRG 1e4 (S54/S62c).
-        P_FKP=fac.fkp_p0_for(tracer))
+        P_FKP=fac.fkp_p0_for(tracer),
+        # Integrate the FKP moments over the RANDOMS, not over a sky average of
+        # n(z) -- S121. Worth 1-29% depending on how patchy the tracer's fibre
+        # completeness is, and it was ELG2's "n(z) slice bug".
+        tracer_bin=tracer)
     C_theory = fac.assemble_full_cov(blocks, win["th_ells"])
     n = C_theory.shape[0] + win["n_extra"]
     C_pad = np.zeros((n, n), dtype=np.float64)
@@ -676,7 +741,7 @@ def _analytic_cov_on_obs_grid(tracer: str, ours: Dict) -> np.ndarray:
     blocks = fac.fkp_analytic_cov(
         k=k, P_ells_in=np.asarray(theory.power), ells_in=(0, 2, 4),
         ells_obs=_OUR_ELLS, slices=slices,
-        P_FKP=fac.fkp_p0_for(tracer))
+        P_FKP=fac.fkp_p0_for(tracer), tracer_bin=tracer)   # S121, as above
     return fac.assemble_full_cov(blocks, _OUR_ELLS)
 
 
@@ -768,7 +833,8 @@ def check_window(tracers: List[str]) -> None:
 
 
 
-def check_compressed(tracers: List[str], theory: str = "rept") -> None:
+def check_compressed(tracers: List[str], theory: str = "rept",
+                     windowed: bool = False) -> None:
     """Our forecast targets against DESI's PUBLISHED ShapeFit constraints.
 
     The end-to-end test: DESI 2024 V Appendix A gives per-tracer compressed
@@ -792,7 +858,7 @@ def check_compressed(tracers: List[str], theory: str = "rept") -> None:
         except KeyError as exc:
             print(f"{tracer:>10s}  {exc}")
             continue
-        ours = our_forecast(tracer, theory=theory)
+        ours = our_forecast(tracer, theory=theory, windowed=windowed)
         t = ours["targets"]
         fsr_frac = t["sigma_f_sigmar"] / float(ours["info"]["f_sigmar_fid"])
         pairs = [
@@ -821,7 +887,7 @@ def check_compressed(tracers: List[str], theory: str = "rept") -> None:
 
 
 def check_sigma(tracers: List[str], rotated: bool, thetacut: bool,
-                theory: str = "rept") -> None:
+                theory: str = "rept", windowed: bool = False) -> None:
     """Swap DESI's covariance into our Fisher and report the sigma shift.
 
     `theory` MUST be threaded through: this check used to take `--theory` at the
@@ -838,7 +904,7 @@ def check_sigma(tracers: List[str], rotated: bool, thetacut: bool,
         if path is None:
             print(f"{tracer:>10s} {'--':>8s}  no covariance file")
             continue
-        ours = our_forecast(tracer, theory=theory)
+        ours = our_forecast(tracer, theory=theory, windowed=windowed)
         try:
             C_desi = read_desi_cov(path, ours["k_edges"])
         except ValueError as exc:
@@ -862,6 +928,11 @@ def main() -> int:
     p.add_argument("--check", nargs="*",
                    choices=["shot", "pk", "cov", "sigma", "window", "compressed", "all"],
                    default=["all"])
+    # S108-S112. Off by default so every historical number stays
+    # reproducible; needs kernels on disk for the tracers requested.
+    p.add_argument("--windowed", action="store_true",
+                   help="use the thecov windowed covariance (no SSC) "
+                        "instead of the unwindowed Gaussian+SSC")
     p.add_argument("--tracers", nargs="*", default=None,
                    help=f"subset of {list(TRACERS_ALL)}; default all")
     p.add_argument("--rotated", action="store_true",
@@ -897,13 +968,14 @@ def main() -> int:
         check_pk(tracers)
     if do("cov"):
         check_cov(tracers, args.rotated, args.thetacut, args.plot, args.theory,
-                  args.matrix)
+                  args.matrix, windowed=args.windowed)
     if do("compressed"):
-        check_compressed(tracers, args.theory)
+        check_compressed(tracers, args.theory, windowed=args.windowed)
     if do("window"):
         check_window(tracers)
     if do("sigma"):
-        check_sigma(tracers, args.rotated, args.thetacut, args.theory)
+        check_sigma(tracers, args.rotated, args.thetacut, args.theory,
+                    windowed=args.windowed)
     return 0
 
 

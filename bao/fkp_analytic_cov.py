@@ -149,10 +149,17 @@ def fkp_p0_for(tracer_bin: str, data_release: str = "dr1") -> float:
     _P0_CACHE[key] = p0
     return p0
 
-# Calibration knob — initialized to 1.0 (pure FKP-1994 formula). After
-# comparing per-k diagonal to thecov at fid, set this to the geometric-mean
-# ratio so the formula reproduces thecov to ~1% before angular shape is
-# checked. Stays as a single scalar constant — not per-tracer or per-k.
+# LEAVE THIS AT 1.0. It is the pure FKP-1994 normalisation, untuned.
+#
+# The comment here used to say: measure the per-k diagonal against thecov at the
+# fiducial and set this to the geometric-mean ratio so the formula reproduces
+# thecov to ~1%. Do NOT do that. A scalar fitted so one calculation reproduces
+# another is a fudge factor, which this project does not accept, and it would be
+# fitting the WRONG WAY besides: §106 measured the unwindowed analytic
+# covariance at 3.8-4.3x thecov for a cutsky survey and concluded thecov is the
+# correct object, not the target to be matched. The answer is to use the
+# windowed covariance (which both pipelines now do), not to rescale this one
+# toward it.
 NORM_CALIB = 1.0
 
 
@@ -178,13 +185,136 @@ class NZSlices:
             "z_mid, nbar, V must share shape"
 
 
-def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT
+# The shapefit production fit grid. The I integrals are sums over the RANDOMS
+# and do not depend on it at all -- it is passed only because _load_geometry
+# validates the cached kernels against the grid they will be used on before
+# handing the geometry back (S110's first-bin guard).
+_GEOM_GRID = dict(fit_kmin=0.02, kmax=0.2, dk=0.005)
+
+
+def _fkp_integrals_from_randoms(tracer_bin: str, n_factor: float = 1.0,
+                                kernel_kmin: float = 0.01, analysis: str = "shapefit",
+                                ) -> Tuple[float, float, float, float]:
+    """(I_22, I_44, I_34, I_24) from thecov's randoms-derived survey geometry.
+
+    I_ij = alpha * sum_randoms NZ^(i-1) WEIGHT_FKP^j WEIGHT -- the integral over
+    the ACTUAL selection function rather than over a sky average of it.
+    """
+    import windowed_cov as _wc
+    g = _wc._load_geometry(tracer_bin, float(n_factor), float(kernel_kmin),
+                           analysis=analysis, **_GEOM_GRID)
+    return tuple(float(g.I(ij)) for ij in ("22", "44", "34", "24"))
+
+
+# NO COMBINED-BIN REGISTRY. `_S121_COMBINED_BINS` / `_CombinedBinUnverified`
+# gated LRG3_ELG1 onto the sky-averaged slice sum from S121 (2026-08-25) until
+# S119 (2026-09-07), when the cause was found -- the combined catalogue's WEIGHT
+# carries the linear bias (Valcin+ 2508.05467 Eq 4.14), so the moments were
+# bias-weighted rather than counts. `make_fkp_moments` divides it out and all six
+# bins now reproduce thecov's SurveyGeometry.I() to 1.0000 on all four integrals.
+# The registry was kept empty for a while as an "extension point"; it was
+# unreachable code inviting a reader to think a gate still existed, so it is
+# gone. bao/CHANGELOG S116-S119 has the measurements if a future combined bin
+# needs gating -- write the mechanism it needs then, not this one.
+
+
+def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
+                              ) -> Tuple[float, float, float, float]:
+    """(I_22, I_44, I_34, I_24) from the vendored NX histogram (S121-bao).
+
+    Same quantity as `_fkp_integrals_from_randoms`, reached without thecov: the
+    integrand depends on a random only through its NX, so a per-tracer
+    (NX, sum WEIGHT) histogram evaluates it exactly (binning error <=2.2e-7) in
+    microseconds, keeps the N_tracers dependence through w_fkp, and needs no
+    kernels. That last point is what makes it usable at all here -- thecov has
+    no LRG3_ELG1 kernels, and none of the cached sets are on the BAO Fourier
+    grid (kmax 0.30 vs the shapefit 0.20 they were built for).
+
+    Build with `bao/make_fkp_moments.py --install`.
+
+    Serves EVERY bin since S119, LRG3_ELG1 included.
+    """
+    import numpy as _np
+    from pathlib import Path as _Path
+    from util import reference_table_path
+    d = _np.load(_Path(reference_table_path("dr1", "desi_data.csv")).parent
+                 / "fkp_moments" / f"{tracer_bin}_fkp_moments.npz")
+    nz = _np.asarray(d["nx"], dtype=_np.float64) * float(n_factor)
+    wf = 1.0 / (1.0 + nz * float(d["p0"]))
+    w = _np.asarray(d["wsum"], dtype=_np.float64)
+    # BOTH powers of the galaxy density must scale with n_factor, not one.
+    # I_ij = alpha * sum_R NZ^(i-1) w^j WEIGHT carries one power in the NZ
+    # column and one in `alpha`, which is what converts a randoms sum into a
+    # galaxy sum (alpha * sum_R f -> int n_gal f dV). At a design density the
+    # sample really has n_factor x as many galaxies, so alpha scales too.
+    # Scaling NZ alone gives I22 ~ n w^2 where the slice sum gives n^2 w^2, and
+    # since n P0 ~ 3.7 for the LRGs the two then move in OPPOSITE directions in
+    # N -- measured: sigma rising with N_tracers, which would invert the one
+    # axis the emulator exists to model. (`_shotnoise_ratio` never hit this: it
+    # uses I12/I22, where a common alpha cancels.)
+    a = float(d["alpha"]) * float(n_factor)
+    return (float(a * _np.sum(nz * wf ** 2 * w)),
+            float(a * _np.sum(nz ** 3 * wf ** 4 * w)),
+            float(a * _np.sum(nz ** 2 * wf ** 4 * w)),
+            float(a * _np.sum(nz * wf ** 4 * w)))
+
+
+def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT,
+                   tracer_bin: str | None = None, n_factor: float = 1.0,
+                   kernel_kmin: float = 0.01, strict: bool = False
                    ) -> Tuple[float, float, float, float]:
     """Return scalar FKP integrals (I_22, I_44, I_34, I_24).
 
     w_i = 1 / (1 + n_i P_FKP) is k-independent at the FKP pivot, so all
     integrals are scalars (no per-k variation in the periodic-box limit).
+
+    THE SLICE SUM IS AN APPROXIMATION (S121). It evaluates sum_i V_i n_i^a w_i^b
+    with n_i the SKY-AVERAGED density in slice i, but the integrals want
+    int dV n^a -- and by Jensen <n^a> >= <n>^a, so a sky average biases every
+    moment low, worse for higher a and for a patchier selection function.
+    Measured against the randoms (`bao/i_integral_audit.py`):
+
+        QSO   I22 1.011      completeness near-uniform (highest fibre priority)
+        LRG   I22 1.020      moderate
+        BGS   I22 1.028
+        ELG2  I22 1.291      lowest fibre priority, patchiest completeness
+
+    S108 read the ELG2 outlier as an "n(z) slice bug". It is not a bug and it is
+    not confined to ELG2: our slice n(z) sits 4.4% below the randoms' NZ for
+    BGS/LRG, 10% for ELG2 and 0.2% for QSO, tracking the sky variance of
+    completeness exactly. The other five tracers looked fine because DESI's
+    fibre assignment happens to be uniform for them, not because the sum was
+    right.
+
+    So pass `tracer_bin` to integrate over the real selection function instead.
+    That is randoms-derived survey geometry -- the instrument's selection
+    function, not DESI's results -- and so is permitted under
+    `feedback_no_fudge_factors` as amended 2026-08-11, on the same footing as
+    the thecov window kernels themselves.
+
+    Falls back to the slice sum, loudly, when no cached kernels exist; `strict`
+    turns that into an error for callers that must not degrade silently.
     """
+    if tracer_bin is not None:
+        try:
+            # Vendored histogram first: exact, kernel-free, and the only path
+            # that covers LRG3_ELG1. Falls through to thecov's geometry so the
+            # shapefit callers keep working if the tables are ever absent.
+            return _fkp_integrals_from_table(tracer_bin, n_factor)
+        except FileNotFoundError:
+            pass
+        try:
+            return _fkp_integrals_from_randoms(tracer_bin, n_factor, kernel_kmin)
+        except Exception as exc:
+            if strict:
+                raise RuntimeError(
+                    f"{tracer_bin}: randoms-derived FKP integrals unavailable "
+                    f"({exc}); refusing to fall back to the sky-averaged slice "
+                    f"sum under strict=True") from exc
+            print(f"WARNING {tracer_bin}: no cached survey geometry ({exc}); "
+                  f"FKP integrals fall back to the SKY-AVERAGED slice sum, "
+                  f"which biases them low by 1-29% depending on tracer",
+                  file=_sys.stderr, flush=True)
     n = slices.nbar
     V = slices.V
     w2 = 1.0 / (1.0 + n * P_FKP) ** 2
@@ -204,6 +334,10 @@ def fkp_analytic_cov(
     slices: NZSlices,
     P_FKP: float = P_FKP_DEFAULT,
     n_mu: int = 64,
+    tracer_bin: str | None = None,
+    n_factor: float = 1.0,
+    kernel_kmin: float = 0.01,
+    strict: bool = False,
 ) -> Dict[Tuple[int, int], np.ndarray]:
     """Compute FKP-1994 Gaussian cov in periodic-box limit.
 
@@ -234,7 +368,11 @@ def fkp_analytic_cov(
         dk = 0.005
 
     # FKP integrals over n(z) slices (scalars at the FKP pivot).
-    I22, I44, I34, I24 = _fkp_integrals(slices, P_FKP=P_FKP)
+    # `tracer_bin` switches the integrals from the sky-averaged slice sum to
+    # the randoms (S121); None keeps the historical behaviour.
+    I22, I44, I34, I24 = _fkp_integrals(
+        slices, P_FKP=P_FKP, tracer_bin=tracer_bin, n_factor=n_factor,
+        kernel_kmin=kernel_kmin, strict=strict)
 
     # mu-quadrature.
     mu, mu_w = leggauss(n_mu)                       # nodes in [-1, 1], weights sum to 2

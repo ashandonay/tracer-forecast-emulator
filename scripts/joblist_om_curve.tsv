@@ -1,0 +1,4 @@
+# label	parent	zmin	zmax	fkp_p0	n_factor	omega_m
+LRG2	LRG	0.6	0.8	10000	1.0	0.1000
+LRG2	LRG	0.6	0.8	10000	1.0	0.3500
+LRG2	LRG	0.6	0.8	10000	1.0	0.8000

@@ -10,12 +10,18 @@
 # $SCRATCH, and doing the mkdir here makes the two atomic.
 #
 # Usage (from the repo root):
-#   ./scripts/submit_nersc_kernels.sh                 # all 30
+#   ./scripts/submit_nersc_kernels.sh                 # shapefit, all 30
 #   ./scripts/submit_nersc_kernels.sh --array=2       # one task, e.g. a smoke test
 #   ./scripts/submit_nersc_kernels.sh --time=08:00:00 --array=24-29   # QSO, longer
 #
-# Any extra arguments are forwarded to sbatch, so --array/--time/--qos overrides
-# work as usual. LOGDIR overrides where logs land.
+#   # the six BAO bins on the BAO grid (kmax 0.30, not shapefit's 0.20):
+#   ANALYSIS=bao KMAX=0.3 JOBLIST=scripts/joblist_bao.tsv \
+#       ./scripts/submit_nersc_kernels.sh --array=0-5 --time=08:00:00
+#
+# ANALYSIS routes BOTH the logs and the kernels; it is forwarded to the job
+# because sbatch exports the submitting environment by default. Any extra
+# arguments go to sbatch, so --array/--time/--qos work as usual. LOGDIR
+# overrides where logs land.
 
 set -euo pipefail
 
@@ -24,11 +30,23 @@ if [[ -z "${SCRATCH:-}" ]]; then
     exit 1
 fi
 
-LOGDIR="${LOGDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/shapefit/logs}"
+# ANALYSIS must agree with what the array script computes, or this wrapper
+# files logs under one analysis while the kernels land under another -- and
+# worse, the "kernels ->" line below would print a path the run never writes
+# to, which reads as the output guard having failed.
+ANALYSIS="${ANALYSIS:-shapefit}"
+case "$ANALYSIS" in
+    shapefit|bao) ;;
+    *) echo "ERROR: ANALYSIS must be 'shapefit' or 'bao' (got '$ANALYSIS')" >&2
+       exit 1 ;;
+esac
+_TREE="$SCRATCH/bedcosmo/num_tracers/emulator/$ANALYSIS"
+LOGDIR="${LOGDIR:-$_TREE/logs}"
 mkdir -p "$LOGDIR"
 
+echo "analysis-> $ANALYSIS  (kmax=${KMAX:-0.2})"
 echo "logs    -> $LOGDIR/thecov_kernels_%A_%a.out"
-echo "kernels -> ${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/shapefit/thecov_kernels}"
+echo "kernels -> ${OUTDIR:-$_TREE/thecov_kernels}"
 
 exec sbatch \
     --output="$LOGDIR/thecov_kernels_%A_%a.out" \

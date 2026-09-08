@@ -96,7 +96,12 @@ COSMO_GRID: Tuple[Tuple[str, float, float, float, float, float, float], ...] = (
     ("highN",     0.4000, -0.05,  -0.90,  -0.30,  130.00, 1.45),
 )
 
-_AREA = config_space._AREA
+# The Fourier dump used a single `config_space._AREA` (7500) for every tracer
+# while the config dump used the per-tracer footprint, which is exactly the
+# asymmetry `fourier_space._resolve_area` documents. Passing None here resolves
+# per tracer, so the two dumps describe the same survey and `compare-frames`
+# means something.
+_AREA = None
 
 
 def _sample_for(row) -> Tuple[Dict[str, float], float]:
@@ -164,7 +169,7 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
         info = core.build_bao_likelihood(
             N_tracers=N_factor * N_fid, theta_cosmo=theta_cosmo,
             hrdrag=hrdrag, tracer_bin=tracer, zrange=cfg["zrange"],
-            area=_AREA, apmode=apmode,
+            area=fourier_space._resolve_area(_AREA, tracer), apmode=apmode,
         )
         pfx = f"fourier/{tracer}/{label}"
         _record(out, f"{pfx}/z_eff", float(info["z_eff"]))
@@ -250,6 +255,60 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return rc
 
 
+def cmd_compare_frames(args) -> int:
+    """Assert the two frames agree, WITHIN one dump.
+
+    `compare` guards a dump against another dump, which catches a dependency
+    upgrade shifting numbers. It cannot catch the two frames drifting apart,
+    because it never puts them side by side -- and that is precisely what
+    happened: `e77905b` (2026-08-03) routed the per-tracer footprint into
+    config space and not into the Fourier path, the frames split by 12-13% at
+    the fiducial on every anisotropic tracer, and nothing went red for three
+    weeks while `bao/README.md` went on advertising "~1-2%".
+
+    The two pipelines share only the cosmology mapping and the fiducial
+    template; the covariance, the window and the Fisher are independent. So
+    their agreement is the ONLY cross-check either one has, and it is worth an
+    explicit assertion rather than a sentence in a README.
+    """
+    # Imported here, not at module scope: regress_report imports COSMO_GRID and
+    # TRACERS from this module, so a top-level import is circular.
+    from regress_report import _fourier_sigmas, SIGMA_KEYS
+
+    a = np.load(args.dump)
+    tol = float(args.tol)
+    print(f"cross-frame check on {args.dump}  (tol {tol:.1%}, label {args.label!r})\n")
+    print(f"{'tracer':11s} {'quantity':>12s} {'config':>12s} {'fourier':>12s} {'f/c':>8s}")
+    worst, n_bad, n_seen = 0.0, 0, 0
+    for tracer in TRACERS:
+        f = _fourier_sigmas(a, tracer, args.label)
+        for q in SIGMA_KEYS:
+            kc = f"config/{tracer}/{args.label}/{q}"
+            if kc not in a.files or q not in f:
+                continue
+            c_val, f_val = float(a[kc]), float(f[q])
+            if c_val == 0.0:
+                continue
+            ratio = f_val / c_val
+            n_seen += 1
+            dev = abs(ratio - 1.0)
+            worst = max(worst, dev)
+            bad = dev > tol
+            n_bad += bad
+            print(f"{tracer:11s} {q:>12s} {c_val:12.6f} {f_val:12.6f} {ratio:8.3f}"
+                  f"{'   <-- FAIL' if bad else ''}")
+    if not n_seen:
+        print("\nNo (config, fourier) pairs found -- was the dump built --config-only?")
+        return 2
+    print(f"\n{n_seen - n_bad}/{n_seen} within {tol:.1%}; worst deviation {worst:.1%}")
+    if n_bad:
+        print("FRAMES DISAGREE. The two covariance pipelines are each other's only "
+              "cross-check; do not trust either until this is explained.")
+        return 1
+    print("OK: the frames agree.")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -268,6 +327,16 @@ def main() -> int:
     c.add_argument("b")
     c.add_argument("--max-report", type=int, default=25)
     c.set_defaults(func=cmd_compare)
+
+    cf = sub.add_parser("compare-frames",
+                        help="assert config and fourier agree within one dump")
+    cf.add_argument("dump")
+    cf.add_argument("--label", default="fid",
+                    help=f"cosmology grid row; default 'fid'. One of "
+                         f"{[r[0] for r in COSMO_GRID]}")
+    cf.add_argument("--tol", type=float, default=0.03,
+                    help="max |fourier/config - 1| before failing; default 0.03")
+    cf.set_defaults(func=cmd_compare_frames)
 
     args = p.parse_args()
     return args.func(args)

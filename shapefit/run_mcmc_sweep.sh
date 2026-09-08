@@ -37,6 +37,66 @@ BURN="${BURN:-0.4}"
 THEORY="${THEORY:-rept}"
 COSMO="${COSMO:-dr1_map}"    # S70/S71: DESI's published ShapeFit-alone MAP
 
+# S128a: which window convolves the DERIVATIVES. "ours" is the DEFAULT and
+# pairs with WINDOWED_COV=1 below; "desi" goes alongside the bundle covariance;
+# WINDOW=none reproduces every pre-S128a chain, whose covariance is windowed and
+# whose theory is not -- inconsistent, 30.6%% vs 16.9%% against DESI on sigma.
+WINDOW="${WINDOW:-ours}"
+# S135: the thecov series needs BOTH. --window only convolves the derivatives;
+# until S135 there was no way to ask for the windowed COVARIANCE at all, so
+# every chain before it sampled desilike's unwindowed Gaussian+SSC.
+#
+# BOTH ON BY DEFAULT. Every sweep in logs/ was already run this way by hand --
+# none has WINDOW=none -- so the defaults now say what the runs actually do.
+# Set WINDOW=none WINDOWED_COV=0 for the old unwindowed pair.
+WINDOWED_COV="${WINDOWED_COV:-1}"
+# S140: solve the 6 LINEAR EFT nuisances analytically instead of sampling them.
+# They enter the prediction linearly, so their posterior is exactly Gaussian and
+# the marginalisation is EXACT -- and they are the near-degenerate block (column
+# correlation 0.994, S134c) that emcee's stretch move cannot explore: the
+# un-marginalised chains recover only 54-57% of the correct nuisance width, and
+# 8-21% for b2p/bsp. Costs 15% per iteration, drops 6 of 13 dimensions.
+MARG_LINEAR="${MARG_LINEAR:-0}"
+# S148. Per-tracer covariance override, as `cov_<tracer>.npz` in this directory.
+# DESI's configuration -- derivatives at dr1_map with the covariance held at the
+# FIDUCIAL -- is now mcmc.py's DEFAULT (`--cov-at fiducial`), so a plain
+#   COSMO=dr1_map WINDOW=ours MARG_LINEAR=1 ./run_mcmc_sweep.sh
+# already runs it: mcmc.py builds C at the fiducial itself and substitutes it.
+# COV_AT=cosmology restores the old behaviour, both halves moving together.
+COV_AT="${COV_AT:-fiducial}"
+# COV_DIR still works and WINS over COV_AT -- point it at a
+# `dump_fiducial_cov.py --out-dir` tree to reuse dumped matrices instead of
+# rebuilding one per job. Per tracer, because each job here is one
+# (tracer, seed) and mcmc.py's --cov-file is a single path.
+COV_DIR="${COV_DIR:-}"
+# S147. EFT nuisance fiducials as a JSON string, e.g.
+#   NUISANCE_FID='{"alpha0p": 44.6}' ./run_mcmc_sweep.sh
+# The emulator's inputs do not determine these, so they sit at the desilike
+# prior centre by default -- a forced convention worth -45% to +41% on
+# sigma(qiso) at Fisher level. Running a chain elsewhere tests whether a sampled
+# posterior is less expansion-point-fragile than the Fisher is.
+NUISANCE_FID="${NUISANCE_FID:-}"
+# emcee evaluates half the ensemble per step, so useful POOL caps at nwalkers/2
+# = 16. With 24 jobs on a 64-core box, 1 worker each leaves 40 cores idle; 2
+# each uses 48. Results are unchanged -- the pool only parallelises the map,
+# the proposals are generated identically.
+POOL="${POOL:-0}"
+# DESI-bundle series: covariance AND window from the same bundle variant.
+#   DESI_COV=1 WINDOW=desi BUNDLE=full ./run_mcmc_sweep.sh
+DESI_COV="${DESI_COV:-0}"
+BUNDLE="${BUNDLE:-full}"
+# Outputs go in RUNDIR, not a shared LOGDIR path. Two sweeps running at once --
+# e.g. the DESI-bundle and thecov series -- previously wrote IDENTICAL json and
+# npz filenames and silently clobbered each other; the first pair of concurrent
+# runs lost chains before this was caught. `_load_mcmc(run_dir=...)` reads this
+# layout directly.
+CONFIG="${CONFIG:-marg}"
+COVARGS=""
+[ "$DESI_COV" = "1" ] && COVARGS="--desi-cov --bundle $BUNDLE"
+[ "$WINDOWED_COV" = "1" ] && COVARGS="$COVARGS --windowed-cov"
+[ "$MARG_LINEAR" = "1" ] && COVARGS="$COVARGS --marg-linear"
+[ "$POOL" -gt 1 ] 2>/dev/null && COVARGS="$COVARGS --pool $POOL"
+
 LOGDIR="$("$PY" -c "import sys; sys.path.insert(0, '$HERE/..'); from util import logs_dir; print(logs_dir('shapefit'))")"
 RUNDIR="$LOGDIR/mcmc_sweep_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$RUNDIR"
@@ -54,9 +114,12 @@ for t in $TRACERS; do
     ( cd "$HERE" && "$PY" mcmc.py \
         --tracers "$t" --seeds "$s" --theory "$THEORY" \
         --max-iterations "$NITER" --burnin-frac "$BURN" \
-        --cosmology "$COSMO" \
-        --json "$LOGDIR/shapefit_mcmc_${t}_seed${s}.json" \
-        --save-chain "$LOGDIR/shapefit_mcmc_${t}.npz" \
+        --cosmology "$COSMO" --window "$WINDOW" $COVARGS \
+        --cov-at "$COV_AT" \
+        ${COV_DIR:+--cov-file "$COV_DIR/cov_${t}.npz"} \
+        ${NUISANCE_FID:+--nuisance-fid "$NUISANCE_FID"} \
+        --json "$RUNDIR/mcmc_${CONFIG}_${t}_seed${s}.json" \
+        --save-chain "$RUNDIR/chain_${CONFIG}_${t}.npz" \
     ) > "$RUNDIR/${t}_seed${s}.log" 2>&1 &
   done
 done
@@ -66,18 +129,26 @@ cat > "$RUNDIR/RUN.md" <<EOF
 
 started    $(date)
 tracers    $TRACERS
+window     $WINDOW
+desi-cov   $DESI_COV (bundle $BUNDLE)
+windowedC  $WINDOWED_COV
+marglinear $MARG_LINEAR
+cov-at     $COV_AT   (fiducial = DESI's configuration, the default)
+covdir     ${COV_DIR:-(none, C built at the fiducial in-process)}
+nuisance   ${NUISANCE_FID:-(prior centre)}
+pool       $POOL
 seeds      $SEEDS
 iterations <=$NITER  (CEILING; stops early on convergence, burn-in $BURN)
 theory     $THEORY
 cosmology  $COSMO
 jobs       $njobs, one process per (tracer, seed), 1 BLAS thread each
-json       $LOGDIR/shapefit_mcmc_<tracer>_seed<seed>.json
-chains     $LOGDIR/shapefit_mcmc_<tracer>_seed<seed>.npz
+json       $RUNDIR/mcmc_${CONFIG}_<tracer>_seed<seed>.json
+chains     $RUNDIR/chain_${CONFIG}_<tracer>.npz
 
 Progress:  tail -f $RUNDIR/LRG2_seed42.log
 Summary:   grep -h 'tau_max' $RUNDIR/*.log
 Converged: grep -c CONVERGED $RUNDIR/*.log
-Plot:      python comparison_plots.py forecast
+Plot:      python comparison_plots.py sigma
 
 Partial chains land at $LOGDIR/shapefit_mcmc_<tracer>_seed<seed>_partial.npz
 every $((2 * (NITER / 40 > 50 ? NITER / 40 : 50))) iterations and are deleted once the seed finishes, so an

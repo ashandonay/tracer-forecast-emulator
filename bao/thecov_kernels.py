@@ -36,7 +36,13 @@ from pathlib import Path
 import numpy as np
 
 
-def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data):
+def _is_combined_parent(parent):
+    """Is this a multi-parent catalogue whose `NX` is per-parent, not the total?"""
+    return "+" in str(parent)
+
+
+def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data,
+                  omega_m=None):
     """Randoms in the bin as a mockfactory Catalog, plus alpha.
 
     `n_factor` scales n(z) the way N_tracers does and RECOMPUTES
@@ -48,10 +54,26 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     from mockfactory import Catalog
     from cosmoprimo.fiducial import DESI
 
+    # S145. This single call is the ENTIRE cosmology dependence of the kernels:
+    # it is what turns the randoms' redshifts into comoving positions, and the
+    # window, the I integrals and the mode counting all follow from those
+    # positions. `omega_m=None` keeps DESI's fiducial and reproduces every
+    # kernel already on disk.
+    #
+    # Only Omega_m, because in Mpc/h units chi(z) depends on Omega_m alone for
+    # flat LCDM -- so the kernel family is ONE-dimensional and a small table can
+    # span it. The training box also carries w0/wa (core.py DEFAULT_PRIORS),
+    # which this does NOT cover: it is a scoping tool for measuring how badly
+    # frozen fiducial kernels behave off-fiducial, not yet a production knob.
     cosmo = DESI()
+    if omega_m is not None:
+        _h = cosmo["h"]
+        cosmo = cosmo.clone(omega_cdm=float(omega_m) * _h * _h - cosmo["omega_b"])
+        print(f"  cosmology: Omega_m = {float(omega_m):.4f} "
+              f"(fiducial 0.3152)", flush=True)
     files = [f"{parent}_{cap}_{i}_clustering.ran.fits"
              for cap in ("NGC", "SGC") for i in (0, 1)]
-    cols = ["RA", "DEC", "Z", "WEIGHT", "NX"]
+    cols = ["RA", "DEC", "Z", "WEIGHT", "NX", "WEIGHT_FKP"]
     chunks, n_tot = {c: [] for c in cols}, 0
     for fn in files:
         p = Path(lss_dir) / fn
@@ -77,7 +99,39 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     pos = np.column_stack([dist * np.cos(dec) * np.cos(ra),
                            dist * np.cos(dec) * np.sin(ra),
                            dist * np.sin(dec)])
-    nz = r["NX"].astype("f8") * n_factor
+    # Take the density from DESI's OWN FKP weight, not from the `NX` column.
+    #
+    # w_FKP = 1/(1 + n P0) by definition, so n = (1/w_FKP - 1)/P0 recovers
+    # exactly the density DESI weighted with -- whatever that density is and
+    # however it was constructed. That matters for COMBINED bins: LRG3_ELG1's
+    # `NX` is each object's PARENT-sample density, so reading it raw builds the
+    # kernel at ~half the truth (<nP0> 1.480 against 2.82), while its WEIGHT_FKP
+    # was built from the bias-weighted effective density of Valcin et al. 2025
+    # (arXiv:2508.05467) Eq. 4.11-4.13. Inverting the weight sidesteps needing
+    # b_L, b_E or the tile completeness <C_assign> at all.
+    #
+    # Verified against the catalogue: for all four single-parent tracers this
+    # reproduces `NX` to <=9.2e-16, so it is not a combined-bin special case --
+    # it is the same expression everywhere, exact where NX was already right.
+    # For LRG3_ELG1 it lands 1.9x NX, and its per-slice profile tracks
+    # `nbar_total` to 1% with an implied P0 of 6245 against the 6243.51 that
+    # `fkp_p0_for` back-solves independently.
+    nz_raw = (1.0 / r["WEIGHT_FKP"].astype("f8") - 1.0) / fkp_p0
+    _dev = np.abs(nz_raw - r["NX"].astype("f8")) / np.maximum(
+        r["NX"].astype("f8"), 1e-30)
+    if _is_combined_parent(parent):
+        print(f"  combined bin: density from WEIGHT_FKP, not NX "
+              f"(x{np.mean(nz_raw) / np.mean(r['NX']):.3f})", flush=True)
+    elif np.median(_dev) > 1e-6:
+        # A single-parent bin whose weight does not invert to its own NX means
+        # the pivot is wrong for this tracer; that would silently rescale the
+        # whole covariance, so stop rather than build on it.
+        raise ValueError(
+            f"{parent}: (1/WEIGHT_FKP - 1)/P0 disagrees with NX by "
+            f"{np.median(_dev):.2e} (median) at P0={fkp_p0:g}. For a "
+            f"single-parent bin these are the same quantity, so the pivot is "
+            f"wrong -- check `fkp_analytic_cov.fkp_p0_for`.")
+    nz = nz_raw * n_factor
     wfkp = 1.0 / (1.0 + nz * fkp_p0)
     print(f"  <nP0> {np.mean(nz) * fkp_p0:.3f}   <w_fkp> {wfkp.mean():.4f}",
           flush=True)
@@ -158,6 +212,21 @@ def main() -> int:
     p.add_argument("--fkp-p0", type=float, required=True,
                    help="FKP pivot; MUST match fkp_analytic_cov.fkp_p0_for")
     p.add_argument("--n-factor", type=float, default=1.0)
+    p.add_argument("--omega-m", type=float, default=None,
+                   help="Build the kernels at this Omega_m instead of DESI's "
+                        "fiducial 0.3152 (S145). Changes chi(z), hence the "
+                        "comoving positions of the randoms, hence the window "
+                        "and the mode counting. Omit for the fiducial. "
+                        "NOTE (S145c): this moves the POSITIONS only. The "
+                        "density stays in DESI's fiducial frame -- nz comes "
+                        "from the catalogue's WEIGHT_FKP and is not rescaled "
+                        "here -- so a kernel built this way is 'geometry at "
+                        "Omega_m, catalogue density', and whatever consumes it "
+                        "must supply the dV_fid/dV_new(z) correction. "
+                        "`windowed_cov.windowed_gaussian_cov` does, via "
+                        "`cosmo=`; reading a kernel directly does not, and "
+                        "that omission is exactly what invalidated the first "
+                        "round of S145a/S145b measurements.")
     p.add_argument("--lss-dir", required=True,
                    help="directory of *_clustering.{ran,dat}.fits")
     p.add_argument("--out", required=True)
@@ -214,7 +283,8 @@ def main() -> int:
     t0 = time.time()
     print(f"[{args.label} n={args.n_factor}] loading randoms ...", flush=True)
     cat, alpha = _load_randoms(args.lss_dir, args.parent, args.zmin, args.zmax,
-                               args.fkp_p0, args.n_factor, alpha_from_data=True)
+                               args.fkp_p0, args.n_factor, alpha_from_data=True,
+                               omega_m=args.omega_m)
 
     import thecov.geometry as tg
     print(f"[{args.label} n={args.n_factor}] SurveyGeometry "

@@ -75,14 +75,34 @@ def main() -> int:
                    help="tracers to omit (e.g. --skip LRG2 if you already have "
                         "its kernels ON THE CURRENT GRID -- check the kmin in "
                         "the filename before assuming you do)")
+    p.add_argument("--analysis", choices=("shapefit", "bao"), default="shapefit",
+                   help="which analysis's tracer bins to emit; they differ at "
+                        "0.8<z<1.1 (bao: LRG3_ELG1, shapefit: LRG3)")
+    p.add_argument("--omega-m", nargs="+", type=float, default=None,
+                   help="Build kernels at these Omega_m as well as (or instead "
+                        "of) the fiducial (S145). One job per (tracer, N, Om). "
+                        "Omit for the fiducial only, which is what every "
+                        "existing joblist means. The point of a non-fiducial "
+                        "run is to MEASURE how wrong frozen fiducial kernels "
+                        "are off-fiducial -- the frozen-kernel rescale is "
+                        "validated on the N axis (S122) and unvalidated on "
+                        "this one.")
     p.add_argument("--out", default="scripts/nersc_joblist.tsv")
     args = p.parse_args()
 
     import fkp_analytic_cov as fac
-    from compare_to_desi import _DESI_SAMPLE
+
+    # shapefit and BAO do NOT share the 0.8<z<1.1 bin: BAO fits the combined
+    # LRG3_ELG1, shapefit fits LRG3 alone (DESI 2024 V Sec 2). Emitting
+    # shapefit's map for a BAO run would build a kernel for a bin BAO never
+    # uses and skip the one it does.
+    if args.analysis == "bao":
+        from windowed_cov import _BAO_SAMPLE as _SAMPLE
+    else:
+        from compare_to_desi import _DESI_SAMPLE as _SAMPLE
 
     rows = []
-    for tracer, sample in _DESI_SAMPLE.items():
+    for tracer, sample in _SAMPLE.items():
         if tracer in (args.skip or []):
             continue
         # e.g. "LRG_GCcomb_z0.6-0.8" -> parent "LRG", z (0.6, 0.8).
@@ -93,14 +113,23 @@ def main() -> int:
         p0 = fac.fkp_p0_for(tracer)
         nfs = args.n_factors or _n_factors(tracer, args.n_points)
         for nf in nfs:
-            rows.append((tracer, parent, zmin, zmax, p0, nf))
+            for om in (args.omega_m or [None]):
+                rows.append((tracer, parent, zmin, zmax, p0, nf, om))
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("w") as f:
-        f.write("# label\tparent\tzmin\tzmax\tfkp_p0\tn_factor\n")
-        for r in rows:
-            f.write(f"{r[0]}\t{r[1]}\t{r[2]}\t{r[3]}\t{r[4]:.6g}\t{r[5]}\n")
+        # The omega_m column is emitted ONLY when asked for, so existing
+        # six-column joblists and the SLURM script that reads them are unchanged.
+        if args.omega_m:
+            f.write("# label\tparent\tzmin\tzmax\tfkp_p0\tn_factor\tomega_m\n")
+            for r in rows:
+                f.write(f"{r[0]}\t{r[1]}\t{r[2]}\t{r[3]}\t{r[4]:.6g}\t"
+                        f"{r[5]}\t{r[6]:.4f}\n")
+        else:
+            f.write("# label\tparent\tzmin\tzmax\tfkp_p0\tn_factor\n")
+            for r in rows:
+                f.write(f"{r[0]}\t{r[1]}\t{r[2]}\t{r[3]}\t{r[4]:.6g}\t{r[5]}\n")
 
     print(f"wrote {out}  ({len(rows)} jobs)")
     print(f"  SLURM array range: 0-{len(rows) - 1}")

@@ -437,6 +437,72 @@ def build_model(analysis: str, architecture: str, **kwargs) -> nn.Module:
         )
     return registry[architecture](**kwargs)
 
+# ---------------------------------------------------------------------------
+# Plotting conventions, shared by both analyses.
+#
+# These were four separate colour maps and three separate nbar*P0 dicts, and
+# they had drifted: BGS was tab:purple in bao/plot_nz_cov_scaling, tab:green in
+# both plot_frozen_kernel drivers and tab:red in shapefit/plot_ntracers_
+# dependence, so one tracer took three colours across figures that sit in the
+# same talk. LRG2 was orange or red for the same reason. The two
+# plot_frozen_kernel drivers agreed only because they were consolidated onto
+# plotting/frozen_kernel; this is that fix applied to the rest.
+#
+# Both spellings of the combined bin are present: bao fits LRG3_ELG1, shapefit
+# fits LRG3 over the same redshifts, and they share a slot so a reader tracking
+# "the 0.8-1.1 bin" across the two pipelines follows one colour.
+TRACER_COLORS = {
+    "BGS": "tab:green",
+    "LRG1": "tab:blue",
+    "LRG2": "tab:red",
+    "LRG3_ELG1": "tab:orange",
+    "LRG3": "tab:orange",
+    "ELG2": "tab:purple",
+    "QSO": "tab:brown",
+}
+
+# <nbar P0> per tracer, the FKP-weighted mean thecov reports when it builds a
+# kernel ("<nP0> 3.668" in its log). Ordering figures by it is what makes the
+# density trend legible, so it is a plotting convention rather than physics
+# input -- nothing in the forecast reads these. Duplicated copies had LRG2 at
+# 3.67 and 3.668; the measured value is kept.
+NBAR_P0 = {
+    "BGS": 2.37, "LRG1": 3.88, "LRG2": 3.668, "LRG3_ELG1": 2.76,
+    "LRG3": 2.583, "ELG2": 0.593, "QSO": 0.165,
+}
+
+
+def jeffreys(A, B) -> float:
+    """Jeffreys divergence between two zero-mean Gaussians.
+
+        D_J = 0.5 [ tr(B^-1 A) + tr(A^-1 B) - 2k ]
+
+    Symmetric, zero iff A == B, and roughly 2e^2 for a uniform fractional error
+    e -- so D_J 0.02 is a ~10% covariance error. It is the only summary that
+    sees SCALE and ORIENTATION together: an emulator consumer draws from the
+    full matrix, not from sigmas and a rho separately.
+
+    `k` is taken from `A.shape[0]`, never hardcoded. One of the five copies this
+    replaces had `- 8.0` written in, correct only while shapefit carries four
+    targets, and with a loop variable named `k` shadowing the dimension three
+    lines above it.
+
+    Solves rather than inverting: these are 100+ square and thecov's can be
+    ill-conditioned at the sparse edge. RAISES `numpy.linalg.LinAlgError` on a
+    singular input -- callers that want a gap in a figure rather than a failure
+    catch it themselves, which keeps that choice visible at the call site
+    instead of buried here.
+    """
+    import numpy as _np
+    A = _np.asarray(A, dtype=_np.float64)
+    B = _np.asarray(B, dtype=_np.float64)
+    if A.shape != B.shape or A.ndim != 2 or A.shape[0] != A.shape[1]:
+        raise ValueError(f"jeffreys needs two square matrices of equal shape, "
+                         f"got {A.shape} and {B.shape}")
+    return float(0.5 * (_np.trace(_np.linalg.solve(B, A))
+                        + _np.trace(_np.linalg.solve(A, B)) - 2 * A.shape[0]))
+
+
 def latin_hypercube_samples(
     priors: Dict[str, Dict[str, float]],
     n_samples: int,
@@ -734,6 +800,20 @@ def subset_tag(tracers, all_tracers) -> str:
     return f"_subset-{len(sel)}tracers"
 
 
+def _scratch_root() -> str:
+    """$SCRATCH, or the local convention when it is unset.
+
+    Falls back to ~/scratch rather than ~. The old fallback put the whole
+    emulator tree at ~/bedcosmo, which on this box is an unrelated git repo --
+    so an unset SCRATCH silently wrote analysis output into a source checkout,
+    and (once the thecov kernels became a hard data dependency) produced
+    file-not-found errors pointing at a path nothing had ever written to.
+    SCRATCH is always set on NERSC; this only bites in shells that never
+    sourced the profile.
+    """
+    return os.environ.get("SCRATCH") or os.path.expanduser("~/scratch")
+
+
 def plots_dir() -> Path:
     """Repo-level `plots/` directory, created on demand.
 
@@ -762,7 +842,7 @@ def mlflow_tracking_dir(analysis: str) -> str:
     resolvable within one analysis, so cross-analysis run comparison needs two
     stores opened separately (two `mlflow ui` invocations).
     """
-    scratch = os.environ.get("SCRATCH", os.path.expanduser("~"))
+    scratch = _scratch_root()
     return os.path.join(
         scratch, "bedcosmo", "num_tracers", "emulator", analysis, "mlruns")
 
@@ -781,11 +861,106 @@ def logs_dir(analysis: str) -> str:
     redirect -- a run whose log lands in a scratch dir is a run nobody can
     audit later.
     """
-    scratch = os.environ.get("SCRATCH", os.path.expanduser("~"))
+    scratch = _scratch_root()
     d = os.path.join(
         scratch, "bedcosmo", "num_tracers", "emulator", analysis, "logs")
     os.makedirs(d, exist_ok=True)
     return d
+
+
+def chains_dir(analysis: str) -> Path:
+    """Directory holding raw MCMC chains and their in-flight checkpoints.
+
+    Sibling of training_data/, models/, mlruns/ and logs/ under
+    emulator/{analysis}/, for the same reason as `logs_dir`: chains are RUN
+    OUTPUT, not source. They previously landed in `bao/chains_fourier/` inside
+    the working tree, where a single sweep's checkpoints reached 106 MB (headed
+    for ~400 MB) and `.gitignore`'s `bao/*.npz` did not cover them, since that
+    pattern matches only the top level -- so they showed up as untracked
+    content in a PUBLIC repo.
+    """
+    d = Path(_scratch_root()) / "bedcosmo" / "num_tracers" / "emulator" \
+        / analysis / "chains"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
+    """Directory holding the cached thecov survey-window kernels.
+
+    Sibling of training_data/, models/, mlruns/ and logs/ under
+    emulator/{analysis}/, so the kernels live in the analysis tree rather than
+    beside the code that computes them.
+
+    These are a REAL data dependency, not a cache: ~1.4 GB for the six
+    production sets, and regenerating them is ~7h of Perlmutter wall clock
+    across six parallel jobs (CHANGELOG S110). NERSC's $SCRATCH is purged on a
+    rolling window, so the copies under this path are the only ones.
+    """
+    scratch = _scratch_root()
+    return Path(scratch) / "bedcosmo" / "num_tracers" / "emulator" / analysis \
+        / "thecov_kernels"
+
+
+def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
+                       kernel_kmin: float = 0.01,
+                       analysis: str = "shapefit",
+                       kmax: float = 0.2,
+                       omega_m: float | None = None) -> Path:
+    """Path of one cached kernel set.
+
+    The kernel-grid kmin is IN THE FILENAME and is correctness-critical, not
+    decoration. thecov miscounts the first bin of its own k enumeration, so
+    kernels built on the fit range's own kmin are wrong in a bin that is inside
+    the fit -- ~1.9x low in the covariance and 12% in sigma(m), while passing
+    every structural check (CHANGELOG S110). Encoding the grid keeps corrected
+    and old sets from colliding, and stops a re-run resuming off the wrong one.
+
+    `n_factor` is formatted the way the joblist writes it (1.0, not 1), so the
+    names round-trip between the SLURM script and here.
+
+    `kmax` joins it for exactly the same reason. `validate_kernel_grid` requires
+    an EXACT kmax match, and shapefit fits to 0.2 while the BAO Fourier path fits
+    to 0.30 (`core.py`'s `kmax_cov` default), so the two analyses need different
+    kernels for the same tracer at the same n and kmin. Without kmax in the name
+    they collide on one path, and the staleness guard in
+    `scripts/nersc_thecov_kernels.sh` responds to a grid mismatch by RECOMPUTING
+    -- i.e. a BAO run would silently overwrite shapefit's production set.
+
+    Legacy files predate this and carry no kmax. They were all built on
+    shapefit's 0.2 grid, so a kmax=0.2 request falls back to the old name when
+    the new one is absent; nothing on disk has to move, and a wrong fallback
+    still fails loudly, because `validate_kernel_grid` checks the grid recorded
+    on the geometry itself rather than trusting the filename.
+    """
+    d = thecov_kernels_dir(analysis)
+    # ROUND before formatting. `n_factor` usually arrives as N_tracers / N_dr1,
+    # and that division does not round-trip in binary: BGS's design low of 0.45
+    # comes back as 0.44999999999999996, whose `!s` is that whole string, so the
+    # lookup asked for `kernels_BGS_n0.44999999999999996_...` and a COMPLETE
+    # kernel on disk was invisible. It failed as a plain FileNotFoundError, which
+    # reads like a kernel that was never built.
+    #
+    # Six decimals is far finer than any design point (the joblists write 0.35,
+    # 0.45, 1.35, 1.5, 1.6) and coarser than the float noise, and `!s` on the
+    # rounded value still renders 1.0 as "1.0" and 0.45 as "0.45", so every
+    # existing filename resolves unchanged.
+    n_factor = round(float(n_factor), 6)
+    stem = f"kernels_{tracer_bin}_n{float(n_factor)!s}_kmin{kernel_kmin:g}"
+    # S145. Off-fiducial kernels get their own suffix and NEVER fall back to a
+    # fiducial file: a silent fallback would score the frozen-kernel
+    # approximation against itself and report zero error. Fiducial requests keep
+    # the existing names exactly, so nothing on disk moves -- and in particular
+    # the multi-N sweep, which is the only per-density validation set there is.
+    if omega_m is not None:
+        return d / f"{stem}_kmax{float(kmax):g}_om{float(omega_m):.4f}.npz"
+    canonical = d / f"{stem}_kmax{float(kmax):g}.npz"
+    if canonical.exists():
+        return canonical
+    legacy = d / f"{stem}.npz"
+    if legacy.exists() and float(kmax) == 0.2:
+        return legacy
+    return canonical
 
 
 def get_default_save_path(analysis: str = "shapefit", quantity: str = "mean",
@@ -830,7 +1005,7 @@ def deploy_checkpoint_path(
     if idx < 0:
         return None
     rel = norm[idx + len(marker):]
-    scratch = os.environ.get("SCRATCH", os.path.expanduser("~"))
+    scratch = _scratch_root()
     deploy_dir = os.path.join(
         scratch, "bedcosmo", "num_tracers", "emulator", analysis, "models", rel,
     )

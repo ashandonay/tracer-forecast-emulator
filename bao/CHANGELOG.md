@@ -4,6 +4,67 @@ Running log of attempts to make the BAO Fisher forecast pipeline
 fully cosmology-driven (no DESI-derived inputs, no fudge factors) and
 to close residuals against the published DESI Y1/Y3 σ(DM), σ(DH).
 
+## READ THIS FIRST — conventions, and how to not be misled
+
+This is a dated lab notebook, ~6.6k lines. Entries are NOT revised when a later
+one overturns them, so **an entry read in isolation may state a conclusion that
+was subsequently refuted.** Before acting on any section, grep forward for its
+number.
+
+**Numbering.** Early entries are `## N.`; from §89 on they are `## §N —`, with
+`a`/`b` suffixes for follow-ups written later (`§102`, `§102a`, `§102b` are three
+different entries, not a duplicate). bao is missing §93; nothing was deleted, the
+number was skipped.
+
+**`S<N>` means `§<N>` IN THIS SAME FILE.** The two prefixes are used
+interchangeably and always refer to bao's own sections — `S103` is bao §103, not
+shapefit's. This trips people up (it cost a full session in 2026-09), because
+shapefit/CHANGELOG.md ALSO numbers its sections §N and the ranges overlap: bao
+§104 and shapefit §104 are entirely different entries. **When citing across
+files, always qualify: `bao/§104`, `shapefit/§104`.**
+
+**`S121` is a dangling reference.** It is cited 7 times here and no §121 exists
+in either changelog. It names the 2026-08-25 change that took the FKP moments
+from the randoms rather than a sky-averaged slice sum, and survives only as the
+code identifier `fkp_analytic_cov._S121_COMBINED_BINS`.
+
+**Supersession is marked in-place** as `**SUPERSEDED by §N (date):**` at the top
+of the affected entry, where anyone has remembered to. Absence of a marker is
+not evidence an entry still stands.
+
+### Index of entries a later one corrects  (11 of them)
+
+Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
+RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
+
+```
+§2 -> §37   §13 -> §31   §16d -> §17   §21 -> §22, §23   §22 -> §23
+§22a -> §23   §22b -> §24   §23a -> §24, §25   §28d -> §30   §30 -> §31
+§36 -> §37
+```
+
+This is a keyword scan, so treat it as a prompt to check rather than a verdict:
+a few pairs are passing mentions rather than real corrections, and an entry
+absent from this list is NOT thereby confirmed — a later section can refute an
+earlier one without using any of those words. Only two targets (§116, §118 in
+bao) carry an in-place marker at their top; the rest are listed only here.
+
+
+### Chains where the conclusion moved more than once
+
+Read these to the END of the chain or you will act on a retracted finding:
+
+* **thecov's windowed covariance on the BAO Fourier path** — §100 → "don't
+  adopt" → **CORRECTION** → **REVERSAL** → adopted, and the windowed path is
+  production since §101. Two of the intermediate verdicts were wrong, and one of
+  them was reached with the WRONG YARDSTICK (scoring against the other frame
+  rather than against DESI — an error made twice).
+* **LRG3_ELG1's FKP moments** — §116 → §117 → §118 → §119. §116's stated
+  mechanism was refuted BY §116 ITSELF; the gate's rationale then changed twice
+  more before the gate came off in §119. **Current state: no gate, all six bins
+  on one estimator.** §116 and §118 both describe a hold that no longer exists.
+
+
 > **Renames (current names ← historical names used in entries below).** This is a
 > dated log, so older entries keep the filenames they used at the time. Current
 > mapping:
@@ -4578,3 +4639,2013 @@ differs from the baseline both endpoints share -- consistent with a transient
 mid-series state, since `d3920f7` moved the N_tracers box before §95/§96
 finished wiring `data_release` through `shapefit/core.py`. The endpoints match,
 so it does not gate the merge, and it is recorded rather than assumed away.
+
+## §100 — the kernel density comes from WEIGHT_FKP, not NX
+
+`thecov_kernels._load_randoms` set `NZ` from the raw `NX` column. For a
+COMBINED bin that is each object's **parent-sample** density rather than the
+sample's, so the LRG3_ELG1 kernel was built at `<nP0> = 1.480` where DESI's own
+weights imply **2.823** — a factor 1.91 in the density.
+
+The error lands in both `WEIGHT_FKP = 1/(1 + nz P0)` and the `NZ` column thecov
+uses for shot noise, and `_build_covariance_survey` normalises by `I('22')**2`,
+so it enters the covariance **squared**. It is not rescalable after the fact:
+the kernel has to be rebuilt.
+
+It was silent. The shipped file passes every structural check the build script
+makes — 58/58 rows, grid `(0.01, 0.3, 0.005)`, `kmodes=5000` — and returned
+plausible sigmas (`DH/rd` 0.380, `DM/rd` 0.318) with nothing to flag them.
+
+### The fix needs no reconstruction
+
+`w_FKP = 1/(1 + n P0)` **by definition**, so
+
+    n = (1 / w_FKP - 1) / P0
+
+returns exactly the density DESI weighted with — whatever that density is and
+however it was constructed. That is the whole point: for LRG3_ELG1 it is the
+bias-weighted effective density
+
+    n_eff(z) = [b_L n_L + b_E n_E]^2 / [b_L^2 n_L + b_E^2 n_E]
+
+of **Valcin et al. 2025, "Combined tracer analysis for DESI 2024 BAO"**
+([arXiv:2508.05467](https://arxiv.org/abs/2508.05467)) Eq. 4.11–4.13, with
+`b_LRG = 2`, `b_ELG = 1.2`. DESI 2024 III §7.5 defers the construction of this
+sample to that paper (its ref. [47], "in preparation" at the time) and never
+states it. Inverting the weight avoids needing `b_L`, `b_E`, or the tile
+completeness `<C_assign>(n_tile)` at all.
+
+**Not a combined-bin special case.** The same expression is exact everywhere —
+verified to reproduce `NX` to `<=9.2e-16` for all four single-parent tracers,
+and LRG2 rebuilds bit-identical at `<nP0> 3.668 / <w_fkp> 0.2222`. The five
+existing kernels stay valid. A single-parent bin whose weight does *not* invert
+to its own `NX` now raises, since for those they are the same quantity and a
+mismatch means a wrong pivot silently rescaling the covariance.
+
+### Three independent cross-checks on the combined bin
+
+| route | result |
+|---|---|
+| invert `WEIGHT_FKP` | 1.91x `NX` |
+| per-slice profile vs `nbar_total` | tracks to 1%, implied `P0` **6245** |
+| direct parent-sum from the randoms | 1.94x `NX` |
+
+The implied 6245 matches the **6243.51** that `fkp_p0_for` back-solves
+independently, to 0.03%. So the joblist pivot is right, and DESI 2024 III's
+quoted `P0 = 6000` for LRG+ELG is the rounded design value (chosen from
+`b_eff = 1.6`), not what the shipped weights encode.
+
+### Dead ends, recorded so they are not re-run
+
+Three reconstructions of the combined total were built and rejected before the
+inversion, all of them solving the wrong problem with increasing precision:
+
+- **parent sum from the `WEIGHT_RF` split.** Right mean (0.02% against
+  `nbar_total`) but assigns two objects at the same position different totals.
+- **exact per-cell.** `NX` *is* exactly determined by
+  `(CAP, PHOTSYS, NTILE, z)` — constant to `8e-16`, 630 cells, none missing a
+  parent. Note **CAP is required**: keyed on `(PHOTSYS, NTILE, z)` alone the
+  scatter is 7e-2, and an early measurement that looked exact had used a single
+  file, where cap is implicitly fixed. Still did not improve the `I_ij`.
+- **applying Eq. 4.11–4.12 directly.** Gives `b_eff = 1.680` against the
+  paper's ~1.6, but `<nP0> = 2.529` — 12% low, because those equations want the
+  *expected* densities while `NX` is the *observed* `n(z) x <C_assign>`.
+
+`WEIGHT_RF` is worth recording as a reliable parent discriminant: it is an
+ELG-only column (random-forest imaging systematics), absent from the LRG
+catalogue, so concatenation NaN-fills LRG rows **by construction**. The split
+reproduces the standalone catalogue counts exactly (4,100,184 ELG /
+3,774,024 LRG in NGC_0), not approximately.
+
+### Still open
+
+`windowed_cov._COMBINED_BIN_KERNEL_WRONG` refuses the LRG3_ELG1 kernel because
+the file on disk is still the old one. Rebuild it, verify its windowed-Fourier
+sigma against the config-space sigma (which never touches thecov), then delete
+that entry. `fkp_analytic_cov._S121_COMBINED_BINS` gates the same bin on the
+analytic side for want of a per-object total, and should be revisited now that
+one is available.
+
+**SUPERSEDED by §101 (2026-08-27):** the kernel was rebuilt, verified by use,
+and the guard removed. The `_S121_COMBINED_BINS` gate on the analytic side
+stays -- see §101's "Still open".
+
+---
+
+## §101 — the rebuilt combined-bin kernel is verified, and the guard is gone
+
+§100 fixed `thecov_kernels._load_randoms` to take the kernel density from
+DESI's `WEIGHT_FKP` rather than the raw `NX` column, and left
+`windowed_cov._COMBINED_BIN_KERNEL_WRONG` refusing LRG3_ELG1 until the file on
+disk was rebuilt. The rebuilt LRG3_ELG1 and the first QSO kernel landed
+2026-08-27; this section records what was done to trust them, and removes the
+guard.
+
+### Inspecting the file does not verify it
+
+Two checks were tried before the one that worked, and only the third is
+evidence.
+
+`alpha` is unchanged (0.077405 old, 0.0774046 new). It is a data/randoms count
+ratio and does not touch the density column, so it cannot distinguish the
+builds. Not a check.
+
+Comparing the new kernel against the old build's `.partial-12of58` on the 12
+bins both cover DOES separate them, and the difference is graded by how many
+powers of `W12` a term carries:
+
+    terms 0-8    W22xW22    median new/old = 0.612
+    terms 9-13   W22xW12    median new/old = 0.362
+    term  14     W12xW12    median new/old = 0.201
+
+That establishes a rebuild happened and that it moved the density. It does NOT
+establish the density is right. An attempt to back out `<w_fkp>` from the
+~0.58 per-power factor gave 2.86 against the expected 2.823 and looked like
+confirmation; it is not. The correct `<w_fkp>` is 0.3154 against the old
+0.4459, a ratio of 0.707, so the per-power factor is not `<w_fkp>` and the
+agreement was coincidence. Recorded because the arithmetic is tempting and
+wrong.
+
+What the fixed loader itself reports, run locally on the DR1 randoms:
+
+    combined bin: density from WEIGHT_FKP, not NX (x1.907)
+    <nP0> 2.823   <w_fkp> 0.3154
+
+matching §100's stated target exactly. That verifies the CODE, not the file
+that was built on NERSC.
+
+### The verification is to use it
+
+The wrong kernel's signature was never structural -- it was complete by every
+shape, grid and kmodes check and returned plausible sigmas. Its tell was that
+LRG3_ELG1 came out ~16% low, the opposite sign to every other tracer. So the
+test is the windowed-Fourier Fisher against DESI bao-recon, with the guard
+bypassed in scratch rather than removed:
+
+    tracer       DH              DM              DV
+    BGS                                          1.128
+    LRG1         1.226           0.999           1.130
+    LRG2         0.903           0.879           0.917
+    LRG3_ELG1    1.063           1.100           1.089
+    ELG2         0.995           1.011           1.034
+    QSO                                          1.005
+
+LRG3_ELG1 sits inside the family at 1.06-1.10 rather than 16% below it. That
+is the rebuild working, and the guard is removed on the strength of it.
+
+### QSO settles the BGS question
+
+The §"REVERSAL" note left open whether BGS's outsized windowing gain (x1.363,
+against x1.119-1.162 on the anisotropic channels) was an ISOTROPIC-path effect
+or a SPARSE-bin one, and named QSO as the discriminator since it is both. QSO
+lands at 1.005. So the qiso path is not the cause and BGS is its own anomaly,
+alongside LRG1's DH excess (1.226, unchanged by both windowing and the
+broadband-basis fix, and matching the per-bin pattern S86/S131 sees
+independently in shapefit).
+
+All six tracers now have a BAO-grid kernel, so the windowed Fourier path is
+complete for the first time. Four of six are within ~10% of DESI, against
+config-space Grieb at 0.72-0.85 -- see the covariance-deficit discussion in
+§"Grieb" for why the config frame cannot simply import that gain.
+
+### Still open
+
+`fkp_analytic_cov._S121_COMBINED_BINS` still gates LRG3_ELG1 on the ANALYTIC
+side, for want of a per-object parent total. The `WEIGHT_FKP` inversion §100
+added supplies exactly that, so the gate should be revisited -- but note the
+measured un-gating moves LRG3_ELG1's sigma -15%, matching the gate's own
+recorded -16%, so it is NOT obviously a fix and must not be un-gated on the
+strength of the kernel rebuild alone.
+
+---
+
+## §102 — the fiducial-vs-MAP shift is derivatives, not frame mixing
+
+`DR1_BESTFIT` (§101b) landed with a note saying the fid->MAP shift was partly a
+frame artifact and should be read as an upper bound. Decomposed, that was
+wrong: the artifact is half a percent.
+
+### The three configurations
+
+The confusion is that a wholesale `_FID` move changes four things at once. The
+thecov kernels and the window matrix are frozen on disk at the fiducial in
+EVERY configuration, but `CutskyFootprint(..., cosmo=cosmo)` (core.py:2013,
+2171, 2691) takes the SAMPLE cosmology, so the survey volume and comoving
+n-bar move with it. "The geometry is frame-fixed" is not a clean statement --
+part of it is, part is not, and the same split exists in shapefit
+(shapefit/core.py:683, 625).
+
+    A  everything @ fiducial
+    B  everything @ MAP              wholesale _FID move; carries the split
+    C  derivatives @ MAP, covariance @ fiducial
+
+C is the Fisher-equivalent of DESI's own configuration. NB that equivalence is
+a RECASTING, not a setting DESI selected: they ran chains, and in a chain there
+is no point at which derivatives are evaluated -- the theory is computed
+wherever the walkers go, against a fixed covariance, and the posterior happens
+to peak at the MAP.
+
+### Measured, six tracers, all channels
+
+    fourier (windowed)      B/A 0.844   C/A 0.849   split B/C 0.994  (-0.6%)
+    config  (Grieb cov)     B/A 0.837   C/A 0.834   split       1.004  (+0.4%)
+    config  (bundle cov)    B/A 0.834      --          --
+
+The bundle-cov row is decisive: C is DESI's FIXED measured matrix, so moving
+the cosmology there can only move the derivatives. It gives -16.6%, and
+pinning the Grieb covariance at the fiducial reproduces it exactly (-16.6%).
+So the covariance's own cosmology dependence is +0.4%.
+
+The two frames' residuals are sub-percent AND OPPOSITE IN SIGN, which is what
+two unrelated small effects look like rather than a shared systematic: in
+fourier it is the footprint volume feeding shot noise (largest for the sparsest
+bins -- QSO 1.5%, ELG2 0.9-1.1%, the rest 0.2-0.5%), in config it is the Grieb
+covariance's n(z) slices and P(k).
+
+Why the footprint barely matters on the windowed path: with `windowed_cov=True`
+core.py:2438 skips the SSC block and C_gauss comes from the frozen kernels, so
+the volume never reaches the data covariance at all -- it only sets the
+nuisance fiducials and n-bar.
+
+### What this changes
+
+The -15 to -17% is real physics: Omega_m = 0.2935 gives genuinely lower BAO
+signal-to-noise than 0.3152. It is NOT an artifact to be discounted, and the
+frame-consistency argument previously offered against evaluating at the MAP
+does not survive -- it is worth 0.4-0.6%.
+
+The arguments that DO survive are unchanged: the alphas are ratios to the
+fiducial so the measurement frame is the fiducial, and the MAP was fitted to
+the measurements we score against (closure, not validation).
+
+Applied to the windowed-fourier forecast:
+
+                     at fiducial    D@MAP
+    Fisher / DESI       1.034        0.878
+
+**SUPERSEDED for the MCMC row by S104.** This section originally carried
+
+    MCMC   / DESI       1.150        0.977
+
+and read the 0.977 as "the estimator DESI used, at the cosmology their data
+points to, lands within 2.3%". BOTH numbers were wrong and the reading with
+them. 1.150 was measured on the prior-double-counting code (S104); 0.977 was
+never measured at all -- it scaled MCMC@fid by the FISHER's fid->MAP shift.
+Re-run on fixed code, with both arms measured:
+
+                     at fiducial    D@MAP
+    Fisher / DESI       1.034        0.878        (unchanged, Fisher-only)
+    MCMC   / DESI       1.159        0.934        (both MEASURED, S104)
+
+The extrapolation was wrong by 4.8% mean / 12.9% max, because the MCMC shrinks
+HARDER than the Fisher under the cosmology change (shift 0.73-0.85 against
+~0.83-0.87). So there is no "lands within 2.3%" result: the fiducial is ~16%
+HIGH and the MAP ~7% LOW. The MAP is still decisively better on the estimator
+DESI used (mean |ratio-1| 0.093 vs 0.173, 8/14 channels within 10% vs 3/14) --
+it just overshoots rather than landing.
+
+### Not done
+
+The decomposition itself was measured on the FISHER, and still is. S104 supplies
+the MCMC counterpart at BOTH cosmologies but not the nuisance/template/covariance
+SPLIT under MCMC, which would need pinned-nuisance sweeps rather than a
+re-evaluation.
+
+---
+
+## §102a — "mock" is desilike's word for it, and it is misleading here
+
+§102 and the `--cosmology` wiring both described the fourier path as fitting a
+"mock". That is desilike's own term -- the docstring for
+`TracerPowerSpectrumMultipolesObservable(data=...)` reads "if dict, parameters
+to be passed to theory to generate mock measurement" -- but in a clustering
+context "mock" means an N-body or EZmock catalogue, and this is neither.
+
+`core.py` passes `data=params`, a dict of nuisance fiducials, so the data
+vector is THE MODEL'S OWN PREDICTION. No catalogue, no noise realisation, no
+simulation. Measured, BGS at the fiducial:
+
+    loglikelihood at the input params = 0.000e+00   -> chi2 = 0
+    max |data - model|                = 0.000e+00
+
+The residual is identically zero because the data IS the model. The posterior
+peaks at the input parameters by construction and its width comes entirely
+from the covariance and the derivatives -- which is exactly what a forecast is,
+and why there is no goodness-of-fit to read from it.
+
+Contrast config, whose data vector is DESI's measured xi (26 points, rms
+6.1e-3): a non-zero residual, a real fit, a meaningful chi2.
+
+Two consequences worth stating plainly, since both were previously said in
+hedged terms:
+
+  - `--cosmology` reaching the data construction in fourier is FORCED, not a
+    refinement. Move the theory without it and the residual stops being zero,
+    i.e. the run fits a deliberately mismatched dataset.
+  - the config MCMC-vs-Fisher ratio was never an estimator comparison: one side
+    has chi2 = 0 by construction, the other has a real residual against real
+    data. Better phrasing than "different experiments" -- they do not measure
+    the same kind of quantity at all.
+
+Preferred wording from here: the fourier likelihood is SELF-CONSISTENT BY
+CONSTRUCTION, its data being its own prediction. Reserve "mock" for EZmocks and
+N-body, which this repo does discuss elsewhere (S45, S105, S109).
+
+---
+
+## §102b — CORRECTION to §102: most of the fid->MAP shift is the derived
+## nuisances, not the derivatives
+
+§102 concluded the -15 to -17% fid->MAP shift was "essentially ALL derivatives"
+and "real physics: Omega_m = 0.2935 gives genuinely lower BAO signal-to-noise".
+Both overstate it. The comparison was not matched.
+
+`build_bao_likelihood` DERIVES the nuisance fiducials from the cosmology --
+b1 through the HOD, Sigma_par/Sigma_perp through `_sigma_nl_post_from_recon`,
+sigma_s from the Tinker virial dispersion. So passing a cosmology moves the
+entire nuisance model, not the derivative evaluation point. §102 called that
+"derivatives" and it is not.
+
+Pinning the nuisances at their fiducial values (`override_sigmas` plus b1 and
+sigma_s held) so ONLY the template moves, config bundle cov, six tracers:
+
+    everything moves               0.834   -16.6%
+    template only, nuisances pinned 0.959    -4.1%   <- the derivative effect
+    => derived nuisances            0.870   -13.0%
+
+(Pre-S103. With `hrdrag` routed into D/rd these become 0.826 / 0.949 / 0.870 --
+the nuisance split is unchanged to three decimals, since it is a ratio of two
+MAP evaluations and the r_d error cancels out of it. See S103.)
+
+Four fifths of the shift is our own HOD and damping prescriptions responding to
+Omega_m. That is a MODELLING choice, not a property of the universe, and it
+should not be quoted as BAO signal-to-noise.
+
+Two other confounds were checked and are clean. The fiducial distances that
+convert sigma_q -> sigma(D/rd) move only 0.3% (Omega_m and h*r_drag shift in
+opposite directions and nearly cancel), so sigma_q itself moves -16.3% against
+sigma(D/rd)'s -16.6% -- the units confound is not the explanation. And §102's
+covariance and frame-split residuals (+0.4%, -0.6%) stand.
+
+### Reconciles with shapefit
+
+shapefit measured its derivative cosmology at 0.1% (mean D_J 0.828 fid vs 0.827
+MAP) and its COVARIANCE cosmology at ~5%, i.e. the opposite ordering. That
+looked like the two pipelines disagreeing about physics. It is not: shapefit's
+`--fisher-cosmo` moves the derivative evaluation point, ours moved the whole
+model. Matched, the numbers are -4.1% against 0.1% -- BAO's alphas ARE more
+geometry-sensitive than ShapeFit's compressed parameters, but by a factor of a
+few, not 160.
+
+Where BAO genuinely differs: shapefit's covariance cosmology is worth ~5%,
+ours +0.4%, because the windowed path takes its covariance from FROZEN kernels
+rather than recomputing it.
+
+### Practical conclusion, unchanged but better supported
+
+Keep everything at the fiducial. shapefit's reasoning generalises -- the
+covariance cosmology is what matters and it should stay fiducial, which is what
+DESI did. For BAO neither knob moves much once the nuisance confound is
+removed (-4.1% derivatives, +0.4% covariance), so the all-fiducial default
+satisfies both and nothing needs adopting.
+
+**QUALIFIED BY S104.** That conclusion rests on FISHER evidence, and the Fisher
+is not the estimator DESI used. Measured on the MCMC at both cosmologies:
+
+    MCMC / DESI   fiducial 1.159   dr1_map 0.934
+    mean |ratio-1|         0.173           0.093
+    within 10%             3/14            8/14
+
+So with DESI's own estimator the MAP is decisively BETTER, not neutral. It
+overshoots -- fiducial ~16% high, MAP ~7% low -- so neither is right, and a
+uniform ~17% shift cannot fix per-bin offsets of differing sign. But
+"all-fiducial, nothing needs adopting" is too strong: it is the right DEFAULT
+for the emulator (one frame, self-consistent, and the frame the alphas are
+ratios to), not the better answer for reproducing DESI.
+
+`--cosmology` is accordingly more than a niche knob: it is what makes the
+D@MAP validation runnable, and S104 shows that validation is the one that
+lands closest.
+
+NB `--cosmology dr1_map` still moves the derived nuisances, since that is what
+`build_bao_likelihood` does. Anyone wanting the derivative effect ALONE must
+pin them, as this section did.
+
+---
+
+## §103 — `hrdrag` was inert; route it into D/r_d
+
+`_to_bao_cosmo_params` fixes h and omega_b, so CLASS derives r_drag from
+Omega_m alone and the SAMPLED `hrdrag` reached only `info["rd"]` -- which
+nothing consumed. Both frames read `template.*_over_rd_fid`, computed from the
+DERIVED r_drag. Varying hrdrag 90 -> 110 gave byte-identical sigma AND
+byte-identical DH_fid.
+
+    hrdrag   analytic c/(100 E hrdrag)   pipeline DH_fid   ratio
+   90.0000                     22.2077           20.1691  0.9082
+   99.0800                     20.1725           20.1691  0.9998   <- fiducial
+  101.9494                     19.6047           20.1691  1.0288
+  110.0000                     18.1699           20.1691  1.1100
+
+They agree ONLY at the fiducial, which is why nothing caught it.
+
+`D_H/r_d = c / (100 E(z) h r_d) = c / (100 E(z) * hrdrag)` is an identity, so
+`sigma(D/rd) = sigma_q * (D/rd)` must go as 1/hrdrag EXACTLY. It went as
+hrdrag^0.
+
+### Realised in every training set
+
+`hrdrag` is sampled over 10-1000 -- a factor of 100, 0.1x to 10x the fiducial --
+in base/v1..v4, base_w_wa/v1 and base_omegak_w_wa/v1..v3. Against the stored
+labels:
+
+    corr(log sigma_DH_over_rd, log hrdrag)   0.0006   (a live parameter gives -1)
+    slope d log sigma / d log hrdrag         0.0014   (must be -1.00000)
+    corr(log sigma, log Om)                  0.9921   (Om is fine)
+
+So `COSMO_MODELS["base"] = ["Om", "hrdrag"]` was a ONE-parameter model dressed
+as two: Om varies, hrdrag is inert, r_d follows Om rather than being sampled.
+
+### The fix is at the CONSUMER, not on the template
+
+First attempt mutated `template.*_over_rd_fid` after construction. It PASSED an
+isolated check -- `build_bao_likelihood` returned the right DH_fid -- and was
+still wrong end to end, because desilike recomputes those attributes on every
+pipeline evaluation. Construction survives; the first `native(...)` call wipes
+it. Caught only by spying on the boundary rather than trusting the isolated
+test. `core.fid_over_rd(template, hrdrag)` instead, applied at all five
+consumers (config_space, fourier_space x2, desi_reference, mcmc x2).
+
+hrdrag is a NORMALISATION here, not a physical sound horizon: moving r_d
+physically would also shift the BAO wiggle in k and change sigma_q, but with h
+and omega_b fixed no cosmology in this family has r_drag = 1000 Mpc/h. Under
+the normalisation reading sigma_q is invariant and the labels scale as
+1/hrdrag exactly -- which makes `tests/test_hrdrag_scaling.py` an EQUALITY test
+(slope == -1 to 1e-6, sigma_q invariant to 1e-10) rather than a tolerance one.
+It drives `bundle_fisher_sigmas`, not the template, so it would have failed the
+first attempt.
+
+### Fiducial results are UNCHANGED; no chains need re-running
+
+At the fiducial, requested 99.08 vs derived 99.0838, so the scale is 1.00004:
+
+    before S103   BGS 0.1962  LRG1 DH 0.7382  LRG1 DM 0.2112  QSO 0.6161
+    after  S103   BGS 0.1963  LRG1 DH 0.7383  LRG1 DM 0.2113  QSO 0.6162
+
+0.005%. The 30-chain windowed-fourier sweep, the config sweeps and every sigma
+in S100-S102b were run at the fiducial and stand.
+
+### S102/S102b numbers refreshed
+
+The MAP evaluations used an r_d 1.05% wrong, so those decompositions move:
+
+    quantity                                  S103     was
+    config bundle cov, wholesale fid->MAP    0.826   0.834
+      template only (nuisances pinned)       0.949   0.959
+      => derived nuisances                   0.870   0.870
+    config Grieb cov, wholesale              0.828   0.837
+    config Grieb cov, cov pinned at fid      0.825   0.834
+      => covariance cosmology dependence     1.004   1.004
+    fourier windowed, wholesale              0.835   0.844
+
+Every conclusion holds: the nuisance re-derivation still dominates (0.870,
+unchanged), the covariance knob is still +0.4%, and the derivative/template
+effect is -5.1% against S102b's -4.1% -- still a factor of a few above
+shapefit's 0.1%, not the factor of 160 the unmatched comparison suggested.
+
+---
+
+## §104 — the fourier MCMC double-counted its priors, and `.marg` was 18x slower
+## than it needed to be
+
+Two bugs in the fourier MCMC path, found while profiling it.
+
+### desilike's likelihood returns the log-POSTERIOR
+
+`desilike/likelihoods/base.py:412`, the end of `_solve()`:
+
+    return self.loglikelihood.ravel()[0] + self.logprior.ravel()[0]
+
+and near the top of the same function
+
+    self.logprior = pipeline.params.prior(**pipeline.input_values)
+
+plus, under analytic marginalisation, each SOLVED parameter's prior evaluated
+at its solved value. So `float(likelihood(**params))` already contains every
+prior. `_sweep_fourier._log_prob` computed `lp + ll` with `lp` the same priors,
+counting each one TWICE. Measured -- `lik() - (-chi2/2)` equals `sum(logprior)`
+to five decimals at every point:
+
+    point                   lik() returns    -0.5*chi2  sum logprior  lik-(-chi2/2)
+    fiducial                   -227.07817   -224.27373      -2.80445        -2.80445
+    sigmapar +2 (1 sigma)      -230.59031   -225.59313      -4.99718        -4.99718
+    sigmapar +4 (2 sigma)      -235.20363   -227.01371      -8.18992        -8.18992
+
+A Gaussian prior of width s counted twice acts as width s/sqrt(2), so the
+nuisances are over-constrained and sigma(q) comes out too tight. Uniform priors
+are unaffected (0 inside the range, -inf outside; doubling either is a no-op).
+
+MEASURED COST: +0.77% mean, 2.21% max over 14 channels, against a seed rms of
+0.9-1.7% per channel. 10 of 14 moved up, as predicted. So the bug is real and
+the fix is correct, but the practical effect was inside the noise -- calling the
+superseded chains "invalid" overstated it. Mean MCMC/DESI moves 1.149 -> 1.159
+and no conclusion drawn from them changes.
+
+CONFIG IS UNAFFECTED, structurally rather than luckily: `make_log_prob` drives
+the THEORY calculator via `_predict` and builds its own chi2 with
+`_chi2_marg` (pure numpy), so no logprior is ever folded in. Verified to exactly
+0.0 against a hand-computed `-0.5*chi2 + logprior` at points up to 2 sigma off
+the prior centre.
+
+SHAPEFIT HAS THE SAME PATTERN (`shapefit/mcmc.py:226-242`, `lp + ll`) and its
+production REPT config sends six Gaussian-priored parameters through it
+(b2p, bsp, alpha0p, alpha2p, sn0p, sn2p). Not fixed here; handed over.
+
+### `.marg` rebuilds a constant design matrix every call
+
+Profiling a windowed LRG2 chain: 115 ms per likelihood call, of which
+`_solve` is 97% and a JAX Jacobian (jacfun -> vmap -> _jvp) is 78%. That
+Jacobian is d(model)/d(al), and the model is LINEAR in al -- which is the whole
+premise of marginalising them analytically. Verified constant to 1e-14 under
+perturbations of every sampled parameter.
+
+`core.fid_over_rd`'s sibling `_fast_marg` builds it ONCE (linear => one finite
+difference is exact) and uses the closed form `_chi2_marg` has always used:
+
+    chi2 = r'C^-1 r - b' A^-1 b,   A = BB'C^-1 BB + Lambda,  b = BB'C^-1 r
+
+with A Cholesky-factorised once. 96 ms -> 5.3 ms, 18x.
+
+VALIDATED equivalent: the two chi2 differ by a CONSTANT to 4.6e-11 -- the
+`ln det A` separating profiling from marginalising -- and the closed form
+matches brute-force minimisation over the 18 coefficients to the optimiser's
+own tolerance. An earlier apparent 0.85 discrepancy was MY comparison error:
+comparing a pure chi2 against desilike's log-posterior, i.e. the same bug as
+above seen from the other side.
+
+### Both arms re-run, and the extrapolation was wrong
+
+A full 30-chain sweep is now ~25 min rather than 6.5 h, so both cosmologies were
+measured rather than one inferred from the other:
+
+      MCMC @fid                  mean 1.159   mean |r-1| 0.173   within 10%: 3/14
+      MCMC @MAP (measured)       mean 0.934   mean |r-1| 0.093   within 10%: 8/14
+      MCMC @MAP (extrapolated)   mean 0.983   mean |r-1| 0.086   within 10%: 9/14
+      extrapolation error: mean -4.8%, max 12.9%
+
+Scaling the measured MCMC@fid by the Fisher's fid->MAP shift was wrong by up to
+13%: the MCMC shrinks HARDER than the Fisher under the cosmology change (shift
+0.73-0.85 against ~0.83-0.87). The predicted direction was wrong too -- weaker
+BAO S/N at lower Omega_m was expected to make posteriors MORE non-Gaussian and
+hold sigma up; it did the opposite.
+
+So with the estimator DESI used, the MAP beats the fiducial decisively (0.093 vs
+0.173 mean |r-1|, 8/14 vs 3/14) but overshoots: the fiducial is ~16% HIGH and the
+MAP ~7% LOW. LRG2 is the worst bin at the MAP (0.78-0.82), having been the one
+already at or below 1 at the fiducial -- a ~17% uniform shift helps what sat high
+and hurts what sat low.
+
+Superseded sweeps renamed `SUPERSEDED_*` / `ABANDONED_*` so `_resolve_mcmc`'s
+`mcmc_sweep_*` glob cannot serve them.
+
+---
+
+## §105 — the LRG2 "residual" is DESI's measurement, not our forecast
+
+S104's MAP arm left one bin disagreeing: at dr1_map the windowed-fourier MCMC
+scores D_J 0.004-0.075 on five tracers and 0.162 on LRG2. This section shows
+LRG2 is not the anomaly it appears to be.
+
+### It is a constant offset, not a MAP artefact
+
+MCMC/DESI per tracer, both arms measured:
+
+    tracer       @fid    @MAP    vs the other five, @fid
+    BGS         1.428   1.048          +25.3%
+    LRG1        1.274   1.010           +8.8%
+    LRG2        0.968   0.809          -21.5%
+    LRG3_ELG1   1.145   0.965           -4.3%
+    ELG2        1.158   0.929           -3.1%
+    QSO         1.156   0.884           -3.2%
+
+LRG2 sits 21.5% below the pack at the fiducial and 16.4% below at the MAP -- a
+roughly CONSTANT offset. The MAP shift moves everything down ~17%, so LRG2 goes
+from looking correct (0.968) to looking wrong (0.809) while the other five go
+the other way. It only "becomes" the residual because everything else stops
+being one.
+
+### Nothing structural orders it
+
+Spearman rank correlation of MCMC/DESI against z_eff, N_tracers, V_survey,
+nbar, nP0 and shot fraction over the six bins: all |rho| <= 0.60, all p >= 0.21.
+No survey property explains the spread.
+
+The decisive case is LRG1 vs LRG2 -- the SAME tracer in adjacent redshift
+slices, with nbar identical to four digits (3.707 vs 3.709e-4), identical nP0,
+identical shot fraction 0.212. V_eff is the only thing separating them. Yet
+they land at 1.274 and 0.968, a 24% difference.
+
+### sigma_q vs the volume scaling: ours tracks it, DESI's does not
+
+With nbar equal, sigma_q must go as 1/sqrt(V_eff). Measured
+sqrt(Veff_LRG1/Veff_LRG2) = 0.803, so that is the expected sigma_q ratio:
+
+    channel  source    sq LRG1   sq LRG2   ratio   /expected
+    DH       ours      0.03269   0.02539   0.777      0.967
+    DH       DESI      0.02666   0.02810   1.054      1.312
+    DM       ours      0.01846   0.01483   0.803      1.000
+    DM       DESI      0.01848   0.01687   0.913      1.137
+    DV       ours      0.01287   0.01012   0.787      0.979
+    DV       DESI      0.01139   0.01104   0.970      1.207
+
+Our forecast reproduces the volume scaling to 0.967 / 1.000 / 0.979 -- DM lands
+on 1.000 to three decimals. That is a genuine internal validation: the pipeline
+predicts correctly how precision improves with effective volume between two
+otherwise identical bins.
+
+DESI's measured sigma_q is 14-31% LARGER than LRG2's volume advantage implies,
+and on DH it INCREASES from LRG1 to LRG2 (0.02666 -> 0.02810) despite LRG2
+having 1.55x the effective volume.
+
+### What this reframes
+
+The ratio is sigma_ours/sigma_DESI, so an inflated denominator drags LRG2 down.
+LRG2 was never the bin that "agreed" at the fiducial -- it agreed by
+COINCIDENCE, our ~20% optimism cancelling against their ~20% loose measurement
+in that one bin. The five bins at 1.15-1.43 are the honest signal, and the MAP
+shift taking them to ~0.97 is the real result.
+
+So do NOT chase LRG2 as a pipeline defect, and do not treat its fiducial-frame
+agreement as validation. Both readings are artefacts of the same cancellation.
+
+### Caveat
+
+This assumes sigma_q ~ 1/sqrt(V_eff) with all else equal. DESI fits LRG1 and
+LRG2 with different damping fiducials, and reconstruction efficiency varies with
+density and redshift -- both real, both second order against 31%, and neither
+can make sigma_q RISE with volume.
+
+## §106 — there is no window in the config covariance: `W` is a rebinning matrix
+
+§101 recorded the windowed Fourier Fisher at 0.88-1.23 of DESI against
+config-space Grieb at 0.72-0.85, and pointed at a §"Grieb" section for why the
+config frame cannot import that gain. **That section does not exist** -- it is a
+dangling cross-reference, and the reason was never written down. This settles it,
+negatively, and closes the hypothesis it was blocking.
+
+### The hypothesis
+
+Config builds its covariance from `per_mode_sigma2`, which returns
+`(la, lb) -> (Nk,)` -- a DIAGONAL per-mode variance, no k-k' structure, survey
+geometry entering only as the scalar FKP normalisation `I22/I44/I34/I24`. It then
+applies `C = W C_theory W^T`. The Fourier path instead contracts thecov's
+`WinKernel`, which IS the k-k' mode-coupling integral (the 15 W22xW22 / W22xW12 /
+W12xW12 terms) and produces genuine window-induced off-diagonal structure.
+
+So: a similarity transform REDISTRIBUTES variance and cannot create the
+mode-count deficit a real window imposes. Config would then under-produce
+bin-bin correlation, and the missing coupling would be the 1.22x it needs. The
+sizes fit -- §101 measured the windowing gain at x1.12-1.16 on the anisotropic
+channels.
+
+Both halves of that are wrong.
+
+### `W` is a rebinning operator, so the "windowed" arm is a no-op
+
+```
+LRG2   W shape (52, 600)   row sums 1.0000 (min = max = median)
+       ||C_win - C_obs|| / ||C_obs|| = 0.0006
+QSO    W shape (26, 600)   ||C_win - C_obs|| / ||C_obs|| = 0.0038
+       W applied to a delta: ONE bin, fwhm 1 bin
+```
+
+600 theory points -> 52 (or 26) observable bins, rows normalised to one, a delta
+in gives a delta out. It maps the fine theory s-grid onto the coarse observable
+grid and does nothing else. The two arms differ by grid resolution.
+
+**The config covariance has no survey-window treatment at all**, and never has.
+That is defensible physics in configuration space -- the Landy-Szalay estimator
+is self-normalising and the window's residual effect on xi at BAO scales is the
+integral constraint, which is small -- but it is not what three places in
+`config_space.py` say:
+
+  - `gaussxi_cov_on_bundle_grid` returns `C_windowed` and its docstring calls it
+    "the survey-window-convolved cov" (line 481-482)
+  - line 518 calls `W` "the survey window W (computed from the RANDOM catalog --
+    geometry, not data)". `W` carries no mode coupling; the geometry in this
+    covariance is entirely in the FKP moments.
+  - `XiSigmaGenerator.windowed_cov` (line 806), and the frame-fixing header at
+    line 745 which lists "window W" alongside the FKP volume/n-bar as a
+    frame-fixed geometry object.
+
+Names left alone for now -- renaming them is a separate change -- but the header
+claim that the window is part of the frame-fixed geometry is simply not true.
+
+### The correlation goes the OTHER way
+
+ell=0 auto block, mean correlation at lag 1-5, against DESI's bundle covariance:
+
+```
+tracer     object      sig/DESI   lag1    lag2    lag3    lag4    lag5
+BGS        W C W^T       0.731   +0.924  +0.852  +0.775  +0.696  +0.619
+           DESI          1.000   +0.865  +0.790  +0.712  +0.635  +0.562
+LRG1       W C W^T       0.969   +0.944  +0.875  +0.798  +0.718  +0.640
+           DESI          1.000   +0.886  +0.806  +0.723  +0.638  +0.557
+LRG2       W C W^T       0.890   +0.942  +0.873  +0.796  +0.716  +0.638
+           DESI          1.000   +0.899  +0.827  +0.752  +0.676  +0.603
+LRG3_ELG1  W C W^T       0.758   +0.908  +0.834  +0.755  +0.677  +0.601
+           DESI          1.000   +0.844  +0.769  +0.693  +0.617  +0.546
+ELG2       W C W^T       0.691   +0.633  +0.542  +0.476  +0.418  +0.364
+           DESI          1.000   +0.485  +0.424  +0.372  +0.325  +0.285
+QSO        W C W^T       0.741   +0.228  +0.157  +0.134  +0.117  +0.098
+           DESI          1.000   +0.161  +0.133  +0.110  +0.091  +0.075
+```
+
+We OVER-correlate at every tracer and every lag, while sitting LOW on the
+diagonal at 0.69-0.97. Too little diagonal variance with too much bin-to-bin
+correlation is the signature of a missing NEAR-DIAGONAL STOCHASTIC term, not a
+missing mode-coupling term -- coupling would raise the correlation, which is
+already too high.
+
+That is the alpha_SN / physical non-Gaussian gap already on record: the diagonal
+ratios land in the 0.66-0.88 band measured before, and alpha_SN is rejected as a
+factor tuned to DESI's answer. So the deficit is where it was already understood
+to be, and the window was never a candidate.
+
+### What this closes
+
+The "fix config's window handling and get agreement plus exact cosmology
+correctability in the cheaper frame" option does not exist. Nothing to fix.
+
+It also sharpens the frame comparison. Fourier reaches DESI because its kernels
+carry the real survey window and its mode coupling; config structurally cannot,
+for a reason we have decided not to paper over. Measured alongside this:
+
+```
+per design point, kernel CACHED (i.e. how labels would actually be generated)
+  LRG2 (92 MB kernel)    8.75 s/cosmo   3.3 GB RSS   (25.5 s first call)
+  QSO  (592 MB kernel)   9.13 s/cosmo   6.5 GB RSS   (34.5 s first call)
+```
+
+against config's 2-4 s/cosmo. So "Fourier cannot generate the labels" -- asserted
+earlier in this session -- is FALSE, and conflated BUILDING a kernel (1.8-21.6 h)
+with USING a cached one. Fourier is 2-4x slower and much heavier per worker,
+which caps pool width, and that is all.
+
+### Method note
+
+`gaussxi_cov_on_bundle_grid` returning two arrays that agree to 6e-4 is exactly
+the silent no-op S145c warns about, so the arms were checked for difference
+BEFORE the result was read, not after. The check is what identified `W`.
+
+---
+
+## §107 — the fourth branch: kernels off-fiducial in BOTH axes
+
+`windowed_gaussian_cov` had three branches and each pinned one axis —
+`true_omega_m` loaded n = 1.0 unconditionally, `frame_fixed=False` loaded the
+fiducial cosmology — so the 2-D design box could only ever be measured on its
+edges. shapefit/§150 showed that is not enough: at the sparse edge the
+frozen-kernel error moves in OPPOSITE directions on LRG2 and QSO, so neither
+edge predicts the interior.
+
+The fourth branch (`true_omega_m is not None and not frame_fixed`) loads kernels
+built at both the design density and the design cosmology. The first such kernel
+exists as of today: `kernels_LRG2_n0.35_kmin0.01_kmax0.2_om0.5000.npz`, 38/38
+rows, `<nP0>` 1.284 against shapefit/§150's 1.28.
+
+### The rescale is not "none", and that is the whole subtlety
+
+A joint kernel arrives with the right density MULTIPLIER and the wrong density
+FRAME. `--n-factor` scales NZ and recomputes `w_FKP`; `--omega-m` moves the
+randoms' POSITIONS; but `nz_raw` stays a comoving density in DESI's FIDUCIAL
+frame under both — exactly what shapefit/§145c found for the geometry-only kernels, and
+the reason that section's true arm needed `cosmo=` at all. So what remains for a
+joint kernel is the cosmology's `J(z)` alone, applied from a reference of
+`n_factor` rather than 1.0:
+
+    r = ratio(n_ref = n_factor, J = 1) / ratio(n_factor, J = jz)
+
+`_shotnoise_ratio` therefore gains `n_ref` (the density the kernels on disk were
+built at) and `geom_n_factor` (what `g`'s NZ column is already scaled by, since
+`_load_geometry` reattaches randoms at the geometry's own n_factor). Both
+default to 1.0, which is every pre-§107 call unchanged.
+
+Measured, LRG2 at Ω_m 0.50: taking the kernel as built rather than
+frame-correcting it moves σ(q_iso) 0.04100 → 0.04475, **9.1%**. Using a joint
+kernel uncorrected would reintroduce shapefit/§145c's failure mode — a true arm differing
+from the frozen one in density as well as geometry — at that size.
+
+### Also fixed: `pk_renorm`'s geometry density
+
+`geom_n_factor` was `1.0 if (frame_fixed or true_omega_m is not None)`. The
+`true_omega_m` clause was correct only while that branch always loaded n = 1.0,
+and silently wrong the moment a joint kernel could reach it. The geometry
+carries `n_factor` exactly when it was LOADED at it, i.e. `not frame_fixed`.
+
+### Verified with kernels already on disk
+
+At `n_factor = 1.0` the joint branch loads the same file as the geometry-only
+branch and reduces to it exactly — every new line exercised without needing a
+joint kernel:
+
+```
+LRG2, Om 0.50          sigma(q_iso)
+  frozen                 0.03935498
+  frozen+full            0.03902056
+  true (branch 1)        0.04099731
+  joint (branch 4)       0.04099731   <- bit-identical, max|dC| 0.000e+00
+  joint, no cosmo        0.04474668   <- the 9.1% frame term above
+
+regression, D_J data vs true:  frozen 5.1871, frozen+full 5.5667
+  -- both reproduce shapefit/§152 exactly; the frozen paths are untouched
+```
+
+`tests/shapefit` 12 passed, `tests/bao` 6 passed.
+
+### Not yet done
+
+The LRG2 joint kernel is on Perlmutter scratch and has not been fetched; QSO's
+(~10 h) has not been built. Until both are local, the joint corner is still
+measured with the density RESCALED in both arms (shapefit/§152), which isolates
+the geometry error at a density but cannot test whether shapefit/§122's block rescale
+itself survives off-fiducial geometry. That is the question the branch exists
+to answer and it is still open.
+
+## §108 — outside the measured region, in both Ω_m and n̄P₀, the BAO picture changes
+
+Every off-fiducial BAO measurement before this sat at Ω_m 0.20 or 0.50 and at
+n̄P₀ 2.37–3.88. Both boundaries turn out to matter, and neither was visible from
+inside.
+
+### LRG1 across the full Ω_m range
+
+`Om ~ U(0.01, 0.99)` is sampled DIRECTLY on this grid (`core.py:62`), so the
+median design point is 0.50 and 19% of the box sits above 0.80 — all of it above
+anything previously measured. Three cheap points (the box shrinks as Ω_m rises;
+each ran ~40 min against LRG2's 1.8 h at Ω_m 0.50) close that:
+
+```
+Omega_m   D_J data   D_J tgt   max|sig-1|   |drho|    sigma ratios (DH, DM, DV)
+  0.20      2.6805   0.00048      1.31%    0.00002    1.0131  1.0082  1.0100
+  0.50      5.0942   0.00436      4.28%    0.0028     0.9572  0.9841  0.9680
+  0.65     14.3425   0.01517      7.85%    0.0096     0.9215  0.9667  0.9325
+  0.80     24.4589   0.02651     10.23%    0.0156     0.8977  0.9526  0.9047
+  0.95     36.1089   0.03006     10.77%    0.0196     0.8923  0.9429  0.8987
+```
+
+**σ climbs nearly 8× to Ω_m 0.80 and then flattens** — 10.23% → 10.77% over the
+last leg. So the cost of freezing on the upper half of the box is ~11%, not the
+~5% shapefit saturates at (shapefit/§155) and not the unbounded growth a naive
+extrapolation of the 0.20 → 0.50 slope suggests. shapefit's saturation does NOT
+transfer, which is another instance of shapefit/§152's rule that no cosmology-axis number
+crosses between the two analyses.
+
+**The ρ migration is a shapefit phenomenon, not a kernel one.** shapefit/§155 found LRG2
+at Ω_m 0.80 with σ flat at 5.15% while `max|Δρ|` hit 0.1416 — the error moving
+out of the diagonal. Here |Δρ| grows monotonically but reaches only 0.0196 at
+Ω_m 0.95, and 0.0156 at 0.80 — **9× smaller than shapefit at the same Ω_m** —
+while σ grows alongside it rather than in place of it. There is no migration on
+this grid, just uniform growth.
+
+That is evidence for the compression account: shapefit's `m` and `f σ_r` read
+k-structure that BAO's dilations are blind to, so the error only *appears* to
+leave the diagonal in the analysis that has non-dilation targets. It is a
+property of what you compress to, not of the kernels.
+
+### 🔴 The gated correction's verdict FLIPS with Ω_m
+
+```
+Omega_m    frozen    frozen+full    (target D_J)
+  0.20    0.00048      0.00696     hurts 14x
+  0.50    0.00436      0.00713     hurts 1.6x
+  0.65    0.01517      0.01314     HELPS 1.15x
+  0.80    0.02651      0.02013     HELPS 1.32x
+  0.95    0.03006      0.02698     HELPS 1.11x
+```
+
+Crossover between 0.50 and 0.65. **Every previous measurement was below it**,
+which is why `frozen+full` has only ever been seen to hurt, and why the flat
+statement "the correction makes things worse" needs qualifying wherever it
+appears.
+
+The gate still stands, on three grounds. In ABSOLUTE D_J the harm near the
+fiducial (+0.0065 at Ω_m 0.20) is the same size as the help far out (−0.0064 at
+0.80), so it is close to a wash over the box. The help is 1.1–1.3× where the
+harm is 14×. And it buys σ by spending ρ: at Ω_m 0.80 and 0.95 the correction
+overshoots ρ to +4.95% and +5.56%, against −2.92% and −3.58% frozen. A
+correction that changes sign mid-box is worse for an emulator than a smooth
+bias, which was the original argument and survives.
+
+### ELG2: the collapse breaks at the crossover, and it breaks in SIGN
+
+The three anisotropic tracers agreeing to 4.3–4.6% at Ω_m 0.50 across n̄P₀
+2.76–3.88 — one of them the combined bin on its own density path — was the
+strongest evidence in this axis. ELG2 is the first point at the CV/shot
+crossover (`<nP0>` **0.593**):
+
+```
+Om 0.50, frozen        max|sig-1|   diag/true   sigma ratios (DH, DM, DV)   nbarP0
+  BGS                      ~0.9%                                             2.37
+  LRG1                      4.28%     1.0009    0.9572  0.9841  0.9680       3.88
+  LRG2                      4.52%               0.955   0.988   0.970        3.88
+  LRG3_ELG1               4.3-4.6%                                           2.76
+  ELG2                      8.62%     1.1136    1.0357  1.0862  1.0783       0.593
+```
+
+**ELG2 is ~2× the LRG band and errs in the opposite direction.** Every LRG has
+σ ratios below 1 — frozen kernels UNDERestimate σ. ELG2's are above 1, and its
+covariance diagonal runs 11% high. That is a qualitative change, not a larger
+number.
+
+So the collapse is real but BOUNDED: it is evidence about the
+cosmic-variance-dominated regime, not about the frozen kernels generally. Any
+statement of the form "three independent tracers land on the same curve" must
+carry n̄P₀ 2.76–3.88 with it.
+
+It also reframes QSO. QSO's standing alone on nearly every diagnostic looked
+tracer-specific; ELG2 sitting between the LRGs and QSO in density and ALREADY
+departing suggests the crossover is the boundary and QSO is simply the far side
+of it. QSO remains the only tracer that can distinguish those, and both its
+off-fiducial kernels are partial checkpoints.
+
+`frozen+full` on ELG2 is the worst it has looked anywhere: D_J tgt 0.01618 →
+0.10656, a 6.6× degradation, σ overshooting +8.62% → −16.29%. And this is at
+Ω_m 0.50, BELOW the crossover found above, so ELG2 does not merely fail to
+benefit — it fails harder than the LRGs do at the same point.
+
+### Operational note: file size says NOTHING about completeness
+
+Three partial checkpoints surfaced while running this, all caught by
+`_load_geometry`'s NaN-row guard, none catchable any other way:
+
+- `ELG2 ... om0.2000` at 45/58 rows was **520 MB — LARGER than the completed
+  269 MB Ω_m 0.50 kernel.**
+- Re-pulling moved it 45 → 18 rows uncomputed at **byte-identical size**
+  (520,652,247 both times). The npz size is set by the fixed array allocation,
+  not by how much of it is filled, so a 0%-complete and a 100%-complete kernel
+  are the same size.
+- A kernel downloaded WHILE its job is still running is a resume checkpoint, and
+  the job printing `wrote ...` afterwards does not make the local copy valid.
+
+Sizes are also not comparable ACROSS Ω_m: the kernel shape is (58, 89, 15, 6) at
+Ω_m 0.20 and (58, 71, 15, 6) at 0.50, the mode-sampling axis growing with the
+box. Check completeness by loading and counting non-finite rows; nothing else
+works.
+
+Also: `main()` skips a MISSING kernel but lets a PARTIAL one raise out of
+`compare()` uncaught, so a multi-point sweep dies on the first bad file instead
+of reporting the rest. Worth a try/except around `_report`.
+
+## §109 — 🔴 `maxtasksperchild`: the sweep was too short to conclude what it concluded
+
+`--maxtasksperchild` exists because the covar path leaks ~50 MB per accepted
+sample inside desilike/cosmoprimo and OOM'd the box overnight on 2026-07-29.
+shapefit's generator has carried it since; the BAO CLI never exposed it, so
+every BAO run used long-lived workers until this was ported.
+
+Porting it raised the obvious question — what value — and the answer is not the
+one the flag's own help asserted when it landed. LRG2, `--windowed`, 24 accepted
+samples on 2 workers, timed under `/usr/bin/time -v`:
+
+```
+maxtasksperchild   accepted   wall (s)   s/accepted   peak RSS GB
+               4         24      323.8        13.49         3.14
+              12         24      283.2        11.80         3.74
+              25         24      268.1        11.17         3.69
+             off         24      268.4        11.18         3.81
+```
+
+### 🔴 The design is broken, and it inverted the memory conclusion
+
+26 tasks over 2 workers is **~13 tasks per worker**. So:
+
+```
+mtpc = 4     ~3 recycles per worker   <- the only setting that recycled
+mtpc = 12    ~1 recycle
+mtpc = 25     0 recycles  } the SAME experiment as "off"
+mtpc = off    0 recycles  }
+```
+
+"25 and off are indistinguishable" is not a finding, it is arithmetic — they ran
+the same thing. There are two data points here, not four.
+
+**And the memory reading inverts once tasks-per-worker is accounted for.** At
+mtpc = 4 a worker accumulates ~4 samples of leak (~200 MB) before being
+recycled; at mtpc ≥ 12 it accumulates all ~13 (~650 MB). The measured gap is
+3.14 vs 3.7-3.8 GB — **~0.6 GB, exactly the ~50 MB/sample leak over the ~9 extra
+samples.** The leak is not invisible and the kernel does not swamp it.
+
+So recycling DID buy memory, which is the ordinary reading and what the help
+string said before this section rewrote it. The claim that "the trade runs the
+other way" was over-reading a null that the sample count had baked in.
+
+**What survives:** the throughput half. `mtpc = 4` really is 21% slower than not
+recycling, and the cold-load account of why is sound — a recycle discards a
+3.3-6.5 GB geometry and the next task re-pays ~25 s.
+
+**What a real measurement needs:** each worker seeing many multiples of the
+recycle interval — ~200 accepted on 2 workers (~100 per worker) across
+mtpc ∈ {10, 25, 50, off}, so that 50 and off can actually differ. ~3 h. The
+question that matters is whether RSS is still flat at hour 8, and nothing here
+speaks to it.
+
+### What to set
+
+- **`maxtasksperchild = 50` as a hedge, not an optimum.** High enough that the
+  cold load amortises, low enough to bound the leak over thousands of samples.
+  Nothing here justifies a stronger statement in either direction.
+- **Set `--workers` from RAM, not throughput**: ~3.8 GB peak per worker on LRG2,
+  so 8 workers is ~30 GB. ELG2 and QSO carry larger kernels (ELG2's off-fiducial
+  files are 269-520 MB on disk against LRG1's 30-55 MB), so size the pool from
+  the largest tracer in the run, not this one.
+- **Budget ~22 s per sample per worker.** 5000 accepted is ~31 core-hours, ~4 h
+  on 8 workers, per tracer.
+
+### Scope
+
+One tracer, 24 samples, ~13 tasks per worker — a smoke test of the plumbing that
+was written up as a characterisation. It establishes that the flag works and
+that heavy recycling costs ~21%; it establishes nothing about behaviour at
+production scale, and its memory numbers were initially read backwards. Watch
+RSS on the first long run.
+
+## §110 — the first `base` training set on the windowed Fourier path
+
+All six DR1 tracers, `--cosmo-model base` (Om, hrdrag, N_tracers), 5000 accepted
+samples each, generated in §149's production cell — `windowed_cov` AND `wmatrix`
+together, which is the only combination any validation number has been measured
+in and which the generator could not reach before §151.
+
+```
+generate_covar_data.py --space fourier --windowed --kmax-cov 0.30 \
+    --cosmo-model base --tracer-bin <T> --n-samples 5000 \
+    --workers <W> --maxtasksperchild 50 --version 1
+```
+
+```
+tracer       workers   wall     accepted / total   peak GB/worker   pool GB
+LRG2            16     1.93 h    5000 / 5274            6.85          98.5
+LRG1            16     2.24 h    5000 / 5274            --            --
+BGS             16     2.24 h    5000 / 5275            5.35          83.0
+LRG3_ELG1       12     2.60 h    5000 / 5273            7.83          84.1
+ELG2             8     3.78 h    5000 / 5273            7.12          53.8
+QSO             16     1.98 h    5000 / 5274            8.18          92.9
+```
+
+Rejection is 273-275 in ~5274 for every tracer — a flat **5.2%** (QSO: 274 in
+5274 = 5.20%). It does not drift, and the six tracers share the design's Ω_m and
+hrdrag columns, so they lose essentially the same points.
+
+⚠ **CORRECTION.** This entry first said the 5.2% "is the Ω_m < 0.0507
+physicality cut and nothing else". The cut is real and is the bulk of it —
+`_to_bao_cosmo_params` raises on ω_cdm ≤ 0 inside the worker, so it does land in
+the `failed` counter, and no accepted sample anywhere is below the threshold —
+but it is **not all of it**. Drawing from `_constrained_samples` with the `base`
+priors and counting directly, 4987 of 120000 fall under Ω_m ≤ 0.050721: exactly
+**4.16%**, matching the analytic (0.050721 − 0.01)/0.98. That leaves ~1.0
+percentage point, ~55 samples per run, failing for another reason.
+
+They sit just above the boundary. Against a flat 5323 accepted per unit Ω_m, the
+first two fine bins are depleted and nothing else is:
+
+```
+Om bin              accepted   flat expectation   ratio
+[0.0507, 0.060)         39           49.4          0.79
+[0.060,  0.070)         35           53.2          0.66
+[0.070,  0.080)         53           53.2          1.00
+[0.080,  0.090)         53           53.2          1.00
+```
+
+~28 ± 10 missing in a band where ω_cdm is within a few percent of zero. That is
+consistent with the Fisher or CLASS failing on near-zero cold dark matter rather
+than with a clean prior cut, and it is NOT yet confirmed by a direct run at those
+Ω_m — the marginals are evidence, not proof.
+
+Nothing here touches the labels. The accepted marginals are flat to a few percent
+in all three of Ω_m, hrdrag and N (octile counts within 0.95-1.06 of uniform),
+and the affected band is unphysical territory the emulator should not be trusted
+in regardless.
+
+### Labels verified against the harness
+
+LRG2's row nearest the fiducial (Om 0.31408, N = 1.04 × DR1, hrdrag 101.66):
+
+```
+                generated   frozen_kernel_check @ exact fiducial
+sigma_DH          0.49051              0.5120
+sigma_DM          0.25159              0.2625
+rho              -0.39967             -0.3875
+```
+
+§103's exact `1/hrdrag` law carries most of the gap (99.08/101.66 = 0.9746 gives
+0.4990 and 0.2558), and the residual ~1.5% goes the right way for 4% more
+tracers. End to end, the generator reproduces the harness.
+
+QSO, the isotropic case and the last tracer to finish, lands on the same design
+row (the Ω_m and hrdrag columns are shared across tracers; only N differs):
+
+```
+                              generated   harness @ exact fiducial
+row: Om 0.31408, hrdrag 101.657, N 0.8608 x DR1
+sigma_DV_over_rd               0.64065
+  x 101.657/99.08 = 1.0260  -> 0.65731             0.66291
+```
+
+**−0.84%**, at the same N so the density axis drops out of the comparison
+entirely — a cleaner test than LRG2's, where a 4% N gap sat inside the residual.
+The harness at DR1 density gives 0.60323, so the row's 14% fewer tracers cost
+**1.099× in σ**, which is the right direction and the right order.
+
+One target, not three: `_channels` gives a qiso bin `((2,), ())`, and the file
+carries `y` of shape (4000, 1) named `sigma_DV_over_rd`. BGS matches.
+
+The dynamic range is the PRIORS, not pathology: σ(D_H/r_d) spans 3.2e-5 to 166
+because `hrdrag ~ U(10, 1000)` alone is a factor 100 through the exact 1/hrdrag
+scaling, and Om 0.05→0.99 moves the comoving volume ~5×. The bulk is sane —
+median 0.494, **75% of rows in [0.05, 5]** and 93% in [0.01, 20] — and the
+extremes sit exactly where they should (smallest at Om 0.051 / hrdrag 990,
+largest at Om 0.93 / hrdrag 10.5).
+
+⚠ `log σ` correlates with `log hrdrag` at only **−0.39**, not −1, because Om and
+N vary alongside it. Dividing hrdrag out still leaves 0.0004–27. Expect the
+`base_omegak` pattern: MAE/RMSE outlier-dominated, judge on median error in
+physical units over the bulk.
+
+### 🔴 `--version` is not optional when generating a SET
+
+`save_dataset` auto-increments when `version is None`, and all six tracers share
+one `save_path`, so the first five runs opened **five separate version
+directories** — LRG2 in v1, LRG1 in v2, BGS in v3, LRG3_ELG1 in v4, ELG2 in v5,
+one tracer each.
+
+That breaks training. `train.py:434` does `_next_version(root) - 1`: it takes the
+LATEST version and looks for the tracer there, so training BGS would have opened
+v5 and found only ELG2. The pre-existing `config` tree shows the convention it
+should have matched — **12 files per version, all six tracers together.**
+
+Consolidated by moving v2-v5 into v1 (a `mv` within one tree, refusing any
+name that already existed) and removing the emptied directories. QSO was
+relaunched with an explicit `--version 1`. Pass it on every run of a set.
+
+### Worker count comes from RAM, not from kernel size
+
+Two models were built and both were wrong. The first scaled workers inversely
+with the kernel file, which spans 35× (BGS 16 MB to QSO 565 MB), and would have
+given QSO three workers. The second kept a fixed base plus `kernel_MB × 20`.
+
+Measured across five tracers, peak RSS per worker is **5.4-8.0 GB with no useful
+dependence on kernel size at all** — BGS's 16 MB kernel costs 5.35 GB/worker and
+ELG2's 376 MB costs 7.12. It is a fixed per-worker cost in desilike/cosmoprimo,
+and the kernel is a minor addition on top.
+
+Consequence: ELG2 ran at 8 workers using 54 GB of a 251 GB box, and QSO was
+queued at 6. Both were badly under-provisioned. **Set `--workers` from total RAM
+and cores** — at ~7 GB/worker, 16 workers is ~110 GB with room to spare, and
+that is what QSO was restarted with.
+
+`maxtasksperchild=50` did its job: RSS sawtooths rather than climbing, and no
+run approached the box limit. That is the production-scale evidence §109 says it
+lacks.
+
+### What these labels do and do not carry
+
+Both scaling axes are live. Density arrives through the §122 block rescale —
+`core.py:2545` passes `n_factor=_nz_scale_factor(...)` per sample, spanning
+0.35-1.50 across the design box. Cosmology arrives through P(k) only; the kernel
+GEOMETRY stays frozen at the fiducial, both correction tiers gated.
+
+So the labels carry a known, and on this grid still UNMEASURED, density error:
+§157 measured the rescale at 0.8-3.0% in σ on the SHAPEFIT grid, and §152
+established that numbers do not transfer between the analyses.
+`joblist_bao_density.tsv` is what closes it. The cosmology axis is measured on
+five of six tracers (§108) — QSO's kernels are ~15% built — and only over the
+lower third of an `Om ~ U(0.01, 0.99)` prior.
+
+None of that changes these labels. It changes the error bar that can be quoted
+on them.
+
+## §111 — both scaling axes, measured on the BAO grid
+
+§108 measured the cosmology axis on four tracers over Ω_m 0.20–0.50 and left the
+density axis with no measurement at all. Both are now filled in, on the grid
+they will be used on, in the metric the labels carry.
+
+`plot_frozen_kernel.py` collects and caches per point; `audit_kernels.py` says
+what is complete. Numbers below are the `frozen` / `rescaled` arm — production —
+against kernels built at that point.
+
+### Cosmology axis
+
+```
+tracer       n̄P₀    Om 0.20   0.50    0.65    0.80    0.95     worst σ
+BGS          2.37     -0.3%   -0.9%   -2.4%   -3.4%   -5.0%
+LRG1         3.88     +1.3%   -4.3%   -7.8%  -10.2%  -10.8%
+LRG2         3.67     +1.5%   -4.5%   -8.3%  -10.6%  -11.6%
+LRG3_ELG1    2.76     +1.4%   -4.6%   -8.0%  -11.1%  -12.9%
+ELG2         0.593    -4.2%   +8.6%     --      --      --
+QSO          0.165      --   +19.6%     --      --      --
+```
+
+**The flattening above Ω_m 0.80 is generic.** §108 saw it on LRG1 alone and it
+carried the claim that the upper half of the box is affordable. Four tracers now
+show it: they rise steeply to −10 to −13% and level off. The box's median design
+point is Ω_m 0.50 and 19% of it sits above 0.80, so this is most of the prior.
+
+**BGS is the outlier in the good direction**, −5.0% at Ω_m 0.95 against the
+LRGs' −11 to −13%, consistent with its being the lowest-ΔV bin.
+
+**🔴 ELG2's sign break is specific to high Ω_m, not to the tracer.** §108
+recorded ELG2 at Ω_m 0.50 as +8.6% where every LRG is negative and read that as
+a property of the CV/shot crossover. With Ω_m 0.20 measured it is **−4.2%** —
+the same sign as everyone else. So the break belongs to the high-Ω_m side; it is
+not that shot-dominated tracers behave oppositely everywhere.
+
+That reframes QSO's +19.6%, also at Ω_m 0.50 and still its only point. It may be
+the same high-Ω_m effect amplified by density rather than a separate
+shot-dominated phenomenon. QSO at Ω_m 0.20 (19 rows, ~11 h) settles it and is
+the single most valuable remaining job.
+
+### Density axis — first measurement on this grid
+
+Production's §122 block rescale against kernels BUILT at that density, both arms
+at the fiducial cosmology so only the rescale differs.
+
+```
+tracer      n 0.35/0.45   n 1.5/1.6     |Δρ|
+BGS            -1.5%        +0.7%       ~0.0000
+LRG2           -2.9%        +0.7%       ~0.0001
+```
+
+**0.7–2.9% in σ across both tracers' full design boxes**, which is the number
+the BAO grid has been borrowing from shapefit. Three things about it:
+
+**Asymmetric, in the safe direction.** Sparse costs 2–4× more than dense, and
+the rescale UNDERestimates σ when sparse. The sparse edge is where the
+shot-noise blocks dominate and `r` does the most work, so that is where the
+approximation is most stretched.
+
+**It leaves ρ alone.** |Δρ| ~1e-4 against σ swinging 3.6 percentage points. The
+two axes therefore damage different parts of the target covariance — cosmology
+moves ρ (to +0.025 by Ω_m 0.95) and density does not — so the two residuals
+should not be expected to compound in the same channel.
+
+**It agrees with shapefit at the same design point.** LRG2 n0.35 gives −2.9%
+here against §157's 2.97% there. §152 established that COSMOLOGY-axis numbers do
+not transfer between the grids; the density axis agreeing to a tenth of a
+percent suggests the block algebra is grid-independent in a way the
+frozen-geometry error is not. Worth stating because it was not safe to assume.
+
+⚠ Both measured tracers are CV-dominated (n̄P₀ 2.37 and 3.67), so this tests the
+rescale where the shot-noise blocks matter LEAST. ELG2 at 0.593 is the
+informative case and its pair is 15 rows short on each side.
+
+### The cosmology rescale stays gated, now on a fourth ground
+
+`frozen+full` pulls σ toward zero and pushes ρ the other way: at Ω_m 0.95 it
+reaches +7.5% on LRG2 and +10% on LRG3_ELG1 where frozen sits at −4 to −5%. It
+buys the diagonal by spending the correlation, and on LRG3_ELG1 it does not even
+buy the diagonal — σ goes from −12.9% frozen to −16.5% corrected.
+
+### Tooling
+
+- `audit_kernels.py` — loads every kernel and counts non-finite rows, because
+  completeness cannot be read from the filesystem: the array is allocated at
+  full size and filled row by row with NaN sentinels, so a 45/58 partial ELG2
+  kernel was 520 MB, LARGER than a COMPLETE 269 MB one at another Ω_m. Separates
+  PARTIAL (resume) from TRUNCATED (re-fetch), and estimates hours remaining from
+  measured per-row rates that span 64×.
+- `plot_frozen_kernel.py` in both analyses, over
+  `desilike_emulator.plotting.frozen_kernel` — collection, JSON caching and
+  figures for both axes. All views are signed relative percentages.
+- `util.thecov_kernel_path` now ROUNDS `n_factor` before formatting. It arrives
+  as N_tracers / N_dr1, which does not round-trip: BGS's 0.45 came back as
+  0.44999999999999996 and the lookup asked for a filename that does not exist
+  while a COMPLETE kernel sat on disk. It failed as a plain FileNotFoundError,
+  indistinguishable from a kernel that was never built, and the same path feeds
+  `windowed_gaussian_cov`'s density ground-truth branch.
+
+### Still open
+
+QSO at Ω_m 0.20 (19 rows, ~11 h) and ELG2's density pair (15 rows each, ~3.5 h).
+Nothing here blocks the §110 training set; it bounds the error that can be
+quoted on it.
+
+## §112 — the Ω_m-locked wiggle is a STEP, and it is in the labels
+
+§110 recorded a ~0.15% Ω_m-locked sawtooth from integer-argmax box snapping as
+a known, accepted artefact. It is bigger than that in `fourier/v1`, and the
+correlations carry it worst.
+
+### It is not sampling noise
+
+A split-half of `fourier/v1` reproduces LRG3_ELG1's ρ residuals bin for bin:
+
+```
+half A:  -4.3  +3.0  +6.5  +2.7  -6.4  -6.2  -0.9  +1.6   (x1000)
+half B:  -4.2  +3.0  +6.4  +3.2  -6.1  -5.5  -1.2  +1.8
+correlation +0.93
+```
+
+Roughness — mean |2nd difference of the binned median| over each set's own
+bootstrap floor, where 1.0 means "as smooth as this sample size allows":
+
+```
+              sigma_DH  sigma_DM  rho
+new LRG3_ELG1     2.73      2.30   2.83
+new ELG2          2.36      2.28   5.75
+old LRG3_ELG1     7.76      6.44   1.11
+old ELG2          5.38      5.64  10.80
+```
+
+⚠ Those ratios are NOT comparable between the two sets. `config/v4` holds 40000
+samples to `fourier/v1`'s 5000, so its bootstrap floor is ~3x lower and the same
+absolute structure scores higher. Read down a column within one set only. What
+they do establish is that every cell is far above 1.0 — the structure is in the
+June data too, and the new curves look jagged mainly because 277 samples per bin
+resolve it coarsely where 2814 do not.
+
+### The scan: one sharp step, not an oscillation
+
+`om_sawtooth_scan.py` holds N at DR1 and hrdrag at fiducial and walks Ω_m from
+0.10 to 0.45 in 141 steps of 0.0025 — far finer than the ~0.05 scale of the
+wiggle — so the shape is read directly instead of through a median. 318 s on 12
+workers.
+
+Second differences, which kill the smooth trend so a step shows as one spike:
+
+```
+target      typical |2nd diff|   largest         at Om     x typical
+sigma_DH         4.56e-05        -3.9e-04 / +4.4e-04   0.2175/0.2200    8.6 / 9.7
+sigma_DM         4.50e-05        -6.9e-04 / +8.3e-04   0.4450/0.4475   15.3 / 18.5
+rho              8.29e-06        -2.4e-03 / +2.5e-03   0.2175/0.2200  295 / 301
+```
+
+**A discontinuity at Ω_m = 0.2175 → 0.2200**, in all three targets at once, and
+in ρ it is 300x the typical curvature. A second, smaller one sits near 0.445.
+Everything between the steps is smooth — the red residual in the figure is a
+quintic failing to track genuine curvature, not structure.
+
+That shape is the discriminator the scan was built for. A step at a reproducible
+Ω_m is integer-argmax snapping; a smooth oscillation would have been the BAO
+feature drifting through fixed k bins. It is the former.
+
+Step size, relative to the label: **σ 0.22-0.35%, ρ 0.60%** — the same mechanism
+as §110's 0.15%, two to four times larger, and worst in exactly the target that
+§110 never measured.
+
+### What is NOT established
+
+Two steps of 0.2-0.6% do not obviously account for the full training-set wiggle,
+which reaches ~0.006 absolute in ρ (~1.5%). The scan fixes N and hrdrag; the
+training set marginalises over both, and if the snapping threshold moves with N
+the step smears in Ω_m rather than staying put. Whether that closes the gap is
+unmeasured. The scan also covers only 0.10-0.45 of an Ω_m ~ U(0.01, 0.99) prior.
+
+Nothing here is a reason to regenerate. A 0.6% step in ρ is small against the
+frozen-kernel cosmology error already accepted on this grid (§111), and it is
+deterministic, so it is a bias in the training target rather than noise the
+emulator must average over.
+
+## §113 — the block rescale is sound; its ONE approximation is the window shape
+
+§111 closed the density axis at two tracers and called it cheap. ELG2 (§112's
+companion run, 17.8 h and 18.4 h for 58 rows each) makes that a statement about
+which tracers happened to be measured.
+
+```
+point         D_J tgt   sigma ratios (DH, DM, DV)    d rho
+BGS@n0.45     0.00046   0.985 0.985 0.985           +0.0e+00
+BGS@n1.6      0.00010   1.007 1.007 1.007           +2.2e-16
+LRG2@n0.35    0.00295   0.972 0.975 0.974           +1.9e-04
+LRG2@n1.5     0.00019   1.007 1.007 1.007           +8.4e-05
+ELG2@n0.45    0.02436   0.924 0.926 0.925           -8.8e-04
+ELG2@n1.35    0.00406   1.034 1.031 1.031           +4.8e-05
+```
+
+Weighted by where the training samples actually sit in each design box (linear
+interpolation between the measured points):
+
+```
+tracer        box        median |err|   90th pct   max (box edge)
+BGS      [0.45, 1.60]       0.47%        1.21%        1.51%
+LRG2     [0.35, 1.50]       0.59%        2.21%        2.66%
+ELG2     [0.45, 1.35]       2.44%        6.32%        7.47%
+```
+
+### The block structure is CORRECT, and now verified
+
+The rescale asserts that the 15 kernel terms carry zero, one and two powers of
+the FKP shot noise. Comparing kernels BUILT at each density against the fiducial
+ones, entrywise, and taking ratios BETWEEN the block groups — which is the only
+thing the rescale actually claims, the common amplitude being absorbed by the
+I22^2 normalisation:
+
+```
+                cross/CV   vs r      shot/CV   vs r^2
+LRG2  n0.35       2.738    2.782      7.401    7.739
+LRG2  n1.50       0.673    0.672      0.457    0.451
+BGS   n0.45       2.179    2.167      4.755    4.697
+BGS   n1.60       0.632    0.632      0.400    0.400
+ELG2  n0.45       1.939    1.994      3.461    3.976
+ELG2  n1.35       0.796    0.777      0.646    0.604
+```
+
+0.3-1.6% on LRG2 and BGS. The (1, r, r^2) law is not an ansatz that happens to
+work; it is the right decomposition and it holds to the percent.
+
+⚠ The raw CV blocks change by 46-133% between densities, which looks alarming
+and is not: that is amplitude, and `I22^2` removes it. Judging the rescale on
+the raw kernel ratio is the wrong test — the block-to-block RATIO is the claim.
+
+### The residual is SHAPE, and no per-block scalar can reach it
+
+Dispersion of the entrywise ratio ABOUT its median — the part of the kernel
+change that is not a scalar:
+
+```
+tracer    n     nP0(n)  |  CV 0-8   cross 9-13   shot 14
+LRG2    0.35    1.284   |   7.3%       9.2%      10.3%
+LRG2    1.50    5.502   |   4.9%       5.7%       5.2%
+BGS     0.45    0.997   |   6.8%       8.4%       8.9%
+BGS     1.60    3.545   |   4.3%       5.0%       4.9%
+ELG2    0.45    0.267   |  12.2%      13.9%      14.6%
+ELG2    1.35    0.800   |   6.4%       7.2%       7.2%
+```
+
+4-15%, and irreducible by construction: a multiplier per block group cannot
+represent a change in shape. This is what the module docstring already called
+"leaves only the window SHAPE frozen" — now measured rather than asserted.
+
+### Why ELG2, and where it will be worst
+
+The FKP weight w = 1/(1 + n̄P₀) is most NONLINEAR in n̄ near n̄P₀ ~ 1, so scaling
+n̄ there redistributes the weight field's shape instead of merely its amplitude.
+Both limits are shape-preserving — at n̄P₀ >> 1, n̄²w² → 1/P₀² is n̄-independent;
+at n̄P₀ << 1, w → 1 and n̄²w² → n̄² scales uniformly.
+
+ELG2 runs 0.593 → 0.267 across the transition. LRG2 goes 3.668 → 1.284 and stays
+on the dense side. That ordering, not the size of the n_factor step, is what
+predicts the error: ELG2's n0.45 is a SMALLER step than LRG2's n0.35 and costs
+nearly 3x more. ELG2 is also the only tracer where the r² law itself degrades —
+3.461 against 3.976, off by 13%, against ~1% elsewhere.
+
+### What is NOT known
+
+QSO sits at n̄P₀ 0.165 with a design box reaching n = 0.28, i.e. deeper into the
+sparse limit than ELG2. The n̄P₀ ~ 1 argument predicts it should be BETTER than
+ELG2, not worse — the sparse limit is shape-preserving — which is the opposite
+of a naive "sparser is worse" extrapolation. There are NO QSO density kernels on
+either grid, so this is untested, and it is the one measurement that would
+distinguish the two readings.
+
+### The fix, if it is ever wanted
+
+Interpolating kernels IN N rather than rescaling handles shape change directly.
+`kernel_interp_test.py` and the legacy shapefit multi-N sweep (5-6 densities per
+tracer) exist for this. That sweep predates kmin entering the filename so it sits
+on the S110-buggy grid and cannot be used as-is. Not proposed now: at a 0.5-0.6%
+median on the dense tracers the rescale is well inside the frozen-kernel
+cosmology error it sits alongside (§111: LRG2 reaches 8.6% at Ω_m 0.95), and the
+density error is a deterministic bias, not scatter.
+
+## §114 — cell C as a CHAIN: the covariance's cosmology is worth ~1%, not 0.4%
+
+§102 named the configuration — derivatives at dr1_map with the covariance held
+at the fiducial, which is the Fisher-equivalent of DESI's own setup — and
+measured it by building the likelihood twice. It could not be **sampled**:
+`_sweep_fourier` drives theory, synthetic mock and covariance from one `theta`,
+so a chain could only move all three together. That is why cell C existed as a
+Fisher recasting and nowhere else.
+
+`core.build_bao_likelihood(cov_override=)` and `mcmc.py --cov-dir` /
+`--cov-at` close that, and `dump_fiducial_cov.py` writes the matrices.
+
+### Measured, 30 chains, against the matched sweep
+
+`mcmc_sweep_20260904_013711_cellC` against `mcmc_sweep_20260831_151307`,
+identical in EVERY setting except the covariance's cosmology. 5 seeds, 6
+tracers, 64 walkers x 3000 iterations, ~13.5 min/job.
+
+```
+tracer      q         ref    cellC   ratio  refRMS%  resolved?
+BGS         DV     0.1735   0.1732  0.9986     1.10  within noise
+LRG1        DH     0.6872   0.6935  1.0091     0.41  yes
+LRG1        DM     0.2228   0.2212  0.9931     0.65  yes
+LRG1        DV     0.1469   0.1466  0.9986     0.71  within noise
+LRG2        DH     0.4657   0.4633  0.9947     1.20  within noise
+LRG2        DM     0.2336   0.2277  0.9751     0.82  yes
+LRG2        DV     0.1495   0.1461  0.9772     0.80  yes
+LRG3_ELG1   DH     0.3261   0.3267  1.0016     1.00  within noise
+LRG3_ELG1   DM     0.2679   0.2649  0.9888     0.66  yes
+LRG3_ELG1   DV     0.1576   0.1554  0.9855     0.89  yes
+ELG2        DH     0.3945   0.3899  0.9883     0.63  yes
+ELG2        DM     0.6276   0.6142  0.9787     0.86  yes
+ELG2        DV     0.3363   0.3282  0.9761     0.95  yes
+QSO         DV     0.5302   0.5239  0.9882     0.91  yes
+```
+
+**Mean 0.9895, 12 of 14 channels below 1.0, 10 of 14 clearing their own seed
+noise.** Pinning the covariance at the fiducial lowers sigma ~1%, coherently.
+`refRMS%` is the scatter across the reference's own five seeds, so no single
+channel is decisive; the coherence across independent tracers is.
+
+### 🔴 That is about DOUBLE what the Fisher said, and it is NOT explained
+
+§102 put the covariance's cosmology at 0.4-0.6% on this grid. Building both
+covariances directly agrees with §102 and not with the chains:
+
+```
+C_fiducial / C_dr1map, LRG1 diagonal:  median 1.0039  [0.786, 1.023]
+implied sigma ratio:                   1.0019
+```
+
+So the covariance itself moves by 0.4%, and the marginalised posterior moves by
+1%. Marginalising 18 linear broadband parameters can amplify a small covariance
+change — the Schur complement depends on C — but that is a hypothesis, not a
+measurement. Do not quote the two as consistent.
+
+### D_J moves the OTHER WAY from sigma
+
+Re-scoring the forecast plots on these chains:
+
+```
+                        |sigma/DESI-1|   |drho|     D_J
+MCMC, old (both @ MAP)          0.098    0.028    0.049
+MCMC, cell C                    0.107    0.024    0.059
+```
+
+Mean sigma agreement gets WORSE and mean |drho| gets BETTER, and D_J — which
+sees both — gets worse. LRG2 drives it, 0.162 -> 0.193, while its own sigma
+ratios moved TOWARD DESI. The 1% is therefore a redistribution within the 2x2,
+not a uniform rescale.
+
+**Cell C is the more defensible CONFIGURATION and the worse SCORE.** Those are
+different claims and this entry asserts only the first: it matches what DESI
+did, which is what a closure test requires.
+
+### Now the default
+
+`--cov-at fiducial` is the default in BOTH pipelines (shapefit likewise). The
+previous default put both halves at dr1_map, which is nobody's configuration.
+Config space is unaffected — it fits DESI's real xi, so it was cell C already.
+
+`cov_at` is stamped in the provenance. Without it a cell-C sweep is
+indistinguishable from a plain dr1_map one: same cosmology stamp, same windowed
+flag.
+
+### Two launch errors, both found by diffing the log header
+
+Neither was found by the numbers looking wrong, which is the point.
+
+- **`--marg-linear` omitted.** 25 sampled dims instead of 7, acceptance 0.19
+  against 0.45, sigma +10-14% on LRG1/LRG2. That read as a covariance effect —
+  the very thing being measured — until the direct covariance build came back
+  at 1.0039. It is the BB-sampling noise already on record at ~9%.
+- **`--no-fast-marg` added.** Selected desilike's `.marg` rather than §104's
+  closed form. Same answer, ~6x slower: 160-280 min/job against 33.
+
+The header must read `18 linear broadband solved (closed form, S104)` and
+`7 sampled dims`. `RUN.md` in the sweep directory records both.
+
+## §115 — the rescale, element by element: structure survives, amplitude does not
+
+§122 and §157 scored the density rescale as scalars — a covariance diagonal, a
+D_J, a σ. None of them can say *where* in the matrix the error sits, and a
+scalar cannot distinguish "the block factors are wrong" from "the block factors
+are right and the frozen window shape is what costs". `figure_cov_matrix` in
+`plotting/frozen_kernel.py` draws it: |C| at n = 1 and at n_factor, both from
+kernels BUILT at that density, and a third panel for what the rescale costs.
+
+### The trap this exists to avoid
+
+A figure differencing production's C(n=1) against production's C(n_factor)
+would measure NOTHING. `core.py` calls `windowed_gaussian_cov` with
+`frame_fixed` at its default True, so both come from the SAME n = 1 kernel and
+the second is just `K[:,:,9:14] *= r; K[:,:,14] *= r²` applied to the first.
+Every element then lands inside `[0, r²−1]` **by construction** — the arithmetic
+drawn back, not a test of it. The first version of this figure did exactly that
+and the bound looked like a result.
+
+The `built` arm (`frame_fixed=False`) is what makes it a measurement, and the
+function now raises if the two arms come back bit-identical — the scalar twin of
+the guard `collect_density` already had.
+
+### Measured, fiducial cosmology, both grids
+
+```
+                      COVARIANCE          CORRELATION
+                      median  within±20%  median Δρ   max |Δρ|
+  bao  LRG2 @ 0.35     −7.42%     98.8%   −0.00017     0.0343
+  bao  ELG2 @ 0.45    −12.69%     95.8%   +0.00000     0.0333
+  bao  BGS  @ 0.45     −6.90%    100.0%   −0.00057     0.0117
+  sf   LRG2 @ 0.35     −8.14%     98.3%   −0.00024     0.0255
+```
+
+The rescale reproduces HOW the window couples modes almost exactly and misses
+HOW MUCH variance it produces. The correlation medians are all within 0.0006 of
+zero while the covariance runs 7–13% low.
+
+ELG2 is the worst tracer despite the MILDEST rescale (r ≈ 2.2 at 0.45, against
+≈ 2.8 for LRG2 at 0.35), so the error tracks n̄P₀ = 0.593 and not the size of
+the density move. On cells with |ρ| > 0.05 its correlation error is 2.1× LRG2's
+(0.0088 vs 0.0041) — ELG2 is worse on BOTH axes, not better on one.
+
+⚠ ELG2's unrestricted median |Δρ| (1.1e−4) is BETTER than LRG2's (5.0e−4) and
+this is an ARTEFACT: 40% of ELG2's band is near-zero coupling where Δρ is
+trivially ~0. Compare at fixed |ρ| or the ranking inverts.
+
+### `--cov-quantity corr`, and why the floor stays at 1e−3
+
+The percentage view needs floors — `100·ΔC/|C|` is undefined where C crosses
+zero (the same-k cross-multipole cells) and noise where |ρ| is tiny. Δρ needs
+none: it is bounded, so nothing is dropped but structural zeros and the
+diagonal, and it covers 1512 cells against the ratio's 1222. The trade is that
+the amplitude divides out, so it is blind to the ~4× variance growth the rescale
+exists to produce. Both modes ship; neither replaces the other.
+
+The 1e−3 correlation floor was checked, not assumed. ELG2 by |ρ| decade:
+
+```
+  [1e−4,1e−3)   182 cells   median +12.9%   IQR [ −7.9, +37.9]   10.4% |·|>50%
+  ---------------------------------- floor ----------------------------------
+  [1e−3,1e−2)   342 cells   median  −8.0%   IQR [−11.7,  −4.3]    0.6% |·|>50%
+  [1e−2,1e−1)   370 cells   median −14.9%   IQR [−17.2, −11.5]    1.6% |·|>50%
+```
+
+Above it the answer is coherent (IQR ~7 points, no outliers); below it the IQR
+is ~46 points and the sign wanders — kernel Monte-Carlo noise, not rescale
+error. ELG2 greys out 40.2% of its band against LRG2's 24.4% because its
+coupling is weaker at every rung, which is honest rather than a floor set too
+high.
+
+### Coverage gap
+
+Density kernels exist at mismatched n_factors — bao LRG2 at 0.35/1.5, ELG2 at
+0.45/1.35, BGS at 0.45/1.6; shapefit only LRG2. No tracer pair shares an
+n_factor, so per-tracer statements mix two different r. QSO (n̄P₀ = 0.165), where
+this should hurt most, has NO density kernel on either grid.
+
+### Also
+
+`run_cli` in `plotting/frozen_kernel.py` — the two drivers' `main()` were 48 of
+~75 lines identical and every difference was data (a prefix, two default grids,
+one help string, the qiso mask). 139+131 → 75+72 lines. `run_arm` gained an
+additive `cap_out=` in both `frozen_kernel_check` modules, the only way to
+recover the fitted `ells` (they vary — a qiso bin fits the monopole alone).
+
+## §116 — LRG3_ELG1: the gate's reason is 3%, not 45%. It is a hold, not a diagnosis
+
+**PARTLY SUPERSEDED by §118 and §119 (2026-09-06/07).** The measurement below
+stands — the reconstruction was worth 3.3% of a 45% gap. The CONCLUSION does
+not: the residual was explained in §118 (a bias-weight double count, not an
+unexplained sign flip) and the gate came off in §119. **There is no gate now.**.
+
+`_S121_COMBINED_BINS` has gated this bin since §121 on the reasoning that the
+WEIGHT_RF reconstruction "gives two objects at the same position different
+totals... unphysical scatter... inflates exactly the higher moments". That
+mechanism is now measured, and it is not what makes this bin an outlier.
+
+### The check the other five get, finally run here
+
+§100 rebuilt the LRG3_ELG1 kernel on the inverted density, so thecov's
+`SurveyGeometry.I()` exists for it. Our vendored table against it:
+
+```
+  BGS LRG1 LRG2 ELG2 QSO   1.0000 1.0000 1.0000 1.0000   (all four integrals)
+  LRG3_ELG1                1.0331 1.0612 1.0434 0.8298
+```
+
+The reduction is EXACT where both sides share an input. The two sides differ
+only in the density -- thecov carries §100's `(1/WEIGHT_FKP - 1)/P0` inversion
+(it logs `density from WEIGHT_FKP, not NX (x1.907)`), the table carries the
+reconstruction -- so the gap is localised to the density with an independent
+implementation opposite.
+
+### That splits the 45%
+
+Slice-sum baseline I22 = 59.25:
+
+```
+  thecov / slice   83.04 / 59.25 = 1.401    <- DESI's own density, independent code
+  table  / slice   85.79 / 59.25 = 1.448
+  table  / thecov                 = 1.033    <- the reconstruction's OWN share
+```
+
+The reconstruction accounts for **3.3%**. The other ~40% is present using DESI's
+own weights through thecov, and is the combined-vs-parent density factor 1.907
+§100 established. The gate has been blocking a 45% change on the strength of a
+defect explaining a fifteenth of it.
+
+### Refuted this session
+
+Three candidate mechanisms, all tested against the DR1 randoms, all dead:
+
+* **(angle, z) binning of the second parent.** Equal-area cells via (RA, sin
+  dec). I22 FLAT at 1.45 from 200 to 680,251 cells -- 3.4 decades -- while the
+  mean validation degraded as predicted (-0.022% -> -0.952%), so the sweep was
+  sensitive and there is simply no angular signal. I24 got monotonically WORSE.
+* **A parent-split mixture.** Within-group 96.0% of the variance, BETWEEN-group
+  4.0%; group means differ by 13.7%. 4% cannot make 45%.
+* **DESI's bias-weighted `n_eff`** (Valcin+ [2508.05467](https://arxiv.org/abs/2508.05467)
+  Eq 4.11-4.13, bL=2, bE=1.2). Leaves 1.47. NB `nbar_total` is NOT `n_eff` and
+  should not be -- `nbar_total` is the TRUE total density (what shot noise
+  needs), `n_eff` an EFFECTIVE density for FKP-weighting a bias-weighted field,
+  below the total whenever bL != bE (measured 0.944, exactly b=2 vs 1.2).
+
+Also established from the catalogue, by TARGETID match against the parent files
+(7.87M in-bin, 100% matched): `NX` is INHERITED EXACTLY (identical in 100.00% of
+matches), `WEIGHT_FKP` is NOT (0.00% identical, ratio 0.73 LRG / 0.70 ELG). The
+parent files' implied pivot is exactly 10000 and 4000 with ZERO spread, so the
+back-solve is exact when density and pivot match -- the 32-90% spreads on this
+bin are signal, not method noise.
+
+### What the hold now rests on
+
+Not the reconstruction. Three things that remain unexplained:
+
+* **the SIGN.** Every other bin's randoms integral falls BELOW its slice sum
+  (I22 randoms/slice: BGS 0.973, LRG1/2 0.980, ELG2 0.775, QSO 0.989); this one
+  rises above it at 1.45. ELG2 is the patchiest single-parent bin and moves
+  hardest DOWN, so "a patchier bin" does not explain an upward move.
+* **I24 disagrees by 17%** between the two implementations where the others
+  agree to 3-6%.
+* **un-gating moves production sigma -15%**, matching the gate's recorded -16%.
+
+The argument AGAINST the gate is also stronger than the old docstring allowed:
+the slice sum is a documented approximation, wrong by up to 22% on the five, and
+a bin superposing two selection functions should be MORE patchy, not less -- so
+the gate may be keeping this bin on the less accurate estimator. Nothing measured
+distinguishes those. It stays gated because the sign is unexplained, not because
+the slice sum is known to be better.
+
+### Trap
+
+`_fkp_integrals_from_randoms` hardcodes shapefit's `_GEOM_GRID` (kmax=0.2), so it
+`FileNotFoundError`s on EVERY BAO bin. Call `_load_geometry(t, 1.0, 0.01, 0.02,
+0.30, 0.005, analysis="bao")` directly until that is parameterised.
+
+## §117 — config and windowed Fourier now describe LRG3_ELG1 the same way
+
+§116 localised the table-vs-thecov gap on this bin to the density and nothing
+else. The reason the two differed turns out to be ordering, not judgement:
+
+```
+2026-08-25  8729676  S121 for the BAO config driver: FKP moments from the randoms
+2026-08-26  144bead  bao/thecov: take the kernel density from WEIGHT_FKP, not NX
+```
+
+`make_fkp_moments._total_density_combined` reconstructed the per-object total
+from the WEIGHT_RF parent split. `thecov_kernels.py` moved to inverting it out of
+DESI's own weight the NEXT DAY, and this file was never revisited — so the config
+path and the windowed Fourier path described one bin two ways for a day's worth
+of accident, and it stood for twelve.
+
+`make_fkp_moments` now uses the same inversion:
+
+    n = (1 / w_FKP - 1) / P0
+
+which returns whatever density DESI weighted with — for this bin the
+bias-weighted effective density of Valcin et al.
+[2508.05467](https://arxiv.org/abs/2508.05467) Eq 4.11–4.13. No reconstruction,
+no parent profiles, nothing modelled. The rebuild logs `x1.907`, matching
+`thecov_kernels`' own line exactly.
+
+### Result
+
+```
+  LRG3_ELG1 table vs thecov SurveyGeometry.I()
+                    I22         I44         I34         I24
+  thecov     8.3041e+01  1.1353e-06  2.4887e-03  7.7081e+00
+  NEW table  8.3041e+01  1.1353e-06  2.4887e-03  7.7081e+00   1.0000 x4
+  OLD table  8.5787e+01  1.2048e-06  2.5967e-03  6.3960e+00   1.033 1.061 1.043 0.830
+```
+
+All six bins now reproduce thecov to 1.0000 on all four integrals. **The I24
+outlier is gone** — it was the reconstruction, not the bin.
+
+### What changed, and what did not
+
+* Only LRG3_ELG1's table is rebuilt: `build()` takes the inversion branch only
+  for combined bins, and the other five `.npz` are untouched on disk (still
+  2026-08-25).
+* **No production output moves.** LRG3_ELG1 stays gated, so its I22 is 59.2531
+  before and after; LRG2 is 12.9078, matching thecov's 1.2908e+01.
+* Slice-mean validation still holds: +0.029% median / 0.572% max against
+  `nbar_total` (the reconstruction gave 0.023% / 0.199% — marginally tighter,
+  which is expected since it was built to match that column and this is not).
+
+### The hold is now down to one reason
+
+§116 listed three: the reconstruction (refuted there), I24 at 17% (removed
+here), and the sign. Only the sign survives — every other bin's randoms integral
+falls BELOW its slice sum (I22 randoms/slice 0.775–0.989, ELG2 lowest and
+patchiest), this one rises above it at 1.40, and un-gating still moves sigma
+~-15%. That question is now entirely about DESI's own density reached through
+DESI's own weights, with nothing of ours left in it.
+
+## §118 — the LRG3_ELG1 sign flip is a BIAS-WEIGHT double count, and it is fixable
+
+**CONCLUSION SUPERSEDED by §119 (2026-09-07).** The diagnosis below is correct
+and was confirmed by the fix. Its closing "the gate stays" is not: the fix was
+applied, the acceptance test passed, and `_S121_COMBINED_BINS` is now EMPTY.
+Also retracted here: the suggestion that `n_eff` vs `nbar_total` (5.6%) explains
+the residual — DESI's own weights invert to `nbar_total`, not `n_eff`.
+
+§116 refuted the gate's stated mechanism and §117 removed the reconstruction
+from the question. What was left was the sign: every single-parent bin's randoms
+integral falls BELOW its slice sum (I22 randoms/slice 0.775–0.989), this one
+rises above it at 1.40. That is now explained, and it is not a density effect at
+all.
+
+### The measurement
+
+The combined catalogue's `WEIGHT` column is not the parent's. TARGETID match,
+combined vs standalone parent randoms, 7.87M in-bin rows, 100% matched:
+
+```
+  === LRG parent ===   WEIGHT  ratio comb/parent   p16 1.9900  med 1.9900  p84 1.9900
+  === ELG parent ===   WEIGHT  ratio comb/parent   p16 1.6207  med 1.6207  p84 1.6207
+```
+
+Constant to four figures across the distribution — a pure multiplicative
+rescaling, and exactly Valcin et al.
+[2508.05467](https://arxiv.org/abs/2508.05467) Eq. 4.14:
+
+* LRG randoms **1.9900 ≈ b_LRG = 2** (Eq. 4.14b, `W_L,r = b_L w_L,r w_FKPeff`)
+* ELG randoms **1.6207 = 1.2 × 1.3506** — `b_ELG` times the data-to-random
+  renormalisation Eq. 4.14c applies to ELG randoms alone
+
+So `alpha * sum_R W` over this catalogue is a BIAS-WEIGHTED sum, not a galaxy
+count, and `I_ij = alpha sum NZ^(i-1) w^j WEIGHT` inherits it — for this bin and
+no other. Measured directly against config's own construction:
+
+```
+  tracer         alpha*sumW   sum n_i V_i    ratio
+  LRG2           7.7962e+05    7.8769e+05    0.990    <- control
+  LRG3_ELG1      2.8984e+06    1.9379e+06    1.496
+```
+
+### It is a CONVENTION MISMATCH, not an error in either half
+
+The randoms path computes bias-weighted moments; config's slice sum
+`sum_i V_i n_i^a w_i^b` computes raw ones. Un-gating swaps one convention into a
+covariance whose other terms — the theory `P`, the volume `V` — are on the
+other. Hence sigma moving AWAY from DESI (§ above: 0.852/0.811/0.821 gated,
+0.725/0.697/0.703 un-gated, against a five-bin family of 0.717–1.099).
+
+Fourier is unaffected because thecov builds its kernels from the same weighted
+randoms and normalises by `I22**2`, staying in one convention throughout. That
+is why the same density is right there (1.063/1.100/1.089 vs DESI, in family)
+and wrong here.
+
+### What this rules out
+
+Everything tried before it, now with a positive alternative:
+
+* **not the density** — four constructions give the same ~1.4 (§116)
+* **not within-slice scatter** — computed on identical slices, the combination
+  costs 1.7% on I22, and each parent ALONE behaves normally:
+
+```
+                    subset     I22     I44     I34     I24
+     ELG rows only, NX_ELG   0.969   0.863   0.949   1.394
+     LRG rows only, NX_LRG   0.995   0.972   0.994   1.046
+      COMBINED, inverted n   1.017   0.927   1.065   1.619
+```
+
+* **not the four-scalar compression** — the per-parent test above kills it: if
+  compressing a two-component selection were the problem, the combination would
+  invert while each parent stayed normal. The combination does NOT invert (1.017).
+* **not the footprint.** Occupied-cell sky area (equal-area cells in
+  (RA, sin dec)): LRG 9040, ELG 9077, LRG+ELG 9083 deg². The union adds nothing,
+  so "the combined bin spans more sky than the LRG area config assigns it" is
+  wrong. (Raw coverage overcounts DESI's completeness-weighted Table 2 areas by
+  ~1.57x, so only the RATIOS are meaningful here.)
+
+### The fix, and its acceptance test
+
+Config already assigns this bin `bias_recon = 1.6` (= DESI's `b_eff`) and
+`tracer_type = MIX`, i.e. it already models the bias-weighted effective tracer
+with the bias in the THEORY. In that picture the density moments must be RAW,
+and the randoms path is double-counting `b`.
+
+De-bias the weights when computing the moments for this bin — remove `b_LRG`
+from LRG randoms and `b_ELG` from ELG randoms, KEEPING Eq. 4.14c's 1.3506
+renormalisation (it is part of making the randoms represent the combined
+selection), then recompute `alpha` consistently.
+
+**Acceptance test, a hard number rather than a judgement:** `alpha*sumW /
+sum n_i V_i` must land near 1.0, as it does for LRG2 (0.990). Then the I ratios
+should fall into the 0.775–1.04 band and the config-vs-DESI score into the
+family — at which point the gate has no reason left.
+
+Two things to carry into that work:
+
+* the factors are 1.9900 and 1.6207, not exactly 2.0 and 1.2. Understand the
+  residual rather than rounding it away.
+* a second, smaller inconsistency belongs in the same change: config pairs
+  `b_eff = 1.6` with `nbar_total` (the raw total) where Eq. 4.12 pairs `b_eff`
+  with `n_eff`, 5.6% lower.
+* do NOT touch thecov's kernels on the strength of this. They use the same
+  biased WEIGHT and score in-family against DESI, so that path is evidently
+  self-consistent; changing it needs its own evidence.
+
+## §119 — the LRG3_ELG1 gate comes off
+
+§118 diagnosed the sign flip as a bias-weight double count and specified the fix
+with a numeric acceptance test. Both are now done.
+
+### The fix
+
+`make_fkp_moments` divides the per-parent linear bias out of `WEIGHT` for
+combined bins — `B_PARENT = {"LRG": 2.0, "ELG": 1.2}` (Valcin et al.
+[2508.05467](https://arxiv.org/abs/2508.05467) Eq. 4.14a) — on BOTH sides of
+`alpha`, so it stays the data-to-randoms ratio of the same quantity. Eq. 4.14c's
+1.3506 renormalisation lives on the ELG **randoms** and is deliberately kept: it
+is part of making the randoms represent the combined selection, not part of the
+bias. Single-parent bins take neither branch and are untouched.
+
+The choice of factor barely matters — DESI's own `EFFECTIVE_BIAS` column (which
+is `b_eff`, uniform, two values one per cap), the paper's nominal (2.0, 1.2) and
+our measured (1.99, 1.2) all agree to 0.2%.
+
+### Acceptance
+
+```
+  alpha*sumW / sum(n_i V_i)     1.496  ->  0.953     (LRG2 control 0.990)
+  I_randoms / I_slice, I22       1.40  ->  0.921     (family band 0.775-1.04)
+  config vs DESI, un-gating    -14.9/-14.0/-14.3%  ->  +5.4/+7.7/+7.0%
+```
+
+The last line is the one that matters. Un-gating used to move sigma AWAY from
+DESI, opposite in sign to every other tracer; it now moves it TOWARD DESI, in
+the same direction and magnitude as S121 moved the other five (+0.6% to +14%).
+The anomaly the gate existed for is gone.
+
+`_S121_COMBINED_BINS` is now empty. Kept as an extension point rather than
+deleted — DR2 has combined bins too and the machinery (raise under `strict`,
+loud fallback otherwise) is the right shape for one that turns up unverified.
+
+### What moves
+
+**This is a production change.** LRG3_ELG1's config I22 goes 59.2531 -> 54.5759
+and its sigma rises ~5-8%, so its training labels change. Everything else is
+bit-identical:
+
+* the five single-parent bins, on every integral and every sigma;
+* the windowed Fourier path, verified directly — LRG3_ELG1 0.36316/0.30368/
+  0.17702 and LRG2 0.51203/0.26252/0.16667 before and after.
+  `core._fkp_band_weight_sq_randoms` consults the same registry and so now runs
+  for this bin, but it feeds `v_eff`/`n_eff`, which the windowed covariance does
+  not use. Measured as a no-op, not assumed.
+
+### Still open
+
+The internal test lands at 0.953 where LRG2's control is 0.990 — a **4.6%
+residual**, unexplained. The bias weighting was the dominant term
+(49.6% -> 4.6%) but not the whole of it. Not chased; the next candidate is
+config's `area = 5740` for this bin, which is the LRG footprint.
+
+Also note the un-gated DM ratio, 0.873, sits ~3% above the five-bin DM family
+max (LRG1's 0.847). DH and DV are inside. Worth watching rather than acting on —
+LRG1's own DH runs 1.099 against the same family, a recorded per-bin anomaly.
+
+## §120 — hrdrag is exactly a scale, on both pipelines. The emulator has two inputs, not three.
+
+`axis_scan.py` (§ above) sweeps one emulator input at a time with the other two
+pinned. Run on `hrdrag` over its full prior, 10.5–1000:
+
+```
+  FOURIER   d log sigma / d log hrdrag = -1.0000   BGS LRG1 LRG2 LRG3_ELG1 ELG2 QSO
+            sigma*hrdrag constant to 2.2e-14 %,  rho to 1.1e-16
+  CONFIG    d log sigma / d log hrdrag = -1.0000   LRG2, LRG3_ELG1, QSO (all three targets)
+            sigma*hrdrag constant to 2.2e-14 %,  rho spread EXACTLY 0.00
+```
+
+Not a coincidence of implementation. `hrdrag` enters `_to_bao_cosmo_params` as a
+pure scale on `D/r_d`: it sets the target's VALUE and never its relative
+precision, so `sigma ~ 1/hrdrag` exactly and `rho` cannot depend on it at all.
+This is S103's law confirmed to 14 digits along the whole axis and across both
+frames, rather than inferred at a point.
+
+### What it means for the training design
+
+The BAO emulator has **two** real input dimensions:
+
+* train on `sigma * hrdrag / hrdrag_fid` and the axis drops out EXACTLY — not
+  approximately, and with no modelling choice;
+* `rho` needs only `(N_tracers, Omega_m)`.
+
+The current box samples `hrdrag` over 10.47–999.7, the widest-dynamic-range
+input, median draw 515. Combined with the other axis scans on LRG2 — N_tracers
+slope -0.285/-0.303 with a quintic fitting sigma to ±0.05% and rho's residual at
+1e-7 (numerical), against Omega_m's four decades in sigma, ±20–55% residual and
+the §112 step at Omega_m 0.218 — essentially ALL the difficulty is Omega_m.
+
+Recommendation: keep `hrdrag` in the design and train on `sigma*hrdrag`.
+Generation costs the same, and the sampled rows then serve as a running check
+that the law still holds at every (Omega_m, N) rather than only along the axes
+scanned here. Fixing it at fiducial would buy more Omega_m resolution for the
+same wall-clock but would lose the ability to notice a break — and a silent
+break there rescales every label.
