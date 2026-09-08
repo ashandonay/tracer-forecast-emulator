@@ -724,9 +724,10 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         return priors, target_names, ground_truth_fn, None
 
     elif analysis == "bao":
-        if quantity not in ("config", "covar"):
+        if quantity not in ("config", "covar", "fourier"):
             raise ValueError(
-                f"Unknown quantity for bao: {quantity!r} (expected 'config' or 'covar')"
+                f"Unknown quantity for bao: {quantity!r} "
+                "(expected 'config', 'covar' or 'fourier')"
             )
         if not tracer_bin:
             raise ValueError(
@@ -764,11 +765,35 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
                 return dict(zip(target_names, vals))
             return priors, target_names, ground_truth_fn, gen
 
-        # quantity == "covar": Fourier-space Fisher σ.
+        # Fourier-space Fisher σ, in two flavours that are NOT interchangeable:
+        #   'covar'   -- desilike's UNWINDOWED forecast.
+        #   'fourier' -- the windowed thecov forecast, matching the labels
+        #                `generate_covar_data.py --space fourier --windowed`
+        #                writes (and the directory it writes them to, since the
+        #                generator uses --space as the quantity segment).
+        # `run_fisher` defaults windowing OFF, so scoring a windowed-trained
+        # model under 'covar' silently compares it to a different observable --
+        # the same defaults-off trap that made the GENERATOR emit unwindowed
+        # labels (S106, fourier_space._worker_run_fisher_sigma). Hence a
+        # separate quantity rather than a changed default on 'covar'.
         import fourier_space
         kw = {"tracer_bin": tracer_bin}
         if tracer_bin_cfg:
             kw.update(zrange=tracer_bin_cfg["zrange"], z_eff=tracer_bin_cfg["z_eff"])
+        if quantity == "fourier":
+            import windowed_cov as _wc
+            # Grid must match the cached BAO kernels (kmin0.01_kmax0.3) and the
+            # generator's --kmax-cov default; projsout follows the fit, so the
+            # apmode split is the isotropic/anisotropic one core.py uses.
+            _kmax_cov = 0.30
+            _apmode = ("qiso" if bao_core.is_iso_tracer_bin(tracer_bin, "dr1")
+                       else "qparqper")
+            kw.update(
+                windowed_cov=True,
+                wmatrix=_wc.bao_fit_wmatrix(tracer_bin, kmax=_kmax_cov,
+                                            apmode=_apmode),
+                kmax_cov=_kmax_cov,
+            )
         def ground_truth_fn(_setup, sample, _kw=kw):
             targets = fourier_space.run_fisher(sample, **_kw)
             vals = fourier_space._fisher_targets_to_emulator_targets(
