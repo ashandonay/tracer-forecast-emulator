@@ -114,6 +114,7 @@ python comparison_plots.py sigma --relative --cov-series windowed_conv bundle_fu
 | `--theory {kaiser,rept,...}` | template. Default `rept`. |
 | `--mcmc-config {marg,plain}` | which chain config to read. |
 | `--fisher-cosmo {desi,fiducial,chains}` | where the Fisher half is evaluated. |
+| `--mcmc-dir DIR` | a specific sweep. **Default: the newest complete sweep run in DESI's configuration** — `cosmology dr1_map` with the covariance pinned at the fiducial, matched on each sweep's recorded `RUN.md` rather than a hardcoded name. Falls back to the legacy `logs/shapefit_mcmc_*.json` glob only if no such sweep exists; that glob unions every run ever written and is what put stale markers on the published PNG. The source is printed either way — read it before believing the figure. |
 | `--tracers ...` | subset. |
 
 ### Calling it directly

@@ -1065,6 +1065,49 @@ def _shear_mcmc_targets(d):
     return out
 
 
+def _desi_cfg_sweep(config="marg"):
+    """Newest complete sweep run in DESI's configuration, or None.
+
+    DESI's configuration is theory and derivatives at dr1_map with the
+    covariance pinned at the FIDUCIAL (S148), which `run_mcmc_sweep.sh` records
+    in RUN.md as `cosmology dr1_map` plus a `covdir` under cov_fiducial. That is
+    what `mcmc.py` itself now defaults to, so the closure figures read chains
+    from the same configuration rather than from whatever the legacy glob
+    happens to union.
+
+    Matched on the RECORDED provenance rather than a hardcoded directory: sweeps
+    are written per run and a pinned name goes stale the next time one is done.
+    Incomplete sweeps are skipped -- a single-tracer diagnostic run is not a
+    default -- and ties break on mtime, newest first.
+    """
+    from util import logs_dir
+    best = None
+    for run in sorted(Path(logs_dir("shapefit")).glob("mcmc_sweep_*")):
+        meta = run / "RUN.md"
+        if not meta.is_file():
+            continue
+        try:
+            txt = meta.read_text()
+        except OSError:
+            continue
+        fields = {}
+        for line in txt.splitlines():
+            parts = line.split(None, 1)
+            if len(parts) == 2:
+                fields.setdefault(parts[0], parts[1].strip())
+        if fields.get("cosmology") != "dr1_map":
+            continue
+        if "fiducial" not in fields.get("covdir", ""):
+            continue
+        if len({p.name.split("_")[2] for p in run.glob(f"mcmc_{config}_*.json")}
+               ) < len(_TRACERS):
+            continue
+        t = run.stat().st_mtime
+        if best is None or t > best[0]:
+            best = (t, run)
+    return best[1] if best else None
+
+
 def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True):
     """{tracer: {key: (mean, rms)}} merged over every mcmc.py --json output.
 
@@ -1077,19 +1120,27 @@ def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True):
     tracer) so the set on disk is often partial.
 
     `run_dir` selects ONE run (`mcmc_{config}_{tracer}[_s{seed}].json`, the
-    layout run_mcmc_sweep.sh writes). Without it this falls back to the legacy
-    `logs/shapefit_mcmc_*.json` glob, which unions every run ever written there
-    -- 24 files as of S122, from superseded configurations. That silent
-    behaviour is why the published forecast PNG carried stale MCMC markers, so
-    the source is now printed either way: check it before believing the plot.
+    layout run_mcmc_sweep.sh writes). Without it the newest complete sweep in
+    DESI's configuration is used -- see `_desi_cfg_sweep`, and S148 for why that
+    is the configuration a closure test wants.
+
+    The last resort is the legacy `logs/shapefit_mcmc_*.json` glob, which unions
+    every run ever written there -- 24 files as of S122, from superseded
+    configurations. That silent behaviour is why the published forecast PNG
+    carried stale MCMC markers, so the source is printed in every case: check it
+    before believing the plot.
     """
     import json
 
+    why = ""
+    if run_dir is None:
+        run_dir = _desi_cfg_sweep(config)
+        why = "  [DESI cfg: dr1_map theory, fiducial covariance]"
     if run_dir is not None:
         run_dir = Path(run_dir)
         paths = sorted(run_dir.glob(f"mcmc_{config}_*.json"))
         print(f"  [mcmc] source: {run_dir}/mcmc_{config}_*.json "
-              f"({len(paths)} files)")
+              f"({len(paths)} files){why}")
     else:
         from util import logs_dir
         paths = sorted(Path(logs_dir("shapefit")).glob("shapefit_mcmc_*.json"))
@@ -1756,9 +1807,13 @@ def main() -> int:
     p.add_argument("--mcmc-dir", default=None,
                    help="forecast plot: directory of ONE mcmc.py run to draw "
                         "the MCMC series from (mcmc_{config}_{tracer}*.json). "
-                        "Without it the legacy logs/shapefit_mcmc_*.json glob "
-                        "is used, which unions every run ever written there -- "
-                        "the cause of the stale markers on the published PNG. "
+                        "Without it, the newest COMPLETE sweep run in DESI's "
+                        "configuration (dr1_map theory, fiducial covariance -- "
+                        "S148) is used, which is what mcmc.py itself now "
+                        "defaults to; failing that, the legacy "
+                        "logs/shapefit_mcmc_*.json glob, which unions every run "
+                        "ever written there and caused the stale markers on the "
+                        "published PNG. The source is printed either way. "
                         "The run's basename is appended to the filename so "
                         "runs cannot overwrite each other.")
     p.add_argument("--fisher-cosmo", default="fiducial",
