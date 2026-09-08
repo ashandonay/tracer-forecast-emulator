@@ -68,17 +68,26 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     # Kernels are frame-fixed at N=1.0, so they are loaded once per worker and
     # cached -- S107 measured that approximation at 2.96% at the design-box edge.
     #
-    # S151: this flag now moves the WINDOW MATRIX with the covariance. It used
-    # to set `windowed_cov` alone, which is S149's worst cell -- windowed
+    # S151: this flag moves the WINDOW MATRIX with the covariance. It used to
+    # set `windowed_cov` alone, which is S149's worst cell -- windowed
     # covariance against unwindowed derivatives, D_J 1.572 where no window at
     # all is 1.448 and both together are 0.828. Labels generated with the old
     # `--windowed` are that cell and should be regenerated, not trusted as a
     # windowed set.
-    p.add_argument("--windowed", action="store_true",
+    #
+    # ON BY DEFAULT. The survey window is part of the measurement, not an
+    # option: D_J 0.828 windowed against 1.448 without. It was opt-in only
+    # because it could not be built -- `run_fisher` took no wmatrix until S151
+    # (2026-09-02), so every earlier default was the only thing reachable
+    # rather than a choice. `--no-windowed` still gives the unwindowed Gaussian
+    # + SSC, which is what covar/v1-v3 hold.
+    p.add_argument("--windowed", action=argparse.BooleanOptionalAction,
+                   default=True,
                    help="thecov windowed covariance AND the matching window "
-                        "matrix on the theory (S149's production cell). Adds "
-                        "~1 window build per worker process, then nothing per "
-                        "sample.")
+                        "matrix on the theory (S149's production cell, the "
+                        "DEFAULT). Adds ~1 window build per worker process, "
+                        "then nothing per sample. --no-windowed reverts to the "
+                        "unwindowed Gaussian + SSC.")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)

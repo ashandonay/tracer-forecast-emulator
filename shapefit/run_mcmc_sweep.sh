@@ -37,16 +37,19 @@ BURN="${BURN:-0.4}"
 THEORY="${THEORY:-rept}"
 COSMO="${COSMO:-dr1_map}"    # S70/S71: DESI's published ShapeFit-alone MAP
 
-# S128a: which window convolves the DERIVATIVES. Default "none" reproduces
-# every pre-S128a chain, whose covariance is windowed and whose theory is not --
-# inconsistent, 30.6%% vs 16.9%% against DESI on sigma. Use "ours" for the
-# thecov series, "desi" alongside the bundle covariance.
-WINDOW="${WINDOW:-none}"
+# S128a: which window convolves the DERIVATIVES. "ours" is the DEFAULT and
+# pairs with WINDOWED_COV=1 below; "desi" goes alongside the bundle covariance;
+# WINDOW=none reproduces every pre-S128a chain, whose covariance is windowed and
+# whose theory is not -- inconsistent, 30.6%% vs 16.9%% against DESI on sigma.
+WINDOW="${WINDOW:-ours}"
 # S135: the thecov series needs BOTH. --window only convolves the derivatives;
 # until S135 there was no way to ask for the windowed COVARIANCE at all, so
 # every chain before it sampled desilike's unwindowed Gaussian+SSC.
-#   WINDOW=ours WINDOWED_COV=1 ./run_mcmc_sweep.sh
-WINDOWED_COV="${WINDOWED_COV:-0}"
+#
+# BOTH ON BY DEFAULT. Every sweep in logs/ was already run this way by hand --
+# none has WINDOW=none -- so the defaults now say what the runs actually do.
+# Set WINDOW=none WINDOWED_COV=0 for the old unwindowed pair.
+WINDOWED_COV="${WINDOWED_COV:-1}"
 # S140: solve the 6 LINEAR EFT nuisances analytically instead of sampling them.
 # They enter the prediction linearly, so their posterior is exactly Gaussian and
 # the marginalisation is EXACT -- and they are the near-degenerate block (column

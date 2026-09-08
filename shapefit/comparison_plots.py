@@ -1749,12 +1749,11 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
     one x there is no room for more, so the labelled pair is whichever
     comparison the flags asked for.
     """
-    # The MCMC pairs with the PRIMARY Fisher, which is `our_forecast(
-    # windowed=False)` whatever `windowed` does -- that flag ADDS a windowed
-    # Fisher as a further series, it does not move this one. So the chains have
-    # to be unwindowed to belong on the same axis.
+    # The MCMC pairs with the PRIMARY Fisher, which is now the windowed
+    # production cell, so the chains have to be windowed too. `_load_mcmc`
+    # enforces that and draws no series rather than pair mismatched halves.
     mcmc = _load_mcmc(tracers, run_dir=mcmc_dir, config=mcmc_config,
-                      windowed=False)
+                      windowed=True)
 
     def _targets(per_tracer):
         return {t: {p.key: (tg["fsr_frac"] if p.key == "sigma_f_sigmar_frac"
@@ -1762,15 +1761,16 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
                     for p in _FORECAST_PANELS}
                 for t, tg in per_tracer.items() if tg is not None}
 
-    # The pipeline default is `our_forecast(windowed=False)`: desilike's
-    # unwindowed Gaussian WITH the SSC term. It is deliberately NOT a
-    # `_COV_SERIES` key -- those are what --cov-series accepts, and its nearest
-    # entry, 'ours', is the same covariance with SSC dropped so it can be
-    # crossed against the windowed series. Its colour is one no key uses, so a
-    # colour still names one covariance across every figure.
-    series = [Series("desilike no-window Gaussian + SSC", "tab:olive",
-                     _targets({t: data[t]["theories"][theory]["targets"]
-                               for t in tracers}), mcmc)]
+    # The pipeline default: thecov's windowed covariance with the derivatives
+    # convolved by the matching window (S149's production cell, D_J 0.828
+    # against 1.448 with no window at all). generate_covar_data.py and
+    # run_mcmc_sweep.sh default to the same pair, so the labels, the chains and
+    # this figure are one experiment. `--cov-series ours` still draws the
+    # unwindowed Gaussian, which is what covar/v1-v3 hold.
+    label, colour = _COV_SERIES["windowed_conv"]
+    series = [Series(label, colour,
+                     _series_targets("windowed_conv", tracers, theory, None,
+                                     "fiducial"), mcmc)]
     # Default: the estimator comparison, which is what this figure is for.
     annotate = [(0, "fisher"), (0, "mcmc")]
     if desi_cov:

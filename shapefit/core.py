@@ -907,9 +907,18 @@ def build_shapefit_likelihood(
     # against 1.448) -- so they are diagnostics, never labels. The refusal lives
     # in `fourier_space.run_fisher`, which is the path that produces labels.
     if wmatrix is not None and not isinstance(wmatrix, (str, Path)):
-        _xout = np.asarray(getattr(wmatrix, "xout", [None])[0], dtype=float)
+        _xout = np.atleast_1d(
+            np.asarray(getattr(wmatrix, "xout", [None])[0], dtype=float))
         _kfit = np.arange(kmin_eff + float(klim_spec[2]) / 2.0,
                           float(klim_spec[1]), float(klim_spec[2]))
+        if _xout.size == 0 or not np.isfinite(_xout).all():
+            # No usable out-grid at all, which is a different fault from a
+            # mismatched one: the object is not a window matrix this code can
+            # read. Say so, rather than crashing while formatting the message.
+            raise ValueError(
+                f"wmatrix has no readable out-grid (xout): got "
+                f"{type(wmatrix).__name__}. It must expose xout[0] as the "
+                f"output k bin centres.")
         if _xout.shape != _kfit.shape or not np.allclose(_xout, _kfit, atol=1e-9):
             raise ValueError(
                 f"wmatrix out-grid does not match the fit grid: window has "

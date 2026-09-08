@@ -640,14 +640,14 @@ def main():
                          "because those systematics sit in the covariance. "
                          "'hod' = syst-hod, smaller covariance plus 3 template "
                          "columns, kept for continuity with §123/§124/§128a.")
-    ap.add_argument("--window", choices=["none", "ours", "desi"], default="none",
-                    help="Convolve the DERIVATIVES (S128a). 'ours' = the "
-                         "pypower window built from the same randoms thecov "
+    ap.add_argument("--window", choices=["none", "ours", "desi"], default="ours",
+                    help="Convolve the DERIVATIVES (S128a). 'ours' (DEFAULT) = "
+                         "the pypower window built from the same randoms thecov "
                          "uses (window_matrix.py); 'desi' = the rotated window "
                          "shipped in the syst bundle, for pairing with that "
-                         "bundle's covariance. 'none' (default) reproduces "
-                         "every pre-S128a chain, whose covariance is windowed "
-                         "and whose theory is NOT -- inconsistent, and worth "
+                         "bundle's covariance. 'none' reproduces every "
+                         "pre-S128a chain, whose covariance is windowed and "
+                         "whose theory is NOT -- inconsistent, and worth "
                          "30.6%% vs 16.9%% against DESI on sigma.")
     a = ap.parse_args()
 
