@@ -1403,22 +1403,6 @@ def _series_fisher(name, tracer, theory, run_fisher, fisher_cosmo="fiducial"):
     return _cov_series_targets(name, tracer, theory)
 
 
-def _cosmo_note(fisher_cosmo, has_chains):
-    """One line naming the evaluation point(s), for a title or suptitle.
-
-    Says BOTH when they differ, because a fiducial Fisher beside a dr1_map MCMC
-    is the S130 confound and must not be silent about it.
-    """
-    if fisher_cosmo == "desi":
-        return ("DESI config: derivatives at dr1_map, covariance at fiducial"
-                + ("; MCMC at dr1_map" if has_chains else ""))
-    if fisher_cosmo == "chains":
-        return "all at dr1_map"
-    if has_chains:
-        return "Fisher at fiducial, MCMC at dr1_map"
-    return "Fisher at fiducial"
-
-
 _SK4 = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar_frac", "sigma_m"]
 
 
@@ -1556,8 +1540,7 @@ def plot_score(data, tracers, out_path, series, theory="rept",
     # the default the panels are mixed -- Fisher at the fiducial, MCMC at
     # dr1_map, because every sweep on disk sampled dr1_map and a posterior
     # cannot be relocated after the fact -- and a one-line note read as though
-    # the whole figure sat at the MAP. `_cosmo_note` is kept for when that is
-    # worth stating again (e.g. once a fiducial sweep exists).
+    # the whole figure sat at the MAP.
     score_figure(rows, per_tracer, tracers, out_path, display=_DISPLAY,
                  left_title="Covariance + window choice, both estimators",
                  suptitle="ShapeFit target 4x4 vs DESI DR1 - Jeffreys divergence")

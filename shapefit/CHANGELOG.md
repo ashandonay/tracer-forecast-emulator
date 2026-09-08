@@ -13444,6 +13444,14 @@ settings, three questions:
 - `colour` → `color` in the three plot-facing strings. Comments and docstrings
   are untouched and left for their own commit.
 
+**CORRECTION (2026-09-08):** both functions this entry says are "kept" have
+since been deleted as dead code — `_dj_equiv_sigma` when the score figure moved
+to `plotting/score.py`, which owns the one surviving copy (bao calls it;
+shapefit never did), and `_cosmo_note` on its own, never having been called.
+The reasoning above still holds: a one-line cosmology note on a mixed figure
+reads as a claim about the whole figure. It just no longer has a helper waiting
+for it.
+
 ## §145 — the kernel rescale carries N_tracers but not cosmology; half fixed, half made measurable
 
 ### What was believed
