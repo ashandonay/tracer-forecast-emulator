@@ -2,11 +2,16 @@
 
 Have the LLM search for the best NN architecture for a given emulator **config**
 (BAO/shapefit σ-emulators), on its own git branch, then **promote the winning
-architecture into the production `bao/` pipeline** and merge to `main`.
+architecture into the production pipeline for that analysis** (`bao/` or
+`shapefit/`). Nothing in this sandbox is bao-specific -- `prepare.py` just loads
+`{TRACER}_{train,test}.npz` -- and shapefit's current production architecture
+was found here too (see the docstring on `shapefit/model.py`).
 
 The sandbox in `autoresearch/` is yours to edit freely during a search. The
-durable output is the change to `bao/model.py` / `bao/model_config.yaml` (and
-`util.py` if a new architecture class is added), which gets merged to `main`.
+durable output is the change to `<analysis>/model.py` / `<analysis>/model_config.yaml`
+(and `util.py` if a new architecture class is added). ONLY that promotion goes to
+`main`; the search branch and its `experiments.md` stay where they are, as the
+record of how the entry was arrived at.
 
 ## Runtime
 
@@ -15,6 +20,8 @@ Conda `emulator` env (torch + CUDA); no `uv`. Use only packages in that env.
 ```bash
 cd ~/desilike-emulator/autoresearch
 PY="$HOME/miniconda3/envs/emulator/bin/python"
+# EMULATOR_DATA_DIR is required: prepare.py's built-in default predates the
+# {data_release}/{cosmo_model}/{space}/{version} layout and no longer resolves.
 export EMULATOR_DATA_DIR=$HOME/scratch/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v2
 export EMULATOR_TRACER=LRG2
 $PY prepare.py    # verify the data loads + print stats
@@ -46,8 +53,11 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
 
 ## Workflow
 
-1. **Branch**: `git checkout -b autoresearch/<release>-<cosmo_model>-<space>`
-   (e.g. `autoresearch/dr1-base-config`) — one search/promotion covers all tracers.
+1. **Branch**: name it after the config being searched — for bao
+   `autoresearch/<release>-<cosmo_model>-<space>` (e.g.
+   `autoresearch/dr1-base-config`), for shapefit `autoresearch/shapefit-<quantity>`
+   (shapefit has no release/cosmo_model split). One search/promotion covers all
+   tracers.
 2. **Point at the data**: set `EMULATOR_DATA_DIR` / `EMULATOR_TRACER` for the
    target config's `{TRACER}_{train,test}.npz`.
 3. **Search** (log reasoning + results to `experiments.md` as you go):
@@ -56,30 +66,44 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
    - Apply the simplicity criterion: prefer the smallest model at the noise floor.
 4. **Promote the winner** (see next section) — indexed by config.
 5. **Train for real** with the production `train.py` (saves a real checkpoint).
-6. **Evaluate** with `eval.py` on that checkpoint.
-7. **Merge the branch to `main`**.
+   Note `train.py` writes its DEPLOY checkpoint unconditionally, so a short
+   experimental run silently overwrites the production model for that tracer.
+   Point experiments at a throwaway `--data-dir`.
+6. **Evaluate** with `eval.py` on that checkpoint, against the quantity the data
+   was GENERATED with -- for bao that is `config` (config-space xi), `fourier`
+   (windowed thecov, what `--space fourier --windowed` writes) or `covar`
+   (desilike's UNWINDOWED Fourier). Picking the wrong one does not raise; it
+   scores against a different observable. `eval.py` resolves it from the
+   checkpoint, which `train.py` records from `--quantity`.
+7. **Promote only**: land the `bao/model_config.yaml` entry on `main`. Do NOT
+   merge the search branch -- see the note at the top.
 
 ## Promotion (the point of the whole exercise)
 
-The architecture lives in **two** places, indexed by the config
-`(release, cosmo_model, space)`:
+The architecture lives in **two** places, in the tree of the analysis you
+searched (`bao/` or `shapefit/`):
 
 - **Hyperparameters** (`hidden_dim`/`n_hidden`/`expand`/`dropout` + LR schedule)
-  → **always** add/update a `bao/model_config.yaml` entry, keyed
-  `<release>_<cosmo_model>_<space>` (e.g. `dr1_base_config`). Include
-  `architecture: <name>` (default `resnet`).
+  → **always** add/update an `<analysis>/model_config.yaml` entry. bao keys these
+  `<release>_<cosmo_model>_<space>` (e.g. `dr1_base_config`, `dr1_base_fourier`);
+  shapefit has no such split and uses a single `default` block that `train.py`
+  falls back to for every `--cosmo-model`. Include `architecture: <name>`
+  (default `resnet`).
 - **Target transform** → if the search used `EMULATOR_LOG_NORMALIZE=1`, set
   **`log_normalize: true`** in the same YAML entry. `train.py` honors it as a default
   (so the symlog can't be forgotten); `eval.py` inverts it automatically from the
   checkpoint metadata.
 - **The architecture class** → **only if structurally new**: copy the winning
-  `model.py` definition into `bao/model.py` as a new class, register it in
-  `util.py:ARCHITECTURE_REGISTRY["bao"]` under a name, and point the YAML entry's
-  `architecture:` at it. For a plain width/depth/expand winner, `bao/model.py`
-  does NOT change — only the YAML entry.
+  `model.py` definition into `<analysis>/model.py` as a new class, register it in
+  `util.py:ARCHITECTURE_REGISTRY["<analysis>"]` under a name, and point the YAML
+  entry's `architecture:` at it. For a plain width/depth/expand winner,
+  `<analysis>/model.py` does NOT change — only the YAML entry.
+  NB the sandbox class is `ResNetRegressor`, matching `bao/model.py` byte for
+  byte; shapefit's equivalent is named `base_regressor` and is otherwise the same
+  net, so a structural promotion to shapefit is a copy **plus that rename**.
 
 Promotion is a **deliberate, documented edit you make** — never have `validate.py`
-auto-overwrite `bao/` source.
+auto-overwrite `bao/` or `shapefit/` source.
 
 ## Train + eval the promoted model (production path)
 
@@ -89,28 +113,46 @@ PY="$HOME/miniconda3/envs/emulator/bin/python"
 export SCRATCH=$HOME/scratch
 export LD_LIBRARY_PATH=$HOME/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH
 
-# Train (uses bao/model.py + the model_config.yaml key); saves model_best.pt
+# bao. Uses <analysis>/model.py + the model_config.yaml key; saves model_best.pt
 # under the MLflow run artifacts, then auto-runs eval.
+# Add --parallel N to submit_train.sh --local to do all six tracers at once.
 $PY train.py --analysis bao --data-release dr1 --cosmo-model base --quantity config \
     --data-dir v2 --tracer-bin LRG2 --nn-model dr1_base_config --epochs 10000
 
-# Eval standalone on a saved checkpoint (live config-space ground truth):
+# shapefit. No --data-release / --cosmo-model split, and --nn-model falls back
+# to the `default` block, so the same loop is a shorter command line.
+$PY train.py --analysis shapefit --quantity covar --data-dir v3 \
+    --tracer-bin LRG2 --epochs 10000
+
+# Eval standalone on a saved checkpoint. --quantity must be the one the DATA was
+# generated with; omit it and eval.py takes it from the checkpoint, which is
+# usually what you want.
 $PY eval.py --model-path <run>/artifacts/checkpoints/model_best.pt \
     --analysis bao --quantity config --tracer-bin LRG2 --save-path <out>
 ```
 
 `train.py` standardizes identically to `prepare.py` and saves the scaler +
 arch metadata into the checkpoint; `eval.py` rebuilds the model from that
-metadata via `build_model` and scores it against the live σ generator
-(`bao/config_space.XiSigmaGenerator`).
+metadata via `build_model` and scores it against the live σ generator for that
+analysis and quantity (`bao/config_space.XiSigmaGenerator` for bao `config`,
+`bao/fourier_space.run_fisher` windowed or not for `fourier`/`covar`, and the
+shapefit equivalents under `shapefit/`).
 
 ## The goal & search guidance
 
 - **Minimize the standardized test MSE** (`evaluate_test_mse`), then apply the
   **simplicity criterion**: smallest architecture at the noise floor wins.
+- Bracket the knee on BOTH sides. If the smallest config tried wins, the ladder
+  has not found a knee -- extend it downward until error rises again.
+- `evaluate_test_mse` is measured in whatever target space is active, so the
+  raw and `EMULATOR_LOG_NORMALIZE=1` arms are NOT comparable to each other on
+  it. Decide between arms on per-sample RELATIVE error in physical units.
 - **Trust only `validate.py`** for decisions. Short screens rank capacity-to-floor
-  but miss the late deep minimum from LR warm restarts (best epoch ~9000). Seed-
-  sweep before recording a winner.
+  but can miss a late deep minimum from the LR warm restarts. Where that minimum
+  falls is a property of the DATA, not of the schedule: the config-space campaign
+  peaked around epoch 9000, the windowed-Fourier one at 500-4000. Seed-sweep
+  before recording a winner, and read the best epochs off the sweep rather than
+  assuming either.
 
 ## Logging — `experiments.md`
 
