@@ -1,0 +1,106 @@
+# autoresearch experiments — `dr1_base_fourier`
+
+Search branch: `autoresearch/dr1-base-fourier`.
+Goal: an architecture + schedule entry for `bao/model_config.yaml` keyed
+`dr1_base_fourier`, for the DR1 base-cosmology **Fourier-space** σ-emulator.
+
+## Data provenance (verified before the search)
+
+| | |
+|---|---|
+| `EMULATOR_DATA_DIR` | `$SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/fourier/v2` |
+| Samples | 10 000/tracer (8 000 train / 2 000 test), all 6 DR1 bins |
+| Generated | 2026-09-07, `logs/gen_2026-09-07/run.sh` → `run fourier 2 32 --windowed` |
+| Covariance | **WINDOWED (thecov kernels, kmax 0.3)** — confirmed in the header of all 6 `fourier_{TRACER}.log` |
+| Inputs (3) | `N_tracers`, `Om`, `hrdrag` |
+| Targets | `sigma_DH_over_rd`, `sigma_DM_over_rd`, `rho_DH_DM` (BGS/QSO: `sigma_DV_over_rd` only, out_dim 1) |
+| Search tracer | LRG2 (3 outputs; convention from the `dr1_base_config` campaign) |
+
+`fourier/v1` (2026-09-03, 4 000/tracer) is the earlier, smaller set and is
+**not** used here — v2 is both larger and the windowed one.
+
+## E0 — target-distribution check (why a log_normalize arm is in the search)
+
+The promoted `dr1_base_config` entry was validated on `config/v2`. The new
+post-window/post-n(z) sets are much heavier-tailed than that. Share of total
+standardized variance carried by the worst rows, train split:
+
+| set | tracer | top 0.1% | top 1% | top 10% |
+|---|---|---|---|---|
+| `config/v2` (what `dr1_base_config` was tuned on) | LRG2 | 0.012 | 0.094 | 0.546 |
+| `config/v5` | LRG2 | 0.225 | 0.526 | 0.735 |
+| **`fourier/v2`** | **LRG2** | **0.216** | **0.530** | **0.734** |
+| **`fourier/v2`** | **QSO** | **0.237** | **0.744** | **0.944** |
+
+0.1% of rows carrying 22% of the variance is nowhere near the `base_omegak_w_wa`
+pathology (99.95%), but it is ~18x more outlier-dominated than the data the
+inherited schedule was chosen on. So `log_normalize` is **screened as an arm**
+rather than assumed off. Both arms run the same capacity ladder.
+
+## E1 — capacity ladder (screen, then faithful seed sweep)
+
+Screen (1200 epochs, seed 42) ranked capacity strictly BACKWARDS in both arms —
+the smallest rung won and error rose monotonically to 64/6/4. `program.md` warns
+the screen mis-ranks near the noise floor, so this was treated as a direction to
+search, not a result, and the faithful ladder was extended DOWNWARD.
+
+`validate.py`, full 10000-epoch schedule, 3 seeds (42/7/123), LRG2:
+
+| arch | params | RAW mean ± sd | SYMLOG mean ± sd |
+|---|---:|---|---|
+| 4/4/4 | 623 | 2.317e-02 ± 9.6e-04 | 1.758e-02 ± 4.0e-05 |
+| **6/4/4** | **1317** | **2.148e-02 ± 1.2e-03** | **1.686e-02 ± 5.7e-04** |
+| 8/4/4 | 2267 | 2.334e-02 ± 1.1e-03 | 1.763e-02 ± 6.7e-04 |
+| 12/4/4 | 4935 | 2.439e-02 ± 3.5e-03 | 1.804e-02 ± 1.2e-03 |
+| 16/4/4 | 8627 | 2.657e-02 ± 1.1e-03 | 1.943e-02 ± 5.5e-04 |
+| 24/6/4 (incumbent) | 28539 | 3.181e-02 ± 6.6e-03 | 2.283e-02 ± 2.3e-03 |
+
+The knee is at **6/4/4**, bracketed on both sides and reproduced independently in
+both arms. `dr1_base_config`'s 24/6/4 is the WORST and least stable rung here.
+
+## E2 — schedule probe (hypothesis REFUTED, keep the inherited schedule)
+
+Best epochs landed at 500–4000, never config's ~9000 late deep minimum, which
+suggested the 10-restart schedule was mostly wasted. 3-seed probe at 8/4/4:
+
+| restarts | RAW | SYMLOG |
+|---:|---|---|
+| 1 | 2.635e-02 | 1.837e-02 |
+| 3 | 2.342e-02 | 1.831e-02 |
+| **10 (inherited)** | **2.334e-02** | **1.763e-02** |
+
+10 restarts ties or wins in both arms. The early peak is real but is NOT a reason
+to shorten the schedule. Nothing changed.
+
+## E3 — arm decision in PHYSICAL units (reverses the config A/B)
+
+The two arms' `test_mse` live in different target spaces and are NOT comparable,
+so the decision used per-sample relative error — the same metric as the
+2026-06-22 config A/B. `dev/arm_compare.py`, 6/4/4, 3 seeds, LRG2:
+
+| target | arm | median | p90 | p99 | max |
+|---|---|---|---|---|---|
+| σ_DH/rd | raw | 6.12% | 193.6% | 20748% | 615693% |
+| | **symlog** | **1.73%** | **4.24%** | **22.6%** | **141.5%** |
+| σ_DM/rd | raw | 5.00% | 123.9% | 11057% | 187214% |
+| | **symlog** | **1.91%** | **4.99%** | **20.4%** | **126.7%** |
+| ρ_DH,DM | raw | 0.0011 | 0.0033 | 0.0239 | 0.2316 |
+| | symlog | 0.0010 | 0.0026 | 0.0235 | 0.2623 |
+
+RAW COLLAPSES here (median 6.1%, p90 194%) where it was excellent on config
+(median 0.02%). Cause is E0's tail: σ_DH runs 0.51 median → 202 max across the
+high-Om/low-hrdrag no-detection corner, and raw z-scoring spends its capacity
+there. The 2026-06-22 finding was right for its data and simply does not
+transfer — the arm follows the DATA's tail structure, not the space.
+
+**Decision: `dr1_base_fourier` = 6/4/4, `log_normalize: true`, base LR schedule.**
+
+## E4 — eval-side blocker found and fixed (commit a40959e)
+
+`--space fourier --windowed` writes labels to the `fourier/` quantity segment,
+but `get_pipeline` knew only 'config'/'covar', and 'covar' calls `run_fisher`
+with no window arguments (defaults OFF). Evaluating this model under 'covar'
+would have reported a fake ~18–22% error. Added 'fourier' as its own quantity
+carrying `windowed_cov=True` + `bao_fit_wmatrix` + `kmax_cov=0.30`. Verified by
+re-computing REAL v2 rows through the eval path: max |ratio−1| = 0.000% for
+'fourier' vs 20.2% for 'covar'. Same defaults-off trap as S106, eval side.
