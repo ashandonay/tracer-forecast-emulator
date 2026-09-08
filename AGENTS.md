@@ -88,11 +88,14 @@ from neither tree — analysis-specific objects are passed in by the caller.
 python -m pytest tests/
 ```
 
-One process, both suites: **25 passed, 1 skipped in ~2m50s** (verified
-2026-09-08). `-m "not slow"` skips the tests that build a real forecast.
+One process, both suites: **26 passed in ~4 min** (verified 2026-09-08, with
+and without `SCRATCH` set). `-m "not slow"` deselects the single test that
+builds a real forecast — the one that checks the windowed eval path against
+real stored labels, so deselect it while iterating, not when deciding whether a
+change is safe.
 
-> `tests/README.md` is stale — it documents the pre-#17 collision and instructs
-> you to run the suites in separate processes. That is no longer necessary.
+> `tests/README.md` covers the markers, the collision history and why the
+> suites now share a process.
 
 `--ignore` (path-anchored), not `norecursedirs` (basename-matched), keeps the
 source trees out of collection; the old `norecursedirs` entry also pruned
@@ -151,14 +154,18 @@ silently. Do not reintroduce it.
 
 ## Housekeeping
 
-Docs that have drifted and should not be trusted verbatim:
+The per-directory READMEs were brought back in line with the tree in the same
+change as this file. What is *not* refreshed, and should be read with that in
+mind:
 
-- `tests/README.md` — superseded by #17 (above).
-- `bao/README.md` — `reference_sigmas.py` is gone, split into
-  `desi_reference.py` + `desi_syst.py`; four references to the old name remain.
-- `shapefit/README.md` — the "Window: **none** (diagnostic hook only)" row is
-  reversed: the survey window is now the default on the generator, the MCMC and
-  the closure figure (shapefit §149/§151). The σ scorecard and its "leading
-  explanation, unresolved" paragraph predate the `pk_renorm` shot-noise fix
-  (§133) and the windowed cell; check the follow-ups list against the changelog
-  before treating any of it as open.
+- The two CHANGELOGs are append-only lab notebooks by design — see the reading
+  protocol above rather than treating any single entry as current.
+- `shapefit/README.md`'s scorecard table is explicitly marked as pre-dating the
+  §133 shot-noise fix and the §149/§151 windowed cell. The numbers in it have
+  not been re-measured; the surrounding prose says so.
+- Citations in code comments are not all sound. Two found while writing this:
+  `util.py`'s attribution of the generator's unwindowed-labels trap to `S106`
+  does not match bao/§106's subject, and the `--windowed` help text described
+  config-space Grieb's 0.72–0.85 as the unwindowed Fourier arm's (bao/§106
+  states the pairing; the help text is now fixed). Check a section before
+  repeating what a comment says about it.
