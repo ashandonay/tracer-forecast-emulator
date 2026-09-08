@@ -50,14 +50,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import core                                              # noqa: E402
-from util import dr1_ntracers, plots_dir                 # noqa: E402
+from util import NBAR_P0, dr1_ntracers, plots_dir        # noqa: E402
 
 ROOT = Path("/home/ashandonay/scratch/bedcosmo/num_tracers/emulator/bao"
             "/training_data/dr1/base")
 TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 HRDRAG_FID = 99.08
-NBARP0 = {"BGS": 2.37, "LRG1": 3.88, "LRG2": 3.67, "LRG3_ELG1": 2.76,
-          "ELG2": 0.593, "QSO": 0.165}
+NBARP0 = NBAR_P0                  # util's, shared with every other figure
 
 
 def load(version: str, tracer: str):

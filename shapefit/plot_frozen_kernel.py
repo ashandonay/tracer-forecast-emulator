@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import core as sf_core                                  # noqa: E402
 import frozen_kernel_check as fkc                       # noqa: E402
 from plotting import frozen_kernel as fk                # noqa: E402
+from util import NBAR_P0, TRACER_COLORS                 # noqa: E402
 
 _SIG = ("$\\sigma(q_{\\rm iso})$", "$\\sigma(q_{\\rm ap})$",
         "$\\sigma(f\\sigma_r)$", "$\\sigma(m)$")
@@ -44,10 +45,8 @@ ANALYSIS = fk.Analysis(
     om_fid=0.3152,
     sigma_labels=_SIG,
     rho_labels=_RHO,
-    colors={"BGS": "tab:green", "LRG1": "tab:blue", "LRG2": "tab:red",
-            "LRG3": "tab:orange", "ELG2": "tab:purple", "QSO": "tab:brown"},
-    nbarp0={"BGS": 2.37, "LRG1": 3.88, "LRG2": 3.668, "LRG3": 2.583,
-            "ELG2": 0.593, "QSO": 0.165},
+    colors=TRACER_COLORS,
+    nbarp0=NBAR_P0,
     # No iso/aniso split in full shape: every tracer carries all ten targets.
     channels=lambda rec: (tuple(range(4)), tuple(range(6))),
     # Ten curves share a panel, so the two families get DISJOINT palettes on top

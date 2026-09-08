@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import core                                             # noqa: E402
 import frozen_kernel_check as fkc                       # noqa: E402
 from plotting import frozen_kernel as fk                # noqa: E402
+from util import NBAR_P0, TRACER_COLORS                 # noqa: E402
 
 
 def _channels(rec):
@@ -54,10 +55,8 @@ ANALYSIS = fk.Analysis(
     sigma_labels=("$\\sigma(D_H/r_d)$", "$\\sigma(D_M/r_d)$",
                   "$\\sigma(D_V/r_d)$"),
     rho_labels=("$\\rho(D_H, D_M)$",),
-    colors={"BGS": "tab:green", "LRG1": "tab:blue", "LRG2": "tab:red",
-            "LRG3_ELG1": "tab:orange", "ELG2": "tab:purple", "QSO": "tab:brown"},
-    nbarp0={"BGS": 2.37, "LRG1": 3.88, "LRG2": 3.67, "LRG3_ELG1": 2.76,
-            "ELG2": 0.593, "QSO": 0.165},
+    colors=TRACER_COLORS,
+    nbarp0=NBAR_P0,
     channels=_channels,
 )
 

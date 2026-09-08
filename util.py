@@ -437,6 +437,41 @@ def build_model(analysis: str, architecture: str, **kwargs) -> nn.Module:
         )
     return registry[architecture](**kwargs)
 
+# ---------------------------------------------------------------------------
+# Plotting conventions, shared by both analyses.
+#
+# These were four separate colour maps and three separate nbar*P0 dicts, and
+# they had drifted: BGS was tab:purple in bao/plot_nz_cov_scaling, tab:green in
+# both plot_frozen_kernel drivers and tab:red in shapefit/plot_ntracers_
+# dependence, so one tracer took three colours across figures that sit in the
+# same talk. LRG2 was orange or red for the same reason. The two
+# plot_frozen_kernel drivers agreed only because they were consolidated onto
+# plotting/frozen_kernel; this is that fix applied to the rest.
+#
+# Both spellings of the combined bin are present: bao fits LRG3_ELG1, shapefit
+# fits LRG3 over the same redshifts, and they share a slot so a reader tracking
+# "the 0.8-1.1 bin" across the two pipelines follows one colour.
+TRACER_COLORS = {
+    "BGS": "tab:green",
+    "LRG1": "tab:blue",
+    "LRG2": "tab:red",
+    "LRG3_ELG1": "tab:orange",
+    "LRG3": "tab:orange",
+    "ELG2": "tab:purple",
+    "QSO": "tab:brown",
+}
+
+# <nbar P0> per tracer, the FKP-weighted mean thecov reports when it builds a
+# kernel ("<nP0> 3.668" in its log). Ordering figures by it is what makes the
+# density trend legible, so it is a plotting convention rather than physics
+# input -- nothing in the forecast reads these. Duplicated copies had LRG2 at
+# 3.67 and 3.668; the measured value is kept.
+NBAR_P0 = {
+    "BGS": 2.37, "LRG1": 3.88, "LRG2": 3.668, "LRG3_ELG1": 2.76,
+    "LRG3": 2.583, "ELG2": 0.593, "QSO": 0.165,
+}
+
+
 def jeffreys(A, B) -> float:
     """Jeffreys divergence between two zero-mean Gaussians.
 

@@ -48,15 +48,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 
-from util import get_default_save_path, ntracers, ntracers_range, plots_dir
+from util import (TRACER_COLORS, get_default_save_path, ntracers,
+                  ntracers_range, plots_dir)
 
 # Fiducial-sweep bins are the shapefit samples (LRG3, not the BAO LRG3+ELG1).
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
-TRACER_COLOR = {
-    "BGS": "tab:red", "LRG1": "tab:blue", "LRG2": "tab:orange",
-    "LRG3": "tab:green", "LRG3_ELG1": "tab:green", "ELG2": "tab:purple",
-    "QSO": "tab:brown",
-}
+TRACER_COLOR = TRACER_COLORS      # util's, shared with every other figure
 DISPLAY = {"LRG3_ELG1": "LRG3+ELG1"}
 
 FID_SAMPLE = {

@@ -47,7 +47,8 @@ sys.path.insert(0, str(_HERE.parent))
 import core
 import config_space as cc
 from fourier_space import _q_fisher_from_bao_likelihood_info
-from util import (TRACER_CONFIGS, get_tracer_config, ntracers, plots_dir,
+from util import (TRACER_COLORS, TRACER_CONFIGS, get_tracer_config,
+                  ntracers, plots_dir,
                   tracer_area)
 from desilike.theories.primordial_cosmology import get_cosmo
 
@@ -58,10 +59,7 @@ DISPLAY = {"LRG3_ELG1": "LRG3+ELG1"}
 
 # One colour per tracer, shared across all figures. Anisotropic = the 2x2 set;
 # BGS/QSO get distinct colours.
-TRACER_COLOR = {
-    "LRG1": "tab:blue", "LRG2": "tab:orange", "LRG3_ELG1": "tab:green",
-    "ELG2": "tab:red", "BGS": "tab:purple", "QSO": "tab:brown",
-}
+TRACER_COLOR = TRACER_COLORS      # util's, shared with every other figure
 N_FACTORS = [0.5, 1.0, 1.5]                                  # v2 box edges + centre
 N_LS = {0.5: ":", 1.0: "-", 1.5: "--"}                      # factor -> linestyle
 # Per-tracer footprints, not the nominal 7500: priority and imaging vetoes
