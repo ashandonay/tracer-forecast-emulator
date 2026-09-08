@@ -1,223 +1,210 @@
-# Num-tracers neural emulators (BAO & ShapeFit)
+# desilike-emulator
 
-This package builds PyTorch regressors that emulate **desilike** outputs: Fisher covariance elements for BAO / ShapeFit observables (and, for ShapeFit only, mean ShapeFit parameters). Training data are `.npz` grids of inputs `x` and targets `y`; scripts live next to per-analysis subpackages `bao/` and `shapefit/`.
+Neural emulators for DESI forecast errors. Two forecast pipelines compute how
+well DESI constrains cosmology as a function of `(cosmology θ, N_tracers)`, and
+a PyTorch stack learns that mapping so bedcosmo's `num_tracers` experiment can
+evaluate it cheaply inside a likelihood.
 
-## Requirements
-
-- **`desilike`** (and its dependencies, including JAX where Fisher workers use it).
-- **`SCRATCH`** environment variable for default data and MLflow paths (`get_default_save_path`, training logs). If it is unset, pass explicit `--save-path` to prep scripts and `--save-path` / absolute paths for `eval.py` as needed.
-
-Default layout (when `SCRATCH` is set):
-
-- Training data: `$SCRATCH/bedcosmo/num_tracers/emulator/{analysis}/training_data/{cosmo_model}/{quantity}/v{N}/`
-- MLflow runs: `file:$SCRATCH/bedcosmo/num_tracers/emulator/{analysis}/mlruns`
-
-Run scripts from this directory (`emulator/`) so imports such as `util` → `bao` / `shapefit` resolve correctly:
-
-```bash
-cd src/bedcosmo/num_tracers/emulator
+```
+BAO       (θ, N) ──►  σ(D_H/r_d), σ(D_M/r_d), σ(D_V/r_d)
+ShapeFit  (θ, N) ──►  σ(qiso), σ(qap), σ(f_sigmar), σ(m) + 6 ρ     [--quantity covar]
+          (θ)    ──►    qiso,    qap,    f_sigmar,    m            [--quantity mean]
 ```
 
----
+The forecast pipelines are the substance; the emulator is a fit to their
+output. **`bao/README.md` and `shapefit/README.md` document the pipelines and
+are authoritative for their CLIs** — this file covers the shared emulator stack
+and how the pieces fit together. `AGENTS.md` is the orientation file for agents
+working in the repo.
 
-## DESI reference data
+## Layout
 
-The forecast and training-data generators read small **vendored** tables under
-`data/dr1/` (n(z) slices, `*_desi_nx.csv`, `desi_data.csv`, `desi_tracers.csv` —
-~39 KB). Those are committed and are the source of truth; a fresh checkout can
-generate training data and run Fisher forecasts **without downloading anything**.
-See `data/dr1/PROVENANCE.md`.
-
-`init_desi_data.py` fetches the larger **public** DESI DR1 products
-(anonymous HTTPS from `https://data.desi.lbl.gov/public/dr1` — no NERSC account)
-into `~/data/desi/`. Run it only when you need the raw inputs, not as a
-prerequisite for `generate_training_data.sh`:
-
-| `--what` | when you need it |
+| | |
 |---|---|
-| `lss` (default set) | rebuild `*_nz_slices.csv` with `shapefit/make_nz_slices.py` |
-| `randoms` | rebuild `*_desi_nx.csv` with `shapefit/make_desi_nx.py` (~GB; optional — tables are already vendored) |
-| `bao` / `fs` / `cov` | DESI-comparison / validation scripts (`compare_to_desi`, bao-recon σ reference, cov checks) |
+| `bao/` | BAO forecast, two independent covariance frames (Fourier + config space) |
+| `shapefit/` | Full-shape (ShapeFit) forecast, Fourier space |
+| `plotting/` | Shared figure layer — one marker scheme, both analyses |
+| `autoresearch/` | Architecture-search sandbox; winners are promoted into `{bao,shapefit}/model.py` |
+| `tests/` | `pytest tests/` — 26 tests, ~3 min in one process |
+| `data/dr1/` | Vendored DESI tables (~39 KB), committed; see `PROVENANCE.md` |
+| `notebooks/` | Exploration — training curves, errors, the ShapeFit extractor |
+| root | `train.py`, `eval.py`, `util.py`, `scale_data.py`, the submit drivers |
+
+## Install
+
+```bash
+conda activate emulator
+pip install -e .
+```
+
+The repo root **is** the package `desilike_emulator` (flat layout — see
+`pyproject.toml`), so `bao/` and `shapefit/` import as
+`desilike_emulator.bao.<module>` / `desilike_emulator.shapefit.<module>`. Use
+those qualified names in new code: both trees define eleven same-named modules
+(`core`, `mcmc`, `fourier_space`, …), and a bare `import core` resolves to
+whichever analysis imported first.
+
+Requires `desilike` and its dependencies. The forecast pipelines are pinned to
+desilike @ `4cfd6bec` and cosmoprimo @ `1b100803` (plus `lsstypes`, and
+`velocileptors` for ShapeFit) — **install from the SHAs, not bare `main`**; the
+reason and the exact commands are in `bao/README.md`. Training and evaluation
+also need `torch` and `mlflow`.
+
+`SCRATCH` should be set. Everything defaults under
+`$SCRATCH/bedcosmo/num_tracers/emulator/`; unset, `util._scratch_root` falls
+back to `~/scratch`.
+
+## Data on disk
+
+Per analysis, four siblings under `emulator/{analysis}/`: `training_data/`,
+`models/`, `mlruns/`, `logs/` (plus `chains/` where MCMC runs). MLflow is
+per-analysis, so a run ID resolves in one store only.
+
+```
+training_data/[{data_release}/]{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz
+```
+
+The `{data_release}` segment is **bao-only** — ShapeFit is DR1-only and omits
+it. `{quantity}` records which generator wrote the labels: `covar` or `mean`
+for ShapeFit, and for bao the `--space` value, since the generator reuses it as
+the path segment. Each `.npz` holds `x` `(n_samples, n_params)`, `y`
+`(n_samples, n_targets)`, and the string arrays `param_names` /
+`target_names`.
+
+### The three bao segments
+
+Bao forecasts the same σ-triplet in **two independent covariance frames** — the
+two data types the analysis works in — plus the unwindowed variant of one:
+
+| segment | frame | data | covariance |
+|---|---|---|---|
+| `config` | configuration space | ξ(s) multipoles | Grieb 2016 Gaussian ξ-cov |
+| `fourier` | Fourier space | P(k) multipoles | windowed thecov |
+| `covar` | Fourier space | P(k) multipoles | the same forecast, window **off** |
+
+`config` and `fourier` are a genuine cross-check: independent routes to the
+same numbers, agreeing to ~1–2% at the fiducial cosmology and DR1 counts.
+`covar` and `fourier` are not — they are one frame under two window
+conventions. `run_fisher` defaults windowing **off**, which is how eval came to
+score windowed-trained models against an unwindowed ground truth (~18–22% on
+LRG2, #16). Both segments are kept so the unwindowed forecast stays reachable
+and no existing `covar` result moves.
+
+⚠ The generator writes to `quantity=args.space`, so `--space fourier` lands in
+`fourier/` **whether or not `--windowed` is passed** — while eval's `fourier`
+quantity always applies the window. An unwindowed `--space fourier` run
+therefore produces labels that the matching eval will misread. Pass
+`--windowed`, or keep unwindowed Fourier labels in `covar/`.
+
+`train.py` mirrors the same path under `models/` and deploys the chosen
+checkpoint there as `{tracer}.pt` (`util.deploy_checkpoint_path`).
+
+### DESI inputs
+
+The vendored tables in `data/dr1/` are the source of truth, and are committed —
+a fresh checkout can generate training data and run forecasts with **no
+download**. `init_desi_data.py` fetches the larger public DR1 products
+(anonymous HTTPS, no NERSC account) into `~/data/desi/`, and is needed only to
+*rebuild* those tables or to run the DESI-comparison and covariance-validation
+scripts:
 
 ```bash
 python init_desi_data.py --dry-run   # sizes of whatever is missing
-python init_desi_data.py             # default set (lss + bao + fs + cov; not randoms)
+python init_desi_data.py             # lss + bao + fs + cov (not randoms)
 ```
 
----
+## Workflow
 
-## Analysis directories (`bao/`, `shapefit/`)
-
-| Directory   | Role |
-|------------|------|
-| **`bao/`** | BAO forecast pipeline (Fourier + config-space frames): per-tracer `(N_tracers, cosmology)` → distance-error targets (`sigma_DH_over_rd`, `sigma_DM_over_rd`, `rho_DH_DM`; iso tracers `sigma_DV_over_rd`). See **`bao/README.md`** — that file, not this one, documents the current CLIs. |
-| **`shapefit/`** | Full-shape (ShapeFit) forecast pipeline: per-tracer errors (`--quantity covar`: 4 `sigma_*` + 6 `rho_*` of `qiso, qap, f_sigmar, m`) and means (`--quantity mean`: `qiso, qap, f_sigmar, m`). See **`shapefit/README.md`**. |
-
-Shared per-analysis files:
-
-| File | Purpose |
-|------|---------|
-| **`model_config.yaml`** | Named blocks of NN and optimizer hyperparameters. The key you pass as `--nn-model` (or the default derived from `--cosmo-model`, falling back to `default`) selects one block. |
-| **`model.py`** | PyTorch module registered in `util.ARCHITECTURE_REGISTRY` (currently **`resnet`**: SiLU residual MLP — `ResNetRegressor` for BAO, `base_regressor` for ShapeFit). |
-| **`generate_covar_data.py`** | Per-tracer covariance/error training-data CLI (parallel Fisher workers, versioned `v{N}` `.npz` output). |
-| **`generate_training_data.sh`** | All-tracer driver; resolves one shared `v{N}` up front. |
-| **`regress_sigmas.py`** | Bit-exact dump/compare regression harness (run before/after any dependency change). |
-
-ShapeFit-only:
-
-| File | Purpose |
-|------|---------|
-| **`generate_mean_data.py`** | Samples cosmological priors, runs the ShapeFit extractor per tracer at its derived z_eff, saves mean targets `qiso`, `qap`, `f_sigmar`, `m`. Used for `--quantity mean` training and evaluation. |
-
----
-
-## `model_config.yaml`
-
-Top-level keys are arbitrary labels (e.g. `base`, `base_scaled`, `base_omegak_w_wa`). Training selects a block via:
-
-1. **`--nn-model <key>`** if set, else  
-2. **`--cosmo-model`** as the key, else  
-3. If that key is missing, **`--nn-model` was not set**, and the file contains a **`default`** key, that block is used.
-
-For **ShapeFit**, `shapefit/model_config.yaml` defines a single **`default`** block, so any `--cosmo-model` resolves to it unless you add per-model keys.
-
-Typical fields (all consumed by `train.py` where applicable):
-
-- **`architecture`**: must exist in `util.ARCHITECTURE_REGISTRY` for that analysis (e.g. `resnet`).
-- **`hidden_dim`**, **`n_hidden`**, **`expand`**, **`dropout`**: passed into the regressor.
-- **`lr`**, **`final_lr_frac`**, **`weight_decay`**, **`batch_size`**
-- **`warmup_fraction`**, **`scheduler_type`** (`constant`, `cosine`, `linear`, `exponential`, `lambda`), **`lr_restarts`**, **`lr_gamma`** (for the lambda-style schedule)
-- **`grad_clip`**: global norm clipping (default in code if omitted: `1.0`)
-
-BAO’s YAML may use keys that do not match `cosmo-model` names (e.g. `base_scaled`); use **`--nn-model`** explicitly in that case.
-
----
-
-## Training-data generation
-
-Uses the vendored `data/dr1/` tables above — no `init_desi_data.py` step. The
-per-analysis CLIs are documented in their own READMEs (`bao/README.md`,
-`shapefit/README.md`). Both write per-tracer **`{tracer}_train.npz`** /
-**`{tracer}_test.npz`** (arrays **`x`**, **`y`**, **`param_names`**,
-**`target_names`**) under
-`{analysis}/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/`, and both
-anchor the `N_tracers` box via `util.ntracers_range` (tracers.yaml low/high
-factors × the data release's `passed` counts — never hardcode N).
+**1 — generate.** Per-analysis drivers run every tracer into one shared,
+auto-incremented `v{N}`. Details and flags in the analysis READMEs.
 
 ```bash
-# BAO (from bao/):     one shared v{N} for all 6 tracers
-bao/generate_training_data.sh --space config --cosmo-model base --n-samples 10000
-
-# ShapeFit (from shapefit/): errors and means
-shapefit/generate_training_data.sh --quantity covar --cosmo-model base --n-samples 5000
-shapefit/generate_training_data.sh --quantity mean  --cosmo-model base --n-samples 10000
+bao/generate_training_data.sh       --space config   --cosmo-model base --n-samples 10000
+shapefit/generate_training_data.sh  --quantity covar --cosmo-model base --n-samples 5000
 ```
 
----
+On NERSC, `submit_generate_training_data.sh` is the SLURM counterpart — one job
+per tracer, with the shared `v{N}` resolved once on the login node so the
+parallel jobs don't each auto-increment into their own folder.
 
-## Top-level components
+**2 — train.** `submit_train.sh` is the driver: one job (or local process) per
+tracer, auto-detecting SLURM.
 
-| File | Role |
-|------|------|
-| **`init_desi_data.py`** | Optional fetch of public DESI DR1 products into `~/data/desi/` (rebuild / validation only; see above). |
-| **`util.py`** | `build_model`, `get_default_save_path`, `get_pipeline` (loads the per-analysis ground-truth generators for `eval.py`), `save_dataset`, LHS sampling, tracer bins for **`--tracer-bin`**. |
-| **`train.py`** | Loads YAML + `.npz` data, standardizes inputs/targets, trains with MLflow logging, saves checkpoints under the run’s artifacts. |
-| **`eval.py`** | Loads a checkpoint, draws LHS parameters, compares NN to `get_pipeline` ground truth, writes diagnostic plots. |
-| **`scale_data.py`** | Post-processes a directory of `.npz` files: multiplies `y` by user-defined factors of input variables; writes a sibling directory and **`scale_info.json`** (used at train/eval time to track scaling). |
-| **`test_cov_scaling.py`** | Tests for the scale expression language. |
-| **`notebooks/`** | Exploration (training, errors, shapefit extractor). |
+```bash
+bash submit_train.sh --analysis bao --data-release dr1 --quantity config \
+    --cosmo-model base --nn-model dr1_base_config --data-dir v2 --epochs 5000
 
----
+bash submit_train.sh --local --parallel 6 --analysis bao --quantity config ...
+```
+
+`--parallel N` (local only) runs N tracers concurrently — the nets are tiny and
+launch-bound, so six bins take ~12 min rather than ~50. `--gpu ID` pins the
+device. Everything not consumed by the driver is forwarded to `train.py`, which
+you can also call directly per tracer.
+
+**3 — evaluate.** `eval.py` draws fresh Latin-hypercube parameters, runs the
+*live* forecast pipeline as ground truth, and writes diagnostic plots.
+
+```bash
+python eval.py --run-id <mlflow_run_id> --analysis bao --tracer-bin LRG2
+```
+
+`--run-id`, `--run-dir` and `--model-path` identify the checkpoint, in that
+precedence order — `--model-path` is ignored if either of the others is set.
+
+> **`--quantity` must match the generator that wrote the labels.** It defaults
+> to `None`, meaning *resolve from the checkpoint* (`train.py` records it) —
+> leave it that way. Every bao label is the same σ-triplet, so a mismatch does
+> not raise; it silently reports a large "error" that is pure convention
+> mismatch, and it has happened twice.
+
+## Key arguments
+
+Both CLIs are `--help`-documented; these are the ones with consequences.
+
+| | |
+|---|---|
+| `--analysis` | `bao` or `shapefit`. Default `shapefit`; must match the checkpoint at eval. |
+| `--quantity` | bao: `config`, `fourier`, `covar` (above). ShapeFit: `covar`, `mean`. Selects both the data path and the ground-truth generator. |
+| `--cosmo-model` | `base`, `base_w`, `base_w_wa`, `base_omegak`, `base_omegak_w_wa` — which cosmological parameters vary. |
+| `--data-release` | `dr1` / `dr2`, bao only. Anchors the `N_tracers` box and forms a path segment; must match the data. |
+| `--tracer-bin` | One bin. `BGS LRG1 LRG2 LRG3_ELG1 ELG2 QSO` for bao, `LRG3` in place of `LRG3_ELG1` for ShapeFit (ELG1 is excluded from full shape). `Lya_QSO` exists in the schema but is gated off. Scopes the priors, `zrange` and `z_eff`. |
+| `--nn-model` | Hyperparameter block in `{analysis}/model_config.yaml`. |
+| `--data-dir` | `latest` (highest `v{N}`), a folder name, or an absolute path. |
+| `--select-metric` | `phys` (default) picks the deployed checkpoint on median physical relative error rather than test loss; `--select-detect-cap` excludes the data-starved tail above that σ. |
+
+**`--nn-model` is effectively required for bao.** `bao/model_config.yaml` has
+neither a `base` key nor a `default` one, so the fall-through
+(`--nn-model` → `--cosmo-model` → `default`) finds nothing — use
+`--nn-model dr1_base_config`. `shapefit/model_config.yaml` defines a single
+`default`, so any `--cosmo-model` resolves.
+
+A YAML block sets `architecture` (must be in `util.ARCHITECTURE_REGISTRY`;
+currently `resnet` for both analyses — a SiLU residual MLP), the shape
+(`hidden_dim`, `n_hidden`, `expand`, `dropout`) and the optimizer (`lr`,
+`final_lr_frac`, `weight_decay`, `batch_size`, `warmup_fraction`,
+`scheduler_type`, `lr_restarts`, `lr_gamma`, `grad_clip`).
+
+Training uses the first available CUDA device. Evaluation prefers `cuda:1` when
+two or more GPUs are visible, leaving GPU 0 free, and falls back to `cuda`
+otherwise; override with `EMULATOR_DEVICE`.
 
 ## `scale_data.py`
 
-Positional usage (not `argparse`):
+Rewrites a directory of `.npz` files with `y` multiplied by a function of the
+inputs — used when raw targets span too many decades to standardize well.
 
 ```bash
 python scale_data.py <data_dir> <expr1> [expr2 ...]
 ```
 
-Each **expression** is an infix formula using `+ - * / ^ **`, parentheses, `exp(...)`, `log(...)`, and variables among: **`N_tracers`**, **`Om`**, **`Ok`**, **`w0`**, **`wa`**, **`hrdrag`**. Variables must appear in the dataset’s `param_names`.
+Each expression is infix over `+ - * / ^ **`, parentheses, `exp()`, `log()`,
+and variables drawn from the dataset's own `param_names` (`N_tracers`, `Om`,
+`Ok`, `w0`, `wa`, `hrdrag`). Output goes to `<data_dir>_<suffix>_scaled` with a
+`scale_info.json`; `train.py` copies the expressions into the checkpoint so
+`eval.py` can invert them before comparing against ground truth.
+`test_cov_scaling.py` covers the expression language — despite the name it is
+an argparse plotting script, not a pytest module.
 
-Output directory: `<data_dir>_<suffix>_scaled` where `suffix` encodes the expressions. A **`scale_info.json`** records `scale_expressions` and `source_dir`. **`train.py`** copies `scale_expressions` into the checkpoint so **`eval.py`** can invert scaling when comparing to the true Fisher / extractor.
-
----
-
-## `train.py`
-
-| Argument | Default | Description |
-|----------|---------|-------------|
-| `--analysis` | `shapefit` | `shapefit` or `bao`. |
-| `--quantity` | `mean` | `mean` or `covar` (must match data and available pipelines; BAO only supports `covar`). |
-| `--cosmo-model` | `base` | `base`, `base_w`, `base_w_wa`, `base_omegak`, `base_omegak_w_wa` — selects subdirectory under `{analysis}/training_data/...` and default YAML key. |
-| `--nn-model` | *(see above)* | YAML key in `{analysis}/model_config.yaml`. |
-| `--data-dir` | `latest` | Absolute path to a data folder, or a folder name under the cosmo/quantity root (e.g. `v3`, or a scaled dir), or `latest` → highest `v{N}`. |
-| `--epochs` | `10000` | |
-| `--patience` | `0` | Early stopping on test loss (`0` = off). |
-| `--seed` | `0` | |
-| `--mlflow-exp` | `default` | MLflow experiment name. |
-| `--run-name` | `None` | Optional run name. |
-| `--log-normalize` | off | Symlog targets before z-score. |
-| `--eval-atol`, `--eval-rtol` | `2e-3` | Passed to post-training eval. |
-| `--tracer-bin` | `None` | One of `BGS`, `LRG1`, `LRG2`, `LRG3_ELG1`, `ELG2`, `QSO`, `Lya_QSO`: loads `{name}_train.npz` / `{name}_test.npz` if present and scopes eval priors / redshift. |
-
-Training uses the first available CUDA device; evaluation inside `eval.py` uses **`cuda:1`** if CUDA is available, else CPU.
-
----
-
-## `eval.py`
-
-Exactly one of **`--run-id`**, **`--run-dir`**, or **`--model-path`** must identify a checkpoint (`model_best.pt` preferred, then `model.pt`).
-
-| Argument | Default | Description |
-|----------|---------|-------------|
-| `--run-id` | `None` | MLflow run ID; resolves artifacts under `file:$SCRATCH/bedcosmo/num_tracers/emulator/{analysis}/mlruns`. |
-| `--run-dir` | `None` | Directory containing `checkpoints/model_best.pt` or `model.pt`. |
-| `--model-path` | `None` | Direct path to `.pt`. |
-| `--n-samples` | `200` | LHS comparison samples. |
-| `--seed` | `42` | |
-| `--hist-xlims` | `None` | JSON dict mapping target name to `[lo, hi]` for histograms. |
-| `--rtol`, `--atol` | `2e-3` | `numpy.allclose` tolerances for outlier reporting. |
-| `--log-scale` | off | Log/symlog axes on triangle plots. |
-| `--analysis` | `shapefit` | Must match the trained model. |
-| `--quantity` | `covar` | `covar` or `mean`. |
-| `--save-path` | auto | Plot output directory. |
-| `--tracer-bin` | `None` | Same choices as training; aligns priors and `zrange` / `z_eff` with DESI bin definitions. |
-
----
-
-## Typical workflows
-
-**1. BAO error emulator**
-
-```bash
-bao/generate_training_data.sh --space config --cosmo-model base --n-samples 10000
-python train.py --analysis bao --quantity config --cosmo-model base --data-release dr1 --data-dir latest --tracer-bin LRG2
-python eval.py --run-id <mlflow_run_id> --analysis bao --tracer-bin LRG2
-```
-
-**2. ShapeFit error emulator**
-
-```bash
-shapefit/generate_training_data.sh --quantity covar --cosmo-model base --n-samples 5000
-python train.py --analysis shapefit --quantity covar --cosmo-model base --data-release dr1 --data-dir latest --tracer-bin LRG2
-python eval.py --run-dir <path_to_run_artifacts> --analysis shapefit --quantity covar --tracer-bin LRG2
-```
-
-**3. ShapeFit mean parameters**
-
-```bash
-shapefit/generate_training_data.sh --quantity mean --cosmo-model base --n-samples 10000
-python train.py --analysis shapefit --quantity mean --cosmo-model base --data-release dr1 --data-dir latest --tracer-bin LRG2
-python eval.py --model-path /path/to/model.pt --analysis shapefit --quantity mean --tracer-bin LRG2
-```
-
----
-
-## `.npz` layout
-
-- **`x`**: `(n_samples, n_params)` float32  
-- **`y`**: `(n_samples, n_targets)` float32  
-- **`param_names`**, **`target_names`**: string arrays  
-
-After **`scale_data.py`**, the scaled directory also contains **`scale_info.json`**.
+For the same problem without rewriting the data, `train.py --log-normalize`
+applies a symlog transform to the targets before the z-score.
