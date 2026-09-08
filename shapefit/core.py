@@ -106,6 +106,25 @@ except (ImportError, ModuleNotFoundError):
     sys.modules["bao_core"] = bao_core
     _spec.loader.exec_module(bao_core)
 
+def _load_bao_module(name: str):
+    """Import a module from bao/ by path, cached in sys.modules.
+
+    Same mechanism as bao_core above and for the same reason: bao/ is
+    deliberately kept off sys.path, because both analyses have a
+    `fourier_space` and whichever directory came first would win.
+    """
+    if name in sys.modules:
+        return sys.modules[name]
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        name, str(Path(__file__).resolve().parent.parent / "bao" / f"{name}.py"))
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
 warnings.filterwarnings("default")
 warnings.filterwarnings("ignore", message=".*EisensteinHu.*")
 
@@ -185,31 +204,21 @@ MEAN_TARGET_NAMES = list(_PHYS_NAMES)
 _ELLS = (0, 2)
 _KLIM = (0.02, 0.2, 0.005)
 
-# Effective survey area per data release [deg^2]. Mirrors the convention
-# already established in bao/mcmc.py:66 (_DATASET_AREAS) and used by the
-# production config-space driver (bao/config_space.py:56 _AREA = 7500) and
-# bao/desi_reference.py:33.
+# NO PER-RELEASE AREA CONSTANT. Footprints are PER TRACER and resolve through
+# `util.tracer_area(tracer, data_release)` (DESI 2024 II Table 2: BGS 7473,
+# LRG 5740, ELG 5924, QSO 7249). A `DATASET_AREAS` dict and a `dataset_area()`
+# accessor lived here until 2026-09-07, by then with no caller left -- every
+# production path had moved to `tracer_area` in S54, and the accessor's own
+# docstring told readers to route through it, which was the opposite of current
+# practice.
 #
-# shapefit previously defaulted to 14000, which is the DR2 footprint, while
-# being a DR1-only pipeline -- so every forecast ran DR1 galaxy counts over
-# roughly twice the sky. That inflates V, depresses nbar = N/V, and pushes the
-# HOD to a higher b1 for the same sample. Measured on LRG2 at the fiducial:
-# b1 2.418 -> 2.171 and P0/DESI_measured 1.250 -> 1.032, i.e. the theory
-# amplitude discrepancy against DESI's own spectra essentially closes.
-DATASET_AREAS = {"dr1": 7500.0, "dr2": 14000.0}
-
-
-def dataset_area(data_release: str = "dr1") -> float:
-    """Effective footprint for a data release. Callers should route through
-    this (or pass ``data_release=``) rather than hardcoding a number: freezing one
-    release's area as a module default is exactly how the DR2 footprint ended
-    up in a DR1-only pipeline."""
-    try:
-        return DATASET_AREAS[data_release]
-    except KeyError:
-        raise ValueError(
-            f"No footprint area for data_release {data_release!r}; "
-            f"known: {sorted(DATASET_AREAS)}") from None
+# Kept because the failure it records is worth not repeating: shapefit once
+# defaulted to 14000, the DR2 footprint, in a DR1-only pipeline -- every
+# forecast ran DR1 galaxy counts over roughly twice the sky. That inflates V,
+# depresses nbar = N/V and pushes the HOD to a higher b1 for the same sample.
+# Measured on LRG2 at the fiducial: b1 2.418 -> 2.171 and P0/DESI_measured
+# 1.250 -> 1.032, i.e. the theory amplitude discrepancy against DESI's own
+# spectra essentially closes. A uniform 7500 is the same error, smaller.
 
 # ShapeFit template pivot/slope conventions (desilike defaults; DESI/Brieden+21).
 _SHAPEFIT_KP = 0.03
@@ -456,6 +465,27 @@ def _fs_compute_z_eff(
 # ===========================================================================
 # Likelihood builder
 # ===========================================================================
+def _wmatrix_out_grid(wmatrix):
+    """(out-grid, flavour) for either window type, or (None, None).
+
+    Two libraries reach this code and they name the output grid differently:
+    pypower's WindowMatrix carries `xout`, a list with one array per multipole;
+    the lsstypes one DESI ships in its systematic bundle carries `observable`,
+    from which `.get(0).k` is the same thing. Reading only the first was what
+    made every DESI-bundle window unusable.
+    """
+    xout = getattr(wmatrix, "xout", None)
+    if xout is not None:
+        return np.atleast_1d(np.asarray(xout[0], dtype=float)), "pypower"
+    obs = getattr(wmatrix, "observable", None)
+    if obs is not None and hasattr(obs, "get"):
+        try:
+            return np.atleast_1d(np.asarray(obs.get(0).k, dtype=float)), "lsstypes"
+        except Exception:
+            return None, None
+    return None, None
+
+
 def build_shapefit_likelihood(
     N_tracers: float,
     theta_cosmo: Dict[str, float],
@@ -474,6 +504,11 @@ def build_shapefit_likelihood(
     cov_override: np.ndarray | None = None,
     wmatrix=None,
     skip_kmin_guard: bool = False,
+    windowed_cov: bool = False,
+    kernel_kmin: float = 0.01,
+    theory_error: bool = False,
+    theory_error_kwargs: Dict | None = None,
+    nuisance_fid: Dict[str, float] | None = None,
 ) -> Dict:
     """Build the pre-recon full-shape Gaussian likelihood for one tracer bin.
 
@@ -489,7 +524,15 @@ def build_shapefit_likelihood(
         z_eff        : float
         f_sigmar_fid : float (template fiducial f·sigma_r; f_sigmar = df * this)
         m_fid        : float (template fiducial slope; m = m_fid + dm)
-        cov_components : {"C_gauss", "C_SSC", "C_total"}
+        cov_components : {"C_gauss", "C_SSC", "C_theory", "C_total"}
+
+    `windowed_cov` replaces the unwindowed `ObservablesCovarianceMatrix`
+    Gaussian with the windowed one built from thecov's cached survey kernels
+    (S108-S110). It needs kernels on disk for this tracer at N=1.0 and the
+    `kernel_kmin` grid -- they are a data dependency, ~7h of Perlmutter to
+    regenerate, so this raises rather than silently falling back. Default False
+    until the six production sets land; the numbers it changes are large
+    (sigma drops ~30%, and sigma(m) is 12% higher than on the miscounted grid).
     """
     cfg = get_tracer_config(tracer_bin, data_release=data_release)
     if tracer_config is not None:
@@ -717,6 +760,7 @@ def build_shapefit_likelihood(
     # Kaiser path, since the BAO feature is sharper than reality.
     params = theory_fiducial_params(
         theory_cls, b1=b1, sigma_fog=sigma_fog, sigma8_z=sigma8_delta)
+    _nuisance_fid = dict(nuisance_fid) if nuisance_fid else None
 
     # ------------------------------------------------------------------
     # Final footprint with the V_eff-matched effective density injected
@@ -784,9 +828,29 @@ def build_shapefit_likelihood(
         with_now="peakaverage",
     )
 
+    # S147. Merge the EFT nuisance fiducials HERE, not where `params` is first
+    # built: for REPT `theory_fiducial_params` returns {b1p} alone -- every
+    # counterterm and stochastic term is left at its desilike prior centre and
+    # never named -- so the names can only be validated against the theory.
+    #
+    # `params` then feeds BOTH the synthetic data vector (`data=params`) and
+    # `_theory_ext`, whose power builds C_gauss, so this reaches the derivatives
+    # AND the covariance. Setting the values on `likelihood.all_params` after
+    # the build moves only the derivatives, because C_gauss already exists by
+    # then -- a trap that silently made the "derivatives only" and "both
+    # channels" arms of the S147 measurement byte-identical.
     theory = theory_cls(template=template,
                         **(theory_kwargs if theory_kwargs is not None
                            else default_theory_kwargs(theory_cls, tracer_bin)))
+
+    if _nuisance_fid:
+        _tnames = {str(p) for p in theory.all_params}
+        _unknown = set(_nuisance_fid) - _tnames
+        if _unknown:
+            raise ValueError(
+                f"nuisance_fid names not in the theory's parameters: "
+                f"{sorted(_unknown)}; have {sorted(_tnames)}")
+        params = {**params, **{k: float(v) for k, v in _nuisance_fid.items()}}
 
     klim = {int(ell): [kmin_eff, float(klim_spec[1]), float(klim_spec[2])]
             for ell in ells}
@@ -812,34 +876,87 @@ def build_shapefit_likelihood(
     #    That drops the 3 systematic-template columns DESI marginalizes over,
     #    so the resulting Fisher is mildly optimistic on that account.
     #
-    # 2. *** THE COVARIANCE DOES NOT FOLLOW. *** desilike's
-    #    ObservablesCovarianceMatrix has no window handling whatsoever (grep
-    #    wmatrix/window in observables/galaxy_clustering/covariance.py: no
-    #    hits), so it returns the unconvolved Gaussian covariance regardless.
-    #    Measured on LRG2: passing W changes the covariance diagonal by 0.5%
-    #    and the P0 nearest-neighbour correlation from 0.059 to 0.063, while
-    #    DESI's own covariance for the same estimator sits at 0.666. So a run
-    #    with wmatrix set has SMOOTHED DERIVATIVES AND AN UNSMOOTHED
-    #    COVARIANCE, which double-counts the window's information loss and
-    #    inflates sigma (LRG2: 1.38x on qiso, 1.30x on qap). Do not read those
-    #    sigmas as "the windowed answer". The consistent object is
-    #    C_obs = M C_kin M^T, with C_kin the Gaussian+SSC covariance on the
-    #    window's own theory grid -- build it by calling this function again
-    #    with ells=(0,2,4), klim_spec=the window k-edges, skip_kmin_guard=True,
-    #    and pass the result back through cov_override alongside wmatrix.
+    # 2. desilike's covariance does NOT follow the window. `ObservablesCovariance
+    #    Matrix` has no window handling at all (grep wmatrix/window in
+    #    observables/galaxy_clustering/covariance.py: no hits), so it returns the
+    #    unconvolved Gaussian regardless. Passing `wmatrix` alone therefore gives
+    #    SMOOTHED DERIVATIVES AND AN UNSMOOTHED COVARIANCE -- it double-counts the
+    #    window's information loss and inflates sigma (LRG2: 1.38x qiso, 1.30x
+    #    qap). Do not read those sigmas as "the windowed answer".
     #
-    # Doing that (CHANGELOG S19) shows the window is very nearly a NO-OP for
-    # the compressed parameters: on LRG2 the consistently-windowed sigmas are
-    # 0.81/0.79/0.85/0.80 of DESI against 0.82/0.85/0.91/0.87 unwindowed, and
-    # every rho moves by <0.03. Derivative smoothing and covariance correlation
-    # cancel. It is worth ~36 s/cosmology, so production stays windowless; the
-    # residual ~20% gap to DESI is nuisance freedom and non-Gaussian covariance,
-    # not geometry.
+    # WHAT THIS FUNCTION DOES INSTEAD (`windowed_cov=True`, the branch below):
+    # the Gaussian covariance is built from thecov's survey kernels (Wadekar &
+    # Scoccimarro 2019) on the randoms, and the derivatives are convolved. Both
+    # halves or neither -- S151 measured `--windowed` ALONE, bare derivatives
+    # against a windowed covariance, as S149's WORST corner (D_J 1.572) against
+    # 0.828 for the pair. `windowed_cov` defaults to False here; the generator's
+    # `--windowed` selects it.
     #
-    # Also unresolved for production: W is DR1 geometry derived from the random
-    # catalogue at fiducial-cosmology distances, so windowing while also
-    # recomputing V/nbar/z_eff per cosmology mixes frames (the issue
-    # bao/config_space.py:626-632 documents). Diagnostic use only.
+    # `C_obs = M C_kin M^T` -- post-multiplying the unwindowed covariance by the
+    # window -- is NOT a cheaper version of this. It is the wrong object, the
+    # double convolution S44 warned about: it moves the P0 nearest-neighbour
+    # correlation 0.059 -> 0.063 where DESI's is 0.666, while an actual windowed
+    # Gaussian reaches 0.529 against DESI's 0.550 (LRG1), and all six tracers to
+    # within 3-14%.
+    #
+    # So the window is NOT a no-op: 1.7-3.8x on the covariance diagonal,
+    # monotonic in nbar*P0, ~30% in sigma. C_SSC is omitted on this path -- once
+    # the Gaussian is windowed the same rank-one term is 0.357 of it against
+    # DESI's 0.093, 5x too heavy (S111); see the `if not windowed_cov:` guard
+    # below. The kernels stay frozen at the fiducial with both cosmology tiers
+    # gated (S145a/S145c); what that approximation costs is measured, not
+    # assumed (bao/S113, S115).
+    #
+    # History -- an S19 "the window is a no-op" measurement whose conclusion
+    # S108-S110 reversed, a cost figure S127h disproved, and a stale
+    # "production is windowless" note -- is in shapefit/CHANGELOG S19, S44,
+    # S108-S111, S127h and S151. It is not repeated here: this comment states
+    # what the code does, and the changelog holds how it got there.
+    #
+    # The window's OUT grid must equal the fit grid bin for bin. A caller builds
+    # the wmatrix BEFORE this function exists to define that grid
+    # (window_matrix.fit_wmatrix), so the two carry independent copies of
+    # (kmin_eff, kmax, dk) -- and a mismatch does NOT raise anywhere downstream:
+    # it convolves onto the wrong k and silently rescales sigma. Check it here,
+    # the one place that holds both. Same guard as bao/core.py's.
+    #
+    # Not a guard on the ARM. `wmatrix` and `windowed_cov` are independent here
+    # on purpose: S149's crossing needs all four cells, and two of them are
+    # mixed (`windowed` = cov only, `conv_only` = window only). Both are wrong
+    # as physics -- F = D^T C^-1 D wants D and C describing the SAME observable,
+    # and `windowed` alone measured WORSE than no window at all (D_J 1.572
+    # against 1.448) -- so they are diagnostics, never labels. The refusal lives
+    # in `fourier_space.run_fisher`, which is the path that produces labels.
+    if wmatrix is not None and not isinstance(wmatrix, (str, Path)):
+        _xout, _kind = _wmatrix_out_grid(wmatrix)
+        _kfit = np.arange(kmin_eff + float(klim_spec[2]) / 2.0,
+                          float(klim_spec[1]), float(klim_spec[2]))
+        if _xout is None:
+            raise ValueError(
+                f"wmatrix out-grid is unreadable: got "
+                f"{type(wmatrix).__name__}, which exposes neither pypower's "
+                f"xout[0] nor lsstypes' observable.get(0).k.")
+        # Bin for bin, but NOT to floating-point equality. DESI's bundle window
+        # reports the PAIR-WEIGHTED effective k of each bin, ours the nominal
+        # centre; on LRG1 the same 36 bins differ by up to 1.9e-4, a fifth of a
+        # percent of dk. An atol of 1e-9 read that convention difference as a
+        # grid mismatch and rejected every bundle window (the `bundle_rot` and
+        # `bundle_full` series, dead from 2026-09-02 to 2026-09-08). Half a bin
+        # is the tolerance that means what the guard is for: it still catches a
+        # window built on a different (kmin_eff, kmax, dk), which shifts by a
+        # whole bin or changes their number, and it no longer cares which k a
+        # bin is labelled by.
+        _tol = 1e-9
+        if _xout.shape != _kfit.shape or not np.allclose(_xout, _kfit, atol=_tol):
+            raise ValueError(
+                f"wmatrix out-grid does not match the fit grid: window has "
+                f"{_xout.shape[0]} bins ({_xout[0]:.4f}..{_xout[-1]:.4f}), fit "
+                f"has {_kfit.shape[0]} ({_kfit[0]:.4f}..{_kfit[-1]:.4f}), "
+                f"tolerance {_tol:g} (half a bin). Build it with "
+                f"window_matrix.fit_wmatrix(tracer, fit_kmin="
+                f"{kmin_eff:g}, kmax={float(klim_spec[1]):g}) so both sides come "
+                f"from the same (kmin_eff, kmax, dk).")
+
     obs_kwargs = {}
     if wmatrix is not None:
         obs_kwargs["wmatrix"] = str(wmatrix) if isinstance(wmatrix, (str, Path)) else wmatrix
@@ -859,6 +976,75 @@ def build_shapefit_likelihood(
         resolution=resolution,
     )
     C_gauss_arr = bao_core._cov_to_array(covariance(**params))
+
+    # ------------------------------------------------------------------
+    # Survey window. ObservablesCovarianceMatrix has none (see the note above),
+    # and S108 measured that omission at 1.7-3.8x on the diagonal, monotonic in
+    # n̄P₀ -- the unwindowed covariance is that much TOO LARGE, not too small
+    # (S123: remeasured at 1.7-4.2x, and 1.0-1.4x in sigma). The direction is
+    # easy to invert reading S108's ratio column, and getting it backwards makes
+    # the no-window series look like a better match to DESI than it is. Substituting the windowed construction built from thecov's survey
+    # kernels takes the per-tracer spread against DESI from x3.48 to x1.51 and
+    # reproduces DESI's nearest-neighbour correlation to 3-14% where ours has
+    # essentially none.
+    #
+    # The theory is evaluated on the KERNEL grid, which extends two bins below
+    # the fit range (S110: thecov miscounts the first bin of its own
+    # enumeration, so the kernels are built lower and the fit bins sliced out).
+    # A second theory instance is used rather than reusing the observable's,
+    # because the observable is defined on the fit grid and must stay there --
+    # it is DESI's data vector. The extra evaluation is cheap next to the
+    # covariance assembly, which is itself 0.14 s once the geometry is cached.
+    if windowed_cov:
+        # Loaded by PATH, exactly as bao_core is above, and for the same reason:
+        # bao/ is deliberately not on sys.path, and putting it there would
+        # shadow shapefit's own fourier_space with bao's.
+        _wc = _load_bao_module("windowed_cov")
+        _dk = float(klim_spec[2])
+        _k_ext = np.arange(kernel_kmin + _dk / 2.0, float(klim_spec[1]), _dk)
+        # ells=(0,2,4): the Gaussian covariance of P0 and P2 couples to P4, so
+        # the MODEL always supplies three multipoles regardless of how many are
+        # observed.
+        _theory_ext = theory_cls(
+            template=template, k=_k_ext, ells=(0, 2, 4),
+            **(theory_kwargs if theory_kwargs is not None
+               else default_theory_kwargs(theory_cls, tracer_bin)))
+        _theory_ext(**{k: v for k, v in params.items()
+                       if k in {str(p) for p in _theory_ext.all_params}})
+        # n_factor is the design point's density relative to DR1. Hardcoding
+        # 1.0 here -- as this did until §122 -- froze thecov's I integrals at
+        # DR1 density at EVERY design point, so the covariance carried DR1's
+        # shot noise across the whole N axis: -67% in sigma for QSO at its
+        # sparse edge. windowed_gaussian_cov rescales the shot-noise blocks of
+        # the frozen kernels to this density instead.
+        C_gauss_arr = _wc.windowed_gaussian_cov(
+            tracer_bin, np.asarray(_theory_ext.power), tuple(int(e) for e in ells),
+            fit_kmin=kmin_eff, kmax=float(klim_spec[1]), dk=_dk,
+            kernel_kmin=kernel_kmin,
+            n_factor=bao_core._nz_scale_factor(tracer_bin, float(N_tracers),
+                                               data_release),
+            # S145a. 🔴 GATED OFF. Passing `cosmo=cosmo` here is S145's Tier 1:
+            # it folds dV_fid/dV_new(z) into the shot-noise block rescale, so the
+            # frozen kernels at least carry the right comoving DENSITY at a
+            # non-fiducial design point. Measured against kernels actually built
+            # at that cosmology (LRG2), it makes the answer WORSE:
+            #
+            #     Omega_m       frozen        frozen + Tier 1   (sigma / true)
+            #        0.20     1.07-1.10          1.09-1.17
+            #        0.50     0.88-0.92          0.82-0.90
+            #
+            # A larger volume does two OPPOSING things to sigma -- more modes
+            # (cosmic variance down) and lower n-bar (shot noise up). The frozen
+            # kernels miss both and they partially cancel; correcting only the
+            # shot-noise half breaks the cancellation. Same shape as S132 and
+            # S133.
+            #
+            # The code and its tests stay -- Tier 1 is correct in isolation and
+            # is needed the moment the cosmic-variance half exists (S145a
+            # measures a scalar sqrt(V) rescale on blocks 0-8 as capturing most
+            # of it). Re-enable ONLY together with that, and only after
+            # re-measuring against the same true-Omega_m kernels.
+            )
 
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}
@@ -882,16 +1068,62 @@ def build_shapefit_likelihood(
         observable.flattheory, dtype=np.float64
     ).reshape(len(ell_tuple), -1)
 
-    sigma_b_sq = bao_core._sigma_b_sq(cosmo, fo, z, V_survey)
-    C_ssc = bao_core._ssc_cov(
-        k_centers=k_centers,
-        ells=ell_tuple,
-        pk_multipoles=pk_multipoles,
-        sigma_b_sq=sigma_b_sq,
-    )
-    if C_ssc.shape == C_full.shape:
-        C_full += C_ssc
-        cov_components["C_SSC"] = np.array(C_ssc, copy=True)
+    # NOT added on the windowed path (§111/§112). `_ssc_cov` is an unwindowed
+    # construction -- sigma_b^2 R R^T with R from the unconvolved theory -- and
+    # its relative weight is set by whatever Gaussian it sits on. Against the
+    # UNWINDOWED Gaussian it is 9.3% (LRG1), a sensible correction. Against the
+    # windowed one, which is 3.8x smaller, the SAME term is 35.7% where DESI's
+    # covariance implies at most ~6.8% -- so it is ~5x too large there, and it
+    # shows: the data covariance goes 0.936 -> 1.289 of DESI and the
+    # nearest-neighbour correlation 0.531 -> 0.601 against DESI's 0.550.
+    #
+    # It buys nothing to compensate. C_SSC is RANK ONE and broadband, so the
+    # Schur marginalisation over the 11 nuisances -- sn0p, alpha0p, alpha2p
+    # among them -- absorbs almost all of it. Measured on LRG1, dropping it
+    # moves the four targets by 0.2%: sigma(qiso)/DESI 1.058 -> 1.056, the other
+    # three unchanged to three decimals.
+    #
+    # So on the windowed path we omit a term we know is 5x wrong, gain a much
+    # better data covariance, and lose nothing in the labels. The remaining
+    # deficit (0.936, i.e. ~7% low) is the unmodelled non-Gaussian + SSC budget,
+    # far smaller than the 0.66-0.88 `feedback_no_analytic_nongaussian` already
+    # accepts for BAO. The legacy unwindowed path is untouched.
+    if not windowed_cov:
+        sigma_b_sq = bao_core._sigma_b_sq(cosmo, fo, z, V_survey)
+        C_ssc = bao_core._ssc_cov(
+            k_centers=k_centers,
+            ells=ell_tuple,
+            pk_multipoles=pk_multipoles,
+            sigma_b_sq=sigma_b_sq,
+        )
+        if C_ssc.shape == C_full.shape:
+            C_full += C_ssc
+            cov_components["C_SSC"] = np.array(C_ssc, copy=True)
+
+    # THEORY ERROR (S119). The systematic layer DESI fold into their covariance
+    # (S114) has three parts; this is the one that is derivable without any DESI
+    # product -- the error from truncating the perturbation theory at one loop,
+    # via Baldauf+16's theoretical-error formalism. k_NL comes from the LINEAR
+    # power at this redshift, so unlike S114's fixed 1.28 the term varies across
+    # the design box, which is the whole reason to prefer it.
+    #
+    # Off by default: it changes the labels, so v4 turns it on deliberately.
+    # See theory_error.py for why none of k_NL/p/dk_corr may be tuned.
+    if theory_error:
+        import theory_error as te
+        kw = dict(theory_error_kwargs or {})
+        k_nl = kw.pop("k_nl", None)
+        if k_nl is None:
+            k_nl = te.k_nonlinear(pk_lin_1d)
+        C_th = te.theory_error_cov(k_centers, pk_multipoles, k_nl,
+                                   kw.pop("k_nl_ref", te._KNL_REF), **kw)
+        if C_th.shape != C_full.shape:
+            raise ValueError(
+                f"theory-error covariance {C_th.shape} != observable "
+                f"covariance {C_full.shape}")
+        C_full += C_th
+        cov_components["C_theory"] = np.array(C_th, copy=True)
+        cov_components["k_nl"] = float(k_nl)
 
     # Validation hook: substitute an externally-supplied covariance (e.g. DESI's
     # own EZmock covariance) for our analytic one, holding the theory, the
