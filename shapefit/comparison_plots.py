@@ -128,6 +128,10 @@ from compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
                              read_desi_cov)
 from fourier_space import sf_core
 from util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
+from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
+                                  MARKER_FISHER, MARKER_MCMC, MS_DESI,
+                                  MS_FISHER, MS_MCMC, Z_DESI, Z_ERRORBAR,
+                                  Z_FISHER, Z_MCMC, area)
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _DISPLAY = {}
@@ -166,7 +170,8 @@ def _rho_label(name: str) -> str:
 
 _THEORY_STYLE = {
     "kaiser": dict(marker="v", color="tab:orange", label="generator (Kaiser)"),
-    "rept": dict(marker="o", color="tab:blue", label="generator"),
+    "rept": dict(marker=MARKER_FISHER, mfc="none", color="tab:blue",
+                 label="generator"),
 }
 
 _CACHE: dict = {}
@@ -611,14 +616,15 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
             ax.axhline(0.0, color="k", lw=1.4, zorder=6)
             ax.axhspan(-0.05, 0.05, color="gray", alpha=0.12, zorder=0)
         else:
-            ax.plot(x, d, "s", ms=10, mfc="none", color="k", label="DESI DR1")
+            ax.plot(x, d, MARKER_DESI, ms=MS_DESI, mew=LW_DESI, color="k",
+                    label="DESI DR1")
         for si, ((nm, mcmc), (_, _dir)) in enumerate(zip(loaded, cov_series or [])):
             colour = _COV_SERIES[nm][1]
             yf = np.asarray(
                 [(_series_fisher(nm, t, theory, fishers.get(nm), fisher_cosmo) or {}).get(name, np.nan)
                  for t in tracers], dtype=float) - ref
-            ax.plot(x, yf, ls="none", marker="o", ms=8, mfc="none",
-                    mec=colour, mew=1.5)
+            ax.plot(x, yf, ls="none", marker=MARKER_FISHER, ms=MS_FISHER,
+                    mfc="none", mec=colour, mew=LW_FISHER, zorder=Z_FISHER)
             if mcmc:
                 xm = [i for i, t in enumerate(tracers) if name in mcmc.get(t, {})]
                 ym = [mcmc[tracers[i]][name][0] - ref[i] for i in xm]
@@ -626,14 +632,14 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
                 if any(e > 0 for e in em):
                     ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=colour,
                                 elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
-                ax.plot(xm, ym, ls="none", marker="D", ms=7, color=colour,
-                        zorder=4)
+                ax.plot(xm, ym, ls="none", marker=MARKER_MCMC, ms=MS_MCMC,
+                        color=colour, zorder=Z_MCMC)
         for th, st in ({} if cov_series else _THEORY_STYLE).items():
             if th not in data[tracers[0]]["theories"]:
                 continue
             y = np.asarray([data[t]["theories"][th]["targets"][name]
                             for t in tracers], dtype=float) - ref
-            ax.plot(x, y, ls="none", ms=7, **st)
+            ax.plot(x, y, ls="none", ms=MS_FISHER, **st)
         if not relative:
             ax.axhline(0.0, color="k", lw=0.8, ls=":")
         ax.set_title((r"$\Delta$" if relative else "") + _rho_label(name),
@@ -647,17 +653,20 @@ def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
                     Line2D([0], [0], color="gray", lw=6, alpha=0.35,
                            label=r"$|\Delta\rho| < 0.05$")]
                    if relative else
-                   [Line2D([0], [0], marker="s", linestyle="", markersize=9,
-                           markerfacecolor="none", markeredgecolor="k",
-                           label="DESI DR1")])
+                   [Line2D([0], [0], marker=MARKER_DESI, linestyle="",
+                           markersize=MS_DESI, markeredgewidth=LW_DESI,
+                           color="k", label="DESI DR1")])
         for (nm, _), (_, mcmc) in zip(cov_series, loaded):
             label, colour = _COV_SERIES[nm]
-            handles.append(Line2D([0], [0], marker="o", linestyle="", markersize=8,
+            handles.append(Line2D([0], [0], marker=MARKER_FISHER, linestyle="",
+                                  markersize=MS_FISHER,
                                   markerfacecolor="none", markeredgecolor=colour,
-                                  markeredgewidth=1.5, label=f"Fisher, {label}"))
+                                  markeredgewidth=LW_FISHER,
+                                  label=f"Fisher, {label}"))
             if mcmc:
-                handles.append(Line2D([0], [0], marker="D", linestyle="",
-                                      markersize=7, markerfacecolor=colour,
+                handles.append(Line2D([0], [0], marker=MARKER_MCMC, linestyle="",
+                                      markersize=MS_MCMC,
+                                      markerfacecolor=colour,
                                       markeredgecolor="none",
                                       label=f"MCMC, {label} (bar = seed rms)"))
         axes[0][0].legend(handles=handles, fontsize=7, loc="best")
@@ -786,8 +795,8 @@ def plot_mean(data, tracers, out_path, theory="rept", reference="fiducial"):
                         zorder=1, label=r"DESI $1\sigma$")
             spread.append(band)
             spread.append(-band)
-        ax.plot(x, resid, "o", ms=7, color="tab:blue", zorder=3,
-                label="generator")
+        ax.plot(x, resid, MARKER_FISHER, mfc="none", ms=MS_FISHER,
+                color="tab:blue", zorder=3, label="generator")
 
         # Reference values along the top, anchored in axes coords.
         for i in range(len(tracers)):
@@ -1526,9 +1535,9 @@ def plot_score(data, tracers, out_path, series, theory="rept",
                 axR.annotate("", xy=(xi, b), xytext=(xi, a),
                              arrowprops=dict(arrowstyle="->", color=c, lw=1.3,
                                              alpha=0.8))
-        axR.plot(x, f_, "o", mfc="none", color=c, ms=9,
+        axR.plot(x, f_, MARKER_FISHER, mfc="none", color=c, ms=MS_FISHER,
                  label=_COV_SERIES[name][0] + " - Fisher")
-        axR.plot(x, m_, "D", color=c, ms=7,
+        axR.plot(x, m_, MARKER_MCMC, color=c, ms=MS_MCMC,
                  label=_COV_SERIES[name][0] + " - MCMC")
     axR.set_xticks(x)
     axR.set_xticklabels(tracers, rotation=30, ha="right")
@@ -1722,8 +1731,9 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
                 d = data[t]["desi"].get(key, np.nan)
                 if np.isfinite(d):
                     xd.append(i); yd.append(d)
-            ax.scatter(xd, yd, marker="x", s=55, color="black", linewidths=1.6,
-                       zorder=6, label="DESI published")
+            ax.scatter(xd, yd, marker=MARKER_DESI, s=area(MS_DESI),
+                       color="black", linewidths=LW_DESI, zorder=Z_DESI,
+                       label="DESI published")
         for si, ((name, mcmc), off) in enumerate(zip(loaded, dodge)):
             colour = _COV_SERIES[name][1]
             xf, yf, xm, ym, em = [], [], [], [], []
@@ -1741,14 +1751,16 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
                     d = data[t]["desi"].get(key, np.nan)
                     em.append(100.0 * sd / d if relative and np.isfinite(d) and d
                               else sd)
-            ax.scatter(xf, yf, marker="o", s=64, facecolors="none",
-                       edgecolors=colour, linewidth=1.5, zorder=4)
+            ax.scatter(xf, yf, marker=MARKER_FISHER, s=area(MS_FISHER),
+                       facecolors="none", edgecolors=colour,
+                       linewidth=LW_FISHER, zorder=Z_FISHER)
             if xm:
                 if any(e > 0 for e in em):
                     ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=colour,
-                                elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
-                ax.scatter(xm, ym, marker="D", s=34, color=colour, linewidth=0,
-                           zorder=5)
+                                elinewidth=1.3, capsize=4, capthick=1.3,
+                                zorder=Z_ERRORBAR)
+                ax.scatter(xm, ym, marker=MARKER_MCMC, s=area(MS_MCMC),
+                           color=colour, linewidth=0, zorder=Z_MCMC)
             # No ratio-to-DESI labels here, unlike the legacy plot. Four series
             # means up to eight numbers per tracer per panel, and since a
             # series' Fisher and MCMC usually sit within a marker width their
@@ -1760,8 +1772,9 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
             ax.set_ylim(0.0, None)
         ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
 
-    handles = [Line2D([0], [0], marker="x", linestyle="", markersize=7,
-                      markeredgewidth=1.6, color="black",
+    handles = [Line2D([0], [0], marker=MARKER_DESI, linestyle="",
+                      markersize=MS_DESI, markeredgewidth=LW_DESI,
+                      color="black",
                       label="DESI published, 2411.12021 App. A")]
     if relative:
         handles = [Line2D([0], [0], color="black", lw=1.4,
@@ -1771,15 +1784,15 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
     for (name, _), (_, mcmc) in zip(series, loaded):
         label, colour = _COV_SERIES[name]
         handles.append(
-            Line2D([0], [0], marker="o", linestyle="", markersize=8,
+            Line2D([0], [0], marker=MARKER_FISHER, linestyle="", markersize=MS_FISHER,
                    markerfacecolor="none", markeredgecolor=colour,
-                   markeredgewidth=1.5, label=f"Fisher, {label}"))
+                   markeredgewidth=LW_FISHER, label=f"Fisher, {label}"))
         # Only if chains were actually found. A legend entry for a series with
         # no markers is how the published PNG came to advertise "MCMC, error
         # bar = seed rms" over a figure containing no MCMC points at all.
         if mcmc:
             handles.append(
-                Line2D([0], [0], marker="D", linestyle="", markersize=7,
+                Line2D([0], [0], marker=MARKER_MCMC, linestyle="", markersize=MS_MCMC,
                        markerfacecolor=colour, markeredgecolor="none",
                        label=f"MCMC, {label} (error bar = seed rms)"))
     axes[0].legend(handles=handles, fontsize=7, loc="upper right")
@@ -1846,22 +1859,31 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
                 v = sw["fsr_frac"] if key == "sigma_f_sigmar_frac" else sw.get(key, np.nan)
                 if np.isfinite(v):
                     xs_.append(i); ys_.append(v)
-        ax.scatter(xd, yd, marker="x", s=55, color=c_desi, linewidths=1.6,
-                   zorder=5, label="DESI published")
-        ax.scatter(xf, yf, marker="o", s=34, color=c_fisher, linewidth=0,
-                   zorder=4, label="Fisher")
+        ax.scatter(xd, yd, marker=MARKER_DESI, s=area(MS_DESI), color=c_desi,
+                   linewidths=LW_DESI, zorder=Z_DESI, label="DESI published")
+        ax.scatter(xf, yf, marker=MARKER_FISHER, s=area(MS_FISHER),
+                   facecolors="none", edgecolors=c_fisher, linewidth=LW_FISHER,
+                   zorder=Z_FISHER, label="Fisher")
         if xm:
             if any(e > 0 for e in em):
                 ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=c_mcmc,
-                            elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
-            ax.scatter(xm, ym, marker="D", s=34, color=c_mcmc, linewidth=0,
-                       zorder=4, label="MCMC")
+                            elinewidth=1.3, capsize=4, capthick=1.3,
+                            zorder=Z_ERRORBAR)
+            ax.scatter(xm, ym, marker=MARKER_MCMC, s=area(MS_MCMC), color=c_mcmc,
+                       linewidth=0, zorder=Z_MCMC, label="MCMC")
+        # Both extra series are Fisher under a DIFFERENT covariance, so they
+        # keep the Fisher ring and separate by colour -- the same rule
+        # plot_forecast_cov_series uses.
         if xs_:
-            ax.scatter(xs_, ys_, marker="^", s=38, color=c_swap, linewidth=0,
-                       zorder=4, label="Fisher, DESI cov")
+            ax.scatter(xs_, ys_, marker=MARKER_FISHER, s=area(MS_FISHER),
+                       facecolors="none", edgecolors=c_swap,
+                       linewidth=LW_FISHER, zorder=Z_FISHER,
+                       label="Fisher, DESI cov")
         if xw_:
-            ax.scatter(xw_, yw_, marker="s", s=34, color=c_win, linewidth=0,
-                       zorder=4, label="Fisher, windowed cov")
+            ax.scatter(xw_, yw_, marker=MARKER_FISHER, s=area(MS_FISHER),
+                       facecolors="none", edgecolors=c_win,
+                       linewidth=LW_FISHER, zorder=Z_FISHER,
+                       label="Fisher, windowed cov")
 
         # Ratio-to-DESI labels, inherited from the retired `sigma` plot. Both
         # estimators get one: the Fisher/DESI vs MCMC/DESI comparison is the
@@ -1899,23 +1921,27 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
         ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
 
     handles = [
-        Line2D([0], [0], marker="x", linestyle="", markersize=7,
-               markeredgewidth=1.6, color=c_desi, label="DESI published, 2411.12021 App. A"),
-        Line2D([0], [0], marker="o", linestyle="", markersize=7,
-               markerfacecolor=c_fisher, markeredgecolor="none", label="Fisher"),
-        Line2D([0], [0], marker="D", linestyle="", markersize=7,
+        Line2D([0], [0], marker=MARKER_DESI, linestyle="", markersize=MS_DESI,
+               markeredgewidth=LW_DESI, color=c_desi,
+               label="DESI published, 2411.12021 App. A"),
+        Line2D([0], [0], marker=MARKER_FISHER, linestyle="", markersize=MS_FISHER,
+               markerfacecolor="none", markeredgecolor=c_fisher,
+               markeredgewidth=LW_FISHER, label="Fisher"),
+        Line2D([0], [0], marker=MARKER_MCMC, linestyle="", markersize=MS_MCMC,
                markerfacecolor=c_mcmc, markeredgecolor="none",
                label="MCMC, error bar = seed rms"),
     ]
     if desi_cov:
         handles.append(
-            Line2D([0], [0], marker="^", linestyle="", markersize=7,
-                   markerfacecolor=c_swap, markeredgecolor="none",
+            Line2D([0], [0], marker=MARKER_FISHER, linestyle="",
+                   markersize=MS_FISHER, markerfacecolor="none",
+                   markeredgecolor=c_swap, markeredgewidth=LW_FISHER,
                    label="Fisher, DESI covariance (S94 swap)"))
     if windowed:
         handles.append(
-            Line2D([0], [0], marker="s", linestyle="", markersize=7,
-                   markerfacecolor=c_win, markeredgecolor="none",
+            Line2D([0], [0], marker=MARKER_FISHER, linestyle="",
+                   markersize=MS_FISHER, markerfacecolor="none",
+                   markeredgecolor=c_win, markeredgewidth=LW_FISHER,
                    label="Fisher, thecov windowed covariance"))
     axes[0].legend(handles=handles, loc="best", frameon=True, fontsize=9)
     axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
@@ -2114,7 +2140,7 @@ def main() -> int:
         stem = {"fiducial": "shapefit_mean_vs_fiducial",
                 "dr1": "shapefit_mean_vs_dr1"}[args.reference]
         plot_mean(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
-                  reference=args.matrix_reference)
+                  reference=args.reference)
     return 0
 
 

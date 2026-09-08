@@ -44,6 +44,10 @@ import fourier_space
 import desi_reference as desi_ref
 from util import (TRACER_CONFIGS, get_tracer_config, jeffreys, plots_dir,
                   tracer_area)
+from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
+                                  MARKER_FISHER, MARKER_MCMC, MS_DESI,
+                                  MS_FISHER, MS_MCMC, Z_DESI, Z_ERRORBAR,
+                                  Z_FISHER, Z_MCMC, area)
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _HERE = Path(__file__).resolve().parent
@@ -599,9 +603,9 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False):
     tracers = list(_TRACERS)
     display = [_DISPLAY.get(t, t) for t in tracers]
     x = np.arange(len(tracers), dtype=float)
-    # color = cov (analytic blue, bundle orange); shape = estimator (o Fisher, D MCMC).
+    # color = cov (analytic blue, bundle orange); shape = estimator, per
+    # plotting.conventions.
     c_ana, c_bun, c_kcov = "tab:blue", "tab:orange", "tab:green"
-    m_fisher, m_mcmc = "o", "D"
     has_kcov = any("fisher_kcov" in d for d in data.values())
 
     def _live(src):
@@ -664,21 +668,23 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False):
             b = _REL_BAND["corr" if corr else "scale"]
             ax.axhspan(-b, b, color="gray", alpha=0.12, zorder=0)
         else:
-            ax.scatter(*_xy("recon"), marker="x", s=55, color="black",
-                       linewidths=1.6, zorder=6)
+            ax.scatter(*_xy("recon"), marker=MARKER_DESI, s=area(MS_DESI),
+                       color="black", linewidths=LW_DESI, zorder=Z_DESI)
         for _src, _col in (("fisher_ana", c_ana), ("fisher_bun", c_bun)) + (
                 (("fisher_kcov", c_kcov),) if has_kcov else ()):
-            ax.scatter(*_xy(_src), marker=m_fisher, s=64, facecolors="none",
-                       edgecolors=_col, linewidth=1.5, zorder=4)
+            ax.scatter(*_xy(_src), marker=MARKER_FISHER, s=area(MS_FISHER),
+                       facecolors="none", edgecolors=_col,
+                       linewidth=LW_FISHER, zorder=Z_FISHER)
         for src, col in (("mcmc_ana", c_ana), ("mcmc_bun", c_bun)):
             mx, my = _xy(src)
             me = _err(src, mx)
             if any(e > 0 for e in me):
                 ax.errorbar(mx, my, yerr=me, fmt="none",
                             ecolor=col,
-                            elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
-            ax.scatter(mx, my, marker=m_mcmc, s=34, color=col,
-                       linewidth=0, zorder=5)
+                            elinewidth=1.3, capsize=4, capthick=1.3,
+                            zorder=Z_ERRORBAR)
+            ax.scatter(mx, my, marker=MARKER_MCMC, s=area(MS_MCMC), color=col,
+                       linewidth=0, zorder=Z_MCMC)
 
         if relative:
             ax.set_ylabel(ylabel + (r"  $-$ DESI" if corr
@@ -707,12 +713,13 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False):
     _ana_tag = ("analytic (Grieb) cov" if space == "config"
                 else "thecov windowed cov" if windowed
                 else "analytic FKP Gaussian cov")
-    _mk_f = lambda col, lab: Line2D([0], [0], marker=m_fisher, linestyle="",
-                                    markersize=8, markerfacecolor="none",
-                                    markeredgecolor=col, markeredgewidth=1.5,
-                                    label=lab)
-    _mk_m = lambda col, lab: Line2D([0], [0], marker=m_mcmc, linestyle="",
-                                    markersize=7, markerfacecolor=col,
+    _mk_f = lambda col, lab: Line2D([0], [0], marker=MARKER_FISHER,
+                                    linestyle="", markersize=MS_FISHER,
+                                    markerfacecolor="none",
+                                    markeredgecolor=col,
+                                    markeredgewidth=LW_FISHER, label=lab)
+    _mk_m = lambda col, lab: Line2D([0], [0], marker=MARKER_MCMC, linestyle="",
+                                    markersize=MS_MCMC, markerfacecolor=col,
                                     markeredgecolor="none", label=lab)
     if relative:
         handles = [Line2D([0], [0], color="black", lw=1.4,
@@ -720,8 +727,9 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False):
                    Line2D([0], [0], color="gray", lw=6, alpha=0.35,
                           label=r"$\pm$10% ($\pm$0.05 on $\rho$)")]
     else:
-        handles = [Line2D([0], [0], marker="x", linestyle="", markersize=7,
-                          markeredgewidth=1.6, color="black",
+        handles = [Line2D([0], [0], marker=MARKER_DESI, linestyle="",
+                          markersize=MS_DESI, markeredgewidth=LW_DESI,
+                          color="black",
                           label="DESI published, DR1 bao-recon")]
     for src, mk, col, lab in (
             ("fisher_ana", _mk_f, c_ana, _ana_tag),
@@ -922,11 +930,12 @@ def _plot_score(rows, per_tracer, out_path, space, cosmology="fiducial"):
                              arrowprops=dict(arrowstyle="->", color=col, lw=1.3,
                                              alpha=0.8))
         if np.any(np.isfinite(fv)):
-            axR.plot(x, fv, "o", mfc="none", color=col, ms=9, linestyle="none",
+            axR.plot(x, fv, MARKER_FISHER, mfc="none", color=col,
+                     ms=MS_FISHER, linestyle="none",
                      label=f"{cov} - Fisher")
         if np.any(np.isfinite(mv)):
-            axR.plot(x, mv, "D", color=col, ms=7, linestyle="none",
-                     label=f"{cov} - MCMC")
+            axR.plot(x, mv, MARKER_MCMC, color=col, ms=MS_MCMC,
+                     linestyle="none", label=f"{cov} - MCMC")
     axR.set_xticks(x)
     axR.set_xticklabels([_DISPLAY.get(t, t) for t in tr], rotation=30, ha="right")
     axR.set_ylabel(r"$D_J$ vs DESI DR1")
