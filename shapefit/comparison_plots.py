@@ -1826,8 +1826,11 @@ def main() -> int:
                         "(end-to-end); 'desicov' = DESI's COVARIANCE through our "
                         "Fisher, which isolates C (S94 swap)")
     p.add_argument("--windowed", action="store_true",
-                   help="forecast plot: add the thecov windowed-covariance "
-                        "Fisher as a fourth series (S108-S113)")
+                   help="forecast plot: add thecov's windowed covariance "
+                        "against BARE derivatives as a diagnostic series. The "
+                        "default series is already windowed (windowed_conv), so "
+                        "this is S149's half-window cell -- D_J 1.572 against "
+                        "0.828 for the default -- not an upgrade on it.")
     p.add_argument("--mcmc-dir", default=None,
                    help="forecast plot: directory of ONE mcmc.py run to draw "
                         "the MCMC series from (mcmc_{config}_{tracer}*.json). "
