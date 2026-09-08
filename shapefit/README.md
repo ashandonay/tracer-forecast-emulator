@@ -217,11 +217,6 @@ emulator training labels. Baseline: `golden_post_pr7.npz` (gitignored).
 
 ## Follow-ups
 
-- ~~Fetch the 5 missing DR1 full-shape bundles.~~ **Done** — all six are local
-  (§43), which also refuted §27a's "LRG-specific" n̄ deficit.
-- ~~Resolve the shot-noise / effective-area discrepancy.~~ **Settled in §133**:
-  the gap is `(P + Pshot)²`, not the geometry. The scorecard below predates the
-  `pk_renorm` fix that followed.
 - bedcosmo integration: `models.yaml` `shapefit:` block, extend
   `_build_emulator_input` to the omega basis, and 4×4 assembly with a PSD
   guard. No `m` conversion is needed — the emulator already emits DESI's

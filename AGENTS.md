@@ -152,22 +152,23 @@ silently. Do not reintroduce it.
   Ω_m ∈ [0.01, 0.99] and is rejected before CLASS init. Failures there are the
   prior's, not the pipeline's — say which.
 
-## Housekeeping
+## Two standing conventions
 
-The per-directory READMEs were brought back in line with the tree in the same
-change as this file. What is *not* refreshed, and should be read with that in
-mind:
+Not warnings about drift — the READMEs are current — but two things a reader
+will otherwise get wrong.
 
-- The two CHANGELOGs are append-only lab notebooks by design — see the reading
-  protocol above rather than treating any single entry as current.
-- No README quotes per-tracer σ/σ_DESI numbers any more. ShapeFit's frozen 6×4
-  scorecard was removed rather than re-measured — it predated §133 and the
-  §149/§151 windowed cell — and bao never had one. Get current values from
-  `comparison_plots.py` (`sigma --relative` for the per-tracer figure, `score`
-  for the aggregate); the surviving prose claims are directional, not numeric.
-- Citations in code comments are not all sound. Two found while writing this:
-  `util.py`'s attribution of the generator's unwindowed-labels trap to `S106`
-  does not match bao/§106's subject, and the `--windowed` help text described
-  config-space Grieb's 0.72–0.85 as the unwindowed Fourier arm's (bao/§106
-  states the pairing; the help text is now fixed). Check a section before
-  repeating what a comment says about it.
+**No README quotes per-tracer σ/σ_DESI numbers, deliberately.** ShapeFit's
+frozen 6×4 scorecard was deleted rather than re-measured (it predated §133 and
+the §149/§151 windowed cell) and bao never had one, because bao's numbers live
+in `comparison_plots.py`'s own printed table and are recomputed every run. Get
+current values there — `sigma --relative` for the per-tracer figure, `score`
+for the aggregate. Prose claims that survive are directional, not numeric. If
+you find yourself pinning a measured number into a README, that is the failure
+mode this convention exists to prevent.
+
+**Citations in code comments do not all resolve.** Two found in one pass:
+`util.py` attributes the generator's unwindowed-labels trap to `S106`, which is
+not bao/§106's subject; and the `--windowed` help text described config-space
+Grieb's 0.72–0.85 as the unwindowed Fourier arm's, when bao/§106 pairs that
+number with the config frame (the help text is fixed; `util.py`'s is not).
+Check a section before repeating what a comment says about it.
