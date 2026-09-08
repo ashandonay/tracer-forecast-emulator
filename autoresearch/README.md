@@ -2,8 +2,16 @@
 
 Architecture-search sandbox (after Karpathy's `autoresearch`) for the desilike
 NN σ-emulators. An agent searches over architectures here on its own branch, then
-**promotes the winner into the production `bao/` pipeline** (`bao/model.py` +
-`bao/model_config.yaml`). `prepare.py` stays read-only.
+**promotes the winner into the production pipeline for its analysis** —
+`{bao,shapefit}/model.py` + `{bao,shapefit}/model_config.yaml`. `prepare.py`
+stays read-only.
+
+**Both analyses use this sandbox.** Nothing here is bao-specific: `prepare.py`
+just loads `{TRACER}_{train,test}.npz`, and shapefit's production architecture
+was itself found this way (see the docstring on `shapefit/model.py`). The two
+differ only in where the winner lands and what the class is called — `bao`'s is
+`ResNetRegressor`, shapefit's is `base_regressor`, and they are structurally the
+same net, so promoting to shapefit is a copy-and-rename rather than a pure copy.
 
 Only the PROMOTION reaches `main` — the `bao/model_config.yaml` entry (plus
 `bao/model.py` / `util.py` if the architecture is structurally new). The search
@@ -17,7 +25,8 @@ See `program.md` for the full workflow (search → promote → train → eval).
 ## Files
 
 - `model.py` — the architecture under search (`ResNetRegressor`). Single place to
-  edit model *structure*; kept identical to `bao/model.py` so promotion is a copy.
+  edit model *structure*; kept identical to `bao/model.py` so promotion there is
+  a copy (to `shapefit/model.py` it is a copy plus the `base_regressor` rename).
 - `screen.py` — fast pre-filter (compressed schedule, cheap ranking). **Mis-ranks
   near the noise floor — prune only, never decide with it.**
 - `validate.py` — AUTHORITATIVE: faithful full production schedule, seed-swept.
@@ -58,4 +67,11 @@ CUDA_VISIBLE_DEVICES=0 $PY validate.py --out dev/validate.tsv 24,6,4,42 24,6,4,1
 
 Consumes the same `{TRACER}_train.npz` / `{TRACER}_test.npz` arrays
 (`x`, `y`, `param_names`, `target_names`) produced for the production
-`train.py`, so any existing emulator training set works unchanged.
+`train.py`, so any existing emulator training set works unchanged — either
+analysis, any quantity. The layouts differ only in whether a release segment is
+present:
+
+```
+bao:      {SCRATCH}/.../emulator/bao/training_data/{release}/{cosmo_model}/{config|fourier|covar}/{vN}
+shapefit: {SCRATCH}/.../emulator/shapefit/training_data/{covar|mean}/{vN}
+```

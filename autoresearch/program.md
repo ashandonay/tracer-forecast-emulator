@@ -2,11 +2,14 @@
 
 Have the LLM search for the best NN architecture for a given emulator **config**
 (BAO/shapefit σ-emulators), on its own git branch, then **promote the winning
-architecture into the production `bao/` pipeline**.
+architecture into the production pipeline for that analysis** (`bao/` or
+`shapefit/`). Nothing in this sandbox is bao-specific -- `prepare.py` just loads
+`{TRACER}_{train,test}.npz` -- and shapefit's current production architecture
+was found here too (see the docstring on `shapefit/model.py`).
 
 The sandbox in `autoresearch/` is yours to edit freely during a search. The
-durable output is the change to `bao/model.py` / `bao/model_config.yaml` (and
-`util.py` if a new architecture class is added). ONLY that promotion goes to
+durable output is the change to `<analysis>/model.py` / `<analysis>/model_config.yaml`
+(and `util.py` if a new architecture class is added). ONLY that promotion goes to
 `main`; the search branch and its `experiments.md` stay where they are, as the
 record of how the entry was arrived at.
 
@@ -50,8 +53,11 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
 
 ## Workflow
 
-1. **Branch**: `git checkout -b autoresearch/<release>-<cosmo_model>-<space>`
-   (e.g. `autoresearch/dr1-base-config`) — one search/promotion covers all tracers.
+1. **Branch**: name it after the config being searched — for bao
+   `autoresearch/<release>-<cosmo_model>-<space>` (e.g.
+   `autoresearch/dr1-base-config`), for shapefit `autoresearch/shapefit-<quantity>`
+   (shapefit has no release/cosmo_model split). One search/promotion covers all
+   tracers.
 2. **Point at the data**: set `EMULATOR_DATA_DIR` / `EMULATOR_TRACER` for the
    target config's `{TRACER}_{train,test}.npz`.
 3. **Search** (log reasoning + results to `experiments.md` as you go):
@@ -74,25 +80,30 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
 
 ## Promotion (the point of the whole exercise)
 
-The architecture lives in **two** places, indexed by the config
-`(release, cosmo_model, space)`:
+The architecture lives in **two** places, in the tree of the analysis you
+searched (`bao/` or `shapefit/`):
 
 - **Hyperparameters** (`hidden_dim`/`n_hidden`/`expand`/`dropout` + LR schedule)
-  → **always** add/update a `bao/model_config.yaml` entry, keyed
-  `<release>_<cosmo_model>_<space>` (e.g. `dr1_base_config`). Include
-  `architecture: <name>` (default `resnet`).
+  → **always** add/update an `<analysis>/model_config.yaml` entry. bao keys these
+  `<release>_<cosmo_model>_<space>` (e.g. `dr1_base_config`, `dr1_base_fourier`);
+  shapefit has no such split and uses a single `default` block that `train.py`
+  falls back to for every `--cosmo-model`. Include `architecture: <name>`
+  (default `resnet`).
 - **Target transform** → if the search used `EMULATOR_LOG_NORMALIZE=1`, set
   **`log_normalize: true`** in the same YAML entry. `train.py` honors it as a default
   (so the symlog can't be forgotten); `eval.py` inverts it automatically from the
   checkpoint metadata.
 - **The architecture class** → **only if structurally new**: copy the winning
-  `model.py` definition into `bao/model.py` as a new class, register it in
-  `util.py:ARCHITECTURE_REGISTRY["bao"]` under a name, and point the YAML entry's
-  `architecture:` at it. For a plain width/depth/expand winner, `bao/model.py`
-  does NOT change — only the YAML entry.
+  `model.py` definition into `<analysis>/model.py` as a new class, register it in
+  `util.py:ARCHITECTURE_REGISTRY["<analysis>"]` under a name, and point the YAML
+  entry's `architecture:` at it. For a plain width/depth/expand winner,
+  `<analysis>/model.py` does NOT change — only the YAML entry.
+  NB the sandbox class is `ResNetRegressor`, matching `bao/model.py` byte for
+  byte; shapefit's equivalent is named `base_regressor` and is otherwise the same
+  net, so a structural promotion to shapefit is a copy **plus that rename**.
 
 Promotion is a **deliberate, documented edit you make** — never have `validate.py`
-auto-overwrite `bao/` source.
+auto-overwrite `bao/` or `shapefit/` source.
 
 ## Train + eval the promoted model (production path)
 
@@ -102,20 +113,30 @@ PY="$HOME/miniconda3/envs/emulator/bin/python"
 export SCRATCH=$HOME/scratch
 export LD_LIBRARY_PATH=$HOME/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH
 
-# Train (uses bao/model.py + the model_config.yaml key); saves model_best.pt
+# bao. Uses <analysis>/model.py + the model_config.yaml key; saves model_best.pt
 # under the MLflow run artifacts, then auto-runs eval.
+# Add --parallel N to submit_train.sh --local to do all six tracers at once.
 $PY train.py --analysis bao --data-release dr1 --cosmo-model base --quantity config \
     --data-dir v2 --tracer-bin LRG2 --nn-model dr1_base_config --epochs 10000
 
-# Eval standalone on a saved checkpoint (live config-space ground truth):
+# shapefit. No --data-release / --cosmo-model split, and --nn-model falls back
+# to the `default` block, so the same loop is a shorter command line.
+$PY train.py --analysis shapefit --quantity covar --data-dir v3 \
+    --tracer-bin LRG2 --epochs 10000
+
+# Eval standalone on a saved checkpoint. --quantity must be the one the DATA was
+# generated with; omit it and eval.py takes it from the checkpoint, which is
+# usually what you want.
 $PY eval.py --model-path <run>/artifacts/checkpoints/model_best.pt \
     --analysis bao --quantity config --tracer-bin LRG2 --save-path <out>
 ```
 
 `train.py` standardizes identically to `prepare.py` and saves the scaler +
 arch metadata into the checkpoint; `eval.py` rebuilds the model from that
-metadata via `build_model` and scores it against the live σ generator
-(`bao/config_space.XiSigmaGenerator`).
+metadata via `build_model` and scores it against the live σ generator for that
+analysis and quantity (`bao/config_space.XiSigmaGenerator` for bao `config`,
+`bao/fourier_space.run_fisher` windowed or not for `fourier`/`covar`, and the
+shapefit equivalents under `shapefit/`).
 
 ## The goal & search guidance
 
