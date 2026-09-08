@@ -120,6 +120,17 @@ silently. Do not reintroduce it.
   where the concept is shared). Logs → `util.logs_dir(analysis)`. Chains →
   `util.chains_dir(analysis)`. MLflow is per-analysis, so run IDs resolve in
   only one store.
+- **Never pin a measured number into a README.** No README quotes per-tracer
+  σ/σ_DESI values: shapefit's frozen 6×4 scorecard was deleted rather than
+  re-measured (it predated §133 and the §149/§151 windowed cell) and bao never
+  had one, because bao's numbers live in `comparison_plots.py`'s own printed
+  table and are recomputed every run. Quote the command, not the output —
+  `sigma --relative` for the per-tracer figure, `score` for the aggregate.
+- **Check a cited section before repeating what a comment says about it.** The
+  `--windowed` help text described config-space Grieb's 0.72–0.85 as the
+  unwindowed Fourier arm's; bao/§106 pairs that number with the config frame.
+  The claim had been copied into a commit message and two files before anyone
+  opened §106.
 - **Write down what a later entry overturns.** When a change refutes an earlier
   changelog section, say so in the new entry in the form the index greps for
   (`CORRECTION`/`SUPERSEDES` naming the section).
@@ -151,24 +162,3 @@ silently. Do not reintroduce it.
   `ω_cdm < 0`; ~58% of the shapefit raw omega box falls outside
   Ω_m ∈ [0.01, 0.99] and is rejected before CLASS init. Failures there are the
   prior's, not the pipeline's — say which.
-
-## Two standing conventions
-
-Not warnings about drift — the READMEs are current — but two things a reader
-will otherwise get wrong.
-
-**No README quotes per-tracer σ/σ_DESI numbers, deliberately.** ShapeFit's
-frozen 6×4 scorecard was deleted rather than re-measured (it predated §133 and
-the §149/§151 windowed cell) and bao never had one, because bao's numbers live
-in `comparison_plots.py`'s own printed table and are recomputed every run. Get
-current values there — `sigma --relative` for the per-tracer figure, `score`
-for the aggregate. Prose claims that survive are directional, not numeric. If
-you find yourself pinning a measured number into a README, that is the failure
-mode this convention exists to prevent.
-
-**Citations in code comments do not all resolve.** Two found in one pass:
-`util.py` attributes the generator's unwindowed-labels trap to `S106`, which is
-not bao/§106's subject; and the `--windowed` help text described config-space
-Grieb's 0.72–0.85 as the unwindowed Fourier arm's, when bao/§106 pairs that
-number with the config frame (the help text is fixed; `util.py`'s is not).
-Check a section before repeating what a comment says about it.
