@@ -4,9 +4,9 @@ against DESI DR1's published compressed constraints.
 Plots, selected by a positional subcommand (default: sigma):
 
   comparison_plots.py [sigma]     our sigma(qiso, qap, f_sigmar/f_sigmar, m) vs
-                                DESI, 4 stacked panels, with the MCMC estimator
-                                alongside the Fisher one and both ratios to
-                                DESI printed per point.
+                                DESI, 4 stacked panels, colour = covariance and
+                                shape = estimator, with both ratios to DESI
+                                printed per point.
   comparison_plots.py targetcov   the 4x4 TARGET covariance per tracer -- over
                                 (qiso, qap, f_sigmar, m), NOT the data
                                 covariance -- upper triangular:
@@ -37,10 +37,11 @@ Getting the sigma forecast
     python comparison_plots.py sigma
     python comparison_plots.py sigma --relative      # sigma/sigma_DESI - 1, %
 
-`--cov-series NAME[=MCMC_DIR] ...` is what makes it a COVARIANCE comparison:
-colour becomes the covariance choice and shape the estimator (open circle
-Fisher, filled diamond MCMC). Attaching `=MCMC_DIR` to a name draws that
-series' chains; without it the series is Fisher-only.
+`--cov-series NAME[=MCMC_DIR] ...` puts SEVERAL covariances on one axis
+instead of the pipeline default alone; colour is the covariance and shape the
+estimator either way (open ring Fisher, filled diamond MCMC -- see
+plotting/conventions.py). Attaching `=MCMC_DIR` to a name draws that series'
+chains; without it the series is Fisher-only.
 
     python comparison_plots.py sigma --relative \
         --cov-series windowed_conv bundle_full=/path/to/run_desi_full
@@ -130,8 +131,9 @@ from fourier_space import sf_core
 from util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
 from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
                                   MARKER_FISHER, MARKER_MCMC, MS_DESI,
-                                  MS_FISHER, MS_MCMC, Z_DESI, Z_ERRORBAR,
-                                  Z_FISHER, Z_MCMC, area)
+                                  MS_FISHER, MS_MCMC, Z_FISHER, Z_MCMC)
+from plotting.forecast import Panel, Series, forecast_figure
+from plotting.score import ScoreRow, score_figure
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _DISPLAY = {}
@@ -857,11 +859,12 @@ def plot_mean(data, tracers, out_path, theory="rept", reference="fiducial"):
 
 
 _FORECAST_PANELS = [
-    ("sigma_qiso",        r"$\sigma(q_\mathrm{iso})$"),
-    ("sigma_qap",         r"$\sigma(q_\mathrm{AP})$"),
-    ("sigma_f_sigmar_frac", r"$\sigma(f\sigma_r)/f\sigma_r$"),
-    ("sigma_m",           r"$\sigma(m)$"),
+    Panel("sigma_qiso",          r"$\sigma(q_\mathrm{iso})$"),
+    Panel("sigma_qap",           r"$\sigma(q_\mathrm{AP})$"),
+    Panel("sigma_f_sigmar_frac", r"$\sigma(f\sigma_r)/f\sigma_r$"),
+    Panel("sigma_m",             r"$\sigma(m)$"),
 ]
+_FORECAST_REF = "DESI published, 2411.12021 App. A"
 
 
 # Covariance choices the forecast plot can draw, as (legend label, colour).
@@ -1014,16 +1017,6 @@ def _theory_tag(theory: str) -> str:
     """
     base, _ = _split_theory(theory)
     return "" if base == "rept" else f"  {base.upper()}"
-
-
-def _forecast_axes(tracers):
-    """The four stacked sigma panels, shared by both forecast drawing modes."""
-    fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True,
-                             constrained_layout=True)
-    for ax in axes:
-        for xi in np.arange(len(tracers), dtype=float):
-            ax.axvline(xi, color="gray", alpha=0.25, linewidth=0.6)
-    return fig, axes
 
 
 _MCMC_TARGET_ORDER = ("qiso", "qap", "f_sigmar", "m")
@@ -1356,19 +1349,6 @@ def _cosmo_note(fisher_cosmo, has_chains):
     return "Fisher at fiducial"
 
 
-def _dj_equiv_sigma(dj, k=4):
-    """D_J -> the uniform sigma error that alone would produce it (S130a).
-
-    Inverts `D_J = 0.5 k (c^2 + 1/c^2 - 2)`. A reference point only: it maps a
-    scalar to a scalar, so it cannot say how much of a D_J is scale and how
-    much is orientation.
-    """
-    if not np.isfinite(dj) or dj <= 0:
-        return 0.0
-    u = 1.0 + dj / k + np.sqrt((1.0 + dj / k) ** 2 - 1.0)
-    return float(np.sqrt(u) - 1.0)
-
-
 _SK4 = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar_frac", "sigma_m"]
 
 
@@ -1495,69 +1475,22 @@ def plot_score(data, tracers, out_path, series, theory="rept",
     # Rank by the best estimator a series can offer: MCMC where it exists.
     left.sort(key=lambda r: r[2] if r[2] is not None else r[1])
 
-    fig, (axL, axR) = plt.subplots(1, 2, figsize=(14.5, 5.2),
-                                   gridspec_kw={"width_ratios": [1.15, 1.0]})
-    y = np.arange(len(left), dtype=float)
-    h = 0.38
-    for i, (name, f_, m_, chained) in enumerate(left):
-        c = _COV_SERIES[name][1]
-        if chained:
-            axL.barh(i - h / 2, f_, height=h, color=c, alpha=0.35,
-                     edgecolor=c, lw=1.2)
-            axL.barh(i + h / 2, m_, height=h, color=c, alpha=0.9)
-            axL.text(f_ + 0.02, i - h / 2, "%.3f  Fisher" % f_,
-                     va="center", fontsize=8)
-            axL.text(m_ + 0.02, i + h / 2, "%.3f  MCMC" % m_,
-                     va="center", fontsize=8)
-        else:
-            axL.barh(i, f_, height=h * 1.6, color=c, alpha=0.45, hatch="///",
-                     edgecolor=c, lw=1.2)
-            axL.text(f_ + 0.02, i,
-                     "%.3f  Fisher%s" % (f_, ", fid. cosmo"
-                                         if fisher_cosmo == "chains" else ""),
-                     va="center", fontsize=8, style="italic")
-    axL.set_yticks(y)
-    axL.set_yticklabels([_COV_SERIES[n][0] for n, _, _, _ in left], fontsize=9)
-    axL.invert_yaxis()
-    axL.set_xlim(0, max(max(f_, m_ if m_ is not None else 0)
-                        for _, f_, m_, _ in left) * 1.55)
-    axL.set_xlabel("$D_J$ vs DESI DR1   (0 = identical, lower is better)")
-    axL.set_title("Covariance + window choice, both estimators", fontsize=10)
-    axL.grid(axis="x", alpha=0.3)
+    note = ", fid. cosmo" if fisher_cosmo == "chains" else ""
+    rows = [ScoreRow(label=_COV_SERIES[n][0], colour=_COV_SERIES[n][1],
+                     fisher=f_, mcmc=m_ if chained else None,
+                     note="" if chained else note, hatched=not chained)
+            for n, f_, m_, chained in left]
+    per_tracer = {_COV_SERIES[n][0]: per for n, per in right.items()}
 
-    x = np.arange(len(tracers))
-    for name, per in right.items():
-        c = _COV_SERIES[name][1]
-        f_ = [per[t][0] if t in per else np.nan for t in tracers]
-        m_ = [per[t][1] if t in per else np.nan for t in tracers]
-        for xi, a, b in zip(x, f_, m_):
-            if np.isfinite(a) and np.isfinite(b):
-                axR.annotate("", xy=(xi, b), xytext=(xi, a),
-                             arrowprops=dict(arrowstyle="->", color=c, lw=1.3,
-                                             alpha=0.8))
-        axR.plot(x, f_, MARKER_FISHER, mfc="none", color=c, ms=MS_FISHER,
-                 label=_COV_SERIES[name][0] + " - Fisher")
-        axR.plot(x, m_, MARKER_MCMC, color=c, ms=MS_MCMC,
-                 label=_COV_SERIES[name][0] + " - MCMC")
-    axR.set_xticks(x)
-    axR.set_xticklabels(tracers, rotation=30, ha="right")
-    axR.set_ylabel("$D_J$ vs DESI DR1")
-    axR.set_title("Estimator effect, per tracer", fontsize=10)
-    axR.legend(fontsize=7.5, loc="best")
-    axR.grid(alpha=0.3)
-
-    # S144c. The evaluation cosmology is deliberately NOT on the figure for now.
-    # Under the default the panels are mixed -- Fisher at the fiducial, MCMC at
+    # S144c. The evaluation cosmology is deliberately NOT on the figure. Under
+    # the default the panels are mixed -- Fisher at the fiducial, MCMC at
     # dr1_map, because every sweep on disk sampled dr1_map and a posterior
     # cannot be relocated after the fact -- and a one-line note read as though
     # the whole figure sat at the MAP. `_cosmo_note` is kept for when that is
     # worth stating again (e.g. once a fiducial sweep exists).
-    fig.suptitle("ShapeFit target 4x4 vs DESI DR1 - Jeffreys divergence",
-                 fontsize=12)
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=140)
-    plt.close(fig)
-    print("  wrote %s" % out_path)
+    score_figure(rows, per_tracer, tracers, out_path, display=_DISPLAY,
+                 left_title="Covariance + window choice, both estimators",
+                 suptitle="ShapeFit target 4x4 vs DESI DR1 - Jeffreys divergence")
     return left, right
 
 
@@ -1677,280 +1610,120 @@ def score_vs_desi(data, tracers, series, theory="rept", mcmc_config="marg",
     return rows
 
 
+def _series_targets(name, tracers, theory, run_fisher, fisher_cosmo):
+    """Fisher values for one covariance, keyed [tracer][panel key].
+
+    `fsr_frac` is the fractional sigma on f*sigma_r and lives under its own
+    name in the target dict, so it is mapped onto the panel key here rather
+    than every caller remembering the exception.
+    """
+    out = {}
+    for t in tracers:
+        tg = _series_fisher(name, t, theory, run_fisher, fisher_cosmo)
+        if tg is None:
+            continue
+        out[t] = {p.key: (tg["fsr_frac"] if p.key == "sigma_f_sigmar_frac"
+                          else tg.get(p.key, np.nan))
+                  for p in _FORECAST_PANELS}
+    return out
+
+
 def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
                              mcmc_config="marg", relative=False,
                              fisher_cosmo="fiducial"):
     """One point per (covariance, estimator): COLOUR = covariance, SHAPE = estimator.
 
     `series` is [(name, mcmc_dir or None)] with name a key of `_COV_SERIES`.
-    Each contributes a Fisher circle and, where chains exist, an MCMC diamond
+    Each contributes a Fisher ring and, where chains exist, an MCMC diamond
     with seed-rms error bars, both in that covariance's colour. So a vertical
     colour pair reads as "what the estimator is worth under this C" and a
     same-shape colour pair as "what C is worth under this estimator" -- the two
     halves the earlier plots confounded, since their MCMC came from DESI's
     covariance while their Fisher came from ours.
 
-    Every series sits on its tracer's x with no dodge, so points are directly
-    comparable by eye. Fisher is drawn as an OPEN circle and MCMC as a filled
-    diamond on top: coincident points then read as a diamond inside a ring
-    instead of the diamond simply hiding the circle, which is the common case
-    here since the estimator moves sigma far less than the covariance does.
-
-    `relative` plots `sigma/sigma_DESI - 1` in percent instead of sigma itself.
-    Same 24 numbers, different vertical coordinate, and it exists because the
-    absolute view cannot be read as an error: the marker gap is in the panel's
-    own units, so a given gap means a different percentage in each panel and
-    the four are not comparable by eye. In relative mode DESI is the zero line,
-    every panel shares one scale, and the dashed line per series is its SIGNED
-    MEAN -- the `bias` column of `score`, drawn where the points are so it is
-    visible how much of it is a few tracers.
+    The drawing is plotting.forecast, shared with BAO; what is ShapeFit's here
+    is only which covariances become series and how they are labelled.
     """
-    fig, axes = _forecast_axes(tracers)
-    n = len(series)
-    dodge = np.zeros(n)
     loaded = [(name, _load_mcmc(tracers, run_dir=d, config=mcmc_config) if d else {})
               for name, d in series]
     # S144: Fisher at the chains' own cosmology where they exist -- see _series_fisher.
     fishers = {name: (_load_run_fisher(tracers, d, mcmc_config) if d else {})
                for name, d in series}
-
-    def _rel(v, t, key):
-        """sigma -> percent error against DESI, or sigma unchanged."""
-        if not relative:
-            return v
-        d = data[t]["desi"].get(key, np.nan)
-        return 100.0 * (v / d - 1.0) if np.isfinite(d) and d else np.nan
-
-    for ax, (key, ylabel) in zip(axes, _FORECAST_PANELS):
-        if relative:
-            ax.axhline(0.0, color="black", lw=1.4, zorder=6)
-            ax.axhspan(-10.0, 10.0, color="gray", alpha=0.12, zorder=0)
-        else:
-            xd, yd = [], []
-            for i, t in enumerate(tracers):
-                d = data[t]["desi"].get(key, np.nan)
-                if np.isfinite(d):
-                    xd.append(i); yd.append(d)
-            ax.scatter(xd, yd, marker=MARKER_DESI, s=area(MS_DESI),
-                       color="black", linewidths=LW_DESI, zorder=Z_DESI,
-                       label="DESI published")
-        for si, ((name, mcmc), off) in enumerate(zip(loaded, dodge)):
-            colour = _COV_SERIES[name][1]
-            xf, yf, xm, ym, em = [], [], [], [], []
-            for i, t in enumerate(tracers):
-                tg = _series_fisher(name, t, theory, fishers.get(name), fisher_cosmo)
-                if tg is not None:
-                    v = tg["fsr_frac"] if key == "sigma_f_sigmar_frac" else tg.get(key, np.nan)
-                    if np.isfinite(v):
-                        xf.append(i + off); yf.append(_rel(v, t, key))
-                if t in mcmc and key in mcmc[t]:
-                    mu, sd = mcmc[t][key]
-                    xm.append(i + off); ym.append(_rel(mu, t, key))
-                    # In relative mode the seed rms has to be rescaled too, or
-                    # the bar is in sigma units on a percent axis.
-                    d = data[t]["desi"].get(key, np.nan)
-                    em.append(100.0 * sd / d if relative and np.isfinite(d) and d
-                              else sd)
-            ax.scatter(xf, yf, marker=MARKER_FISHER, s=area(MS_FISHER),
-                       facecolors="none", edgecolors=colour,
-                       linewidth=LW_FISHER, zorder=Z_FISHER)
-            if xm:
-                if any(e > 0 for e in em):
-                    ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=colour,
-                                elinewidth=1.3, capsize=4, capthick=1.3,
-                                zorder=Z_ERRORBAR)
-                ax.scatter(xm, ym, marker=MARKER_MCMC, s=area(MS_MCMC),
-                           color=colour, linewidth=0, zorder=Z_MCMC)
-            # No ratio-to-DESI labels here, unlike the legacy plot. Four series
-            # means up to eight numbers per tracer per panel, and since a
-            # series' Fisher and MCMC usually sit within a marker width their
-            # labels collide however they are offset. The comparison this plot
-            # is for -- colour gaps against shape gaps -- is read off the
-            # marker positions; the numbers live in the CHANGELOG.
-        ax.set_ylabel((ylabel + r"  $/\,$DESI $-1$  [%]") if relative else ylabel)
-        if not relative:
-            ax.set_ylim(0.0, None)
-        ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
-
-    handles = [Line2D([0], [0], marker=MARKER_DESI, linestyle="",
-                      markersize=MS_DESI, markeredgewidth=LW_DESI,
-                      color="black",
-                      label="DESI published, 2411.12021 App. A")]
-    if relative:
-        handles = [Line2D([0], [0], color="black", lw=1.4,
-                          label="DESI published, 2411.12021 App. A (zero line)"),
-                   Line2D([0], [0], color="gray", lw=6, alpha=0.35,
-                          label=r"$\pm$10%")]
+    built = []
     for (name, _), (_, mcmc) in zip(series, loaded):
         label, colour = _COV_SERIES[name]
-        handles.append(
-            Line2D([0], [0], marker=MARKER_FISHER, linestyle="", markersize=MS_FISHER,
-                   markerfacecolor="none", markeredgecolor=colour,
-                   markeredgewidth=LW_FISHER, label=f"Fisher, {label}"))
-        # Only if chains were actually found. A legend entry for a series with
-        # no markers is how the published PNG came to advertise "MCMC, error
-        # bar = seed rms" over a figure containing no MCMC points at all.
-        if mcmc:
-            handles.append(
-                Line2D([0], [0], marker=MARKER_MCMC, linestyle="", markersize=MS_MCMC,
-                       markerfacecolor=colour, markeredgecolor="none",
-                       label=f"MCMC, {label} (error bar = seed rms)"))
-    axes[0].legend(handles=handles, fontsize=7, loc="upper right")
-    _xticks(axes[-1], tracers)
-    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
-                      + ("  --  RELATIVE, color = covariance, shape = estimator"
-                         if relative else
-                         "  --  color = covariance, shape = estimator"))
-    fig.savefig(out_path, dpi=160)
-    plt.close(fig)
-    print(f"  wrote {out_path}")
+        built.append(Series(label, colour,
+                            _series_targets(name, tracers, theory,
+                                            fishers.get(name), fisher_cosmo),
+                            mcmc))
+    forecast_figure(
+        _FORECAST_PANELS, tracers, built,
+        {t: data[t]["desi"] for t in tracers}, out_path,
+        display=_DISPLAY, relative=relative, reference_label=_FORECAST_REF,
+        title=(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
+               + ("  --  RELATIVE" if relative else "")
+               + "  --  color = covariance, shape = estimator"))
 
 
 def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
                   windowed=False, mcmc_dir=None, mcmc_config="marg"):
-    """sigma per compressed parameter: DESI published vs Fisher vs MCMC.
+    """sigma per compressed parameter: production covariance vs DESI published.
 
-    Modelled on bao/comparison_plots.py `_plot_forecast`, minus the bundle
-    series -- shapefit has one covariance, so what varies is the ESTIMATOR:
-    blue circle = Fisher, orange diamond = MCMC, black cross = DESI. Colour and
-    marker both carry the estimator so the two series stay separable where they
-    overlap (LRG2/QSO sit within a marker width of each other).
+    The single-covariance view: one ring and one diamond per tracer, both in
+    the production covariance's colour, with each point's ratio to DESI printed
+    beside it. `--desi-cov` and `--windowed` each add a Fisher-only series in
+    its own colour -- the same forecast under a different C, which is the S94
+    and S108-S113 decomposition put on ONE axis rather than in a second figure.
+
+    The numbers are printed for two point clouds only: with three series over
+    one x there is no room for more, so the labelled pair is whichever
+    comparison the flags asked for.
     """
     mcmc = _load_mcmc(tracers, run_dir=mcmc_dir, config=mcmc_config)
-    swap = {t: _ours_desi_cov(t, theory) for t in tracers} if desi_cov else {}
-    # The windowed Fisher as a fourth series (S108-S113), added the same way as
-    # the S94 swap rather than as a separate figure -- the point is to see the
-    # unwindowed and windowed forecasts against DESI on ONE axis.
-    win = {}
-    if windowed:
-        for t in tracers:
-            tg = dict(_ours(t, f"{theory}+windowed")["targets"])
-            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(
-                _ours(t, f"{theory}+windowed")["info"]["f_sigmar_fid"])
-            win[t] = tg
-    x = np.arange(len(tracers), dtype=float)
-    c_fisher, c_mcmc, c_desi = "tab:blue", "tab:orange", "black"
-    c_swap, c_win = "tab:green", "tab:red"
 
-    fig, axes = _forecast_axes(tracers)
-    for ax, (key, ylabel) in zip(axes, _FORECAST_PANELS):
-        xd, yd, xf, yf, xm, ym, em = [], [], [], [], [], [], []
-        xs_, ys_ = [], []
-        xw_, yw_ = [], []
-        for i, t in enumerate(tracers):
-            d = data[t]["desi"].get(key, np.nan)
-            if np.isfinite(d):
-                xd.append(i); yd.append(d)
-            tg = data[t]["theories"][theory]["targets"]
-            f = tg["fsr_frac"] if key == "sigma_f_sigmar_frac" else tg.get(key, np.nan)
-            if np.isfinite(f):
-                xf.append(i); yf.append(f)
-            if t in mcmc and key in mcmc[t]:
-                mu, sd = mcmc[t][key]
-                xm.append(i); ym.append(mu); em.append(sd)
-            wv = win.get(t)
-            if wv is not None:
-                v = (wv["fsr_frac"] if key == "sigma_f_sigmar_frac"
-                     else wv.get(key, np.nan))
-                if np.isfinite(v):
-                    xw_.append(i); yw_.append(v)
-            sw = swap.get(t)
-            if sw is not None:
-                v = sw["fsr_frac"] if key == "sigma_f_sigmar_frac" else sw.get(key, np.nan)
-                if np.isfinite(v):
-                    xs_.append(i); ys_.append(v)
-        ax.scatter(xd, yd, marker=MARKER_DESI, s=area(MS_DESI), color=c_desi,
-                   linewidths=LW_DESI, zorder=Z_DESI, label="DESI published")
-        ax.scatter(xf, yf, marker=MARKER_FISHER, s=area(MS_FISHER),
-                   facecolors="none", edgecolors=c_fisher, linewidth=LW_FISHER,
-                   zorder=Z_FISHER, label="Fisher")
-        if xm:
-            if any(e > 0 for e in em):
-                ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=c_mcmc,
-                            elinewidth=1.3, capsize=4, capthick=1.3,
-                            zorder=Z_ERRORBAR)
-            ax.scatter(xm, ym, marker=MARKER_MCMC, s=area(MS_MCMC), color=c_mcmc,
-                       linewidth=0, zorder=Z_MCMC, label="MCMC")
-        # Both extra series are Fisher under a DIFFERENT covariance, so they
-        # keep the Fisher ring and separate by colour -- the same rule
-        # plot_forecast_cov_series uses.
-        if xs_:
-            ax.scatter(xs_, ys_, marker=MARKER_FISHER, s=area(MS_FISHER),
-                       facecolors="none", edgecolors=c_swap,
-                       linewidth=LW_FISHER, zorder=Z_FISHER,
-                       label="Fisher, DESI cov")
-        if xw_:
-            ax.scatter(xw_, yw_, marker=MARKER_FISHER, s=area(MS_FISHER),
-                       facecolors="none", edgecolors=c_win,
-                       linewidth=LW_FISHER, zorder=Z_FISHER,
-                       label="Fisher, windowed cov")
+    def _targets(per_tracer):
+        return {t: {p.key: (tg["fsr_frac"] if p.key == "sigma_f_sigmar_frac"
+                            else tg.get(p.key, np.nan))
+                    for p in _FORECAST_PANELS}
+                for t, tg in per_tracer.items() if tg is not None}
 
-        # Ratio-to-DESI labels, inherited from the retired `sigma` plot. Both
-        # estimators get one: the Fisher/DESI vs MCMC/DESI comparison is the
-        # whole point of the plot (CHANGELOG S94), so printing only Fisher
-        # would hide half of it.
-        #
-        # They are offset HORIZONTALLY -- Fisher left, MCMC right -- rather
-        # than stacked below the point as `plot_sigma` did. That version used a
-        # fixed (0, -14) offset with no collision handling, so any label whose
-        # point sat near DESI's or near the axis floor was overprinted or
-        # clipped, which is exactly the cases worth reading (LRG1 sigma(qiso),
-        # QSO sigma(m)). Fisher, MCMC and DESI all share an x, so separating in
-        # x is what actually keeps them apart.
-        # With the swap series on, the labelled pair becomes Fisher-vs-
-        # Fisher-with-DESI-cov -- that pair IS the S94 decomposition. MCMC keeps
-        # its marker but loses its number: three labels under four coincident
-        # markers is what the horizontal offset was introduced to avoid.
-        desi_at = dict(zip(xd, yd))
-        pairs = (((xf, yf, -7, "right", c_fisher), (xw_, yw_, 7, "left", c_win))
-                 if windowed else
-                 ((xf, yf, -7, "right", c_fisher), (xs_, ys_, 7, "left", c_swap))
-                 if desi_cov else
-                 ((xf, yf, -7, "right", c_fisher), (xm, ym, 7, "left", c_mcmc)))
-        for xs, ys, dx, ha, colour in pairs:
-            for xi, yi in zip(xs, ys):
-                ref = desi_at.get(xi)
-                if ref is None or not np.isfinite(ref) or ref == 0:
-                    continue
-                ax.annotate(f"{yi / ref:.2f}", (xi, yi),
-                            textcoords="offset points", xytext=(dx, -12),
-                            ha=ha, fontsize=7, color=colour, zorder=6,
-                            annotation_clip=False)
-        ax.set_ylabel(ylabel)
-        ax.set_ylim(0.0, None)
-        ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
-
-    handles = [
-        Line2D([0], [0], marker=MARKER_DESI, linestyle="", markersize=MS_DESI,
-               markeredgewidth=LW_DESI, color=c_desi,
-               label="DESI published, 2411.12021 App. A"),
-        Line2D([0], [0], marker=MARKER_FISHER, linestyle="", markersize=MS_FISHER,
-               markerfacecolor="none", markeredgecolor=c_fisher,
-               markeredgewidth=LW_FISHER, label="Fisher"),
-        Line2D([0], [0], marker=MARKER_MCMC, linestyle="", markersize=MS_MCMC,
-               markerfacecolor=c_mcmc, markeredgecolor="none",
-               label="MCMC, error bar = seed rms"),
-    ]
+    # The pipeline default is `our_forecast(windowed=False)`: desilike's
+    # unwindowed Gaussian WITH the SSC term. It is deliberately NOT a
+    # `_COV_SERIES` key -- those are what --cov-series accepts, and its nearest
+    # entry, 'ours', is the same covariance with SSC dropped so it can be
+    # crossed against the windowed series. Its colour is one no key uses, so a
+    # colour still names one covariance across every figure.
+    series = [Series("desilike no-window Gaussian + SSC", "tab:olive",
+                     _targets({t: data[t]["theories"][theory]["targets"]
+                               for t in tracers}), mcmc)]
+    # Default: the estimator comparison, which is what this figure is for.
+    annotate = [(0, "fisher"), (0, "mcmc")]
     if desi_cov:
-        handles.append(
-            Line2D([0], [0], marker=MARKER_FISHER, linestyle="",
-                   markersize=MS_FISHER, markerfacecolor="none",
-                   markeredgecolor=c_swap, markeredgewidth=LW_FISHER,
-                   label="Fisher, DESI covariance (S94 swap)"))
+        series.append(Series(*_COV_SERIES["plain"],
+                             fisher=_targets({t: _ours_desi_cov(t, theory)
+                                              for t in tracers})))
+        annotate = [(0, "fisher"), (len(series) - 1, "fisher")]
     if windowed:
-        handles.append(
-            Line2D([0], [0], marker=MARKER_FISHER, linestyle="",
-                   markersize=MS_FISHER, markerfacecolor="none",
-                   markeredgecolor=c_win, markeredgewidth=LW_FISHER,
-                   label="Fisher, thecov windowed covariance"))
-    axes[0].legend(handles=handles, loc="best", frameon=True, fontsize=9)
-    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
-                      + ("   (numbers: unwindowed / windowed)" if windowed else
-                         "   (numbers: Fisher / DESI-cov)" if desi_cov else ""))
-    _xticks(axes[-1], tracers)
-    fig.savefig(out_path, dpi=140)
-    plt.close(fig)
-    print(f"  wrote {out_path}")
+        win = {}
+        for t in tracers:
+            got = _ours(t, f"{theory}+windowed")
+            tg = dict(got["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(
+                got["info"]["f_sigmar_fid"])
+            win[t] = tg
+        series.append(Series(*_COV_SERIES["windowed"], fisher=_targets(win)))
+        annotate = [(0, "fisher"), (len(series) - 1, "fisher")]
+
+    forecast_figure(
+        _FORECAST_PANELS, tracers, series,
+        {t: data[t]["desi"] for t in tracers}, out_path,
+        display=_DISPLAY, reference_label=_FORECAST_REF, annotate=annotate,
+        legend_fontsize=9, legend_loc="best", dpi=140,
+        title=(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
+               + "   (numbers over DESI: "
+               + ("no-window / windowed cov)" if windowed else
+                  "ours / DESI cov)" if desi_cov else
+                  "Fisher / MCMC)")))
 
 
 def main() -> int:

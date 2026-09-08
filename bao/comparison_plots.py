@@ -1,17 +1,24 @@
-"""Unified BAO comparison plots — forecast σ, ξ-covariance, and theory ξ.
+"""Unified BAO comparison plots — forecast σ, D_J score, ξ-covariance, theory ξ.
 
-Three plots, selected by a positional subcommand (default: forecast):
+Four plots, selected by a positional subcommand (default: forecast):
 
   comparison_plots.py [forecast]   Fisher + MCMC σ vs DESI bao-recon, EITHER frame
-                                   (--space config|fourier). Three stacked panels
-                                   σ(DH/rd, DM/rd, DV/rd); markers = estimator×cov.
+                                   (--space config|fourier). Four stacked panels:
+                                   σ(DH/rd, DM/rd, DV/rd) and ρ(DH, DM), with
+                                   colour = covariance and shape = estimator.
+  comparison_plots.py score        Jeffreys divergence per covariance choice --
+                                   the single joint number, since σ and ρ
+                                   separately can disagree about the ranking.
   comparison_plots.py cov          Grieb Gaussian vs DESI bundle RascalC covariance
                                    (--matrix corr|cov|both). 3×N grid: Gaussian /
                                    bundle / (Gaussian − bundle).
   comparison_plots.py theory       pipeline native ξ-theory vs bundle data (2×3).
                                    s²·ξ_ℓ: data, theory (BB=0), theory + best-fit BB.
 
-All three share the single fiducial config_space._FID and the validated pipeline
+The forecast and score figures are DRAWN by plotting.forecast and plotting.score,
+which ShapeFit draws with too; what is BAO-specific is which series they are fed.
+
+All four share the single fiducial config_space._FID and the validated pipeline
 functions (build_bao_likelihood, gaussxi_cov_on_bundle_grid, bundle_fisher_sigmas,
 build_native_theory_mcmc / _predict). For the α_SN covariance analysis see
 alpha_sn_check.py.
@@ -20,6 +27,7 @@ Usage (from bao/, emulator env):
     LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
         ~/miniconda3/envs/emulator/bin/python comparison_plots.py            # forecast
     ... comparison_plots.py forecast --space fourier
+    ... comparison_plots.py score --space config
     ... comparison_plots.py cov --matrix both
     ... comparison_plots.py theory
 """
@@ -31,7 +39,6 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import matplotlib.pyplot as plt
-from matplotlib.lines import Line2D
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -42,12 +49,9 @@ import core
 import config_space as cc
 import fourier_space
 import desi_reference as desi_ref
-from util import (TRACER_CONFIGS, get_tracer_config, jeffreys, plots_dir,
-                  tracer_area)
-from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
-                                  MARKER_FISHER, MARKER_MCMC, MS_DESI,
-                                  MS_FISHER, MS_MCMC, Z_DESI, Z_ERRORBAR,
-                                  Z_FISHER, Z_MCMC, area)
+from util import get_tracer_config, jeffreys, plots_dir, tracer_area
+from plotting.forecast import Panel, Series, forecast_figure
+from plotting.score import ScoreRow, dj_equiv_sigma, score_figure
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _HERE = Path(__file__).resolve().parent
@@ -66,18 +70,15 @@ _QUANTITIES = [
 # carries BGS and QSO -- which are fit with a single qiso and have no DH-DM
 # correlation at all. All four panels are needed for every tracer bin to appear
 # somewhere; dropping D_V would silently omit the two sparse bins.
+# rho is flagged a CORRELATION so relative mode differences it instead of
+# taking a ratio: DESI's is -0.461, so "10%" is 0.046 and the sign flips the
+# interpretation. plotting.forecast acts on the flag.
 _FORECAST_PANELS = [
-    ("DH_over_rs", r"$\sigma(D_H/r_d)$"),
-    ("DM_over_rs", r"$\sigma(D_M/r_d)$"),
-    ("DV_over_rs", r"$\sigma(D_V/r_d)$"),
-    ("rho_DH_DM", r"$\rho(D_H, D_M)$"),
+    Panel("DH_over_rs", r"$\sigma(D_H/r_d)$"),
+    Panel("DM_over_rs", r"$\sigma(D_M/r_d)$"),
+    Panel("DV_over_rs", r"$\sigma(D_V/r_d)$"),
+    Panel("rho_DH_DM", r"$\rho(D_H, D_M)$", correlation=True),
 ]
-# rho is a CORRELATION, not a scale: a ratio to DESI is meaningless for it
-# (DESI's is -0.461, so "10%" is 0.046 and the sign flips the interpretation).
-# Relative mode therefore plots sigma as a percentage of DESI and rho as a plain
-# difference, with its own band. Anything not listed here is treated as a scale.
-_CORRELATION_KEYS = {"rho_DH_DM"}
-_REL_BAND = {"scale": 10.0, "corr": 0.05}
 _QUANT_SHORT = {"DH_over_rs": "DH/rd", "DM_over_rs": "DM/rd", "DV_over_rs": "DV/rd"}
 # `rho` joined the chain output when `_reduce_sigmas` started returning it;
 # without a mapping here the rho panel's MCMC points were silently NaN while
@@ -352,12 +353,12 @@ def _fs_kcov_fisher(tracer):
     """Fisher sigmas with DESI's full-shape k-space covariance substituted."""
     import h5py
     if tracer not in _FS_KCOV_SAMPLE:
-        return {q: float("nan") for q, _ in _FORECAST_PANELS}
+        return {p.key: float("nan") for p in _FORECAST_PANELS}
     path = (Path.home() / "data" / "desi" / "bao_dr1" / "likelihoods"
             / f"likelihood_spectrum-poles-rotated_syst-hod_"
               f"{_FS_KCOV_SAMPLE[tracer]}_thetacut0.05.h5")
     if not path.exists():
-        return {q: float("nan") for q, _ in _FORECAST_PANELS}
+        return {p.key: float("nan") for p in _FORECAST_PANELS}
     cfg = get_tracer_config(tracer, data_release="dr1")
     apmode = "qiso" if _is_sparse(tracer) else "qparqper"
     theta, hrdrag = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **cc._FID})
@@ -376,7 +377,7 @@ def _fs_kcov_fisher(tracer):
         if C.shape[0] == 2 * n:
             C = C[:n, :n]
         else:
-            return {q: float("nan") for q, _ in _FORECAST_PANELS}
+            return {p.key: float("nan") for p in _FORECAST_PANELS}
     info["likelihood"].precision = np.linalg.inv(C)
     F_q = np.atleast_2d(fourier_space._q_fisher_from_bao_likelihood_info(info))
     cov_q = np.linalg.inv(F_q)
@@ -585,174 +586,58 @@ def _print_table(data, space):
 
 
 def _plot_forecast(data, out_path, space, relative=False, windowed=False):
-    """Fisher + MCMC against DESI bao-recon: colour = covariance, shape = estimator.
+    """Fisher + MCMC against DESI bao-recon, via the shared forecast figure.
 
-    `relative` plots the deviation from DESI instead of the value, because the
-    absolute panels cannot be read as an error -- each panel's marker gap is in
-    its own units, so equal gaps mean different percentages and the panels are
-    not comparable by eye. DESI becomes the zero line, every scale panel shares
-    one axis. No per-series mean is drawn: these bins differ in density and
-    redshift, so an average over them can sit near zero purely by cancellation
-    between tracer types and reads as agreement that no bin actually has.
-
-    Scale and correlation are handled differently on purpose: sigma is shown as
-    a percentage of DESI, rho as a plain difference. A ratio for rho would be
-    meaningless -- DESI's is -0.461, so "10%" is 0.046 and a sign flip inverts
-    the reading.
+    Everything about how this is DRAWN -- panels, glyphs, relative mode, the
+    legend -- lives in plotting.forecast, which ShapeFit draws with too. What
+    is BAO-specific is only the three series it feeds in and how they are
+    labelled, and that is all this function does.
     """
     tracers = list(_TRACERS)
-    display = [_DISPLAY.get(t, t) for t in tracers]
-    x = np.arange(len(tracers), dtype=float)
-    # color = cov (analytic blue, bundle orange); shape = estimator, per
-    # plotting.conventions.
     c_ana, c_bun, c_kcov = "tab:blue", "tab:orange", "tab:green"
     has_kcov = any("fisher_kcov" in d for d in data.values())
-
-    def _live(src):
-        """True if any tracer has a finite value for this source.
-
-        Guards the legend: a series that was gathered as all-NaN (the
-        M-projected bundle in the Fourier frame, the MCMC series under
-        --desi-kcov) must not appear in the key, or the plot advertises data it
-        is not showing."""
-        return any(np.isfinite(d.get(src, {}).get(q, np.nan))
-                   for d in data.values() for q, _ in _FORECAST_PANELS)
-    live = {k: _live(k) for k in ("fisher_ana", "mcmc_ana", "fisher_bun",
-                                  "mcmc_bun", "fisher_kcov")}
-
-    panels = list(_FORECAST_PANELS)
-    fig, axes = plt.subplots(len(panels), 1, figsize=(10, 3.0 * len(panels)),
-                             sharex=True, constrained_layout=True)
-    axes = np.atleast_1d(axes)
-    for ax, (q, ylabel) in zip(axes, panels):
-        corr = q in _CORRELATION_KEYS
-        for xi in x:
-            ax.axvline(xi, color="gray", alpha=0.25, linewidth=0.6)
-
-        def _rel(v, t):
-            """Deviation from DESI: percent for a scale, difference for rho."""
-            if not relative:
-                return v
-            d = data[t]["recon"].get(q, np.nan)
-            if not np.isfinite(d):
-                return np.nan
-            if corr:
-                return v - d
-            return 100.0 * (v / d - 1.0) if d else np.nan
-
-        def _xy(src):
-            xs, ys = [], []
-            for i, t in enumerate(tracers):
-                v = data[t][src][q]
-                if np.isfinite(v):
-                    xs.append(i); ys.append(_rel(v, t))
-            return xs, ys
-
-        def _err(src, xs):
-            ek = src + "_err"
-            out = []
-            for i in xs:
-                t = tracers[i]
-                e = data[t][ek][q]
-                if relative and not corr:
-                    d = data[t]["recon"].get(q, np.nan)
-                    # Rescale the seed rms too, or the bar is in sigma units on
-                    # a percent axis.
-                    e = 100.0 * e / d if np.isfinite(d) and d else np.nan
-                out.append(e)
-            return out
-
-        # color = cov (analytic/bundle); shape = estimator (o Fisher, D MCMC).
-        if relative:
-            ax.axhline(0.0, color="black", lw=1.4, zorder=6)
-            b = _REL_BAND["corr" if corr else "scale"]
-            ax.axhspan(-b, b, color="gray", alpha=0.12, zorder=0)
-        else:
-            ax.scatter(*_xy("recon"), marker=MARKER_DESI, s=area(MS_DESI),
-                       color="black", linewidths=LW_DESI, zorder=Z_DESI)
-        for _src, _col in (("fisher_ana", c_ana), ("fisher_bun", c_bun)) + (
-                (("fisher_kcov", c_kcov),) if has_kcov else ()):
-            ax.scatter(*_xy(_src), marker=MARKER_FISHER, s=area(MS_FISHER),
-                       facecolors="none", edgecolors=_col,
-                       linewidth=LW_FISHER, zorder=Z_FISHER)
-        for src, col in (("mcmc_ana", c_ana), ("mcmc_bun", c_bun)):
-            mx, my = _xy(src)
-            me = _err(src, mx)
-            if any(e > 0 for e in me):
-                ax.errorbar(mx, my, yerr=me, fmt="none",
-                            ecolor=col,
-                            elinewidth=1.3, capsize=4, capthick=1.3,
-                            zorder=Z_ERRORBAR)
-            ax.scatter(mx, my, marker=MARKER_MCMC, s=area(MS_MCMC), color=col,
-                       linewidth=0, zorder=Z_MCMC)
-
-        if relative:
-            ax.set_ylabel(ylabel + (r"  $-$ DESI" if corr
-                                    else r"  $/\,$DESI $-1$  [%]"))
-        else:
-            ax.set_ylabel(ylabel)
-            # Anchor at zero for a SCALE only. rho is negative (~-0.44), so
-            # forcing the bottom to 0 gave matplotlib an inverted range that
-            # put every point outside the axis -- an empty panel, with the
-            # values present in the data and silently unplottable.
-            if not corr:
-                ax.set_ylim(0.0, None)
-        ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
 
     # The same series is a DIFFERENT object in the two frames, so the label has
     # to say which. In config it is DESI's covariance read straight out of the
     # bundle, in the space it was measured. In fourier it can only be reached
     # through M^T cov_xi^-1 M, and that transform is most of what the series
     # then shows -- 64-80% against DESI at a matched kmax.
-    _bun_tag = "" if space == "config" else " (M-projected)"
+    bun_tag = "" if space == "config" else " (M-projected)"
     # The "analytic" series is a DIFFERENT covariance in each configuration and
     # the legend has to say which. Grieb is the CONFIG-space double-Bessel
     # xi-covariance specifically; the Fourier frame's unwindowed series is
     # desilike's FKP Gaussian (+SSC+recon-shot), and the windowed one is not
     # ours at all -- it is thecov's, built from the survey randoms.
-    _ana_tag = ("analytic (Grieb) cov" if space == "config"
-                else "thecov windowed cov" if windowed
-                else "analytic FKP Gaussian cov")
-    _mk_f = lambda col, lab: Line2D([0], [0], marker=MARKER_FISHER,
-                                    linestyle="", markersize=MS_FISHER,
-                                    markerfacecolor="none",
-                                    markeredgecolor=col,
-                                    markeredgewidth=LW_FISHER, label=lab)
-    _mk_m = lambda col, lab: Line2D([0], [0], marker=MARKER_MCMC, linestyle="",
-                                    markersize=MS_MCMC, markerfacecolor=col,
-                                    markeredgecolor="none", label=lab)
-    if relative:
-        handles = [Line2D([0], [0], color="black", lw=1.4,
-                          label="DESI published, DR1 bao-recon (zero line)"),
-                   Line2D([0], [0], color="gray", lw=6, alpha=0.35,
-                          label=r"$\pm$10% ($\pm$0.05 on $\rho$)")]
-    else:
-        handles = [Line2D([0], [0], marker=MARKER_DESI, linestyle="",
-                          markersize=MS_DESI, markeredgewidth=LW_DESI,
-                          color="black",
-                          label="DESI published, DR1 bao-recon")]
-    for src, mk, col, lab in (
-            ("fisher_ana", _mk_f, c_ana, _ana_tag),
-            ("mcmc_ana", _mk_m, c_ana, _ana_tag),
-            ("fisher_bun", _mk_f, c_bun, f"DESI bundle cov{_bun_tag}"),
-            ("mcmc_bun", _mk_m, c_bun, f"DESI bundle cov{_bun_tag}")):
-        if live[src]:
-            est = "Fisher" if src.startswith("fisher") else "MCMC"
-            tail = "" if est == "Fisher" else " (error bar = seed rms)"
-            handles.append(mk(col, f"{est}, {lab}{tail}"))
-    if has_kcov and live["fisher_kcov"]:
-        handles.append(_mk_f(c_kcov,
-                             "Fisher, DESI k-space cov (PRE-recon, k<0.2)"))
-    axes[0].legend(handles=handles, fontsize=7, loc="upper right")
-    axes[-1].set_xticks(x); axes[-1].set_xticklabels(display, rotation=20)
-    axes[0].set_title(
-        f"{space.capitalize()}-space BAO forecast vs DESI DR1 published"
-        + ("  [all series at kmax=0.20; MCMC dropped]" if has_kcov else "")
-        + ("  --  RELATIVE, color = covariance, shape = estimator" if relative
-           else "  --  color = covariance, shape = estimator"))
-    fig.savefig(out_path, dpi=160)
-    plt.close(fig)
-    print(f"\nSaved plot to: {out_path}")
+    ana_tag = ("analytic (Grieb) cov" if space == "config"
+               else "thecov windowed cov" if windowed
+               else "analytic FKP Gaussian cov")
+
+    def _fisher(src):
+        return {t: data[t].get(src, {}) for t in tracers}
+
+    def _mcmc(src):
+        return {t: {p.key: (data[t][src][p.key],
+                            data[t][src + "_err"][p.key])
+                    for p in _FORECAST_PANELS} for t in tracers}
+
+    series = [Series(ana_tag, c_ana, _fisher("fisher_ana"), _mcmc("mcmc_ana")),
+              Series(f"DESI bundle cov{bun_tag}", c_bun,
+                     _fisher("fisher_bun"), _mcmc("mcmc_bun"))]
+    if has_kcov:
+        # Fisher only: --desi-kcov drops the MCMC series, so it carries no
+        # chains to pair with.
+        series.append(Series("DESI k-space cov (PRE-recon, k<0.2)", c_kcov,
+                             _fisher("fisher_kcov")))
+
+    forecast_figure(
+        _FORECAST_PANELS, tracers, series,
+        {t: data[t]["recon"] for t in tracers}, out_path,
+        display=_DISPLAY, relative=relative,
+        reference_label="DESI published, DR1 bao-recon",
+        title=(f"{space.capitalize()}-space BAO forecast vs DESI DR1 published"
+               + ("  [all series at kmax=0.20; MCMC dropped]" if has_kcov else "")
+               + ("  --  RELATIVE" if relative else "")
+               + "  --  color = covariance, shape = estimator"))
 
 
 def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
@@ -827,36 +712,17 @@ def _jeffreys(A, B):
         return float("nan")
 
 
-def _dj_equiv_sigma(dj, k):
-    """D_J -> the uniform sigma error that alone would produce it.
-
-    Inverts D_J = 0.5 k (c^2 + 1/c^2 - 2). A reference point only: it maps a
-    scalar to a scalar, so it cannot say how much of a D_J is scale and how much
-    is orientation."""
-    if not np.isfinite(dj) or dj <= 0:
-        return 0.0
-    u = 1.0 + dj / k + np.sqrt((1.0 + dj / k) ** 2 - 1.0)
-    return float(np.sqrt(u) - 1.0)
-
-
 def _plot_score(rows, per_tracer, out_path, space, cosmology="fiducial"):
-    """D_J split into the two questions it answers, following shapefit's
-    `plot_score` layout.
+    """D_J split into the two questions it answers, via the shared score figure.
 
-    LEFT: the covariance CHOICE, with BOTH estimators shown per series rather
-    than ranked as one flat list -- the point is the Fisher/MCMC pair within a
-    covariance, which a ranked list hides by interleaving them.
-
-    RIGHT: the estimator effect per tracer, drawn as Fisher (open circle) ->
-    MCMC (filled diamond) joined by a line. The LENGTH of that connector is the
-    estimator effect, which is the quantity of interest; bars would show two
-    values and leave the reader to difference them by eye. Kept separate from
-    the left panel because a mean over bins hides one tracer carrying a series.
+    `rows` arrive as (label, D_J, bins) with the label "<estimator> . <cov>",
+    which is one row per ESTIMATOR. The figure wants one row per COVARIANCE
+    with both estimators on it, so they are regrouped here; the drawing itself
+    lives in plotting.score, which ShapeFit uses too.
     """
     if not rows:
         print("  (nothing to plot)")
         return
-    # rows: (label, dj_mean, nbins) with label "<Estimator> . <cov>"
     groups, order = {}, []
     for lab, v, n in rows:
         est, cov = lab.split(" \u00b7 ", 1)
@@ -869,98 +735,52 @@ def _plot_score(rows, per_tracer, out_path, space, cosmology="fiducial"):
          "config-space, Grieb cov": "tab:blue",
          "fourier-space, windowed cov": "tab:purple"}
     frames = space == "frames"
-    # Every series scoring the same number of bins means the count carries no
-    # information; it is shown per bar only when they differ or fall short.
-    _counts = {n for g in groups.values() for _, n, _ in g.values()}
-    full_coverage = _counts == {len(_TRACERS)}
-    # Rank the covariance groups by the best estimator each can offer (MCMC
-    # where chains exist), as shapefit's plot_score does, so the best series
-    # sits at the top of the inverted axis. Ranking is between GROUPS only --
-    # a series' Fisher and MCMC bars stay paired, which is the comparison the
-    # panel is for.
-    order.sort(key=lambda cov: (groups[cov].get("MCMC")
-                                or groups[cov]["Fisher"])[0])
+    # The bin count appears ONLY when some series is short. It is not
+    # decoration -- a series scoring fewer bins is not comparable to one
+    # scoring all six, and without it a D_J of 0.009 over 2 bins reads as
+    # though it beat one of 0.057 over 6 (which is how the ell-less MCMC rows,
+    # scoring only the two isotropic bins, used to look like the best series).
+    # When every series is complete it is the same number on every bar, so it
+    # is dropped.
+    counts = {n for g in groups.values() for _, n, _ in g.values()}
+    full_coverage = counts == {len(_TRACERS)}
 
-    fig, (axL, axR) = plt.subplots(1, 2, figsize=(14.5, 5.2),
-                                   gridspec_kw={"width_ratios": [1.15, 1.0]})
-
-    y = np.arange(len(order), dtype=float)
-    h = 0.38
-    for i, cov in enumerate(order):
-        col = C.get(cov, "gray")
-        for k, est in enumerate(e for e in ("Fisher", "MCMC") if e in groups[cov]):
-            v, n, _ = groups[cov][est]
-            yy = i + (k - 0.5) * h
-            axL.barh(yy, v, height=h, color=col,
-                     alpha=0.35 if est == "Fisher" else 0.9,
-                     edgecolor=col, lw=1.2)
-            # The bin count appears ONLY when some series is short. It is not
-            # decoration -- a series scoring fewer bins is not comparable to
-            # one scoring all six, and without it a D_J of 0.009 over 2 bins
-            # reads as though it beat one of 0.057 over 6 (which is how the
-            # ell-less MCMC rows, scoring only the two isotropic bins, used to
-            # look like the best series on the plot). But when every series is
-            # complete it is the same number on every bar, so it is dropped.
-            axL.text(v + 0.002, yy,
-                     f"{v:.3f}  {est}" + ("" if full_coverage else f"  ({n})"),
-                     va="center", fontsize=8)
-    axL.set_yticks(y)
-    axL.set_yticklabels(order, fontsize=9)
-    axL.invert_yaxis()
-    axL.set_xlim(0, max(v for _, v, _ in rows) * 1.55)
-    axL.set_xlabel(r"$D_J$ vs DESI DR1   (0 = identical, lower is better)")
-    axL.set_title("Frame + covariance choice, Fisher only" if frames
-                  else "Covariance choice, both estimators", fontsize=10)
-    axL.grid(axis="x", alpha=0.3)
-
-    tr = [t for t in _TRACERS
-          if any(t in per_tracer.get(l, {}) for l, _, _ in rows)]
-    x = np.arange(len(tr))
-    # No x-dodge: every series sits on its tracer's own x, so points are
-    # directly comparable by eye and the Fisher->MCMC connector is vertical.
+    score_rows, per_cov = [], {}
     for cov in order:
-        col = C.get(cov, "gray")
-        fl = groups[cov].get("Fisher", (None, None, None))[2]
-        ml = groups[cov].get("MCMC", (None, None, None))[2]
-        fv = [per_tracer.get(fl, {}).get(t, np.nan) for t in tr]
-        mv = [per_tracer.get(ml, {}).get(t, np.nan) for t in tr]
-        for xi, a, b in zip(x, fv, mv):
-            if np.isfinite(a) and np.isfinite(b):
-                axR.annotate("", xy=(xi, b), xytext=(xi, a),
-                             arrowprops=dict(arrowstyle="->", color=col, lw=1.3,
-                                             alpha=0.8))
-        if np.any(np.isfinite(fv)):
-            axR.plot(x, fv, MARKER_FISHER, mfc="none", color=col,
-                     ms=MS_FISHER, linestyle="none",
-                     label=f"{cov} - Fisher")
-        if np.any(np.isfinite(mv)):
-            axR.plot(x, mv, MARKER_MCMC, color=col, ms=MS_MCMC,
-                     linestyle="none", label=f"{cov} - MCMC")
-    axR.set_xticks(x)
-    axR.set_xticklabels([_DISPLAY.get(t, t) for t in tr], rotation=30, ha="right")
-    axR.set_ylabel(r"$D_J$ vs DESI DR1")
-    axR.set_title("Per tracer" if frames
-                  else "Estimator effect, per tracer", fontsize=10)
-    axR.legend(fontsize=7.5, loc="best")
-    axR.grid(alpha=0.3)
+        g = groups[cov]
+        f, m = g.get("Fisher"), g.get("MCMC")
+        n = (f or m)[1]
+        score_rows.append(ScoreRow(
+            label=cov, colour=C.get(cov, "gray"),
+            fisher=(f or m)[0], mcmc=m[0] if (m and f) else None,
+            note="" if full_coverage else f"  ({n})"))
+        fl = f[2] if f else None
+        ml = m[2] if m else None
+        tr = {}
+        for t in _TRACERS:
+            a_ = per_tracer.get(fl, {}).get(t, np.nan)
+            b_ = per_tracer.get(ml, {}).get(t, np.nan)
+            if np.isfinite(a_) or np.isfinite(b_):
+                tr[t] = (a_, b_)
+        if tr:
+            per_cov[cov] = tr
 
-    # The cosmology this was EVALUATED at, not the pipeline fiducial. These
-    # are not the same thing once --cosmology is passed, and the title said
-    # "at the pipeline fiducial" for a dr1_map run whose own filename carried
-    # dr1_map -- a figure that contradicted its own name.
-    _p = {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)}
-    _cos = (r"$\Omega_m$=%.4f, $h\,r_{\rm drag}$=%.2f Mpc"
-            % (float(_p["Om"]), float(_p["hrdrag"])))
-    _at = ("the pipeline fiducial" if cosmology == "fiducial"
-           else f"DESI's {cosmology}")
-    _what = ("config vs windowed-fourier frame, Fisher only" if frames
-             else f"{space}-space target covariance")
-    fig.suptitle(f"BAO {_what} vs DESI DR1 - Jeffreys divergence" + "\n"
-                 + f"at {_at} (" + _cos + ")", fontsize=12)
-    fig.tight_layout()
-    fig.savefig(out_path, dpi=140)
-    plt.close(fig)
-    print(f"\nSaved plot to: {out_path}")
+    # The cosmology this was EVALUATED at, not the pipeline fiducial. These are
+    # not the same thing once --cosmology is passed.
+    pars = {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)}
+    cos = (r"$\Omega_m$=%.4f, $h\,r_{\rm drag}$=%.2f Mpc"
+           % (float(pars["Om"]), float(pars["hrdrag"])))
+    at = ("the pipeline fiducial" if cosmology == "fiducial"
+          else f"DESI's {cosmology}")
+    what = ("config vs windowed-fourier frame, Fisher only" if frames
+            else f"{space}-space target covariance")
+    score_figure(
+        score_rows, per_cov, _TRACERS, out_path, display=_DISPLAY,
+        left_title=("Frame + covariance choice, Fisher only" if frames
+                    else "Covariance choice, both estimators"),
+        right_title="Per tracer" if frames else "Estimator effect, per tracer",
+        suptitle=(f"BAO {what} vs DESI DR1 - Jeffreys divergence\n"
+                  f"at {at} ({cos})"))
 
 
 def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
@@ -1036,7 +856,7 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
         # compare; `_MCMC_KEY` now maps it, so they score the full six.
         print(f"  {label:38s} {len(rows):5d} {np.mean(sig_err):8.3f} "
               f"{(np.mean(rho_err) if rho_err else float('nan')):8.3f} "
-              f"{dj_mean:9.3f} {_dj_equiv_sigma(dj_mean, 2):15.1%}   "
+              f"{dj_mean:9.3f} {dj_equiv_sigma(dj_mean, 2):15.1%}   "
               + "  ".join(per))
         plot_rows.append((label, dj_mean, len(rows)))
         if len(rows) < len(_TRACERS):
