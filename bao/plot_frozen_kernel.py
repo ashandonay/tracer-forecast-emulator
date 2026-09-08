@@ -1,0 +1,76 @@
+#!/usr/bin/env python
+"""BAO-grid frozen-kernel scaling figures.
+
+A thin CLI over `desilike_emulator.plotting.frozen_kernel`, which holds
+everything both analyses share. This file supplies only what is BAO-specific:
+its `frozen_kernel_check`, the target labels, and the qiso channel mask.
+
+All error views are SIGNED RELATIVE percentages.
+
+Usage (from bao/, emulator env):
+    python plot_frozen_kernel.py --collect --omega-m 0.20 0.50 0.65 0.80 0.95
+    python plot_frozen_kernel.py --collect --axis density
+    python plot_frozen_kernel.py --figure all
+    python plot_frozen_kernel.py --figure covmatrix --cov-tracer ELG2 \
+        --cov-n-factor 0.45 --cov-quantity corr
+"""
+from __future__ import annotations
+
+import os
+
+os.environ.setdefault("MPLBACKEND", "Agg")
+os.environ.setdefault("JAX_PLATFORMS", "cpu")
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import core                                             # noqa: E402
+import frozen_kernel_check as fkc                       # noqa: E402
+from plotting import frozen_kernel as fk                # noqa: E402
+from util import NBAR_P0, TRACER_COLORS                 # noqa: E402
+
+
+def _channels(rec):
+    """(sigma indices, rho indices) this bin actually carries.
+
+    `_cov_to_sigma_triplet` returns three FINITE sigmas for every tracer, but a
+    qiso bin is rank-1 in (DH, DM) by construction -- one dilation scales both --
+    so its DH, DM and rho are degenerate rather than measured, and plotting them
+    invents three curves out of one degree of freedom. `_target_cov` already
+    uses the 1x1 in sigma_DV for those bins; this is the same rule for figures.
+    """
+    iso = rec.get("iso")
+    if iso is None:
+        iso = bool(core.is_iso_tracer_bin(rec["tracer"], "dr1"))
+    return ((2,), ()) if iso else ((0, 1), (0,))
+
+
+ANALYSIS = fk.Analysis(
+    name="bao",
+    fkc=fkc,
+    cache=Path(__file__).resolve().parent / "frozen_kernel_scan.json",
+    om_fid=float(core.FID_COSMOLOGY["Om"]),
+    sigma_labels=("$\\sigma(D_H/r_d)$", "$\\sigma(D_M/r_d)$",
+                  "$\\sigma(D_V/r_d)$"),
+    rho_labels=("$\\rho(D_H, D_M)$",),
+    colors=TRACER_COLORS,
+    nbarp0=NBAR_P0,
+    channels=_channels,
+)
+
+
+def main() -> int:
+    return fk.run_cli(
+        ANALYSIS, prefix="bao", doc=__doc__,
+        tracers=fkc.TRACERS,
+        omega_default=(0.20, 0.50, 0.65, 0.80, 0.95),
+        nfac_default=(0.35, 0.45, 1.35, 1.5, 1.6),
+        iso=lambda t: core.is_iso_tracer_bin(t, "dr1"),
+        density_help=("'density' needs kernels built at those densities -- "
+                      "joblist_bao_density.tsv is what builds them."))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -66,7 +66,19 @@ LSS_DIR="${LSS_DIR:-/global/cfs/cdirs/desi/public/dr1/survey/catalogs/dr1/LSS/ir
 # work (CHANGELOG S94-S107) even though the entry point lives in bao/ next to
 # the covariance engine it validates. The script mkdir -p's this, so nothing
 # needs creating by hand.
-OUTDIR="${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/shapefit/thecov_kernels}"
+# ANALYSIS picks the output tree. This is load-bearing, not cosmetic: the
+# filename below encodes kmin but NOT kmax, so a BAO-grid run (kmax=0.30)
+# left on the shapefit default would land on
+# kernels_<T>_n1.0_kmin0.01.npz -- the SAME path as shapefit's validated
+# kmax=0.20 production kernels -- and the staleness guard below, finding a grid
+# mismatch, would RECOMPUTE over them. Set ANALYSIS=bao for BAO grids.
+ANALYSIS="${ANALYSIS:-shapefit}"
+case "$ANALYSIS" in
+    shapefit|bao) ;;
+    *) echo "ERROR: ANALYSIS must be 'shapefit' or 'bao' (got '$ANALYSIS')" >&2
+       exit 2 ;;
+esac
+OUTDIR="${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/$ANALYSIS/thecov_kernels}"
 KMODES="${KMODES:-5000}"
 # Kernel k-grid. KMIN sits a bin below FIT_KMIN on purpose: thecov miscounts
 # Nmodes in the first bin of its enumeration, so building on the fit's own
@@ -75,6 +87,15 @@ KMIN="${KMIN:-0.01}"
 KMAX="${KMAX:-0.2}"
 DK="${DK:-0.005}"
 FIT_KMIN="${FIT_KMIN:-0.02}"
+
+# Refuse the combination that silently destroys the shapefit set.
+if [[ "$OUTDIR" == *"/shapefit/thecov_kernels" && "$KMAX" != "0.2" ]]; then
+    echo "ERROR: KMAX=$KMAX writing into the shapefit kernel tree would overwrite" >&2
+    echo "       its kmax=0.2 production kernels (the filename carries no kmax)." >&2
+    echo "       Set ANALYSIS=bao, or OUTDIR explicitly." >&2
+    exit 2
+fi
+
 
 # One node per task, so give thecov the whole node. The generation ops note a
 # 128-worker ceiling (256 stalls), and 128 is exactly --cpus-per-task here.
@@ -90,10 +111,6 @@ export OMP_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export NUMEXPR_NUM_THREADS=1
-# CPU nodes have no GPU, and nothing on this path uses jax or cupy. Without
-# this, jax's CUDA plugin probe prints a full RuntimeError traceback that reads
-# as a crash while the job is running perfectly.
-export JAX_PLATFORMS=cpu
 
 # Environment. The remote entry point imports NO desilike and NO torch, so it
 # does not need the emulator env -- only numpy, fitsio, mockfactory, pypower,
@@ -128,6 +145,15 @@ case "${THECOV_ENV:-cosmodesi}" in
 esac
 set -eu
 
+# CPU nodes have no GPU, and nothing on this path uses jax or cupy. Without
+# this, jax's CUDA plugin probe prints a full RuntimeError traceback that reads
+# as a crash while the job is running perfectly.
+#
+# This MUST come after the environment sourcing above: cosmodesi_environment.sh
+# sets its own JAX_PLATFORMS, so exporting before it is silently overwritten --
+# which is why the traceback kept appearing despite this being set.
+export JAX_PLATFORMS=cpu
+
 # Report EVERY missing module, not just the first. A one-at-a-time preflight
 # turns a wrong-env diagnosis into several round trips, and on NERSC each one
 # costs a login hop.
@@ -157,7 +183,10 @@ if [[ -z "$ROW" ]]; then
     echo "no job at index $SLURM_ARRAY_TASK_ID in $JOBLIST" >&2
     exit 1
 fi
-read -r LABEL PARENT ZMIN ZMAX P0 NF <<< "$ROW"
+# OM is a 7th, OPTIONAL column (S145). Six-column joblists leave it empty and
+# behave exactly as before; without naming it here `read` would fold a 7th field
+# into NF, silently mislabelling the output and building at the wrong density.
+read -r LABEL PARENT ZMIN ZMAX P0 NF OM <<< "$ROW"
 
 # The GRID goes in the filename. Without it, a re-run on a corrected kmin
 # points set_resume_file at the OLD file, whose load "might override your
@@ -165,7 +194,20 @@ read -r LABEL PARENT ZMIN ZMAX P0 NF <<< "$ROW"
 # pickle, finds every row complete, skips them all and rewrites the same
 # wrong file. The job then "succeeds" having done nothing, and the guard
 # flags it again on the next run, forever.
-OUT="$OUTDIR/kernels_${LABEL}_n${NF}_kmin${KMIN}.npz"
+# kmax is in the name so a BAO grid cannot land on a shapefit kernel; see
+# util.thecov_kernel_path, which resolves the same convention.
+# Off-fiducial kernels carry Omega_m in the name and must NEVER collide with a
+# fiducial file: the whole point of building them is to score the frozen
+# fiducial kernels against them, and a collision would compare a file to itself.
+# Matches util.thecov_kernel_path's convention.
+if [[ -n "$OM" ]]; then
+    OMTAG=$(printf "_om%.4f" "$OM")
+    OMARG=(--omega-m "$OM")
+else
+    OMTAG=""
+    OMARG=()
+fi
+OUT="$OUTDIR/kernels_${LABEL}_n${NF}_kmin${KMIN}_kmax${KMAX}${OMTAG}.npz"
 # Skip only if the kernels are COMPLETE. Size is not enough: set_resume_file
 # writes a 387-byte stub at startup, and a job killed midway leaves a partial
 # checkpoint that is comfortably over any size threshold. Resuming is the whole
@@ -223,4 +265,5 @@ srun -n 1 -c "${SLURM_CPUS_PER_TASK:-128}" python bao/thecov_kernels.py \
     --zmin "$ZMIN" --zmax "$ZMAX" --fkp-p0 "$P0" --n-factor "$NF" \
     --lss-dir "$LSS_DIR" --out "$OUT" \
     --kmodes "$KMODES" --nthreads "${SLURM_CPUS_PER_TASK:-128}" \
-    --kmin "$KMIN" --kmax "$KMAX" --dk "$DK" --fit-kmin "$FIT_KMIN"
+    --kmin "$KMIN" --kmax "$KMAX" --dk "$DK" --fit-kmin "$FIT_KMIN" \
+    "${OMARG[@]}"

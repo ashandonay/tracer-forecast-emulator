@@ -23,6 +23,7 @@ if os.environ.get("_PREP_COVAR_WORKER") == "1":
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import numpy as np
+from functools import lru_cache as _lru_cache
 
 # velocileptors uses np.trapezoid (numpy >= 2.0); shim for numpy 1.x.
 if not hasattr(np, "trapezoid"):
@@ -86,6 +87,173 @@ PARAM_DEFAULTS = {"Ok": 0.0, "w0": -1.0, "wa": 0.0}
 # monopole-only) — matches DESI Adame+24 and the config-space bundle data vectors
 # (obs_ells=[0] for these). All other tracers use the anisotropic qpar/qper fit.
 _ISO_TRACERS = ("BGS", "QSO")
+
+# ---------------------------------------------------------------------------
+# THE fiducial, and the guard that keeps it DESI's
+# ---------------------------------------------------------------------------
+# One definition. `config_space`, `desi_reference` and `mcmc` each carried
+# their own `_FID = {"Om": 0.3152, "hrdrag": 99.08}` literal; three copies of a
+# constant is precisely the seam S54 left open for eight sections, and here it
+# is load-bearing in a way a lookup is not.
+#
+# It has to be DESI's fiducial, not merely a consistent choice of our own.
+# DESI's BAO measurement is a set of alphas DEFINED RELATIVE to the frame they
+# converted (RA, Dec, z) to comoving coordinates in:
+#     alpha_par ~ (D_H/r_d)_true / (D_H/r_d)_fid
+# and `desi_reference._triplet_from_recon_cov` converts their sigma_alpha to
+# sigma(D/r_d) using OUR fiducial distances. Our q's and their alphas are the
+# same quantity ONLY while the two fiducials agree. Drift here does not raise,
+# it silently makes every comparison against the bao-recon files compare two
+# different things.
+FID_COSMOLOGY = {"Om": 0.3152, "hrdrag": 99.08}
+
+
+def assert_desi_fiducial(fid=None, rtol=1e-3):
+    """Check `fid` against cosmoprimo's DESI() fiducial. Raises, not warns.
+
+    Pinned literals checked against the library, rather than read from it: a
+    cosmoprimo upgrade that moved DESI() would otherwise change our fiducial
+    silently, and this environment HAS been upgraded in place. Failing loudly
+    is the point -- it means the library and the pinned value have diverged and
+    someone has to decide which is right.
+
+    `hrdrag` is r_drag in Mpc/h (== h * r_drag in Mpc); cosmoprimo returns
+    `rs_drag` in Mpc/h for the DESI fiducial, so they compare directly.
+    """
+    from cosmoprimo.fiducial import DESI
+    fid = FID_COSMOLOGY if fid is None else fid
+    c = DESI()
+    for key, ours, theirs in (("Om", fid["Om"], float(c.Omega0_m)),
+                              ("hrdrag", fid["hrdrag"], float(c.rs_drag))):
+        if abs(ours - theirs) > rtol * abs(theirs):
+            raise ValueError(
+                f"fiducial drift: {key} = {ours!r} but cosmoprimo's DESI() "
+                f"gives {theirs!r} (rtol {rtol}). DESI's BAO alphas are defined "
+                f"relative to THEIR fiducial, so every comparison against the "
+                f"bao-recon files silently stops being like-for-like when these "
+                f"disagree. Fix the constant or pin the cosmoprimo version -- "
+                f"do not widen the tolerance.")
+    return True
+
+
+# ---------------------------------------------------------------------------
+# DESI DR1's OWN best-fit cosmology for BAO ALONE -- the published MAP, not a
+# summary we assembled.
+#
+# Source: DESI DR1 BAO cosmology VAC v1.0, iminuit (posterior maximization),
+# model `base`, data_release `desi-bao-all`, file `bestfit.minimum.txt`,
+# mirrored at
+#   ~/data/desi/dr1_fs_cosmo/bao_all.bestfit.minimum.txt
+#   https://data.desi.lbl.gov/public/dr1/vac/dr1/bao-cosmo-params/v1.0/
+#     iminuit/base/desi-bao-all/bestfit.minimum.txt
+#
+# `desi-bao-all` is BAO ALONE -- no CMB, no SN, no BBN. That is the right
+# variant here: this pipeline forecasts BAO distances and nothing else, so a
+# combined-probe MAP would import constraining power the forecast does not have.
+#
+# It is 2-PARAMETER by construction, and that is physics, not truncation. BAO
+# alone constrains the COMBINATION h*r_drag, not h and r_drag separately, so
+# the sampled basis is literally (omm, hrdrag) -- exactly the basis this
+# pipeline already uses. Nothing is inverted or reassembled. Note rdrag =
+# 151.35 against the fiducial's 147.09: with no BBN prior the sound horizon is
+# not independently pinned, which is why omega_b / n_s / ln10A_s are ABSENT
+# here where shapefit's DR1_BESTFIT carries them.
+#
+# CAVEAT, the same one shapefit records: this is CLOSURE, not validation. The
+# MAP was fitted to the same DR1 BAO measurements we score against, so a
+# forecast evaluated here is being compared to the data that placed it.
+#
+# NOT ADOPTED as the evaluation point; `_FID` stays DESI's fiducial. Two
+# reasons survive measurement (S102):
+#   - BAO's alphas are ratios TO the fiducial, so the measurement frame IS the
+#     fiducial. The bao-recon files carry a 2x2 alpha covariance with no model
+#     attached, and `_triplet_from_recon_cov` converts it with our own fiducial
+#     distances on both sides -- the comparison works because our fiducial is
+#     theirs (`core.assert_desi_fiducial` now enforces that).
+#   - closure: the MAP was fitted to the same measurements we score against.
+#
+# A FRAME argument was also offered and does NOT survive: that residual is
+# +0.4% (config) and -0.6% (fourier), opposite in sign (S102).
+#
+# The fid->MAP shift is -16.6%, but S102b CORRECTS WHAT IT IS. Only -4.1% is
+# the derivative/template effect; -13.0% is our own HOD and damping
+# prescriptions being RE-DERIVED at the new cosmology, since
+# `build_bao_likelihood` computes b1, Sigma_par/perp and sigma_s from it. That
+# is a modelling choice, not BAO signal-to-noise, and S102's "essentially all
+# derivatives, real physics" was wrong. Matched against shapefit (whose
+# --fisher-cosmo moves only the evaluation point) the numbers are -4.1% vs
+# 0.1%, not a disagreement about physics.
+#
+# `hrdrag` moves sigma by exactly 0.00%, cancelling in sigma_q and again in the
+# ratio to DESI; the fiducial distances move 0.3%. See S102 and S102b.
+#
+# NB `--cosmology dr1_map` still moves the derived nuisances, because that is
+# what build_bao_likelihood does. The derivative effect ALONE needs them pinned.
+#
+# So a D@MAP + C@fiducial validation is well defined and needs no new plumbing:
+# pass a cosmology to the theory, leave `_FID`, the kernels and the window
+# alone. What must NOT happen is a wholesale `_FID` move, which is why the
+# guard exists.
+DR1_BESTFIT = {
+    "Om": 0.29352889,        # `omm`, the sampled parameter
+    "hrdrag": 101.94944,     # `hrdrag` [Mpc], i.e. h * r_drag
+}
+
+# Derived quantities printed in the same file, for cross-checks.
+DR1_BESTFIT_DERIVED = {"Omega_m": 0.29353038, "rdrag": 151.35012,
+                       "H0rdrag": 10194.944, "omegamh2": 0.13318558,
+                       "omch2": 0.11017071, "As": 2.0821789e-09}
+
+# DESI's OWN chi2 at that MAP against the same BAO measurements -- the FLOOR of
+# the closure test, as shapefit's DR1_BESTFIT_CHI2_TOTAL is for full shape.
+DR1_BESTFIT_CHI2 = 12.660951
+
+
+def dr1_bestfit_cosmology() -> Dict[str, float]:
+    """DR1's BAO-alone best-fit as an (Om, hrdrag) sample.
+
+    Transcribed from the published MAP; see the provenance and the closure
+    caveat above. Nothing is solved or assembled -- both entries are columns of
+    `bestfit.minimum.txt`.
+
+    NB this is the JOINT MAP. It is not the posterior mean (0.29502) nor the
+    marginal mode (0.29067) of the DR1 BAO chain; those differ by up to 1.5%,
+    which at BAO's ~2x lever arm is ~3% on sigma.
+    """
+    return dict(DR1_BESTFIT)
+
+
+COSMOLOGIES = {"fiducial": lambda: dict(FID_COSMOLOGY),
+               "dr1_map": lambda: dict(DR1_BESTFIT)}
+
+
+def resolve_cosmology(spec):
+    """'fiducial' | 'dr1_map' | a dict -> {'Om': ..., 'hrdrag': ...}.
+
+    One resolver so the Fisher, the MCMC and the SYNTHETIC DATA VECTOR cannot
+    end up at different points. That is not hypothetical: desilike builds the
+    Fourier data vector BY EVALUATING THE THEORY (`data=params`, a dict), so a
+    cosmology passed to the derivatives but not to it leaves the residual
+    non-zero and fits a deliberately mismatched dataset -- the mismatch S102 is
+    about.
+
+    NB desilike calls that a "mock measurement". It is NOT a mock in the usual
+    sense -- no N-body, no EZmock, no noise realisation. It is the model's own
+    prediction used as the data, so chi2 is identically 0 at the input
+    parameters (verified) and the posterior width comes entirely from the
+    covariance and the derivatives. That is what makes the fourier path a
+    FORECAST and the config path (which fits DESI's real xi) a FIT.
+    """
+    if spec is None:
+        return dict(FID_COSMOLOGY)
+    if isinstance(spec, dict):
+        return dict(spec)
+    try:
+        return COSMOLOGIES[spec]()
+    except KeyError:
+        raise SystemExit(f"unknown cosmology {spec!r}; "
+                         f"choose from {sorted(COSMOLOGIES)} or pass a dict")
+
 
 # DESI fiducial values for parameters that set the power spectrum shape
 # but are not varied in the BAO prior.
@@ -176,10 +344,28 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
 
     Returns (z_centers, z_edges, slice_fraction, nbar_file) where:
       - slice_fraction sums to ~1 across the bin
-      - nbar_file is the published local 3D number density (Mpc/h)^-3 per
-        redshift slice, computed at the file's effective area. This is the
-        actual local density of the tracer at that redshift, suitable for
-        FKP weighting and shot-noise calculation.
+      - nbar_file is `Nbin_file / Vol_bin_file` from the slices table: a VOLUME
+        AVERAGE of the tracer over the nominal footprint, NOT the local density.
+
+    THAT DISTINCTION IS THE POINT (S85). `nbar_file` divides the count by the
+    geometric shell volume at `file_area_deg2`, so wherever fibre-assignment
+    completeness is patchy it sits BELOW the local density DESI's own weights
+    are built from. Measured as `nbar_file / NX`:
+
+        BGS 0.987   LRG1 0.990   LRG2 0.990   LRG3 0.981   QSO 0.990
+        ELG2 0.825      <- lowest fibre priority, patchiest completeness
+
+    S54 measured that spread at 0.63-1.01 per tracer and S85 moved the
+    covariance onto `NX` = n(z)<C_assign> because of it, worth -8 to -12% on
+    ELG2's sigma. z_eff (S51-S53) and the config-space driver (S90) are on the
+    randoms too. So `nbar_file` reaches NO production quantity: it survives as
+    the fallback for a bin with no NX table (LRG3_ELG1) and inside the retained
+    non-default "fisher_veff" z_eff convention.
+
+    NB ELG2's 0.825 in this column is NOT a corrupted table. It is this
+    definition behaving as designed, in a column no production quantity reads.
+
+    Use `cov_nbar_per_slice` for any density that feeds a result.
 
     `data_release` is keyword-only and REQUIRED (S62c): every caller already threads
     a release for `ntracers`/`tracer_area`, so a missing one here is a bug, and
@@ -689,6 +875,66 @@ def _fkp_band_weight_sq(nbar_3d: float, P_gk: np.ndarray) -> float:
     return float(np.trapezoid(_BAO_W_K2 * fkp_sq, _BAO_K_GRID) / _BAO_W_K2_NORM)
 
 
+@_lru_cache(maxsize=None)
+def _slice_nx_hist(tracer_bin: str, data_release: str = "dr1"):
+    """Per-slice (NX, sum WEIGHT) histograms from `data/{release}/fkp_moments/`.
+
+    Cached: `build_bao_likelihood` runs once per sampled cosmology, and this is
+    a fixed property of the randoms.
+    """
+    from util import reference_table_path
+    from pathlib import Path as _P
+    d = np.load(_P(reference_table_path(data_release, "desi_data.csv")).parent
+                / "fkp_moments" / f"{tracer_bin}_fkp_moments.npz")
+    return (np.asarray(d["slice_nx"], dtype=np.float64),
+            np.asarray(d["slice_wsum"], dtype=np.float64),
+            np.asarray(d["slice_offsets"], dtype=np.int64))
+
+
+def _fkp_band_weight_sq_randoms(tracer_bin: str, i_slice: int,
+                                nbar_3d: float, P_gk, *,
+                                data_release: str = "dr1") -> float | None:
+    """`_fkp_band_weight_sq` averaged over the slice's REAL density distribution.
+
+    The scalar form evaluates f(<n>) where the integral wants <f(n)> -- the same
+    Jensen approximation S121 fixes for the config path's FKP moments, in the
+    Fourier path's variable. Since f is concave in n over the relevant range, a
+    slice mean biases V_eff HIGH and so sigma low, worst where the selection
+    function is patchiest (ELG2, lowest fibre priority).
+
+    The histogram supplies the SHAPE only: it is rescaled so its weighted mean is
+    exactly the `nbar_3d` the caller already computed, which keeps every existing
+    density correction (alpha(N), the S92 volume ratio, NX vs nbar_file) intact
+    and makes this a pure variance restoration. If the distribution is a delta
+    function the result is the scalar form EXACTLY, which is the regression test.
+
+    Returns None when the bin has no usable table, so the caller keeps the
+    scalar form rather than silently getting a different quantity.
+    """
+    # No combined-bin gate here either: this consulted
+    # `fkp_analytic_cov._S121_COMBINED_BINS` so a bin could not be trusted for the
+    # band weight while distrusted for the I integrals. Both are gone since S119
+    # -- see the note at the top of `fkp_analytic_cov`.
+    try:
+        nx_all, w_all, offs = _slice_nx_hist(tracer_bin, data_release)
+    except FileNotFoundError:
+        return None
+    if i_slice + 1 >= offs.size:
+        return None
+    lo, hi = int(offs[i_slice]), int(offs[i_slice + 1])
+    if hi <= lo:
+        return None
+    nx, w = nx_all[lo:hi], w_all[lo:hi]
+    mean = float(np.sum(w * nx) / np.sum(w))
+    if not (mean > 0):
+        return None
+    n = nx * (float(nbar_3d) / mean)
+    nP = n[:, None] * np.asarray(P_gk, dtype=np.float64)[None, :]
+    fkp_sq = (nP / (1.0 + nP)) ** 2
+    band = np.trapezoid(_BAO_W_K2[None, :] * fkp_sq, _BAO_K_GRID, axis=1) / _BAO_W_K2_NORM
+    return float(np.sum(w * band) / np.sum(w))
+
+
 def _compute_v_eff_fkp(
     cosmo,
     area_deg2: float,
@@ -843,6 +1089,39 @@ def _to_bao_cosmo_params(sample: Dict[str, float]) -> Tuple[Dict[str, float], fl
         "logA": _LN10A_S_FID,
     }
     return theta_cosmo, float(sample["hrdrag"])
+
+
+
+def fid_over_rd(template, hrdrag):
+    """(DH, DM, DV)/r_d at the REQUESTED `hrdrag`, not CLASS's derived r_drag.
+
+    S103. `_to_bao_cosmo_params` fixes h and omega_b, so CLASS derives r_drag
+    from Omega_m alone and the SAMPLED `hrdrag` reached only `info["rd"]`, which
+    nothing consumed -- both frames read `template.*_over_rd_fid`. The parameter
+    was INERT: varying it 90 -> 110 gave byte-identical sigma and DH_fid, while
+    every training set samples it over 10-1000 against labels flat in it to four
+    decimals (corr 0.0006, slope 0.0014 where -1.00000 is required).
+
+    D_H/r_d = c / (100 E(z) h r_d) = c / (100 E(z) * hrdrag), so the ratio is
+    EXACTLY proportional to 1/hrdrag. Rescale by (derived / requested).
+
+    APPLIED AT THE CONSUMER, not by mutating the template: desilike recomputes
+    `*_over_rd_fid` from the cosmology whenever the pipeline is evaluated, so an
+    override survives construction but is silently wiped by the first call --
+    which is exactly how this looked fixed while still returning 20.1691.
+
+    `hrdrag` is a NORMALISATION here, not a physical sound horizon. Moving r_d
+    physically would also shift the BAO wiggle in k relative to the survey and
+    so change sigma_q, but with h and omega_b fixed no cosmology in this family
+    has r_drag = 1000 Mpc/h, so that reading is unavailable over the sampled
+    prior. Under the normalisation reading sigma_q is untouched and the labels
+    scale as 1/hrdrag exactly -- which makes
+    `d log sigma / d log hrdrag == -1` an EXACT test, not a tolerance.
+    """
+    scale = float(template.cosmo.rs_drag) / float(hrdrag)
+    return (float(template.DH_over_rd_fid) * scale,
+            float(template.DM_over_rd_fid) * scale,
+            float(template.DV_over_rd_fid) * scale)
 
 
 def _linear_pk_1d(fo, z: float):
@@ -1597,7 +1876,7 @@ def build_bao_likelihood(
     tracer_bin: str = "LRG2",
     zrange: Tuple[float, float] | None = None,
     z_eff: float | None = None,
-    area: float = 14000.0,
+    area: float | None = None,
     resolution: int = 3,
     tracer_config: Dict[str, float] | None = None,
     data_release: str = "dr1",
@@ -1608,6 +1887,10 @@ def build_bao_likelihood(
     kmax_cov: float | None = None,
     apmode: str = "qparqper",
     lean: bool = False,
+    wmatrix=None,
+    windowed_cov: bool = False,
+    kernel_kmin: float = 0.01,
+    cov_override: np.ndarray | None = None,
 ) -> Dict:
     """Build the BAO Gaussian likelihood and return it with the fiducial-value bookkeeping
     needed by downstream consumers (Fisher, MCMC, profile likelihood).
@@ -1629,6 +1912,13 @@ def build_bao_likelihood(
         observable : TracerPowerSpectrumMultipolesObservable
         is_lya     : bool
     """
+    # `area=None` means "look it up", matching `fourier_space._resolve_area`.
+    # The old default was a hard-coded 14000.0 -- not any DESI number and ~2.4x
+    # the LRG footprint. Every one of the 15 call sites overrode it, so it was a
+    # trap for the next caller rather than a live bug; resolving here removes it.
+    if area is None:
+        from util import tracer_area as _tracer_area_lookup
+        area = float(_tracer_area_lookup(tracer_bin, data_release))
 
     # Load tracer-specific configuration from tracers.yaml
     # (bias, smoothing scale, z-bin, fiducial number-density range, etc.)
@@ -1735,7 +2025,13 @@ def build_bao_likelihood(
                 kaiser = 1.0 + 2.0 / 3.0 * beta + beta * beta / 5.0
                 P_gk = (b1_i ** 2) * np.asarray(
                     _linear_pk_1d(fo, z=zi)(_BAO_K_GRID)) * kaiser
-                fkp_wsq_list.append(_fkp_band_weight_sq(float(ni), P_gk))
+                # <f(n)> over the slice's real density distribution when the
+                # randoms table has it, else f(<n>) -- see the docstring.
+                _bw = _fkp_band_weight_sq_randoms(
+                    tracer_bin, len(fkp_wsq_list), float(ni), P_gk,
+                    data_release=data_release)
+                fkp_wsq_list.append(_bw if _bw is not None
+                                    else _fkp_band_weight_sq(float(ni), P_gk))
                 slice_b1_list.append(float(b1_i))
                 P_g_per_slice.append(P_gk)
             fkp_wsq_per_bin = np.asarray(fkp_wsq_list, dtype=np.float64)
@@ -2105,6 +2401,7 @@ def build_bao_likelihood(
         with_now="wallish2018",
     )
 
+
     if lean:
         # Config-space σ-generator path (config_space.py): only the fiducial
         # template + nuisance values are consumed downstream — the Grieb ξ-cov
@@ -2158,26 +2455,111 @@ def build_bao_likelihood(
     # Observable power-spectrum multipoles used in the Fisher forecast. An
     # isotropic (qiso) fit uses the monopole only (DESI's BGS/QSO convention);
     # the anisotropic (qparqper) fit uses the monopole + quadrupole.
+    # DESI 2024 III (arXiv:2404.03000) Table 5, "Fitting range" column for the
+    # Fourier-space (FS) BAO analysis: [0.02, 0.3] h/Mpc, "Data binning"
+    # 0.005 h/Mpc. Those are MEASUREMENT BIN EDGES, so the bin centres run
+    # 0.0225..0.2975 -- 56 bins, which is exactly `observable.k` here.
+    #
+    # Cross-checked against the paper's own degrees of freedom: it quotes 15/25
+    # free parameters and 41/87 dof for the 1D/2D P(k) fits, i.e. 56 and 112
+    # data points. 56 = the monopole alone, 112 = monopole + quadrupole on the
+    # same grid. Our fit grid matches DESI's bin for bin.
+    #
+    # NOT a free knob: sigma is strongly kmax-dependent (LRG1 sigma_DH runs
+    # 0.8492 / 0.7278 / 0.6637 at kmax 0.20 / 0.25 / 0.30), so a different value
+    # would silently rescale every forecast. It is also baked into the thecov
+    # kernels, whose filenames carry kmax for that reason (util.thecov_kernel_path).
     _kmax = kmax_cov if kmax_cov is not None else 0.30
     klim = {0: [kmin_eff, _kmax, 0.005]}
     if apmode != "qiso":
         klim[2] = [kmin_eff, _kmax, 0.005]
-    observable = TracerPowerSpectrumMultipolesObservable(
-        data=params,
-        klim=klim,
-        theory=theory,
-    )
+    # `wmatrix` + `windowed_cov` must move TOGETHER (S127g, and the capitalised
+    # warning in shapefit/core.py). The Fisher is F = D^T C^-1 D and needs D and
+    # C to describe the SAME observable:
+    #
+    #   wmatrix alone  -> smoothed derivatives, UNSMOOTHED covariance. desilike's
+    #                     ObservablesCovarianceMatrix has no window handling at
+    #                     all, so it double-counts the window's information loss
+    #                     and INFLATES sigma (shapefit LRG2: 1.38x qiso, 1.30x qap).
+    #   windowed_cov alone -> the mirror image: the covariance of the convolved
+    #                     band powers against derivatives of the unconvolved
+    #                     ones, which makes sigma too TIGHT (BAO LRG1, measured
+    #                     2026-08-25: -19.7% qpar, -13.6% qper).
+    #
+    # Neither is a windowed answer. Default is BOTH off, which is what this path
+    # has always been -- self-consistent, with the `kmin_eff` cutoff standing in
+    # for the window (see its note above).
+    if bool(wmatrix is not None) != bool(windowed_cov):
+        raise ValueError(
+            "wmatrix and windowed_cov must be set together: "
+            f"wmatrix={'set' if wmatrix is not None else 'None'}, "
+            f"windowed_cov={windowed_cov}. Either combination alone pairs a "
+            "covariance with derivatives describing a different observable, "
+            "and biases sigma in a known direction (see the note above).")
+    obs_kwargs = dict(data=params, klim=klim, theory=theory)
+    if wmatrix is not None:
+        obs_kwargs["wmatrix"] = wmatrix
+    observable = TracerPowerSpectrumMultipolesObservable(**obs_kwargs)
+
+    if wmatrix is not None:
+        # The window's OUT grid must equal the fit grid bin for bin. A caller
+        # builds the wmatrix BEFORE this function exists to define that grid
+        # (windowed_cov.bao_fit_wmatrix), so the two carry independent copies of
+        # (fit_kmin, kmax, dk) -- and a mismatch does NOT raise anywhere
+        # downstream: it convolves onto the wrong k and silently rescales sigma.
+        # Check it here, the one place that holds both.
+        _xout = np.asarray(getattr(wmatrix, "xout", [None])[0], dtype=float)
+        _kfit = np.arange(kmin_eff + 0.0025, _kmax, 0.005)
+        if _xout.shape != _kfit.shape or not np.allclose(_xout, _kfit, atol=1e-9):
+            raise ValueError(
+                f"wmatrix out-grid does not match the fit grid: window has "
+                f"{_xout.shape[0]} bins ({_xout[0]:.4f}..{_xout[-1]:.4f}), fit "
+                f"has {_kfit.shape[0]} ({_kfit[0]:.4f}..{_kfit[-1]:.4f}). Build "
+                f"it with windowed_cov.bao_fit_wmatrix(tracer, kmax={_kmax:g}) "
+                f"so both sides come from the same (fit_kmin, kmax, dk).")
 
     # Gaussian covariance matrix model.
-    covariance = ObservablesCovarianceMatrix(
-        observable,
-        footprints=footprint,
-        resolution=resolution,
-    )
-    C_gauss_arr = _cov_to_array(covariance(**params))
+    if windowed_cov:
+        # thecov's windowed Gaussian, from the same randoms the window matrix is
+        # built from, so the two sides match by construction. Its kernels are
+        # grid-specific: kmax and dk must equal the fit grid exactly, which is
+        # why the BAO kernels are built at kmax=0.30 rather than reusing
+        # shapefit's 0.20 set (util.thecov_kernel_path).
+        import windowed_cov as _wc
+        _dk = 0.005
+        _k_ext = np.arange(kernel_kmin + _dk / 2.0, _kmax, _dk)
+        _theory_ext = DampedBAOWigglesTracerPowerSpectrumMultipoles(
+            template=template, k=_k_ext, ells=(0, 2, 4), mode="recsym",
+            smoothing_radius=float(cfg["smoothing_scale"]), model="fog-damping",
+        )
+        _theory_ext(**{k: v for k, v in params.items()
+                       if k in {str(q) for q in _theory_ext.all_params}})
+        # n_factor is this design point's density relative to DR1: the frozen
+        # kernels carry DR1's shot noise otherwise (S122, worth -67% on QSO at
+        # its sparse edge).
+        C_gauss_arr = np.asarray(_wc.windowed_gaussian_cov(
+            tracer_bin, np.asarray(_theory_ext.power),
+            ells=tuple(int(l) for l in observable.ells),
+            fit_kmin=kmin_eff, kmax=_kmax, dk=_dk, kernel_kmin=kernel_kmin,
+            n_factor=_nz_scale_factor(tracer_bin, N_tracers, data_release),
+            analysis="bao"))
+        C_gauss_arr = 0.5 * (C_gauss_arr + C_gauss_arr.T)
+    else:
+        covariance = ObservablesCovarianceMatrix(
+            observable,
+            footprints=footprint,
+            resolution=resolution,
+        )
+        C_gauss_arr = _cov_to_array(covariance(**params))
 
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}
+    if windowed_cov:
+        # Keys kept, values zero -- see the S112 note at the `if not is_lya`
+        # block below for why the non-Gaussian terms are dropped when windowed.
+        _z = np.zeros_like(C_gauss_arr)
+        cov_components["C_SSC"] = _z.copy()
+        cov_components["C_recon_shot"] = _z.copy()
 
     # ------------------------------------------------------------------
     # NON-GAUSSIAN COVARIANCE ADDITIONS (Tier-1: bias-only, no HOD)
@@ -2188,7 +2570,24 @@ def build_bao_likelihood(
     # boost replaces 1/nbar with (1 + 1/alpha)/nbar. Lyα skips this block
     # (not halo-based).
     # ------------------------------------------------------------------
-    if not is_lya:
+    # `windowed_cov` supplies the Gaussian term ALREADY convolved, and the two
+    # non-Gaussian additions below are built on the UNCONVOLVED observable grid
+    # -- with `wmatrix` set, `observable.k` is the window's input grid, so they
+    # do not even conform (the `_ssc_cov` assertion fires). Dropping them is not
+    # a shape workaround: S112 measured all four choices through the same Fisher
+    # on LRG1 and found SSC does not survive windowing --
+    #
+    #     windowed Gaussian only        diag/DESI 0.936
+    #     + thecov SSC (b2=g2=0)                  0.937
+    #     ours unwindowed (production)            3.965
+    #     DESI                                    1.000
+    #
+    # -- i.e. the windowed Gaussian alone is within 7% of DESI's covariance
+    # while the unwindowed one is ~4x too large, and SSC moves it by 0.001.
+    # `_shifted_random_noise_cov` is 0.90% of the unwindowed total on LRG1, the
+    # same order. Both are recorded as zeros rather than omitted so
+    # `cov_components` keeps a stable set of keys for the regress harness.
+    if not is_lya and not windowed_cov:
 
         ell_tuple = tuple(int(ell) for ell in observable.ells)
         k_centers = np.asarray(observable.k[0], dtype=np.float64)
@@ -2255,6 +2654,35 @@ def build_bao_likelihood(
             )
 
             raise
+    # Validation hook, mirroring shapefit's `build_shapefit_likelihood`:
+    # substitute an externally-supplied covariance for the analytic one, holding
+    # the theory, the derivatives and the marginalization fixed.
+    #
+    # §102 named the configuration this exists for -- derivatives at dr1_map
+    # with the covariance pinned at the fiducial, which is the Fisher-equivalent
+    # of DESI's own setup. That cell was measurable at Fisher level by rebuilding
+    # twice, but NOT in a chain: `_sweep_fourier` drives theory, synthetic mock
+    # and covariance from one `theta`, so a chain could only move all three
+    # together. This is the lever that separates them.
+    #
+    # It matters less here than on the shapefit grid -- §102 puts the
+    # covariance's own cosmology dependence at 0.4-0.6% against a ~16%
+    # derivative effect, where §144c finds ~5% and 0.1% respectively for
+    # shapefit -- so this closes a gap in what CAN be run, not a known error.
+    #
+    # Never used by the generators (default None): every training sample must
+    # carry its own self-consistent covariance.
+    if cov_override is not None:
+        cov_override = np.asarray(cov_override, dtype=np.float64)
+        if cov_override.shape != C_full.shape:
+            raise ValueError(
+                f"cov_override shape {cov_override.shape} != observable "
+                f"covariance shape {C_full.shape}")
+        cov_components["C_analytic"] = np.array(C_full, copy=True)
+        C_full = cov_override.copy()
+        if not np.all(np.isfinite(C_full)):
+            raise ValueError("Non-finite entries in cov_override")
+
     # Gaussian likelihood used for Fisher differentiation. C_full is passed as a
     # plain ndarray rather than re-wrapped in the covariance object: the data
     # vector is already in the observable's own ordering (the covariance was
@@ -2265,6 +2693,69 @@ def build_bao_likelihood(
         observables=observable,
         covariance=C_full,
     )
+
+    if wmatrix is not None:
+        # PIN THE BROADBAND BASIS TO THE OBSERVABLE BINS.
+        #
+        # desilike places `pcs` broadband nodes across the theory's OWN k-grid
+        # and keeps a node only where its kernel has support there ("only keep
+        # those terms that change the power spectrum", bao.py set_params). With
+        # a wmatrix the theory is evaluated on the WINDOW's input grid --
+        # ~1e-4 to 0.5 instead of the fit range -- and on projsin=(0, 2, 4)
+        # rather than the observed ells. LRG1 measured: 16 broadband parameters
+        # windowless, 33 windowed. The 17 extras are al0_7-9 and al2_7-9, whose
+        # nodes sit above kmax, plus the ENTIRE al4_* family (11 of the 17) --
+        # broadband for a hexadecapole the observable never fits.
+        #
+        # None of those is constrained by the data vector, but every one is
+        # marginalised over, so they cost information: sigma inflated 1.48x /
+        # 1.63x at kmax=0.30 and 1.91x / 2.08x at 0.20 (worse, since the same
+        # inflated basis eats a shorter data vector), with rho(qpar, qper)
+        # driven from -0.42 to -0.11 and to +0.32 respectively -- against DESI's
+        # -0.461. That is what made the windowed Fourier path disagree with the
+        # two independently-validated configurations (config on DESI's own xi
+        # window, and unwindowed Fourier) which agree with each other to 1%.
+        #
+        # The reference set is taken from the same theory built on DESI's own
+        # CONVOLUTION grid, so desilike's support test decides it rather than a
+        # reimplementation of the node arithmetic here.
+        #
+        # That grid -- not the fit grid -- is the right reference. DESI 2024 III
+        # §4.3.1 evaluates the unconvolved model on 0.001 < k < 0.35 h/Mpc at
+        # dk=0.001 and convolves it down to the data bins, so a spline node whose
+        # support lies above kmax still reaches the data through the window. Node
+        # n=7 (centred 7*kp ~ 0.42, support ~[0.30, 0.54]) is exactly such a node:
+        # pinning against the fit grid dropped al0_7/al2_7 and left 8 nodes per
+        # multipole, where DESI carries 9.
+        #
+        # Verified against the paper's own parameter count: 25 free parameters for
+        # the 2D P(k) fit, of which 7 are physical (alpha_iso, alpha_AP, Sigma_perp,
+        # Sigma_par, Sigma_s, b1, dbeta -- the same 7 varied here), leaving 18
+        # broadband = 9 per multipole for ells (0, 2). This grid reproduces 18.
+        #
+        # Worth 0.1% on sigma(DH) and 2.4% on sigma(DM) for LRG1; the latter moves
+        # sigma(DM) onto DESI's 0.2495 to within 0.1%.
+        #
+        # NB the UNWINDOWED path keeps 8 per multipole and must: with no window
+        # there is no leakage from k > kmax, so node 7's kernel is identically
+        # zero on the data grid and varying it would be a null direction.
+        _k_fit = np.arange(0.001, 0.35, 0.001)
+        _ref_theory = DampedBAOWigglesTracerPowerSpectrumMultipoles(
+            template=template, k=_k_fit, ells=tuple(sorted(klim)),
+            **({} if is_lya else dict(mode="recsym",
+                                      smoothing_radius=float(cfg["smoothing_scale"]))),
+            model="fog-damping", **bb_kwargs,
+        )
+        _keep = {str(q) for q in _ref_theory.all_params if str(q)[:2] in ("al", "bl")}
+        _fixed = []
+        for _p in likelihood.all_params:
+            if str(_p)[:2] in ("al", "bl") and str(_p) not in _keep:
+                _p.update(fixed=True)
+                _fixed.append(str(_p))
+        if _fixed:
+            print(f"NOTE {tracer_bin}: pinned {len(_fixed)} broadband nodes with no "
+                  f"support on DESI's convolution grid ({', '.join(_fixed[:4])}"
+                  f"{', ...' if len(_fixed) > 4 else ''})", file=sys.stderr, flush=True)
 
     # Float Sigma_s (Lorentzian FoG/streaming) with a Gaussian prior centered
     # on the analytically-computed value (Tinker virial dispersion) so the
@@ -2333,7 +2824,7 @@ def compute_pipeline_sigmas(
     zrange: Tuple[float, float] | None = None,
     z_eff: float | None = None,
     param_defaults: Dict[str, float] | None = None,
-    area: float = 14000.0,
+    area: float | None = None,     # None -> per-tracer, resolved below
     n_iter: int = 1,
     include_fog: bool = True,
     data_release: str = "dr1",
@@ -2341,6 +2832,12 @@ def compute_pipeline_sigmas(
     """Return (sigma_perp_post, sigma_par_post) computed by the pipeline for this sample."""
     if param_defaults:
         sample = {**param_defaults, **sample}
+    # This function uses `area` arithmetically (nbar_ang = N/area, CutskyFootprint)
+    # rather than delegating to build_bao_likelihood, so it must resolve None
+    # itself -- it cannot be left to a downstream lookup.
+    if area is None:
+        from util import tracer_area as _tracer_area_lookup
+        area = float(_tracer_area_lookup(tracer_bin, data_release))
 
     N_tracers = float(sample["N_tracers"])
     theta_cosmo, _hrdrag = _to_bao_cosmo_params(sample)
@@ -2439,7 +2936,7 @@ def generate_dataset(
     workers: int = 1,
     param_defaults: Dict[str, float] | None = None,
     constraints: Dict[str, Dict] | None = None,
-    area: float = 14000.0,
+    area: float | None = None,     # None -> per-tracer, resolved downstream
     nz_slices_path: str | Path | None = None,
     worker_fn=None,
     make_task=None,

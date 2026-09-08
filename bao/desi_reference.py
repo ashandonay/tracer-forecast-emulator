@@ -28,14 +28,29 @@ warnings.filterwarnings("ignore")
 
 import core
 import fourier_space
-from util import TRACER_CONFIGS, get_tracer_config
+from typing import Dict
+from util import TRACER_CONFIGS, get_tracer_config, tracer_area
 
 # ---------------------------------------------------------------------------
 # Fixed analysis settings
 # ---------------------------------------------------------------------------
-_FID = {"Om": 0.3152, "hrdrag": 99.08}
+_FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below
+core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
+# Per-tracer footprint, resolved by `fourier_space._resolve_area`. This module
+# passed a uniform 7500 until 2026-08-25, which is the same bug `e77905b` left in
+# the Fourier path: config space moved onto `util.tracer_area` (DESI 2024 II
+# Table 2: BGS 7473, LRG 5740, ELG 5924, QSO 7249) and the Fourier reference did
+# not, so the two frames described different surveys. Kept as the documented
+# nominal value; `None` is what the call sites pass.
 _AREA = 7500.0
+_PER_TRACER_AREA = None   # sentinel: resolve from tracers.yaml per tracer
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
+
+# DR1's BAO-alone MAP now lives in core, beside the fiducial it must never
+# be confused with; re-exported here because this is where callers look.
+from core import (DR1_BESTFIT, DR1_BESTFIT_DERIVED,  # noqa: F401
+                  DR1_BESTFIT_CHI2, dr1_bestfit_cosmology)
+
 
 # Not the vendored data/dr1/ tables: this is the DESI likelihood bundle tree,
 # which stays out of the repo (S89 -- it is ~3 MB of .h5 and has no in-repo copy).
@@ -92,14 +107,43 @@ def _read_bao_recon(tracer):
 # ---------------------------------------------------------------------------
 # Production Fisher (Fourier; analytic cov, no substitution)
 # ---------------------------------------------------------------------------
-def _prod_fisher_sigmas(tracer):
-    """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from production Fisher."""
+def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False,
+                        cosmology=None):
+    """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from production Fisher.
+
+    `windowed=True` convolves both the derivatives and the Gaussian covariance
+    with DESI's survey window (thecov kernels + pypower wmatrix). It needs a
+    cached kernel set for the tracer and raises if one is absent, rather than
+    falling back -- a silent fallback is what made the unwindowed forecast look
+    like a windowed one.
+    """
     cfg = get_tracer_config(tracer, data_release="dr1")
-    sample = {**core.PARAM_DEFAULTS, **_FID, "N_tracers": _get_ntracers(tracer)}
+    # `cosmology` moves the THEORY. The thecov kernels and the window are
+    # frozen at the fiducial regardless -- S102 measured that residual at
+    # 0.4-0.6%, against a ~16% derivative effect.
+    _cos = core.resolve_cosmology(cosmology)
+    sample = {**core.PARAM_DEFAULTS, **_cos, "N_tracers": _get_ntracers(tracer)}
+    _wm = None
+    if windowed:
+        import windowed_cov as _wc
+        from util import thecov_kernel_path
+        _apm = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
+        _kx = 0.30 if kmax_cov is None else float(kmax_cov)
+        _kp = thecov_kernel_path(tracer, 1.0, 0.01, "bao", _kx)
+        if not _kp.exists():
+            raise FileNotFoundError(
+                f"no thecov kernel for {tracer} at kmax={_kx:g}: {_kp}. "
+                f"Build it with\n"
+                f"  ANALYSIS=bao KMAX={_kx:g} JOBLIST=scripts/joblist_bao.tsv "
+                f"./scripts/submit_nersc_kernels.sh --array=<i> --time=12:00:00\n"
+                f"(ANALYSIS/KMAX are environment variables, not flags -- extra "
+                f"arguments go straight to sbatch).")
+        _wm = _wc.bao_fit_wmatrix(tracer, kmax=_kx, apmode=_apm)
     res = fourier_space.run_fisher(
         sample, tracer_bin=tracer,
         zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=_AREA,
+        area=_PER_TRACER_AREA, kmax_cov=kmax_cov,
+        wmatrix=_wm, windowed_cov=bool(windowed),
     )
     # res is a dict with cov_DH/DH, cov_DH/DM, cov_DM/DM (cosmology units).
     var_DH = res["cov_DH_over_rd_DH_over_rd"]
@@ -107,29 +151,35 @@ def _prod_fisher_sigmas(tracer):
     cov_DHDM = res["cov_DH_over_rd_DM_over_rd"]
     sig_DH = float(np.sqrt(max(var_DH, 0.0)))
     sig_DM = float(np.sqrt(max(var_DM, 0.0)))
+    _den = sig_DH * sig_DM
+    rho_DH_DM = float(cov_DHDM / _den) if _den > 0 else float("nan")
 
     # Compute σ(DV/rd) from (DH/rd, DM/rd) cov via AP transform.
     # DV/rd = (z · (DM/rd)² · (DH/rd))^(1/3)
     # ∂ln(DV)/∂(DH/rd) = 1/3 · 1/(DH/rd); same for DM with 2/3 factor.
     # σ²(DV/rd) = (DV/rd)² · [ (1/3 · 1/(DH/rd))² var_DH + (2/3 · 1/(DM/rd))² var_DM
     #                          + 2 · (1/3 · 1/(DH/rd)) · (2/3 · 1/(DM/rd)) · cov_DHDM ]
-    sample_fid = {**core.PARAM_DEFAULTS, **_FID, "N_tracers": 300_000}
+    # Same cosmology for the fiducial distances that convert sigma_q ->
+    # sigma(D/rd): `_recon_sigmas` is handed these same numbers for DESI's
+    # side, so they cancel in the ratio only while both use one cosmology.
+    sample_fid = {**core.PARAM_DEFAULTS, **_cos, "N_tracers": 300_000}
     theta, hrdrag = core._to_bao_cosmo_params(sample_fid)
     apmode = "qiso" if tracer in ("BGS", "QSO") else "qparqper"
     info = core.build_bao_likelihood(
         N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
         tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=_AREA, apmode=apmode,
+        area=tracer_area(tracer, "dr1"), apmode=apmode,
     )
     tmpl = info["template"]
-    DH = float(tmpl.DH_over_rd_fid)
-    DM = float(tmpl.DM_over_rd_fid)
-    DV = float(tmpl.DV_over_rd_fid)
+    # S103: via core.fid_over_rd so the requested hrdrag sets r_d. Inert at the
+    # fiducial (scale 0.99996) and wrong the moment this is called off-fiducial.
+    DH, DM, DV = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
     a = (1.0 / 3.0) / DH
     b = (2.0 / 3.0) / DM
     var_DV = (DV ** 2) * (a * a * var_DH + b * b * var_DM + 2.0 * a * b * cov_DHDM)
     sig_DV = float(np.sqrt(max(var_DV, 0.0)))
     return {"DH_over_rs": sig_DH, "DM_over_rs": sig_DM, "DV_over_rs": sig_DV,
+            "rho_DH_DM": rho_DH_DM,
             "DH_over_rd_fid": DH, "DM_over_rd_fid": DM, "DV_over_rd_fid": DV}
 
 

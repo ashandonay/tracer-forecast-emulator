@@ -36,7 +36,7 @@ validate_mean.py         mean-pipeline checks (mapping, AP, shape, covar)
 desi_reference.py        DESI 2024 V App. A datavectors + 4×4 covariances,
                          and App. C Table 11 fiducials (the comparison anchor)
 compare_to_desi.py       forecast vs DESI data products (shot, pk, cov, sigma)
-comparison_plots.py      sigma / rho / rhomat / mean plots vs DESI
+comparison_plots.py      sigma / rho / rhomat / mean / score plots vs DESI
 make_lrg3_nz_slices.py   LRG-only n(z) slices for the full-shape 0.8–1.1 bin
 model.py                 emulator architecture (registered for analysis=shapefit)
 model_config.yaml        NN hyperparameters (key "default" = all cosmo models)
@@ -137,9 +137,25 @@ ShapeFit+BAO ones, since this forecast is power-only.
 
 ```bash
 python compare_to_desi.py --check shot pk cov sigma --tracers LRG2
-python comparison_plots.py all          # sigma / rho / rhomat / mean
+python comparison_plots.py                # sigma forecast (the default plot)
+python comparison_plots.py all            # sigma / rho / rhomat / mean
 python validate_forecast.py --check fiducial
 ```
+
+The σ forecast is the `sigma` subcommand (it was called `forecast` until the ρ
+plot gained the same options — ρ is a forecast too). Both take `--relative`,
+and `--cov-series` turns either into a covariance comparison, colour =
+covariance and shape = estimator:
+
+```bash
+python comparison_plots.py sigma --relative \
+    --cov-series windowed_conv bundle_full=$LOGDIR/run_desi_full
+python comparison_plots.py rho --relative --cov-series windowed_conv
+python comparison_plots.py score --cov-series windowed_conv bundle_full=$LOGDIR/run_desi_full
+```
+
+`--relative` means `σ/σ_DESI − 1` for σ and the residual `ρ − ρ_DESI` for ρ; a
+ratio is not used for ρ because ρ crosses zero and changes sign (§124).
 
 **Current scorecard** (σ generator/DESI, REPT, DR1 counts):
 

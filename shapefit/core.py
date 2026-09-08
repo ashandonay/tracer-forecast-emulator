@@ -946,7 +946,7 @@ def build_shapefit_likelihood(
         # window built on a different (kmin_eff, kmax, dk), which shifts by a
         # whole bin or changes their number, and it no longer cares which k a
         # bin is labelled by.
-        _tol = 1e-9
+        _tol = float(klim_spec[2]) / 2.0
         if _xout.shape != _kfit.shape or not np.allclose(_xout, _kfit, atol=_tol):
             raise ValueError(
                 f"wmatrix out-grid does not match the fit grid: window has "

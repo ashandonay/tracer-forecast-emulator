@@ -36,6 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from desilike import Fisher
 
+import desi_reference
+
 # Robust import of the sibling core module (never a bare `import core`, which
 # is ambiguous once both bao/ and shapefit/ have been put on sys.path).
 try:
@@ -102,14 +104,38 @@ def _cov_keep_from_fisher_matrix(
     return cov_keep
 
 
-def _sf_fisher_reduction(info: Dict) -> np.ndarray:
+def _sf_fisher_reduction(info: Dict, return_full: bool = False):
     """Fisher for one likelihood -> marginalized 4x4 covariance in the
     PHYSICAL basis (qiso, qap, f_sigmar, m).
 
-    desilike's ShapeFit template varies (qiso, qap, df, dm) internally with
-        f_sigmar = df * f_sigmar_fid      (template.f_sigmar_fid)
-        m        = m_fid + dm             (unit Jacobian)
-    so J = diag(1, 1, f_sigmar_fid, 1).
+    desilike's ShapeFit template varies (qiso, qap, df, dm) internally. `df` is
+    a free multiplier on f, and Eq. (4.9)'s tilt vanishes at the pivot, so
+    `df * f_sigmar_fid` alone is m-INDEPENDENT. DESI's published f sigma_s8 is
+    not: Eq. (4.10) gives `d ln(f sigma_s8)/dm = 0.75577`, and Table 9's caption
+    confirms the published values carry it. So
+
+        f_sigmar = f_sigmar_fid * df * exp(c * dm),   c = _SF_DM_COEFF
+        m        = m_fid + dm                          (unit Jacobian)
+
+    and the Jacobian is SHEARED, not diagonal:
+
+        J = [[1, 0,            0,               0],
+             [0, 1,            0,               0],
+             [0, 0, f_sigmar_fid, c*f_sigmar_fid],
+             [0, 0,            0,               1]]
+
+    Linearised at the fiducial, the same Gaussian approximation DESI apply in
+    Appendix A. Before S126d this was `diag(1, 1, f_sigmar_fid, 1)`, which put
+    the covar labels in a different convention from the MEAN labels (which come
+    from desilike's extractor and always carried the m-dependence) and from
+    DESI. S126b measured the cost: rho(f_sigmar,m) came out sign-flipped against
+    DESI on five of six tracers, and the fix takes mean |drho| over the chains
+    from 0.1466 to 0.0918.
+
+    With ``return_full``, also returns (F_full, all_names) -- the Fisher over
+    EVERY varied parameter, nuisances included. The MCMC needs that to shape
+    its walker ball (S117): the 4x4 reduction has already marginalized away
+    the nuisance directions that the sampler actually has to explore.
     """
     likelihood = info["likelihood"]
     params = info["params"]
@@ -127,8 +153,12 @@ def _sf_fisher_reduction(info: Dict) -> np.ndarray:
 
     cov_sf = _cov_keep_from_fisher_matrix(F_full, all_names, _SF_INTERNAL)
 
-    J = np.diag([1.0, 1.0, float(info["f_sigmar_fid"]), 1.0])
+    f_sigmar_fid = float(info["f_sigmar_fid"])
+    J = np.diag([1.0, 1.0, f_sigmar_fid, 1.0])
+    J[2, 3] = desi_reference._SF_DM_COEFF * f_sigmar_fid
     cov_phys = J @ cov_sf @ J.T
+    if return_full:
+        return cov_phys, F_full, all_names
     return cov_phys
 
 
@@ -163,9 +193,25 @@ def run_fisher(
     float_sigma_damp: bool = True,
     theory_cls=None,
     theory_kwargs: Dict | None = None,
+    windowed_cov: bool = False,
+    wmatrix=None,
 ) -> Dict[str, float]:
     """Convert a sample dict (N_tracers + cosmo params) to the 10 emulator
-    targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid)."""
+    targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid).
+
+    `windowed_cov` swaps the unwindowed Gaussian for the thecov survey-kernel
+    construction and drops the SSC term (S108-S115). The kernels are frame-fixed
+    at N=1.0 per tracer, so they are loaded once per worker process and cached;
+    only the P contraction is redone per sample. S107 measured the frame-fixing
+    approximation at 2.96% at the design-box edge in N_tracers.
+
+    `wmatrix` convolves the THEORY with the same survey window, and must move
+    WITH `windowed_cov` -- this raises otherwise (S151). Until then the flag
+    below reached the covariance alone, which is not "windowing half-applied"
+    but a fourth, worse object: S149's crossing puts the covariance-only cell at
+    D_J 1.572, against 1.448 for no window at all and 0.828 for both. Every
+    validation number since S128a is the both-on cell, so this is also the only
+    combination the labels have ever been checked in."""
     if param_defaults:
         sample = {**param_defaults, **sample}
 
@@ -178,10 +224,25 @@ def run_fisher(
     if theory_kwargs is not None:
         kwargs["theory_kwargs"] = theory_kwargs
 
+    # `build_shapefit_likelihood` deliberately allows the mixed cells -- S149's
+    # crossing is built out of them. This path is not diagnostics, it is the one
+    # that emits emulator LABELS, so it refuses them here instead.
+    if bool(windowed_cov) != (wmatrix is not None):
+        raise ValueError(
+            f"windowed_cov and wmatrix must be set together: "
+            f"windowed_cov={windowed_cov}, "
+            f"wmatrix={'set' if wmatrix is not None else 'None'}. Either alone "
+            f"pairs a covariance with derivatives describing a DIFFERENT "
+            f"observable; the covariance-only cell measured D_J 1.572 against "
+            f"1.448 with no window at all (S149). Build the window with "
+            f"window_matrix.fit_wmatrix(tracer_bin).")
+
     info = sf_core.build_shapefit_likelihood(
         N_tracers=N_tracers,
         theta_cosmo=theta_cosmo,
         tracer_bin=tracer_bin,
+        windowed_cov=windowed_cov,
+        wmatrix=wmatrix,
         zrange=zrange,
         z_eff=z_eff,
         area=area,
@@ -212,9 +273,27 @@ def _worker_run_fisher_targets(args_tuple):
     default, so a dr2 run would have been saved under dr2/ by
     get_default_save_path while being generated from dr1 n(z) slices and the
     dr1 z_eff. Harmless today only because --data-release is choices=["dr1"]."""
+    # 8th element is `windowed_cov` (S108-S115). Unpacked with a default so a
+    # 7-element tuple from an older caller still works rather than raising in a
+    # spawn worker, where the traceback is easy to lose.
     (sample, tracer_bin, zrange, z_eff, param_defaults, area,
-     data_release) = args_tuple
+     data_release) = args_tuple[:7]
+    windowed_cov = bool(args_tuple[7]) if len(args_tuple) > 7 else False
     try:
+        # S151. The window matrix is built HERE rather than shipped in the task
+        # tuple: it depends only on (tracer, fit grid) -- nothing about the
+        # design point -- and `fit_wmatrix` caches it per process, so a spawn
+        # worker pays for it once. One per task would pay for it every sample,
+        # and pickling a Hankel matrix per sample on top of that.
+        #
+        # Without this the generator's `--windowed` produced the covariance-only
+        # cell, which is not a partial improvement but S149's WORST corner
+        # (D_J 1.572 against 1.448 unwindowed). `run_fisher` now refuses that
+        # pairing outright.
+        wmatrix = None
+        if windowed_cov:
+            import window_matrix as _wmx
+            wmatrix = _wmx.fit_wmatrix(tracer_bin)
         targets = run_fisher(
             sample,
             tracer_bin=tracer_bin,
@@ -223,6 +302,15 @@ def _worker_run_fisher_targets(args_tuple):
             param_defaults=param_defaults,
             area=area,
             data_release=data_release,
+            # N_tracers reaches the frozen kernels through this call:
+            # `core` passes `n_factor=bao_core._nz_scale_factor(...)` into
+            # `windowed_gaussian_cov`, which applies the S122 block rescale
+            # (terms 9-13 x r, 14 x r^2). The density axis comes with the
+            # windowing, not separately. The COSMOLOGY axis does not: the
+            # kernels stay frozen at the fiducial (S145a/S145c, both tiers
+            # gated off), which is a known and measured bias in the labels.
+            windowed_cov=windowed_cov,
+            wmatrix=wmatrix,
         )
         target_vals = [targets[t] for t in TARGET_NAMES]
         if not all(np.isfinite(v) for v in target_vals):
@@ -266,7 +354,11 @@ def _worker_run_mean_targets(args_tuple):
         target_vals = [
             float(extractor.qiso),
             float(extractor.qap),
-            float(extractor.f_sigmar),
+            # desilike's extractor f_sigmar uses a coefficient 10.3% high --
+            # power_template.py:683 drops the log inside the tanh (S126c). A
+            # no-op at dm = 0, so the fiducial null tests are unaffected.
+            desi_reference.fix_desilike_fsigmar(extractor.f_sigmar,
+                                                extractor.dm),
             # DESI's m (Eq. 4.9) == desilike's dm. See core.MEAN_TARGET_NAMES.
             float(extractor.dm),
         ]

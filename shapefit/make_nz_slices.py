@@ -2,10 +2,17 @@
 """Regenerate `{tracer}_nz_slices.csv` from the DR1 LSS clustering catalogues.
 
 The shipped tables were built from DESI's published `*_nz.txt` files, which
-describe the FINAL-SURVEY sample: 1.8-4.1x the DR1 counts over footprints of
-11k-30k deg^2 (shapefit CHANGELOG S62). Only the SHAPE is consumed -- the
-normalisation comes from `util.ntracers` -- but the shape is not DR1's, by
-2.4% (LRG2) to 13.6% (BGS).
+describe a LARGER, NON-DR1 sample: 1.8-4.1x the DR1 passed counts (measured
+directly from the files), over the ~10-12k deg^2 their own headers state
+against DESI's per-tracer effective areas of 5740-7473. Only the SHAPE is
+consumed -- the normalisation comes from `util.ntracers` -- but the shape is
+not DR1's, by 2.4% (LRG2) to 13.6% (BGS).
+
+NB two corrections to what S62 recorded, both checked 2026-08-20: the
+"11k-30k deg^2 footprint" was a summation artefact in our own aggregation
+(`file_area_deg2` came out 2x/3x the NGC+SGC header total for LRG1/LRG2),
+and "FINAL-SURVEY" was an inference -- the files do not say what selection
+they describe. The count ratio is the part that is measured.
 
 S62a measured the cost on the shapefit forecast at fixed N and found it
 negligible (<=0.15%), because the shapefit covar path compresses the slice n(z)

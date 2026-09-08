@@ -47,7 +47,9 @@ sys.path.insert(0, str(_HERE.parent))
 import core
 import config_space as cc
 from fourier_space import _q_fisher_from_bao_likelihood_info
-from util import TRACER_CONFIGS, get_tracer_config, ntracers, plots_dir
+from util import (TRACER_COLORS, TRACER_CONFIGS, get_tracer_config,
+                  ntracers, plots_dir,
+                  tracer_area)
 from desilike.theories.primordial_cosmology import get_cosmo
 
 TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
@@ -57,13 +59,14 @@ DISPLAY = {"LRG3_ELG1": "LRG3+ELG1"}
 
 # One colour per tracer, shared across all figures. Anisotropic = the 2x2 set;
 # BGS/QSO get distinct colours.
-TRACER_COLOR = {
-    "LRG1": "tab:blue", "LRG2": "tab:orange", "LRG3_ELG1": "tab:green",
-    "ELG2": "tab:red", "BGS": "tab:purple", "QSO": "tab:brown",
-}
+TRACER_COLOR = TRACER_COLORS      # util's, shared with every other figure
 N_FACTORS = [0.5, 1.0, 1.5]                                  # v2 box edges + centre
 N_LS = {0.5: ":", 1.0: "-", 1.5: "--"}                      # factor -> linestyle
-_AREA = cc._AREA                                             # DR1 footprint (7500)
+# Per-tracer footprints, not the nominal 7500: priority and imaging vetoes
+# remove different sky per sample (DESI 2024 II Table 2). This module plots the
+# shot-noise/sample-variance crossover, whose position is set by n-bar = N/V --
+# so a uniform area puts the crossover in the wrong place for every tracer but
+# whichever one happens to sit near 7500.
 _SKY = 41252.96
 
 
@@ -72,10 +75,11 @@ def _fid_theta():
     return theta, hrdrag
 
 
-def _shell_volumes(z_edges, cosmo):
+def _shell_volumes(z_edges, cosmo, tracer, data_release="dr1"):
     chi_lo = np.asarray(cosmo.comoving_radial_distance(z_edges[:, 0]))
     chi_hi = np.asarray(cosmo.comoving_radial_distance(z_edges[:, 1]))
-    return (4.0 / 3.0) * np.pi * (chi_hi ** 3 - chi_lo ** 3) * (_AREA / _SKY)
+    area = tracer_area(tracer, data_release)
+    return (4.0 / 3.0) * np.pi * (chi_hi ** 3 - chi_lo ** 3) * (area / _SKY)
 
 
 def nbar_of_z(tracer, cosmo, N_tracers, data_release="dr1"):
@@ -88,7 +92,7 @@ def nbar_of_z(tracer, cosmo, N_tracers, data_release="dr1"):
     """
     z_mid, z_edges, frac, _ = core._load_nz_slice_fractions(
         tracer, data_release=data_release)
-    V_bin = _shell_volumes(z_edges, cosmo)
+    V_bin = _shell_volumes(z_edges, cosmo, tracer, data_release)
     nbar, _src = core.cov_nbar_per_slice(tracer, frac, V_bin, float(N_tracers),
                                          data_release=data_release)
     return z_mid, np.asarray(nbar, dtype=np.float64)
@@ -115,7 +119,7 @@ def nP_of_z(tracer, cosmo, fo, b1, z_eff=None, data_release="dr1", N_tracers=Non
         tracer, data_release=data_release)
     if N_tracers is None:
         N_tracers = cc._get_ntracers(tracer)
-    V_bin = _shell_volumes(z_edges, cosmo)
+    V_bin = _shell_volumes(z_edges, cosmo, tracer, data_release)
     nbar, _src = core.cov_nbar_per_slice(tracer, frac, V_bin, float(N_tracers),
                                          data_release=data_release)
     P_g = np.array([b1 ** 2 * float(core._linear_pk_1d(fo, z=float(z))(
@@ -138,7 +142,7 @@ def _build(tracer, theta, hrdrag, N_tracers, apmode):
     info = core.build_bao_likelihood(
         N_tracers=float(N_tracers), theta_cosmo=theta, hrdrag=hrdrag,
         tracer_bin=tracer, zrange=tuple(cfg["zrange"]), z_eff=float(cfg["z_eff"]),
-        area=_AREA, apmode=apmode)
+        area=tracer_area(tracer, "dr1"), apmode=apmode)
     info["likelihood"](**info["params"])
     return info
 

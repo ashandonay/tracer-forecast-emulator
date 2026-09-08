@@ -1,12 +1,12 @@
 """ShapeFit comparison plots — forecast sigma, correlations, and mean values
 against DESI DR1's published compressed constraints.
 
-Plots, selected by a positional subcommand (default: forecast):
+Plots, selected by a positional subcommand (default: sigma):
 
-  comparison_plots.py [forecast]  our sigma(qiso, qap, f_sigmar/f_sigmar, m) vs
-                                DESI, 4 stacked panels, with the MCMC estimator
-                                alongside the Fisher one and both ratios to
-                                DESI printed per point.
+  comparison_plots.py [sigma]     our sigma(qiso, qap, f_sigmar/f_sigmar, m) vs
+                                DESI, 4 stacked panels, colour = covariance and
+                                shape = estimator, with both ratios to DESI
+                                printed per point.
   comparison_plots.py targetcov   the 4x4 TARGET covariance per tracer -- over
                                 (qiso, qap, f_sigmar, m), NOT the data
                                 covariance -- upper triangular:
@@ -15,6 +15,12 @@ Plots, selected by a positional subcommand (default: forecast):
   comparison_plots.py rho       the 6 pairwise correlations vs DESI, 6 panels.
                                 These are 6 of the 10 emulator targets and had
                                 no external check at all before desi_reference.
+  comparison_plots.py score     Jeffreys divergence per covariance choice --
+                                the single joint number, since sigma and rho
+                                separately can disagree about the ranking.
+                                Needs --cov-series. Also prints the
+                                bias/scatter/D_J table.
+  comparison_plots.py all       everything except score.
   comparison_plots.py mean      mean-pipeline values vs a DESI reference,
                                 chosen with --reference:
                                   fiducial (default) Table 11 / Appendix C.
@@ -23,6 +29,32 @@ Plots, selected by a positional subcommand (default: forecast):
                                     best-fit LCDM vs the App. A measurement,
                                     with its 1-sigma band. The one PREDICTIVE
                                     mode -- see below.
+
+Getting the sigma forecast
+--------------------------
+
+    python comparison_plots.py                       # sigma, the default
+    python comparison_plots.py sigma
+    python comparison_plots.py sigma --relative      # sigma/sigma_DESI - 1, %
+
+`--cov-series NAME[=MCMC_DIR] ...` puts SEVERAL covariances on one axis
+instead of the pipeline default alone; colour is the covariance and shape the
+estimator either way (open ring Fisher, filled diamond MCMC -- see
+plotting/conventions.py). Attaching `=MCMC_DIR` to a name draws that series'
+chains; without it the series is Fisher-only.
+
+    python comparison_plots.py sigma --relative \
+        --cov-series windowed_conv bundle_full=/path/to/run_desi_full
+
+`--relative` applies to `rho` on the same terms, where it plots the RESIDUAL
+`rho - rho_DESI` rather than a ratio -- rho crosses zero and changes sign, so a
+ratio is meaningless (S124), while the difference is exactly what `score`
+reduces to mean|drho|:
+
+    python comparison_plots.py rho --relative --cov-series windowed_conv
+
+Names available to --cov-series are the keys of `_COV_SERIES`; `score --help`
+lists them on error.
 
 Reference is desi_reference.py: DESI 2024 V (arXiv:2411.12021) Appendix A,
 ShapeFit-ALONE fits (not the tighter ShapeFit+BAO), transcribed per tracer with
@@ -96,7 +128,12 @@ import fourier_space
 from compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
                              read_desi_cov)
 from fourier_space import sf_core
-from util import ntracers, plots_dir, subset_tag, tracer_area
+from util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
+from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
+                                  MARKER_FISHER, MARKER_MCMC, MS_DESI,
+                                  MS_FISHER, MS_MCMC, Z_FISHER, Z_MCMC)
+from plotting.closure import Panel, Series, closure_figure
+from plotting.score import ScoreRow, score_figure
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _DISPLAY = {}
@@ -104,44 +141,127 @@ _HERE = Path(__file__).resolve().parent
 
 _RHO_NAMES = [n for n in sf_core.TARGET_NAMES if n.startswith("rho_")]
 
+# Parameter names, longest first, so `f_sigmar` is matched before any prefix of
+# it would be. Derived from TARGET_NAMES rather than hardcoded so the two cannot
+# drift apart.
+_TARGET_PARAMS = sorted(
+    (n[len("sigma_"):] for n in sf_core.TARGET_NAMES if n.startswith("sigma_")),
+    key=len, reverse=True)
+
+# Math FRAGMENTS, no delimiters: the whole label is wrapped in one $...$ so the
+# comma stays inside math mode. Closing and reopening around it renders the
+# parameter names as literal text.
+_PARAM_TEX = {"qiso": r"q_\mathrm{iso}", "qap": r"q_\mathrm{AP}",
+              "f_sigmar": r"f\sigma_r", "m": r"m"}
+
+
+def _rho_label(name: str) -> str:
+    """`rho_qiso_f_sigmar` -> 'rho(q_iso, f sigma_r)', in maths.
+
+    `name[4:].replace("_", ", ")` reads the underscore INSIDE `f_sigmar` as a
+    separator and renders the panel as "qiso, f, sigmar" -- three names for a
+    two-parameter correlation. Split on the parameter list instead.
+    """
+    body = name[len("rho_"):]
+    for a in _TARGET_PARAMS:
+        if body.startswith(a + "_"):
+            b = body[len(a) + 1:]
+            return (r"$\rho(" + _PARAM_TEX.get(a, a) + ", "
+                    + _PARAM_TEX.get(b, b) + r")$")
+    return body
+
 _THEORY_STYLE = {
     "kaiser": dict(marker="v", color="tab:orange", label="generator (Kaiser)"),
-    "rept": dict(marker="o", color="tab:blue", label="generator"),
+    "rept": dict(marker=MARKER_FISHER, mfc="none", color="tab:blue",
+                 label="generator"),
 }
 
 _CACHE: dict = {}
 
 
+# A theory name may carry a "+windowed" suffix, which selects the thecov
+# windowed covariance (S108-S113) rather than a different theory. Done this way
+# so every plot keyed on `theories` -- targetcov, targetcorr, rho, forecast --
+# gets the windowed series for free, in the SAME layout as the unwindowed one,
+# instead of growing a parallel set of figures. `--theory rept rept+windowed`
+# then puts the two side by side.
+def _split_theory(theory: str):
+    """('rept+windowed') -> ('rept', True)."""
+    if theory.endswith("+windowed"):
+        return theory[: -len("+windowed")], True
+    return theory, False
+
+
 def _ours(tracer: str, theory: str) -> dict:
     key = (tracer, theory)
     if key not in _CACHE:
-        _CACHE[key] = our_forecast(tracer, theory=theory)
+        base, windowed = _split_theory(theory)
+        _CACHE[key] = our_forecast(tracer, theory=base, windowed=windowed)
     return _CACHE[key]
 
 
 _DESICOV_CACHE: dict = {}
 
 
-def _ours_desi_cov(tracer: str, theory: str) -> dict | None:
+def _ours_desi_cov(tracer: str, theory: str, source: str = "plain") -> dict | None:
     """Our forecast with DESI's covariance substituted, or None if unavailable.
 
     The S94 swap, as a plottable series. Theory, derivatives and the Schur
     marginalization are held fixed, so the only thing that changes is C.
+
+    `source` picks WHICH DESI covariance, and it matters a lot:
+
+      'plain'   covariance_spectrum-poles_{sample}.h5 -- the bare mock
+                covariance. This is what the swap has always used.
+      'bundle'  the covariance inside the fitted likelihood bundle
+                (spectrum-poles-rotated_syst-hod_..._thetacut0.05), i.e. the one
+                DESI's published constraints actually come from. Section 4 of
+                2411.12021 adds systematic covariance matrices before fitting --
+                window-rotation marginalisation, HOD+PWE, and imaging -- and the
+                plain file has none of them.
+
+    Measured inflation bundle/plain is 1.22-1.43 per tracer, and it moves our
+    sigmas against DESI's published values from a median 0.691 to 0.907. So
+    'plain' understates DESI's error bars substantially and is the wrong object
+    for "would we agree with DESI"; it remains the right one for "what does the
+    bare statistical covariance do".
     """
-    key = (tracer, theory)
+    key = (tracer, theory, source)
     if key not in _DESICOV_CACHE:
         path = _cov_path(tracer, False, False)
         if path is None:
             _DESICOV_CACHE[key] = None
         else:
-            base = _ours(tracer, theory)
+            # Split any "+windowed" suffix: the reference is DESI's covariance,
+            # so our own covariance choice is irrelevant here -- cov_override
+            # wins either way. Passing the suffix through reaches our_forecast's
+            # theory validator and raises.
+            base_th, _ = _split_theory(theory)
+            base = _ours(tracer, base_th)
             try:
-                C = read_desi_cov(path, base["k_edges"])
+                W = None
+                if source in ("bundle", "bundle_rot", "bundle_full"):
+                    from compare_to_desi import (fs_bundle, read_desi_bundle,
+                                                 rotated_window)
+                    # Covariance and window from the SAME bundle: mixing them
+                    # pairs a covariance that has absorbed rotation/photo with a
+                    # window still carrying them as templates.
+                    variant = "full" if source == "bundle_full" else "hod"
+                    try:
+                        bp = fs_bundle(tracer, variant)
+                    except (KeyError, FileNotFoundError):
+                        _DESICOV_CACHE[key] = None
+                        return _DESICOV_CACHE[key]
+                    C = read_desi_bundle(bp, base["k_edges"])["cov"]
+                    if source in ("bundle_rot", "bundle_full"):
+                        W = rotated_window(bp)
+                else:
+                    C = read_desi_cov(path, base["k_edges"])
             except ValueError as exc:
                 print(f"  [desi-cov] {tracer}: grid mismatch, skipping ({exc})")
                 _DESICOV_CACHE[key] = None
                 return _DESICOV_CACHE[key]
-            o = our_forecast(tracer, cov_override=C, theory=theory)
+            o = our_forecast(tracer, cov_override=C, theory=base_th, wmatrix=W)
             tg = dict(o["targets"])
             tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
             _DESICOV_CACHE[key] = tg
@@ -287,17 +407,36 @@ _MATRIX_KINDS = {
         fmt=lambda v: "0" if abs(v) < 1e-6 else f"{v:+.1e}".replace("e-0", "e-"),
         textlim=8e-3, fontsize=6.4, pmax=100.0,
         label=r"$C$", title="COVARIANCE",
+        # RELATIVE residual. Meaningful on the diagonal, which is what we quote
+        # (sigma^2 ratios), and masked off-diagonal where DESI passes near zero.
+        resid="pct", pfmt=lambda v: f"{v:+.0f}%",
+        pylabel="(generator - ref) / |ref|",
+        plabel=r"$(X_{\rm gen} - X_{\rm DESI})\,/\,|X_{\rm DESI}|$  [%]",
         note="raw $C$ (diagonal = $\\sigma^2$)"),
     "corr": dict(
         build=lambda t, desi=False: _corr_matrix(t), symlog=False,
         vmax=1.0, linthresh=None,
-        fmt=lambda v: f"{v:+.2f}", textlim=0.55, fontsize=7.5, pmax=60.0,
+        fmt=lambda v: f"{v:+.2f}", textlim=0.55, fontsize=7.5, pmax=0.2,
         label=r"$\rho$", title="CORRELATION",
+        # ABSOLUTE residual (S120). A correlation is ALREADY normalised, so
+        # dividing by it again re-introduces exactly the blow-up the
+        # normalisation removed: LRG2's (qap, m) reads -1469% as a ratio, where
+        # rho itself goes -0.044 (ours) to -0.003 (DESI) -- two matrices
+        # agreeing that the pair is uncorrelated. delta_rho is dimensionless,
+        # bounded, comparable across cells and tracers, and well-conditioned
+        # everywhere because the denominator is the diagonal. No mask needed,
+        # which matters: the cells the ratio had to blank were (qap, m) and
+        # (fsr, m) on nearly every tracer -- the m correlations, i.e. exactly
+        # the ones bearing on the S117 sigma(m) question.
+        resid="delta", pfmt=lambda v: f"{v:+.3f}",
+        pylabel="generator - ref",
+        plabel=r"$\rho_{\rm gen} - \rho_{\rm DESI}$",
         note="diagonal = 1 by definition"),
 }
 
 
-def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
+def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept",
+                      reference="published"):
     """One 4x4 per tracer -- generator / DESI / percentage residual -- upper
     triangular.
 
@@ -305,6 +444,26 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
                     (sigma^2) rather than a 1 by definition.
     ``kind='corr'`` correlation, when the sign/strength structure matters more
                     than the absolute scale.
+
+    ``reference`` selects what the middle row and the residual are AGAINST, and
+    the two answer different questions:
+
+      'published'  DESI 2411.12021 App. A -- their theory, nuisances, systematic
+                   templates and MCMC. An end-to-end pipeline comparison. This
+                   is the historical behaviour and stays the default.
+      'desicov'    our Fisher with DESI's PLAIN covariance substituted (the S94
+                   swap). Theory, derivatives and marginalisation held fixed.
+      'desicov_syst'  the same, but with the covariance from the FITTED bundle,
+                   which carries the systematic covariance matrices DESI adds
+                   before fitting. This is the covariance behind their published
+                   numbers; 'desicov' is the bare statistical one and understates
+                   them by 1.22-1.43.
+
+    They differ a lot, and conflating them is easy: on LRG2 the windowed
+    forecast is 1.006 of DESI's covariance and 0.63 of their published sigma.
+    The first says our covariance is right; the second says our forecast is
+    tighter than their analysis, for reasons that are not the covariance
+    (S103's uniform over-tightness, projection effects, systematic templates).
 
     Values are identical either way (C = D R D); only the presentation differs.
     The bottom row is a percentage of DESI rather than an absolute difference,
@@ -330,8 +489,20 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
     for col, t in enumerate(tracers):
         th = theory if theory in data[t]["theories"] else next(iter(data[t]["theories"]))
         Mo = K["build"](data[t]["theories"][th]["targets"])
-        Md = K["build"](data[t]["desi"], desi=True)
-        Mp = _pct_matrix(Mo, Md, _corr_matrix(data[t]["desi"]))
+        if reference in ("desicov", "desicov_syst"):
+            # `_ours_desi_cov` already sets `fsr_frac`, so desi=False is the
+            # right key convention here -- the desi=True branch is only for
+            # desi_reference's published dicts.
+            ref_t = _ours_desi_cov(
+                t, th, source="bundle" if reference == "desicov_syst" else "plain")
+            if ref_t is None:
+                continue
+        else:
+            ref_t = data[t]["desi"]
+        _dk = reference == "published"
+        Md = K["build"](ref_t, desi=_dk)
+        Mp = (_pct_matrix(Mo, Md, _corr_matrix(ref_t)) if K["resid"] == "pct"
+              else Mo - Md)
         for row, (M, cm, nm) in enumerate(((Mo, cmap, nm_c), (Md, cmap, nm_c),
                                            (Mp, dcmap, nm_p))):
             ax = axes[row][col]
@@ -339,7 +510,7 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
             im = ax.imshow(np.ma.masked_where(bad, M), cmap=cm, norm=nm)
             if row < 2: im_c = im
             else: im_p = im
-            fmt = K["fmt"] if row < 2 else (lambda v: f"{v:+.0f}%")
+            fmt = K["fmt"] if row < 2 else K["pfmt"]
             lim = K["textlim"] if row < 2 else 0.55 * K["pmax"]
             for i in range(4):
                 for j in range(i, 4):
@@ -361,8 +532,12 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
             ax.set_yticklabels(_RHO_LABELS, fontsize=8)
             ax.set_xlim(-0.5, 3.5); ax.set_ylim(3.5, -0.5)
             if col == 0:
-                ax.set_ylabel(("generator", "DESI DR1",
-                               "(generator - DESI) / |DESI|")[row], fontsize=10)
+                _mid = ("DESI cov + systematics\n(our Fisher)"
+                        if reference == "desicov_syst" else
+                        "DESI covariance\n(our Fisher)" if reference == "desicov"
+                        else "DESI DR1")
+                ax.set_ylabel(("generator", _mid, K["pylabel"])[row],
+                              fontsize=10)
             else:
                 ax.set_yticklabels([])
             if row == 0:
@@ -370,44 +545,143 @@ def plot_covar_matrix(data, tracers, out_path, kind="cov", theory="rept"):
             if row < 2:
                 ax.set_xticklabels([])
 
-    fig.suptitle(f"ShapeFit compressed-parameter {K['title']} vs DESI DR1 "
-                 "(2411.12021 App. A, ShapeFit-alone)\n"
+    _refstr = ("DESI's FITTED covariance incl. systematics, through our Fisher"
+               if reference == "desicov_syst" else
+               "DESI's plain covariance through our Fisher (S94 swap)"
+               if reference == "desicov"
+               else "DESI DR1 (2411.12021 App. A, ShapeFit-alone)")
+    fig.suptitle(f"ShapeFit compressed-parameter {K['title']} vs "
+                 f"{_refstr}\n"
                  "basis $(q_{\\rm iso},\\, q_{\\rm ap},\\, f\\sigma_r/f\\sigma_r,\\, m)$ "
                  f"-- first three fractional, $m$ absolute; {K['note']}; "
-                 "upper triangle\nbottom row is a percentage of DESI; "
-                 f"'--' = undefined ($|\\rho_{{\\rm DESI}}| < {_PCT_RHO_FLOOR:g}$)",
+                 "upper triangle\n" + ("bottom row is a percentage of DESI; "
+                 f"'--' = undefined ($|\\rho_{{\\rm DESI}}| < {_PCT_RHO_FLOOR:g}$)"
+                 if K["resid"] == "pct" else
+                 "bottom row is $\\rho_{\\rm gen} - \\rho_{\\rm DESI}$, an "
+                 "ABSOLUTE difference -- no cell is undefined"),
                  fontsize=11)
     fig.subplots_adjust(right=0.87, hspace=0.14, wspace=0.10, top=0.85)
     sfx = "  (symlog)" if K["symlog"] else ""
     c1 = fig.add_axes([0.895, 0.45, 0.013, 0.40])
     fig.colorbar(im_c, cax=c1).set_label(K["label"] + sfx, fontsize=9)
     c2 = fig.add_axes([0.895, 0.08, 0.013, 0.26])
-    fig.colorbar(im_p, cax=c2, extend="both").set_label(
-        r"$(X_{\rm gen} - X_{\rm DESI})\,/\,|X_{\rm DESI}|$  [%]", fontsize=9)
+    fig.colorbar(im_p, cax=c2, extend="both").set_label(K["plabel"], fontsize=9)
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  wrote {out_path}")
 
 
-def plot_rho(data, tracers, out_path):
-    fig, axes = plt.subplots(2, 3, figsize=(15, 7), sharex=True)
+def plot_rho(data, tracers, out_path, cov_series=None, mcmc_config="marg",
+             theory="rept", relative=False, fisher_cosmo="fiducial"):
+    """The six pairwise correlations vs DESI, one panel each.
+
+    With `cov_series` this uses the same encoding as the forecast plot -- COLOUR
+    is the covariance, SHAPE is the estimator (open circle Fisher, filled
+    diamond MCMC with seed-rms bars). Differences are shown as they are, NOT as
+    ratios: rho can sit near zero or take either sign, so a ratio is
+    meaningless.
+
+    `relative` plots the RESIDUAL `rho - rho_DESI` instead. That is not a ratio
+    and is not subject to the objection above: it is bounded on [-2, 2], stable
+    through zero and either sign, and it is exactly the quantity `score` already
+    reduces to `mean |drho|`. Earlier revisions of this docstring treated
+    "no ratio" as "no residual row", which conflated the two. In relative mode
+    DESI is the zero line. No per-series mean is drawn: the bins differ in
+    density and redshift, so an average over them can sit near zero purely by
+    cancellation between tracer types,
+    matching the sigma plot's `--relative`.
+
+    These are six of the ten emulator targets and they agree with DESI far worse
+    than the four sigmas do -- though far less than S124 recorded, once the
+    basis error it was scored across is corrected (S126) and the chains are
+    used instead of the Fisher (S129): mean |drho| 0.077 on the DESI full
+    bundle and 0.124 on thecov, against a typical |rho| of 0.26.
+
+    S124's "rho_f_sigmar_m disagrees in SIGN on five of six tracers under every
+    covariance and both estimators" is retracted twice over -- it was the MCMC
+    only, not the Fisher (S126b), and the sign flip was an artifact of comparing
+    our m-independent f_sigmar against DESI's Eq. (4.10) one (S126/S126d).
+    """
+    # 3 rows x 2 cols: a tall figure reads better beside the 4-panel sigma plot
+    # and gives each panel the same aspect as the 2x3 it replaces.
+    fig, axes = plt.subplots(3, 2, figsize=(10, 10.5), sharex=True)
     x = np.arange(len(tracers))
+    loaded = ([(nm, _load_mcmc(tracers, run_dir=d, config=mcmc_config) if d else {})
+               for nm, d in cov_series] if cov_series else [])
+    # S144: Fisher at the chains' own cosmology where they exist -- see _series_fisher.
+    fishers = ({nm: (_load_run_fisher(tracers, d, mcmc_config) if d else {})
+                for nm, d in cov_series} if cov_series else {})
     for ax, name in zip(axes.ravel(), _RHO_NAMES):
         d = [data[t]["desi"][name] for t in tracers]
-        ax.plot(x, d, "s", ms=10, mfc="none", color="k", label="DESI DR1")
-        for th, st in _THEORY_STYLE.items():
+        ref = np.asarray(d, dtype=float) if relative else np.zeros(len(tracers))
+        if relative:
+            ax.axhline(0.0, color="k", lw=1.4, zorder=6)
+            ax.axhspan(-0.05, 0.05, color="gray", alpha=0.12, zorder=0)
+        else:
+            ax.plot(x, d, MARKER_DESI, ms=MS_DESI, mew=LW_DESI, color="k",
+                    label="DESI DR1")
+        for si, ((nm, mcmc), (_, _dir)) in enumerate(zip(loaded, cov_series or [])):
+            colour = _COV_SERIES[nm][1]
+            yf = np.asarray(
+                [(_series_fisher(nm, t, theory, fishers.get(nm), fisher_cosmo) or {}).get(name, np.nan)
+                 for t in tracers], dtype=float) - ref
+            ax.plot(x, yf, ls="none", marker=MARKER_FISHER, ms=MS_FISHER,
+                    mfc="none", mec=colour, mew=LW_FISHER, zorder=Z_FISHER)
+            if mcmc:
+                xm = [i for i, t in enumerate(tracers) if name in mcmc.get(t, {})]
+                ym = [mcmc[tracers[i]][name][0] - ref[i] for i in xm]
+                em = [mcmc[tracers[i]][name][1] for i in xm]
+                if any(e > 0 for e in em):
+                    ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=colour,
+                                elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
+                ax.plot(xm, ym, ls="none", marker=MARKER_MCMC, ms=MS_MCMC,
+                        color=colour, zorder=Z_MCMC)
+        for th, st in ({} if cov_series else _THEORY_STYLE).items():
             if th not in data[tracers[0]]["theories"]:
                 continue
-            y = [data[t]["theories"][th]["targets"][name] for t in tracers]
-            ax.plot(x, y, ls="none", ms=7, **st)
-        ax.axhline(0.0, color="k", lw=0.8, ls=":")
-        ax.set_title(name[4:].replace("_", ", "), fontsize=10)
-        ax.set_ylim(-1.05, 1.05)
+            y = np.asarray([data[t]["theories"][th]["targets"][name]
+                            for t in tracers], dtype=float) - ref
+            ax.plot(x, y, ls="none", ms=MS_FISHER, **st)
+        if not relative:
+            ax.axhline(0.0, color="k", lw=0.8, ls=":")
+        ax.set_title((r"$\Delta$" if relative else "") + _rho_label(name),
+                     fontsize=11)
+        ax.set_ylim((-0.85, 0.85) if relative else (-1.05, 1.05))
         ax.grid(alpha=0.3)
         _xticks(ax, tracers)
-    axes[0][0].legend(fontsize=8)
-    fig.suptitle("ShapeFit correlations vs DESI DR1 — 6 of the 10 emulator "
-                 "targets, with no external check before this", fontsize=11)
+    if cov_series:
+        handles = ([Line2D([0], [0], color="k", lw=1.4,
+                           label="DESI DR1 (zero line)"),
+                    Line2D([0], [0], color="gray", lw=6, alpha=0.35,
+                           label=r"$|\Delta\rho| < 0.05$")]
+                   if relative else
+                   [Line2D([0], [0], marker=MARKER_DESI, linestyle="",
+                           markersize=MS_DESI, markeredgewidth=LW_DESI,
+                           color="k", label="DESI DR1")])
+        for (nm, _), (_, mcmc) in zip(cov_series, loaded):
+            label, colour = _COV_SERIES[nm]
+            handles.append(Line2D([0], [0], marker=MARKER_FISHER, linestyle="",
+                                  markersize=MS_FISHER,
+                                  markerfacecolor="none", markeredgecolor=colour,
+                                  markeredgewidth=LW_FISHER,
+                                  label=f"Fisher, {label}"))
+            if mcmc:
+                handles.append(Line2D([0], [0], marker=MARKER_MCMC, linestyle="",
+                                      markersize=MS_MCMC,
+                                      markerfacecolor=colour,
+                                      markeredgecolor="none",
+                                      label=f"MCMC, {label} (bar = seed rms)"))
+        axes[0][0].legend(handles=handles, fontsize=7, loc="best")
+    else:
+        axes[0][0].legend(fontsize=8)
+    if cov_series and relative:
+        axes[0][0].legend(handles=handles, fontsize=7, loc="best")
+    fig.suptitle(("ShapeFit correlation RESIDUALS vs DESI DR1 — "
+                  r"$\rho-\rho_{\rm DESI}$, 6 of the 10 emulator targets"
+                  if relative else
+                  "ShapeFit correlations vs DESI DR1 — 6 of the 10 emulator targets")
+                 + ("  --  color = covariance, shape = estimator" if cov_series
+                    else ", with no external check before this"), fontsize=11)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150, bbox_inches="tight")
     print(f"  wrote {out_path}")
@@ -482,15 +756,13 @@ def plot_mean(data, tracers, out_path, theory="rept", reference="fiducial"):
         centres are the mean and the MAP alike. The two separate only where the
         posterior is non-Gaussian -- which S63 measured, and found in the m row.
 
-    An earlier third mode put the generator at the FIDUCIAL cosmology against
-    the DR1 measurement. That asks whether DR1 agrees with Planck-LCDM, which
-    is a DESI result and not a statement about this code; removed (S69).
+    Deliberately no fiducial-vs-DR1 mode: that asks whether DR1 agrees with
+    Planck-LCDM, which is a DESI result rather than a statement about this code.
 
     The generator's AP entries are evaluated at OUR z_eff, so their offset
     mixes the distance/r_d convention (<=0.13%) with our Fisher-weighted z_eff
-    differing from DESI's. An earlier version drew a second open marker at
-    DESI's z_eff to separate the two; removed on request, restore it if the
-    residual ever needs attributing.
+    differing from DESI's. To attribute a residual between those two, draw a
+    second open marker at DESI's z_eff.
     """
     if reference not in _REFERENCE_CHOICES:
         raise ValueError(f"reference must be one of {_REFERENCE_CHOICES}, "
@@ -525,8 +797,8 @@ def plot_mean(data, tracers, out_path, theory="rept", reference="fiducial"):
                         zorder=1, label=r"DESI $1\sigma$")
             spread.append(band)
             spread.append(-band)
-        ax.plot(x, resid, "o", ms=7, color="tab:blue", zorder=3,
-                label="generator")
+        ax.plot(x, resid, MARKER_FISHER, mfc="none", ms=MS_FISHER,
+                color="tab:blue", zorder=3, label="generator")
 
         # Reference values along the top, anchored in axes coords.
         for i in range(len(tracers)):
@@ -587,14 +859,267 @@ def plot_mean(data, tracers, out_path, theory="rept", reference="fiducial"):
 
 
 _FORECAST_PANELS = [
-    ("sigma_qiso",        r"$\sigma(q_\mathrm{iso})$"),
-    ("sigma_qap",         r"$\sigma(q_\mathrm{AP})$"),
-    ("sigma_f_sigmar_frac", r"$\sigma(f\sigma_r)/f\sigma_r$"),
-    ("sigma_m",           r"$\sigma(m)$"),
+    Panel("sigma_qiso",          r"$\sigma(q_\mathrm{iso})$"),
+    Panel("sigma_qap",           r"$\sigma(q_\mathrm{AP})$"),
+    Panel("sigma_f_sigmar_frac", r"$\sigma(f\sigma_r)/f\sigma_r$"),
+    Panel("sigma_m",             r"$\sigma(m)$"),
 ]
+_FORECAST_REF = "DESI published, 2411.12021 App. A"
 
 
-def _load_mcmc(tracers):
+# Covariance choices the forecast plot can draw, as (legend label, colour).
+# In `--cov-series` mode COLOUR means COVARIANCE and MARKER means ESTIMATOR
+# (circle Fisher, diamond MCMC) -- the opposite convention to the legacy series
+# below, where colour means estimator. The legacy one is kept because the
+# canonical published PNG uses it and re-colouring it silently would make every
+# older copy of the figure unreadable against the new one.
+_COV_SERIES = {
+    # 'ours' is desilike's ObservablesCovarianceMatrix, which has NO window at
+    # all. It is a reference point, not a candidate: S108 measures it 1.7-4.2x
+    # too large on the diagonal and 1.0-1.4x too large in sigma (monotonic in
+    # nbarP0, worst for the dense LRGs), and S109 finds it reproduces almost
+    # none of DESI's bin-bin correlation. Its sigmas therefore land CLOSER to
+    # DESI's than the windowed ones do (mean |ratio-1| 0.202 against 0.332,
+    # nearer in 22 of 24 tracer-target cases) purely because that inflation
+    # offsets the windowed construction's remaining deficit -- two unrelated
+    # ~30% factors cancelling, not better modelling. The label is deliberately
+    # plain, so the caveat lives here and in S122 rather than on the figure;
+    # do not read the green series as an argument for dropping the window.
+    # It is also Gaussian-only (see `_cov_series_targets`), unlike production's
+    # legacy unwindowed path, which ships Gaussian + SSC.
+    "ours":     ("desilike no-window Gaussian", "tab:green"),
+    "windowed": ("thecov windowed cov [no window on deriv]", "tab:gray"),
+    "plain":    ("DESI stat-only cov",            "tab:purple"),
+    "bundle":   ("DESI syst bundle cov",          "tab:orange"),
+    # S127a. Same covariance as 'bundle', but the theory is ALSO convolved with
+    # that bundle's rotated window, so derivatives and covariance share a basis
+    # for the only pairing where we can make them. 'bundle' scores DESI's
+    # convolved+rotated covariance against UNCONVOLVED derivatives, which is
+    # what made DESI's own covariance look worse than ours (S127). Fisher only:
+    # the chains were run unconvolved, and there is no rotated-basis MCMC.
+    "bundle_rot": ("DESI syst bundle cov + rotated window", "tab:red"),
+    # S128a. thecov's windowed covariance WITH the derivatives convolved by our
+    # own window (window_matrix.py), built from the same randoms and FKP weights
+    # the kernels use. This is the production candidate: 'windowed' is the same
+    # covariance scored against UNCONVOLVED derivatives, which is 30.6% off DESI
+    # on sigma against 16.9% here.
+    # S144: no longer Fisher-only. The 2026-08-26 sweep (WINDOW=ours
+    # WINDOWED_COV=1 MARG_LINEAR=1, RUN.md in mcmc_sweep_20260825_220120) is
+    # this series, not 'windowed' -- 13 varied before marginalisation, i.e. the
+    # windowed parameter count. Point --cov-series at it by THIS name; naming it
+    # 'windowed' mislabels convolved chains as unconvolved (the bars are
+    # chain-sourced, so only the label and colour go wrong, but they go wrong
+    # silently).
+    "windowed_conv": ("thecov windowed cov + our window", "tab:blue"),
+    # The faithful DESI series. 'bundle_rot' uses `_FS_BUNDLES` = syst-hod,
+    # which keeps rotation/photo as 3 window TEMPLATE columns that our
+    # spectrum-block selection then DROPS -- optimistic by that freedom. The
+    # full variant absorbs those systematics into the covariance instead
+    # (1.03-2.67x larger) and ships a window with no templates, so nothing is
+    # dropped. It is the file matching the three matrices 2411.12021 §5.8 lists.
+    "bundle_full": ("DESI full syst bundle + its window", "tab:orange"),
+    # S148. Same COVARIANCE as `windowed_conv` -- ours, thecov windowed, our
+    # window -- but chains run in DESI's configuration: derivatives and template
+    # at dr1_map with the covariance pinned at the FIDUCIAL (mcmc.py:cosmology,
+    # from S71), which is DESI's own setup. A separate key only so the two chain
+    # sets get separate colours; the FISHER is identical and falls through to
+    # windowed_conv in `_cov_series_targets`.
+    "windowed_conv_desicfg": ("thecov windowed cov + our window, DESI cfg chains",
+                              "tab:cyan"),
+    # S149. The FOURTH cell of the window crossing. Production changed two
+    # things at once and they entered together: the covariance (thecov windowed
+    # instead of desilike's unwindowed Gaussian) and the derivatives (convolved
+    # with our window instead of left bare). Three cells were named --
+    # `ours` (neither), `windowed` (covariance only), `windowed_conv` (both) --
+    # so the 2x2 could never be read. This is covariance OFF, derivatives ON.
+    #
+    # C_gauss, NOT C_total, to match `ours`: the legacy unwindowed path ships
+    # Gaussian + SSC and both windowed series drop SSC (S112), so taking
+    # C_total here would put the SSC term on ONE axis of the crossing and
+    # attribute it to the window.
+    "conv_only": ("desilike no-window Gaussian + our window", "tab:brown"),
+}
+
+
+def _cov_series_targets(name, tracer, theory):
+    """Fisher targets under ONE covariance choice, with fsr_frac attached.
+
+    Everything except the covariance is held fixed -- theory, derivatives and
+    the Schur marginalization -- so a colour on the plot isolates C.
+    """
+    if name == "ours":
+        # C_gauss, NOT C_total. The legacy path ships Gaussian + SSC, but the
+        # windowed series drops SSC (S112), and our SSC estimate is ~5x too
+        # large -- adding it moves the windowed data covariance from 0.936 to
+        # 1.289 of DESI. Comparing a with-SSC series against three without it
+        # would attribute that to the window. It costs almost nothing here in
+        # any case: SSC is rank one and broadband, so the Schur marginalisation
+        # absorbs it and the targets move 0.2%.
+        key = (tracer, theory, "ours-gauss")
+        if key not in _CACHE:
+            o = _ours(tracer, theory)
+            base_th, _ = _split_theory(theory)
+            og = our_forecast(tracer,
+                              cov_override=o["info"]["cov_components"]["C_gauss"],
+                              theory=base_th)
+            tg = dict(og["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(og["info"]["f_sigmar_fid"])
+            _CACHE[key] = tg
+        return _CACHE[key]
+    if name == "windowed":
+        o = _ours(tracer, f"{theory}+windowed")
+        tg = dict(o["targets"])
+        tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+        return tg
+    if name == "windowed_conv_desicfg":
+        # Same covariance; only the CHAINS differ. See _COV_SERIES.
+        return _cov_series_targets("windowed_conv", tracer, theory)
+    if name == "conv_only":
+        # Same window matrix and the same output k grid as `windowed_conv`, so
+        # the two differ in the covariance ALONE. The grid has to come from the
+        # +windowed build because that is what the wmatrix maps onto.
+        key = (tracer, theory, "conv_only")
+        if key not in _CACHE:
+            import window_matrix as wmx
+            base_th, _ = _split_theory(theory)
+            base = _ours(tracer, f"{base_th}+windowed")
+            kout = np.asarray(base["info"]["observable"].k[0])
+            W = wmx.load_wmatrix(tracer, kout)
+            o0 = our_forecast(tracer, theory=base_th, windowed=False, wmatrix=W)
+            o = our_forecast(tracer, theory=base_th, windowed=False, wmatrix=W,
+                             cov_override=o0["info"]["cov_components"]["C_gauss"])
+            tg = dict(o["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+            _CACHE[key] = tg
+        return _CACHE[key]
+    if name == "windowed_conv":
+        key = (tracer, theory, "windowed_conv")
+        if key not in _CACHE:
+            import window_matrix as wmx
+            base_th, _ = _split_theory(theory)
+            base = _ours(tracer, f"{base_th}+windowed")
+            kout = np.asarray(base["info"]["observable"].k[0])
+            o = our_forecast(tracer, theory=base_th, windowed=True,
+                             wmatrix=wmx.load_wmatrix(tracer, kout))
+            tg = dict(o["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+            _CACHE[key] = tg
+        return _CACHE[key]
+    return _ours_desi_cov(tracer, theory, name)
+
+
+def _theory_tag(theory: str) -> str:
+    """Theory name for a plot title, EMPTY when it is the default.
+
+    REPT is what every ShapeFit forecast uses; printing it on every title just
+    adds a word nobody reads. Kaiser only appears in the template comparisons
+    (S94/S95), and that is the case where the title has to say so.
+    """
+    base, _ = _split_theory(theory)
+    return "" if base == "rept" else f"  {base.upper()}"
+
+
+_MCMC_TARGET_ORDER = ("qiso", "qap", "f_sigmar", "m")
+
+
+def _shear_mcmc_targets(d):
+    """Bring one pre-S126d seed's targets into DESI's sigma_s8 convention.
+
+    Chains written before S126d stored `f_sigmar = df * f_sigmar_fid`, with no
+    m-dependence. The Fisher and the DESI reference are both in the sheared
+    convention now, so plotting the stored values unchanged would recreate the
+    exact mixed-basis error S126 diagnosed -- MCMC in one basis, everything else
+    in another.
+
+    Rebuilding the 4x4 from the stored sigma+rho and applying
+    `J[2,3] = c * f_sigmar_fid` is EXACT, not an approximation: the JSON carries
+    the full set, and the shear is the same linear map `_sf_fisher_reduction`
+    now applies. Re-running the chains would give the same answer at far greater
+    cost. Applied per seed, before the seed average, because rho is not linear
+    in the covariance.
+
+    Returns a new dict; `sigma_qiso`, `sigma_qap`, `sigma_m` and the three rho
+    not involving `f_sigmar` are unchanged by construction.
+    """
+    n = _MCMC_TARGET_ORDER
+    try:
+        f_fid = float(d["sigma_f_sigmar"]) / float(d["sigma_f_sigmar_frac"])
+    except (KeyError, ZeroDivisionError):
+        return dict(d)
+    sig = np.array([float(d[f"sigma_{a}"]) for a in n])
+    C = np.diag(sig ** 2)
+    for i in range(4):
+        for j in range(i + 1, 4):
+            C[i, j] = C[j, i] = float(d[f"rho_{n[i]}_{n[j]}"]) * sig[i] * sig[j]
+    J = np.eye(4)
+    J[2, 3] = desi_ref._SF_DM_COEFF * f_fid
+    C = J @ C @ J.T
+    s_new = np.sqrt(np.diag(C))
+    out = dict(d)
+    for i, a in enumerate(n):
+        out[f"sigma_{a}"] = float(s_new[i])
+    out["sigma_f_sigmar_frac"] = float(s_new[2] / f_fid)
+    for i in range(4):
+        for j in range(i + 1, 4):
+            out[f"rho_{n[i]}_{n[j]}"] = float(C[i, j] / (s_new[i] * s_new[j]))
+    return out
+
+
+def _desi_cfg_sweep(config="marg", windowed=True):
+    """Newest complete sweep in DESI's configuration AND window, or None.
+
+    DESI's configuration is theory and derivatives at dr1_map with the
+    covariance pinned at the FIDUCIAL (S148), which `run_mcmc_sweep.sh` records
+    in RUN.md as `cosmology dr1_map` plus a `covdir` under cov_fiducial. That is
+    what `mcmc.py` itself now defaults to, so the closure figures read chains
+    from the same configuration rather than from whatever the legacy glob
+    happens to union.
+
+    `windowed` says what the FISHER half of the figure is, and a sweep only
+    qualifies if it matches. Every sweep on disk is windowed (`window ours` or
+    `desi`, never `none`), so an unwindowed Fisher gets no chains at all rather
+    than chains from a different experiment -- the window is worth 20-30% on
+    sigma (S108-S113), which is larger than the estimator effect the pairing is
+    supposed to show. That is bao's rule too: it would rather draw no MCMC
+    series than pair one against a Fisher it does not match.
+
+    Matched on the RECORDED provenance rather than a hardcoded directory: sweeps
+    are written per run and a pinned name goes stale the next time one is done.
+    Incomplete sweeps are skipped -- a single-tracer diagnostic run is not a
+    default -- and ties break on mtime, newest first.
+    """
+    from util import logs_dir
+    best = None
+    for run in sorted(Path(logs_dir("shapefit")).glob("mcmc_sweep_*")):
+        meta = run / "RUN.md"
+        if not meta.is_file():
+            continue
+        try:
+            txt = meta.read_text()
+        except OSError:
+            continue
+        fields = {}
+        for line in txt.splitlines():
+            parts = line.split(None, 1)
+            if len(parts) == 2:
+                fields.setdefault(parts[0], parts[1].strip())
+        if fields.get("cosmology") != "dr1_map":
+            continue
+        if (fields.get("window", "none") != "none") != bool(windowed):
+            continue
+        if "fiducial" not in fields.get("covdir", ""):
+            continue
+        if len({p.name.split("_")[2] for p in run.glob(f"mcmc_{config}_*.json")}
+               ) < len(_TRACERS):
+            continue
+        t = run.stat().st_mtime
+        if best is None or t > best[0]:
+            best = (t, run)
+    return best[1] if best else None
+
+
+def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True,
+               windowed=True):
     """{tracer: {key: (mean, rms)}} merged over every mcmc.py --json output.
 
     The sweep runs one process per (tracer, seed) -- the log_prob closure is
@@ -604,12 +1129,46 @@ def _load_mcmc(tracers):
 
     Absent tracers simply get no MCMC marker; the run is expensive (hours per
     tracer) so the set on disk is often partial.
+
+    `run_dir` selects ONE run (`mcmc_{config}_{tracer}[_s{seed}].json`, the
+    layout run_mcmc_sweep.sh writes). Without it the newest complete sweep in
+    DESI's configuration is used -- see `_desi_cfg_sweep`, and S148 for why that
+    is the configuration a closure test wants.
+
+    The last resort is the legacy `logs/shapefit_mcmc_*.json` glob, which unions
+    every run ever written there -- 24 files as of S122, from superseded
+    configurations. That silent behaviour is why the published forecast PNG
+    carried stale MCMC markers, so the source is printed in every case: check it
+    before believing the plot.
     """
     import json
-    from util import logs_dir
+
+    why = ""
+    if run_dir is None:
+        run_dir = _desi_cfg_sweep(config, windowed)
+        why = "  [DESI cfg: dr1_map theory, fiducial covariance]"
+        if run_dir is None:
+            print(f"  [mcmc] NO series: no complete DESI-cfg sweep with "
+                  f"windowed={windowed} to match this Fisher. Every sweep on "
+                  f"disk is windowed, so an unwindowed forecast has no chains "
+                  f"of its own; pairing it with windowed ones would put a "
+                  f"20-30% window effect (S108-S113) on the estimator axis. "
+                  f"Pass --mcmc-dir to override deliberately.")
+            return {}
+    if run_dir is not None:
+        run_dir = Path(run_dir)
+        paths = sorted(run_dir.glob(f"mcmc_{config}_*.json"))
+        print(f"  [mcmc] source: {run_dir}/mcmc_{config}_*.json "
+              f"({len(paths)} files){why}")
+    else:
+        from util import logs_dir
+        paths = sorted(Path(logs_dir("shapefit")).glob("shapefit_mcmc_*.json"))
+        print(f"  [mcmc] source: LEGACY {logs_dir('shapefit')}/"
+              f"shapefit_mcmc_*.json ({len(paths)} files) -- pass --mcmc-dir "
+              f"to pin one run")
 
     seeds = {}
-    for path in sorted(Path(logs_dir("shapefit")).glob("shapefit_mcmc_*.json")):
+    for path in paths:
         try:
             raw = json.loads(path.read_text())
         except (json.JSONDecodeError, OSError):
@@ -620,11 +1179,22 @@ def _load_mcmc(tracers):
             continue
         for t, v in raw.items():
             if t in tracers and v.get("mcmc"):
-                seeds.setdefault(t, {}).update(v["mcmc"])
+                # S126d stamps `basis`. Files without it predate the change and
+                # hold m-independent f_sigmar, so they -- and only they -- get
+                # sheared below. Guessing from the run directory would be wrong
+                # the first time a mixed directory appears.
+                legacy = v.get("basis") != "sigma_s8"
+                for sk, sv in v["mcmc"].items():
+                    seeds.setdefault(t, {})[sk] = (sv, legacy)
 
     out = {}
+    n_legacy = sum(1 for r in seeds.values() for _, lg in r.values() if lg)
+    if pre_s126d and n_legacy:
+        print(f"  [mcmc] shearing {n_legacy} un-stamped seed(s) into the S126d "
+              f"sigma_s8 basis (exact, see _shear_mcmc_targets)")
     for t, runs in seeds.items():
-        vals = list(runs.values())
+        vals = [_shear_mcmc_targets(v) if (lg and pre_s126d) else v
+                for v, lg in runs.values()]
         out[t] = {k: (float(np.mean([r[k] for r in vals])),
                       float(np.std([r[k] for r in vals])) if len(vals) > 1 else 0.0)
                   for k in vals[0]}
@@ -633,125 +1203,674 @@ def _load_mcmc(tracers):
     return out
 
 
-def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False):
-    """sigma per compressed parameter: DESI published vs Fisher vs MCMC.
+def _load_run_fisher(tracers, run_dir, config="marg"):
+    """{tracer: stored `fisher` block} from one sweep directory.
 
-    Modelled on bao/comparison_plots.py `_plot_forecast`, minus the bundle
-    series -- shapefit has one covariance, so what varies is the ESTIMATOR:
-    blue circle = Fisher, orange diamond = MCMC, black cross = DESI. Colour and
-    marker both carry the estimator so the two series stay separable where they
-    overlap (LRG2/QSO sit within a marker width of each other).
+    S144. Each chain records the Fisher it was run against, at the SAME
+    cosmology it sampled (dr1_map). That is what makes an estimator comparison
+    an estimator comparison. `_cov_series_targets` cannot supply it because
+    `our_forecast` is pinned to FID_SAMPLE and takes no cosmology, so
+    `score_vs_desi` used to print a FIDUCIAL Fisher beside a dr1_map MCMC.
+
+    S144b RETRACTS this entry's original size estimate. It cited D_J 1.572 vs
+    0.805 as the cosmology shift; that compared `windowed` (NO window on the
+    derivatives) at fiducial against `windowed_conv` (with it) at dr1_map --
+    two changes at once, and the window was nearly all of it. Measured on one
+    series at a time:
+        windowed -> windowed_conv, both fiducial : 1.572 -> 0.828
+        windowed_conv, fiducial -> dr1_map       : 0.828 -> 0.805  (~3%)
+    So the cosmology is a ~3% effect here, not a factor of two, and 0.828 is
+    the S133 number for this series. Keep the flag -- the frame argument stands
+    on its own and the choice should be explicit -- but do not sell it as large.
     """
-    mcmc = _load_mcmc(tracers)
-    swap = {t: _ours_desi_cov(t, theory) for t in tracers} if desi_cov else {}
-    x = np.arange(len(tracers), dtype=float)
-    c_fisher, c_mcmc, c_desi = "tab:blue", "tab:orange", "black"
-    c_swap = "tab:green"
+    import json
+    out = {}
+    for path in sorted(Path(run_dir).glob(f"mcmc_{config}_*.json")):
+        try:
+            raw = json.loads(path.read_text())
+        except (json.JSONDecodeError, OSError):
+            continue
+        for t, v in raw.items():
+            if t in tracers and v.get("fisher"):
+                out.setdefault(t, v["fisher"])
+    return out
 
-    fig, axes = plt.subplots(4, 1, figsize=(10, 12), sharex=True,
-                             constrained_layout=True)
-    for ax, (key, ylabel) in zip(axes, _FORECAST_PANELS):
-        for xi in x:
-            ax.axvline(xi, color="gray", alpha=0.25, linewidth=0.6)
-        xd, yd, xf, yf, xm, ym, em = [], [], [], [], [], [], []
-        xs_, ys_ = [], []
-        for i, t in enumerate(tracers):
-            d = data[t]["desi"].get(key, np.nan)
-            if np.isfinite(d):
-                xd.append(i); yd.append(d)
-            tg = data[t]["theories"][theory]["targets"]
-            f = tg["fsr_frac"] if key == "sigma_f_sigmar_frac" else tg.get(key, np.nan)
-            if np.isfinite(f):
-                xf.append(i); yf.append(f)
-            if t in mcmc and key in mcmc[t]:
-                mu, sd = mcmc[t][key]
-                xm.append(i); ym.append(mu); em.append(sd)
-            sw = swap.get(t)
-            if sw is not None:
-                v = sw["fsr_frac"] if key == "sigma_f_sigmar_frac" else sw.get(key, np.nan)
-                if np.isfinite(v):
-                    xs_.append(i); ys_.append(v)
-        ax.scatter(xd, yd, marker="x", s=55, color=c_desi, linewidths=1.6,
-                   zorder=5, label="DESI published")
-        ax.scatter(xf, yf, marker="o", s=34, color=c_fisher, linewidth=0,
-                   zorder=4, label="Fisher")
-        if xm:
-            if any(e > 0 for e in em):
-                ax.errorbar(xm, ym, yerr=em, fmt="none", ecolor=c_mcmc,
-                            elinewidth=1.3, capsize=4, capthick=1.3, zorder=3)
-            ax.scatter(xm, ym, marker="D", s=34, color=c_mcmc, linewidth=0,
-                       zorder=4, label="MCMC")
-        if xs_:
-            ax.scatter(xs_, ys_, marker="^", s=38, color=c_swap, linewidth=0,
-                       zorder=4, label="Fisher, DESI cov")
 
-        # Ratio-to-DESI labels, inherited from the retired `sigma` plot. Both
-        # estimators get one: the Fisher/DESI vs MCMC/DESI comparison is the
-        # whole point of the plot (CHANGELOG S94), so printing only Fisher
-        # would hide half of it.
-        #
-        # They are offset HORIZONTALLY -- Fisher left, MCMC right -- rather
-        # than stacked below the point as `plot_sigma` did. That version used a
-        # fixed (0, -14) offset with no collision handling, so any label whose
-        # point sat near DESI's or near the axis floor was overprinted or
-        # clipped, which is exactly the cases worth reading (LRG1 sigma(qiso),
-        # QSO sigma(m)). Fisher, MCMC and DESI all share an x, so separating in
-        # x is what actually keeps them apart.
-        # With the swap series on, the labelled pair becomes Fisher-vs-
-        # Fisher-with-DESI-cov -- that pair IS the S94 decomposition. MCMC keeps
-        # its marker but loses its number: three labels under four coincident
-        # markers is what the horizontal offset was introduced to avoid.
-        desi_at = dict(zip(xd, yd))
-        pairs = (((xf, yf, -7, "right", c_fisher), (xs_, ys_, 7, "left", c_swap))
-                 if desi_cov else
-                 ((xf, yf, -7, "right", c_fisher), (xm, ym, 7, "left", c_mcmc)))
-        for xs, ys, dx, ha, colour in pairs:
-            for xi, yi in zip(xs, ys):
-                ref = desi_at.get(xi)
-                if ref is None or not np.isfinite(ref) or ref == 0:
+_DESICFG_CACHE: dict = {}
+
+
+def _load_shapefit_mcmc():
+    """Import shapefit's `mcmc` BY PATH, never by bare name.
+
+    `bao/` and `shapefit/` both define `mcmc` (and core, fourier_space,
+    desi_reference and six more), so a bare `import mcmc` resolves to whichever
+    directory is earlier on sys.path. That is not hypothetical here: building
+    our windowed covariance goes through `core._load_bao_module("windowed_cov")`,
+    whose `_load_geometry` inserts `bao/` into sys.path -- so by the time
+    `_desi_config_targets` runs in the same process, a bare import lands on
+    `bao/mcmc.py`, which then fails on `from desi_reference import
+    _recon_sigmas` (a name only bao's module has). S144c shipped with that bug
+    and it fires exactly when `--fisher-cosmo desi` is used with the windowed
+    covariance, i.e. the main case.
+    """
+    import importlib.util
+    key = "shapefit_mcmc"
+    if key in sys.modules:
+        return sys.modules[key]
+    spec = importlib.util.spec_from_file_location(
+        key, Path(__file__).resolve().parent / "mcmc.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[key] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _fisher_targets_from_info(info):
+    """(sigma, rho) targets from a built likelihood, in `_cov_series_targets` keys."""
+    import fourier_space as _fs
+    cov_f, _, _ = _fs._sf_fisher_reduction(info, return_full=True)
+    s = np.sqrt(np.diag(cov_f))
+    R = cov_f / np.outer(s, s)
+    names = ("qiso", "qap", "f_sigmar", "m")
+    out = {f"sigma_{p}": float(s[i]) for i, p in enumerate(names)}
+    out["fsr_frac"] = float(s[2]) / float(info["f_sigmar_fid"])
+    out["sigma_f_sigmar_frac"] = out["fsr_frac"]
+    for a in range(4):
+        for b in range(a + 1, 4):
+            out[f"rho_{names[a]}_{names[b]}"] = float(R[a, b])
+    return out
+
+
+def _desi_config_targets(name, tracer, theory):
+    """DESI's OWN configuration: derivatives at dr1_map, covariance at the fiducial.
+
+    S144c, closing S71's third cell. DESI's sigmas come from an EZmock
+    covariance built at the FIDUCIAL with only the theory at their best fit, and
+    this pipeline's single `--cosmology` knob moves both at once -- so the
+    matching configuration has to be assembled: build C at the fiducial, then
+    put the derivatives at dr1_map with that C substituted. `cosmo=` sets the
+    derivatives; `cov_override=` cancels the covariance half of the same move.
+
+    Why it is worth the two builds. Against our all-fiducial default the mean
+    D_J is unchanged (0.828 -> 0.827), but that is three tracers moving up and
+    three down: QSO +11.7%, LRG1 +6.9%, BGS -4.9%. S71 declined to build this on
+    the grounds that the axis was a uniform ~3%; it is not uniform, and a
+    per-tracer closure claim (which is how S86 reads) needs the real thing.
+
+    Returns None where `_cov_series_targets` would -- an unavailable bundle.
+    """
+    key = (name, tracer, theory)
+    if key in _DESICFG_CACHE:
+        return _DESICFG_CACHE[key]
+    _mcmc = _load_shapefit_mcmc()
+    base_th, _ = _split_theory(theory)
+    # `windowed_conv_desicfg` differs from `windowed_conv` in its CHAINS only --
+    # `_cov_series_targets` says so and delegates. The two name tests below did
+    # not, so the desicfg series silently built its fiducial C UNWINDOWED and
+    # left the derivatives UNCONVOLVED: the `ours` configuration wearing the
+    # production label. It scored D_J 1.379 where windowed_conv scores 0.827,
+    # close enough to the pre-pk_renorm 1.381 to read as a stale covariance.
+    name = "windowed_conv" if name == "windowed_conv_desicfg" else name
+    W, C = None, None
+    try:
+        if name in ("bundle", "bundle_rot", "bundle_full", "plain"):
+            # DESI's published covariance is a fixed matrix built at THEIR
+            # fiducial; it does not move with our cosmology, so it is already
+            # the "C at fiducial" half and only the derivatives need placing.
+            base = _ours(tracer, base_th)
+            if name == "plain":
+                path = _cov_path(tracer, False, False)
+                if path is None:
+                    _DESICFG_CACHE[key] = None
+                    return None
+                C = read_desi_cov(path, base["k_edges"])
+            else:
+                from compare_to_desi import (fs_bundle, read_desi_bundle,
+                                             rotated_window)
+                bp = fs_bundle(tracer, "full" if name == "bundle_full" else "hod")
+                C = read_desi_bundle(bp, base["k_edges"])["cov"]
+                if name in ("bundle_rot", "bundle_full"):
+                    W = rotated_window(bp)
+        else:
+            # thecov series: build OUR covariance at the fiducial first.
+            if name == "windowed_conv":
+                import window_matrix as wmx
+                base = _ours(tracer, f"{base_th}+windowed")
+                W = wmx.load_wmatrix(tracer, np.asarray(base["info"]["observable"].k[0]))
+            i_fid = _mcmc.build(tracer, base_th, cosmo="fiducial", wmatrix=W,
+                                windowed_cov=name in ("windowed", "windowed_conv"))
+            C = np.array(i_fid["cov_components"]["C_total"], copy=True)
+        info = _mcmc.build(tracer, base_th, cosmo="dr1_map", wmatrix=W,
+                           cov_override=C)
+    except (KeyError, FileNotFoundError, ValueError) as exc:
+        print(f"  [desi-cfg] {tracer} ({name}): unavailable ({exc})")
+        _DESICFG_CACHE[key] = None
+        return None
+    _DESICFG_CACHE[key] = _fisher_targets_from_info(info)
+    print(f"  [desi-cfg] {tracer} ({name}): ok")
+    return _DESICFG_CACHE[key]
+
+
+def _series_fisher(name, tracer, theory, run_fisher, fisher_cosmo="fiducial"):
+    """Fisher targets for one (series, tracer), at the requested cosmology.
+
+    S144a/S144c. THREE evaluation points, answering three different questions:
+
+    "desi"      derivatives at dr1_map, covariance at the fiducial -- DESI's
+        OWN configuration (`mcmc.py:cosmology`), assembled by
+        `_desi_config_targets`. The right setting for a CLOSURE test, because
+        DESI's published sigmas carry a fiducial-built covariance and comparing
+        against them with any other covariance cosmology compares a different
+        estimate to theirs.
+    "fiducial"  both at the fiducial. Every ingredient names one cosmology, so
+        this is the clean setting for comparing COVARIANCES against each other.
+    "chains"    both at dr1_map, from the block each chain stored. The only
+        setting in which Fisher vs MCMC is an ESTIMATOR comparison.
+
+    Sizes, mean D_J on thecov: 0.827 (desi), 0.828 (fiducial), 0.784 (chains).
+    The first two agree in the MEAN only -- per tracer the derivative move runs
+    -4.9% (BGS) to +11.7% (QSO), three up and three down. An earlier note here
+    called the axis a uniform ~3%; that was the mean concealing the spread, the
+    same error as S144b.
+
+    "fiducial" (default): `_cov_series_targets`, i.e. `our_forecast` at
+        FID_SAMPLE. The frame our thecov kernels, window and covariance are all
+        built in, and the frame DESI's own EZmock ShapeFit covariance is built
+        in. Use it whenever the question is "how does this covariance compare
+        to DESI's".
+    "chains": the Fisher each chain stored, at the cosmology it sampled
+        (dr1_map). Use it for the ESTIMATOR question -- Fisher vs MCMC is only
+        an estimator comparison if both sit at one cosmology.
+
+    Neither reproduces DESI exactly: per `mcmc.py:cosmology`, their sigmas come
+    from a covariance at the FIDUCIAL with only the theory at the MAP, a mixed
+    case this pipeline cannot build and whose sign is unpredictable.
+
+    Returns `_cov_series_targets`' key layout, so `fsr_frac` rather than the
+    JSON's `sigma_f_sigmar_frac`.
+    """
+    if fisher_cosmo == "desi":
+        tg = _desi_config_targets(name, tracer, theory)
+        if tg is not None:
+            return tg
+        return _cov_series_targets(name, tracer, theory)
+    if fisher_cosmo == "chains":
+        f = (run_fisher or {}).get(tracer)
+        if f is not None:
+            out = dict(f)
+            out["fsr_frac"] = f["sigma_f_sigmar_frac"]
+            return out
+    return _cov_series_targets(name, tracer, theory)
+
+
+_SK4 = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar_frac", "sigma_m"]
+
+
+def _dj_pair(sig, rho, dsig, drho):
+    """Jeffreys divergence between two zero-mean 4x4 Gaussians."""
+    import itertools
+    P = list(itertools.combinations(range(4), 2))
+
+    def mat(s, r):
+        C = np.diag(np.asarray(s, float) ** 2)
+        for k, (i, j) in enumerate(P):
+            C[i, j] = C[j, i] = r[k] * s[i] * s[j]
+        return C
+
+    A, B = mat(sig, rho), mat(dsig, drho)
+    try:
+        return jeffreys(A, B)          # k from A.shape[0]; was hardcoded -8.0
+    except np.linalg.LinAlgError:
+        return float("nan")
+
+
+
+def plot_score(data, tracers, out_path, series, theory="rept",
+               mcmc_config="marg", fisher_cosmo="fiducial"):
+    """D_J per method, split into the two questions it answers.
+
+    LEFT: the covariance-and-window CHOICES, ranked, with BOTH estimators shown
+    per series (Fisher and MCMC) at the MATCHED cosmology dr1_map -- see the
+    S144 note at the build site for why fiducial was the wrong scoring point.
+    Series with no chains keep a single hatched Fisher bar at the fiducial
+    cosmology, because `our_forecast` takes no cosmology argument; the hatching
+    is what keeps that mixing visible rather than silent (the S130 confound).
+
+    RIGHT: the estimator effect, per tracer, at MATCHED cosmology (dr1_map),
+    read from each chain's own stored `fisher` block. Kept separate from the
+    left panel deliberately: mixing the two is the S130 confound that inverted
+    thecov's estimator conclusion (S130c).
+    """
+    import json as _json
+    from pathlib import Path as _Path
+
+    right = {}
+    for name, run_dir in series:
+        if not run_dir:
+            continue
+        acc = {}
+        for f in sorted(_Path(run_dir).glob("mcmc_%s_*.json" % mcmc_config)):
+            for t, b in _json.loads(f.read_text()).items():
+                e = acc.setdefault(t, {"fisher": b["fisher"], "desi": b["desi"],
+                                       "mcmc": {}})
+                e["mcmc"].update(b.get("mcmc", {}))
+        per = {}
+        for t, v in acc.items():
+            sd = sorted(v["mcmc"])
+            if not sd:
+                continue
+            ref = v["desi"]
+            dv = [ref[k] for k in _SK4]
+            dr = [ref[n] for n in _RHO_NAMES]
+            # S144a. The Fisher half honours --fisher-cosmo: "chains" uses the
+            # block the chain stored (dr1_map, matched to its own MCMC), while
+            # "fiducial" rebuilds at FID_SAMPLE. Only the former makes this an
+            # estimator comparison; the latter is the covariance question, and
+            # the title says which is on screen.
+            if fisher_cosmo == "chains":
+                fs = [v["fisher"][k] for k in _SK4]
+                fr = [v["fisher"][n] for n in _RHO_NAMES]
+            else:
+                tg = _series_fisher(name, t, theory, None, fisher_cosmo)
+                if tg is None:
                     continue
-                ax.annotate(f"{yi / ref:.2f}", (xi, yi),
-                            textcoords="offset points", xytext=(dx, -12),
-                            ha=ha, fontsize=7, color=colour, zorder=6,
-                            annotation_clip=False)
-        ax.set_ylabel(ylabel)
-        ax.set_ylim(0.0, None)
-        ax.grid(alpha=0.25, linestyle="--", linewidth=0.7, axis="y")
+                fs = [tg["sigma_qiso"], tg["sigma_qap"], tg["fsr_frac"],
+                      tg["sigma_m"]]
+                fr = [tg[n] for n in _RHO_NAMES]
+            per[t] = (
+                _dj_pair(fs, fr, dv, dr),
+                _dj_pair(np.mean([[v["mcmc"][x][k] for k in _SK4] for x in sd], 0),
+                         np.mean([[v["mcmc"][x][n] for n in _RHO_NAMES] for x in sd], 0),
+                         dv, dr))
+        if per:
+            right[name] = per
 
-    handles = [
-        Line2D([0], [0], marker="x", linestyle="", markersize=7,
-               markeredgewidth=1.6, color=c_desi, label="DESI published, 2411.12021 App. A"),
-        Line2D([0], [0], marker="o", linestyle="", markersize=7,
-               markerfacecolor=c_fisher, markeredgecolor="none", label="Fisher"),
-        Line2D([0], [0], marker="D", linestyle="", markersize=7,
-               markerfacecolor=c_mcmc, markeredgecolor="none",
-               label="MCMC, error bar = seed rms"),
-    ]
+    # S144. The left panel used to be Fisher-only, at whatever cosmology
+    # `_cov_series_targets` gives (the fiducial). It now shows both estimators
+    # and honours --fisher-cosmo, so the panel states which question it answers
+    # instead of implying the covariance one while drawing a mixed pair.
+    #
+    # S144b: the cosmology itself is worth ~3% on thecov (0.828 fiducial vs
+    # 0.805 dr1_map), NOT the factor of two an earlier note here claimed -- that
+    # figure conflated the cosmology with the window on the derivatives.
+    #
+    # So: whenever a series has chains, BOTH its bars come from the per-tracer
+    # dr1_map values already assembled in `right` (the chain's own stored
+    # `fisher` block plus its seed-averaged `mcmc` block), and the panel shows
+    # the estimator effect instead of hiding it.
+    #
+    # `our_forecast` is hardwired to FID_SAMPLE and takes no cosmology, so a
+    # chainless series (`bundle_rot`, `windowed_conv` -- Fisher-only by
+    # construction) still cannot be put at dr1_map. Those keep their fiducial
+    # bar, drawn hatched and labelled, so the S130 confound of silently mixing
+    # cosmologies in one ranking stays visible rather than averaged away.
+    left = []
+    for name, _ in series:
+        per = right.get(name)
+        if per:
+            got = [t for t in tracers if t in per]
+            if got:
+                left.append((name,
+                             float(np.mean([per[t][0] for t in got])),
+                             float(np.mean([per[t][1] for t in got])), True))
+                continue
+        vals = []
+        for t in tracers:
+            ref = data[t]["desi"]
+            tg = _cov_series_targets(name, t, theory)
+            if tg is None:
+                continue
+            vals.append(_dj_pair(
+                [tg["sigma_qiso"], tg["sigma_qap"], tg["fsr_frac"], tg["sigma_m"]],
+                [tg[n] for n in _RHO_NAMES],
+                [ref[k] for k in _SK4], [ref[n] for n in _RHO_NAMES]))
+        if vals:
+            left.append((name, float(np.mean(vals)), None, False))
+    # Rank by the best estimator a series can offer: MCMC where it exists.
+    left.sort(key=lambda r: r[2] if r[2] is not None else r[1])
+
+    note = ", fid. cosmo" if fisher_cosmo == "chains" else ""
+    rows = [ScoreRow(label=_COV_SERIES[n][0], colour=_COV_SERIES[n][1],
+                     fisher=f_, mcmc=m_ if chained else None,
+                     note="" if chained else note, hatched=not chained)
+            for n, f_, m_, chained in left]
+    per_tracer = {_COV_SERIES[n][0]: per for n, per in right.items()}
+
+    # S144c. The evaluation cosmology is deliberately NOT on the figure. Under
+    # the default the panels are mixed -- Fisher at the fiducial, MCMC at
+    # dr1_map, because every sweep on disk sampled dr1_map and a posterior
+    # cannot be relocated after the fact -- and a one-line note read as though
+    # the whole figure sat at the MAP.
+    score_figure(rows, per_tracer, tracers, out_path, display=_DISPLAY,
+                 left_title="Covariance + window choice, both estimators",
+                 suptitle="ShapeFit target 4x4 vs DESI DR1 - Jeffreys divergence")
+    return left, right
+
+
+def _parse_cov_series(specs):
+    """['windowed', 'bundle_full=/path'] -> [(name, dir or None), ...]."""
+    out = []
+    for spec in specs:
+        nm, _, dd = spec.partition("=")
+        if nm not in _COV_SERIES:
+            raise SystemExit(f"--cov-series: unknown covariance {nm!r}; "
+                             f"choose from {sorted(_COV_SERIES)}")
+        out.append((nm, dd or None))
+    return out
+
+
+def score_vs_desi(data, tracers, series, theory="rept", mcmc_config="marg",
+                  fisher_cosmo="fiducial"):
+    """Quantify each method's agreement with DESI's published 4x4.
+
+    Three numbers per method, because they answer different questions and a
+    method can win one and lose another:
+
+      sigma    mean |sigma/DESI - 1| over the 4 targets. Scale only.
+      rho      mean |rho - rho_DESI| over the 6 pairs. Orientation only.
+               Absolute, not relative: rho can sit near zero or change sign, so
+               a ratio is meaningless (S124).
+      D_J      Jeffreys divergence between the two 4x4 Gaussians,
+               KL(ours||DESI) + KL(DESI||ours), which is
+                   0.5*[tr(B^-1 A) + tr(A^-1 B) - 2k]
+               for zero-mean A, B. This is the only one of the three that sees
+               scale and orientation TOGETHER, and it is the honest single
+               number: an emulator consumer draws from the full 4x4, not from
+               four sigmas and six rho separately. 0 = identical; it grows
+               quadratically in the mismatch, so treat it as a ranking, not a
+               percentage.
+
+    Both sides are built in the SAME units (qiso/qap/f_sigmar fractional, m
+    absolute), so the divergence is invariant to that choice.
+    """
+    import itertools
+    names = ["qiso", "qap", "f_sigmar", "m"]
+    pairs = list(itertools.combinations(range(4), 2))
+
+    def matrix(sig, rho):
+        C = np.diag(np.asarray(sig, dtype=float) ** 2)
+        for k, (i, j) in enumerate(pairs):
+            C[i, j] = C[j, i] = rho[k] * sig[i] * sig[j]
+        return C
+
+    def _dj_or_nan(A, B):
+        """util.jeffreys, but a singular pair leaves a GAP in the figure rather
+        than failing the whole plot."""
+        try:
+            return jeffreys(A, B)
+        except np.linalg.LinAlgError:
+            return float("nan")
+
+    rows = []
+    for name, run_dir in series:
+        mcmc = _load_mcmc(tracers, run_dir=run_dir, config=mcmc_config) if run_dir else {}
+        fish = _load_run_fisher(tracers, run_dir, mcmc_config) if run_dir else {}
+        for est in ("Fisher", "MCMC"):
+            acc = {"sigma": [], "rho": [], "DJ": []}
+            n_fid = 0
+            for t in tracers:
+                ref = data[t]["desi"]
+                dsig = [ref["sigma_qiso"], ref["sigma_qap"],
+                        ref["sigma_f_sigmar_frac"], ref["sigma_m"]]
+                drho = [ref[n] for n in _RHO_NAMES]
+                if est == "Fisher":
+                    if fisher_cosmo == "chains" and t in fish:
+                        # Matched cosmology (dr1_map), from the chain's own
+                        # stored block -- see _load_run_fisher.
+                        f = fish[t]
+                        sig = [f["sigma_qiso"], f["sigma_qap"],
+                               f["sigma_f_sigmar_frac"], f["sigma_m"]]
+                        rho = [f[n] for n in _RHO_NAMES]
+                    else:
+                        tg = _series_fisher(name, t, theory, None, fisher_cosmo)
+                        if tg is None:
+                            continue
+                        if fisher_cosmo == "chains":
+                            n_fid += 1
+                        sig = [tg["sigma_qiso"], tg["sigma_qap"], tg["fsr_frac"],
+                               tg["sigma_m"]]
+                        rho = [tg[n] for n in _RHO_NAMES]
+                else:
+                    if t not in mcmc:
+                        continue
+                    m = mcmc[t]
+                    sig = [m["sigma_qiso"][0], m["sigma_qap"][0],
+                           m["sigma_f_sigmar_frac"][0], m["sigma_m"][0]]
+                    rho = [m[n][0] for n in _RHO_NAMES]
+                acc["sigma"].append(np.mean(np.abs(np.array(sig) / np.array(dsig) - 1)))
+                acc["rho"].append(np.mean(np.abs(np.array(rho) - np.array(drho))))
+                acc["DJ"].append(_dj_or_nan(matrix(sig, rho),
+                                            matrix(dsig, drho)))
+            if acc["sigma"]:
+                # Mark a row whose Fisher had to fall back to the fiducial
+                # cosmology, so it is never silently ranked against dr1_map ones.
+                if n_fid:
+                    est = est + " (fid)"
+                rows.append((_COV_SERIES[name][0], est, len(acc["sigma"]),
+                             float(np.mean(acc["sigma"])),
+                             float(np.mean(acc["rho"])),
+                             float(np.nanmean(acc["DJ"]))))
+
+    w = max(len(r[0]) for r in rows) + 2
+    print(f"\n{'method':<{w}}{'est':>13}{'n':>4}{'|sigma/DESI-1|':>16}"
+          f"{'|drho|':>10}{'Jeffreys D':>13}")
+    print("-" * (w + 50))
+    for lab, est, n, a, b, c in rows:
+        print(f"{lab:<{w}}{est:>13}{n:>4}{a:>16.3f}{b:>10.4f}{c:>13.3f}")
+    print("\n  sigma/rho are means over tracers; D_J is the Jeffreys divergence "
+          "between\n  the full 4x4 Gaussians, which is the one that sees scale "
+          "and orientation\n  together. Lower is better throughout.")
+    return rows
+
+
+def _series_targets(name, tracers, theory, run_fisher, fisher_cosmo):
+    """Fisher values for one covariance, keyed [tracer][panel key].
+
+    `fsr_frac` is the fractional sigma on f*sigma_r and lives under its own
+    name in the target dict, so it is mapped onto the panel key here rather
+    than every caller remembering the exception.
+    """
+    out = {}
+    for t in tracers:
+        tg = _series_fisher(name, t, theory, run_fisher, fisher_cosmo)
+        if tg is None:
+            continue
+        out[t] = {p.key: (tg["fsr_frac"] if p.key == "sigma_f_sigmar_frac"
+                          else tg.get(p.key, np.nan))
+                  for p in _FORECAST_PANELS}
+    return out
+
+
+def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
+                             mcmc_config="marg", relative=False,
+                             fisher_cosmo="fiducial"):
+    """One point per (covariance, estimator): COLOUR = covariance, SHAPE = estimator.
+
+    `series` is [(name, mcmc_dir or None)] with name a key of `_COV_SERIES`.
+    Each contributes a Fisher ring and, where chains exist, an MCMC diamond
+    with seed-rms error bars, both in that covariance's colour. So a vertical
+    colour pair reads as "what the estimator is worth under this C" and a
+    same-shape colour pair as "what C is worth under this estimator" -- the two
+    halves the earlier plots confounded, since their MCMC came from DESI's
+    covariance while their Fisher came from ours.
+
+    The drawing is plotting.closure, shared with BAO; what is ShapeFit's here
+    is only which covariances become series and how they are labelled.
+    """
+    loaded = [(name, _load_mcmc(tracers, run_dir=d, config=mcmc_config) if d else {})
+              for name, d in series]
+    # S144: Fisher at the chains' own cosmology where they exist -- see _series_fisher.
+    fishers = {name: (_load_run_fisher(tracers, d, mcmc_config) if d else {})
+               for name, d in series}
+    built = []
+    for (name, _), (_, mcmc) in zip(series, loaded):
+        label, colour = _COV_SERIES[name]
+        built.append(Series(label, colour,
+                            _series_targets(name, tracers, theory,
+                                            fishers.get(name), fisher_cosmo),
+                            mcmc))
+    closure_figure(
+        _FORECAST_PANELS, tracers, built,
+        {t: data[t]["desi"] for t in tracers}, out_path,
+        display=_DISPLAY, relative=relative, reference_label=_FORECAST_REF,
+        title=(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
+               + ("  --  RELATIVE" if relative else "")
+               + "  --  color = covariance, shape = estimator"))
+
+
+def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
+                  windowed=False, mcmc_dir=None, mcmc_config="marg"):
+    """sigma per compressed parameter: production covariance vs DESI published.
+
+    The single-covariance view: one ring and one diamond per tracer, both in
+    the production covariance's colour, with each point's ratio to DESI printed
+    beside it. `--desi-cov` and `--windowed` each add a Fisher-only series in
+    its own colour -- the same forecast under a different C, which is the S94
+    and S108-S113 decomposition put on ONE axis rather than in a second figure.
+
+    The numbers are printed for two point clouds only: with three series over
+    one x there is no room for more, so the labelled pair is whichever
+    comparison the flags asked for.
+    """
+    # The MCMC pairs with the PRIMARY Fisher, which is now the windowed
+    # production cell, so the chains have to be windowed too. `_load_mcmc`
+    # enforces that and draws no series rather than pair mismatched halves.
+    mcmc = _load_mcmc(tracers, run_dir=mcmc_dir, config=mcmc_config,
+                      windowed=True)
+
+    def _targets(per_tracer):
+        return {t: {p.key: (tg["fsr_frac"] if p.key == "sigma_f_sigmar_frac"
+                            else tg.get(p.key, np.nan))
+                    for p in _FORECAST_PANELS}
+                for t, tg in per_tracer.items() if tg is not None}
+
+    # The pipeline default: thecov's windowed covariance with the derivatives
+    # convolved by the matching window (S149's production cell, D_J 0.828
+    # against 1.448 with no window at all). generate_covar_data.py and
+    # run_mcmc_sweep.sh default to the same pair, so the labels, the chains and
+    # this figure are one experiment. `--cov-series ours` still draws the
+    # unwindowed Gaussian, which is what covar/v1-v3 hold.
+    label, colour = _COV_SERIES["windowed_conv"]
+    series = [Series(label, colour,
+                     _series_targets("windowed_conv", tracers, theory, None,
+                                     "fiducial"), mcmc)]
+    # Default: the estimator comparison, which is what this figure is for.
+    annotate = [(0, "fisher"), (0, "mcmc")]
     if desi_cov:
-        handles.append(
-            Line2D([0], [0], marker="^", linestyle="", markersize=7,
-                   markerfacecolor=c_swap, markeredgecolor="none",
-                   label="Fisher, DESI covariance (S94 swap)"))
-    axes[0].legend(handles=handles, loc="best", frameon=True, fontsize=9)
-    axes[0].set_title(f"ShapeFit forecast vs DESI DR1 published  {theory.upper()}"
-                      + ("   (numbers: Fisher / DESI-cov)" if desi_cov else ""))
-    _xticks(axes[-1], tracers)
-    fig.savefig(out_path, dpi=140)
-    plt.close(fig)
-    print(f"  wrote {out_path}")
+        series.append(Series(*_COV_SERIES["plain"],
+                             fisher=_targets({t: _ours_desi_cov(t, theory)
+                                              for t in tracers})))
+        annotate = [(0, "fisher"), (len(series) - 1, "fisher")]
+    if windowed:
+        win = {}
+        for t in tracers:
+            got = _ours(t, f"{theory}+windowed")
+            tg = dict(got["targets"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(
+                got["info"]["f_sigmar_fid"])
+            win[t] = tg
+        series.append(Series(*_COV_SERIES["windowed"], fisher=_targets(win)))
+        annotate = [(0, "fisher"), (len(series) - 1, "fisher")]
+
+    closure_figure(
+        _FORECAST_PANELS, tracers, series,
+        {t: data[t]["desi"] for t in tracers}, out_path,
+        display=_DISPLAY, reference_label=_FORECAST_REF, annotate=annotate,
+        legend_fontsize=9, legend_loc="best", dpi=140,
+        title=(f"ShapeFit forecast vs DESI DR1 published{_theory_tag(theory)}"
+               + "   (numbers over DESI: "
+               + ("no-window / windowed cov)" if windowed else
+                  "ours / DESI cov)" if desi_cov else
+                  "Fisher / MCMC)")))
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__,
                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("plot", nargs="?", default="forecast",
+    # `sigma`, not `forecast`: rho is a forecast too, so the old name named the
+    # whole family after one of its members.
+    p.add_argument("plot", nargs="?", default="sigma",
                    choices=["rho", "targetcov", "targetcorr", "mean",
-                            "forecast", "all"])
+                            "sigma", "score", "all"],
+                   help="which plot to draw (default: sigma)")
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
-                   choices=["kaiser", "rept"])
+                   choices=["kaiser", "rept", "kaiser+windowed", "rept+windowed"],
+                   help="'+windowed' uses the thecov windowed covariance "
+                        "(S108-S113) with the same theory; pass both to put "
+                        "them side by side in one figure")
+    # NOT --reference: that name is already taken by the `mean` plot, which
+    # uses it for a different axis entirely (fiducial vs dr1 best-fit).
+    p.add_argument("--matrix-reference",
+                   choices=["published", "desicov", "desicov_syst"],
+                   default="published",
+                   help="targetcov/targetcorr: what the middle row and residual "
+                        "compare against. 'published' = DESI's result "
+                        "(end-to-end); 'desicov' = DESI's COVARIANCE through our "
+                        "Fisher, which isolates C (S94 swap)")
+    p.add_argument("--windowed", action="store_true",
+                   help="forecast plot: add thecov's windowed covariance "
+                        "against BARE derivatives as a diagnostic series. The "
+                        "default series is already windowed (windowed_conv), so "
+                        "this is S149's half-window cell -- D_J 1.572 against "
+                        "0.828 for the default -- not an upgrade on it.")
+    p.add_argument("--mcmc-dir", default=None,
+                   help="forecast plot: directory of ONE mcmc.py run to draw "
+                        "the MCMC series from (mcmc_{config}_{tracer}*.json). "
+                        "Without it, the newest COMPLETE sweep run in DESI's "
+                        "configuration (dr1_map theory, fiducial covariance -- "
+                        "S148) is used, which is what mcmc.py itself now "
+                        "defaults to; failing that, the legacy "
+                        "logs/shapefit_mcmc_*.json glob, which unions every run "
+                        "ever written there and caused the stale markers on the "
+                        "published PNG. The source is printed either way. "
+                        "The run's basename is appended to the filename so "
+                        "runs cannot overwrite each other.")
+    p.add_argument("--fisher-cosmo", default="fiducial",
+                   choices=["desi", "fiducial", "chains"],
+                   help="Where to evaluate the Fisher for sigma/rho/score "
+                        "(S144a). 'fiducial' (default) = our_forecast at "
+                        "FID_SAMPLE, the frame the thecov kernels, window and "
+                        "covariance are built in, and the frame DESI's EZmock "
+                        "ShapeFit covariance is built in -- use it to compare "
+                        "COVARIANCES. 'chains' = the Fisher each chain stored, "
+                        "at the cosmology it sampled (dr1_map) -- use it to "
+                        "compare ESTIMATORS, since Fisher vs MCMC only means "
+                        "something at one cosmology. 'desi' is DESI's OWN "
+                        "setup -- derivatives at dr1_map, covariance at the "
+                        "fiducial -- and is the right one for a CLOSURE test "
+                        "against their published sigmas; it costs two "
+                        "likelihood builds per tracer. Mean D_J on thecov: "
+                        "0.827 desi, 0.828 fiducial, 0.784 chains, but the "
+                        "first two agree only in the MEAN (per tracer -4.9%% to "
+                        "+11.7%%). Non-default settings tag the output filename.")
+    p.add_argument("--mcmc-config", default="marg", choices=["marg", "plain"],
+                   help="sigma plot: which --mcmc-dir config to read.")
+    p.add_argument("--cov-series", nargs="+", default=None,
+                   metavar="NAME[=MCMC_DIR]",
+                   help="sigma plot: draw one Fisher circle and one MCMC "
+                        "diamond per covariance, COLOUR = covariance and SHAPE "
+                        "= estimator. NAME is one of "
+                        f"{sorted(_COV_SERIES)}; append =DIR to attach that "
+                        "covariance's chains. Example: "
+                        "--cov-series windowed=/path/run_s117 "
+                        "bundle=/path/run_s123_bundle. Supersedes --windowed / "
+                        "--desi-cov / --mcmc-dir, which colour by ESTIMATOR "
+                        "and so confound a covariance change with an estimator "
+                        "change when their MCMC and Fisher use different C.")
+    p.add_argument("--relative", action="store_true",
+                   help="sigma and rho plots with --cov-series: plot "
+                        "sigma/sigma_DESI - 1 in percent instead of sigma. "
+                        "Same numbers; the absolute view cannot be read as an "
+                        "error because each panel's marker gap is in its own "
+                        "units. Adds a dashed signed-mean per series, which is "
+                        "the `bias` column of `score`. For rho it plots the "
+                        "RESIDUAL rho - rho_DESI, not a ratio -- rho crosses "
+                        "zero and changes sign, so a ratio is meaningless "
+                        "(S124), but the difference is exactly what `score` "
+                        "reduces to mean|drho|.")
     p.add_argument("--desi-cov", action="store_true",
-                   help="forecast plot only: add the CHANGELOG S94 swap series "
+                   help="sigma plot only: add the CHANGELOG S94 swap series "
                         "(our Fisher with DESI's covariance substituted, theory "
                         "and marginalization held fixed). Writes a separate "
                         "file so the canonical plot is not overwritten.")
@@ -768,25 +1887,90 @@ def main() -> int:
     # S101: a subset run writes to its own file so a smoke test cannot destroy
     # the canonical six-tracer figure.
     tag = subset_tag(tracers, _TRACERS)
+    # S144a: only the non-default cosmology tags the filename, so the existing
+    # fiducial names keep pointing at the fiducial figures.
+    ftag = {"chains": "_fishchains", "desi": "_fishdesi"}.get(
+        args.fisher_cosmo, "")
+
+    if args.plot == "score":
+        if not args.cov_series:
+            raise SystemExit("score needs --cov-series")
+        _ser = _parse_cov_series(args.cov_series)
+        score_vs_desi(data, tracers, _ser, theory=args.theory[0],
+                      mcmc_config=args.mcmc_config,
+                      fisher_cosmo=args.fisher_cosmo)
+        _stem = "shapefit_score_by-cov_" + "_".join(n for n, _ in _ser)
+        plot_score(data, tracers,
+                   plots_dir() / ("%s%s%s.png" % (_stem, ftag, tag)), _ser,
+                   theory=args.theory[0], mcmc_config=args.mcmc_config,
+                   fisher_cosmo=args.fisher_cosmo)
+        return 0
 
     if args.plot in ("rho", "all"):
-        plot_rho(data, tracers, plots_dir() / f"shapefit_rho_vs_desi{tag}.png")
+        _series = _parse_cov_series(args.cov_series) if args.cov_series else None
+        _stem = ("shapefit_rho_vs_desi_by-cov_"
+                 + "_".join(n for n, _ in _series) if _series
+                 else "shapefit_rho_vs_desi")
+        plot_rho(data, tracers,
+                 plots_dir() / f"{_stem}{'_relative' if args.relative else ''}{ftag}{tag}.png",
+                 cov_series=_series, mcmc_config=args.mcmc_config,
+                 theory="rept" if "rept" in args.theory else args.theory[0],
+                 relative=args.relative, fisher_cosmo=args.fisher_cosmo)
     if args.plot in ("targetcov", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
+        _rtag = {"published": "", "desicov": "_vsdesicov",
+                 "desicov_syst": "_vsdesicovsyst"}[args.matrix_reference]
         plot_covar_matrix(data, tracers,
-                          plots_dir() / f"shapefit_targetcov_matrix_vs_desi{tag}.png",
-                          kind="cov", theory=th)
+                          plots_dir() / f"shapefit_targetcov_matrix_vs_desi{_rtag}{tag}.png",
+                          kind="cov", theory=th, reference=args.matrix_reference)
+        if "rept+windowed" in args.theory:
+            plot_covar_matrix(data, tracers,
+                              plots_dir() / f"shapefit_targetcov_matrix_vs_desi_windowed{_rtag}{tag}.png",
+                              kind="cov", theory="rept+windowed",
+                              reference=args.matrix_reference)
     if args.plot in ("targetcorr", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
+        _rtag = {"published": "", "desicov": "_vsdesicov",
+                 "desicov_syst": "_vsdesicovsyst"}[args.matrix_reference]
         plot_covar_matrix(data, tracers,
-                          plots_dir() / f"shapefit_targetcov_corr_vs_desi{tag}.png",
-                          kind="corr", theory=th)
-    if args.plot in ("forecast", "all"):
+                          plots_dir() / f"shapefit_targetcov_corr_vs_desi{_rtag}{tag}.png",
+                          kind="corr", theory=th, reference=args.matrix_reference)
+        if "rept+windowed" in args.theory:
+            plot_covar_matrix(data, tracers,
+                              plots_dir() / f"shapefit_targetcov_corr_vs_desi_windowed{_rtag}{tag}.png",
+                              kind="corr", theory="rept+windowed",
+                              reference=args.matrix_reference)
+    if args.plot in ("sigma", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
-        stem = ("shapefit_forecast_comparison_dr1_desicov" if args.desi_cov
-                else "shapefit_forecast_comparison_dr1")
-        plot_forecast(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
-                      desi_cov=args.desi_cov)
+        stem = ("shapefit_sigma_comparison_dr1_desicov" if args.desi_cov
+                else "shapefit_sigma_comparison_dr1")
+        stem += "_windowed" if args.windowed else ""
+        # Provenance in the filename: the MCMC series is the one thing here
+        # that comes from a chain rather than being recomputed, so two runs
+        # must not land on the same path.
+        if args.cov_series:
+            series = []
+            for spec in args.cov_series:
+                name, _, d = spec.partition("=")
+                if name not in _COV_SERIES:
+                    raise SystemExit(f"--cov-series: unknown covariance {name!r}; "
+                                     f"choose from {sorted(_COV_SERIES)}")
+                series.append((name, d or None))
+            stem = ("shapefit_sigma_comparison_dr1_by-cov_"
+                    + "_".join(n for n, _ in series)
+                    + ("_relative" if args.relative else ""))
+            plot_forecast_cov_series(data, tracers,
+                                     plots_dir() / f"{stem}{ftag}{tag}.png",
+                                     series, theory=th,
+                                     mcmc_config=args.mcmc_config,
+                                     relative=args.relative,
+                                     fisher_cosmo=args.fisher_cosmo)
+        else:
+            if args.mcmc_dir:
+                stem += f"_{Path(args.mcmc_dir).name}"
+            plot_forecast(data, tracers, plots_dir() / f"{stem}{tag}.png", theory=th,
+                          desi_cov=args.desi_cov, windowed=args.windowed,
+                          mcmc_dir=args.mcmc_dir, mcmc_config=args.mcmc_config)
     if args.plot in ("mean", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
         # Distinct filenames so the two references can coexist on disk; plots/

@@ -194,15 +194,9 @@ def dv_dhdm_at(z: float, params: Dict[str, float] | None = None) -> Tuple[float,
 #   - full-shape ALONE, no BAO — the compressed vectors carry no BAO either;
 #   - `-nolya`, so exactly the six tracers transcribed here.
 #
-# It supersedes an earlier version of this block that assembled a cosmology
-# from DESI 2024 VII Eq. (3.1) (Omega_m, sigma8, H0 as separate 1D marginals,
-# FS+BAO). That was a stand-in for want of the chains; two of its three
-# caveats are now gone (CHANGELOG S70):
-#   - it is a genuine joint MAP, not a centre-of-mass of 1D marginals;
-#   - ln10A_s is published (`logA`), not inverted from sigma8;
-#   - FS+BAO vs FS-alone is resolved.
-# What remains: this is still CLOSURE, not validation — the MAP was fitted to
-# the same compressed vectors we compare against.
+# CAVEAT: this is CLOSURE, not validation. The MAP was fitted to the same
+# compressed vectors we compare against, so agreement with it is a
+# consistency check on our pipeline, not independent evidence.
 #
 # NB omega_b and n_s are priored (BBN, ns10) but NOT frozen: the MAP moves
 # them off the prior centres (n_s 0.9649 -> 0.97267, omega_b 0.02218 ->
@@ -319,7 +313,70 @@ def datavector(tracer_bin: str, variant: str = "sf") -> Tuple[float, np.ndarray,
     return float(z), np.array(vec, dtype=np.float64), _sym(upper)
 
 
-def sigma_targets(tracer_bin: str, variant: str = "sf") -> Dict[str, float]:
+# ---------------------------------------------------------------------------
+# Basis: DESI's f sigma_s8 carries an m-correction; our f_sigmar does not.
+# ---------------------------------------------------------------------------
+# Eq. (4.10) of 2411.12021 defines the ShapeFit amplitude at s8 = 8 h^-1 Mpc,
+#
+#     sigma_s8 = sigma_s8_fid * A^(1/2) * exp[ (m/2a) tanh( a ln(rd_fid/s8) ) ]
+#
+# and Table 9's caption states the published values include that factor, so
+# Appendix A's 4x4 is in the m-corrected basis. OUR target is not: the template
+# varies `df` as a free multiplier on f, and Eq. (4.9)'s tilt vanishes at the
+# pivot by construction, so `f_sigmar = df * f_sigmar_fid` is m-independent.
+#
+# Scoring one against the other without a Jacobian is a basis error worth ~0.4
+# in rho(f_sigmar, m) -- see S126. We keep OUR convention (bedcosmo is ours to
+# define) and rotate DESI's published covariance into it here. This is an exact
+# linear change of variables at the fiducial, not a tuning: no free parameter,
+# and every constant below is fixed by DESI's own convention.
+_SF_A = 0.6            # Eq. (4.9) tanh width, fixed by DESI
+_SF_S8 = 8.0           # h^-1 Mpc, the sigma_s8 smoothing scale
+_SF_RD_FID = 99.08     # r_d of the template fiducial (AbacusSummit c000) in
+                       # h^-1 Mpc: 147.09 Mpc * h = 0.6736
+# d ln(f sigma_s8) / dm = 0.75577
+_SF_DM_COEFF = float(np.tanh(_SF_A * np.log(_SF_RD_FID / _SF_S8)) / (2.0 * _SF_A))
+
+# What desilike's extractor actually uses (power_template.py:683). It writes
+# `tanh(a * rs_drag / r)` with no logarithm, so the argument is 7.43, the tanh
+# returns 0.9999993 and does nothing, and the coefficient collapses to 1/(2a).
+# A tanh that always saturates is not deliberate -- this is an upstream bug, and
+# it is 10.3% high. `_fix_desilike_fsigmar` below converts to DESI's definition;
+# see S126c for the measured impact (negligible for rho, up to 6.4% on mean
+# VALUES at the edge of the design box).
+_SF_DM_COEFF_DESILIKE = float(1.0 / (2.0 * _SF_A))
+
+
+def fix_desilike_fsigmar(f_sigmar: float, dm: float) -> float:
+    """desilike's extractor `f_sigmar` -> DESI Eq. (4.10)'s convention.
+
+    Divides out `exp(_SF_DM_COEFF_DESILIKE * dm)` and multiplies back
+    `exp(_SF_DM_COEFF * dm)`. A no-op at dm = 0, so every fiducial/null test is
+    unaffected.
+    """
+    return float(f_sigmar * np.exp((_SF_DM_COEFF - _SF_DM_COEFF_DESILIKE) * float(dm)))
+
+
+def to_ap_basis(C: np.ndarray, fid_f_sigma_s8: float) -> np.ndarray:
+    """DESI's (DV/rd, DH/DM, f sigma_s8, m+n) covariance -> our basis.
+
+    Removes the exp(m * _SF_DM_COEFF) dependence of Eq. (4.10) so the third
+    entry is the m-INDEPENDENT amplitude our `f_sigmar` target measures:
+
+        X = f sigma_s8 * exp(-_SF_DM_COEFF * m)
+        dX = d(f sigma_s8) - _SF_DM_COEFF * (f sigma_s8)_fid * dm
+
+    Linearised at the fiducial, which is the same Gaussian approximation DESI
+    apply in Appendix A. `C` is unchanged in its first two rows/columns, since
+    qiso and qap differ from DV/rd and DH/DM only by a diagonal rescale.
+    """
+    J = np.eye(4)
+    J[2, 3] = -_SF_DM_COEFF * float(fid_f_sigma_s8)
+    return J @ np.asarray(C, dtype=np.float64) @ J.T
+
+
+def sigma_targets(tracer_bin: str, variant: str = "sf",
+                  ap_basis: bool = False) -> Dict[str, float]:
     """DESI's constraints expressed as our emulator targets.
 
     sigma_qiso and sigma_qap are divided by the FIDUCIAL D_V/r_d and D_H/D_M
@@ -332,8 +389,15 @@ def sigma_targets(tracer_bin: str, variant: str = "sf") -> Dict[str, float]:
     absolute.
     """
     z, vec, C = datavector(tracer_bin, variant)
-    sig = np.sqrt(np.diag(C))
     fid = published_fiducial(tracer_bin)
+    # `ap_basis=True` rotates Eq. (4.10)'s m-correction OUT of DESI's matrix.
+    # That was needed while our covar target was m-independent (S126); since
+    # S126d the target carries the shear itself, so both sides are in DESI's
+    # sigma_s8 convention and the default is False. Kept for scoring old
+    # datasets, whose covar labels predate the change.
+    if ap_basis:
+        C = to_ap_basis(C, fid["f_sigma_s8"])
+    sig = np.sqrt(np.diag(C))
     fid_dv, fid_dhdm = fid["DV_over_rd"], fid["DH_over_DM"]
     out = {
         "sigma_qiso": float(sig[0] / fid_dv),

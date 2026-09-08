@@ -1,0 +1,277 @@
+# `plotting/` — shared figures for the BAO and ShapeFit analyses
+
+Both analyses draw the same figures from different numbers. The drawing lives
+here once; each pipeline supplies its own data. This package is
+`desilike_emulator.plotting` (the repo root is the importable package, flat
+layout).
+
+**Import rule.** Nothing here may import from `bao/` or `shapefit/`. Both define
+`core`, `fourier_space`, `comparison_plots` and friends, so whichever directory
+came first on `sys.path` would win. Anything analysis-specific is passed *in* by
+the caller — see `frozen_kernel.Analysis`.
+
+There are two kinds of thing in here:
+
+| | how you use it |
+|---|---|
+| `conventions.py`, `closure.py`, `score.py` | **libraries.** You do not run them. A pipeline's `comparison_plots.py` calls them; you reach them through that CLI. |
+| `frozen_kernel.py` | **a CLI**, behind two thin drivers: `bao/plot_frozen_kernel.py` and `shapefit/plot_frozen_kernel.py`. |
+
+The library functions write to whatever `out_path` the caller gives them; every caller in this repo builds that from `util.plots_dir()`, which is also where `plot_frozen_kernel.py` writes.
+
+## Environment
+
+Run from the analysis directory, in the emulator env:
+
+```bash
+cd ~/desilike-emulator/bao        # or shapefit/
+~/miniconda3/envs/emulator/bin/python comparison_plots.py forecast
+```
+
+`bao/comparison_plots.py`'s own usage line prepends the env's libstdc++:
+
+```bash
+LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH ~/miniconda3/envs/emulator/bin/python comparison_plots.py forecast
+```
+
+It is not optional. `import comparison_plots` happens to succeed without it,
+but `config_space` does not — `scipy.optimize` pulls in `_highspy`, which dies
+with `GLIBCXX_3.4.29 not found`, and torch fails the same way at 3.4.30. Which
+paths hit it is not predictable from the command line, so always set it.
+
+`$LOGDIR` in the ShapeFit examples below is
+`~/scratch/bedcosmo/num_tracers/emulator/shapefit/logs`.
+
+---
+
+## `conventions.py` — glyphs, sizes, draw order
+
+No functions to run; a pipeline imports the constants so a BAO figure and a
+ShapeFit figure decode the same way.
+
+| estimator | glyph | fill | constant |
+|---|---|---|---|
+| Fisher | `o` | open | `MARKER_FISHER`, `MS_FISHER` = 8.0, `LW_FISHER` = 1.5 |
+| MCMC | `D` | filled | `MARKER_MCMC`, `MS_MCMC` = 6.0 |
+| DESI | `x` | — | `MARKER_DESI`, `MS_DESI` = 7.5, `LW_DESI` = 1.6 |
+
+Colour is the other axis and is *not* set here: it carries the covariance or
+the tracer, per figure (tracers: `util.TRACER_COLORS`). Fisher variants — the
+same forecast under a different covariance or window — keep the Fisher ring and
+separate by colour.
+
+Draw order, highest last: `Z_DESI` 6, `Z_MCMC` 5, `Z_FISHER` 4, `Z_ERRORBAR` 3.
+
+`area(ms)` converts a marker **diameter** (matplotlib `ms=`) to the **area**
+`ax.scatter` wants, so both APIs quote one number.
+
+---
+
+## `closure.py` — the stacked-panel closure figure
+
+Panels stacked over a shared tracer axis; colour = covariance, shape =
+estimator. Closure in this repo's sense — the loop closes, the same DR1 data
+behind both sides — **not** DESI's mock-recovery sense; see
+`shapefit/CHANGELOG.md` §68.
+
+### How to reach it from the CLI
+
+```bash
+# BAO — bao/comparison_plots.py
+python comparison_plots.py forecast                       # config frame (default)
+python comparison_plots.py forecast --space fourier
+python comparison_plots.py forecast --space fourier --windowed
+python comparison_plots.py forecast --relative
+python comparison_plots.py forecast --space fourier --windowed --cosmology dr1_map
+
+# ShapeFit — shapefit/comparison_plots.py
+python comparison_plots.py sigma                          # default subcommand
+python comparison_plots.py sigma --windowed
+python comparison_plots.py sigma --desi-cov
+python comparison_plots.py sigma --relative --cov-series windowed_conv bundle_full=$LOGDIR/run_desi_full
+```
+
+**BAO `forecast` flags**
+
+| flag | effect |
+|---|---|
+| `--space {config,fourier}` | which frame. Default `config`. |
+| `--relative` | plot the deviation from DESI rather than the value. DESI becomes the zero line. |
+| `--windowed` | *fourier only.* Convolve the analytic series with DESI's survey window — thecov kernels for the covariance, pypower wmatrix for the derivatives. Raises rather than falling back when a tracer has no cached kernel. |
+| `--desi-kcov` | *fourier only.* Add DESI's own k-space covariance as a third series (pre-recon, forces kmax = 0.20 on every series, drops MCMC). |
+| `--m-projected` | *fourier only.* Restore the `bundle` series via `M^T cov_xi^-1 M`. |
+| `--cosmology {fiducial,dr1_map}` | evaluate BOTH Fisher and MCMC here. **Moves every sigma by ~19%** and appears in the title and filename. |
+| `--mcmc-dir DIR` | a specific sweep directory. Default: newest whose windowed flag matches. |
+
+**ShapeFit `sigma` flags**
+
+The default series is `windowed_conv` — thecov's windowed covariance with the
+derivatives convolved by the matching window, S149's production cell — and the
+MCMC it pairs with must be windowed too. `generate_covar_data.py` and
+`run_mcmc_sweep.sh` default to the same pair, so labels, chains and this figure
+are one experiment.
+
+| flag | effect |
+|---|---|
+| `--relative` | as above. |
+| `--windowed` | adds a **diagnostic** series: thecov's windowed covariance against *bare* derivatives. That is S149's worst cell (D_J 1.572, against 1.448 for no window at all and 0.828 for the default), so despite the name it is not an upgrade on the default — it is the half-window cell, kept to show what the window on the derivatives is worth. |
+| `--desi-cov` | add the §94 swap — our forecast with DESI's covariance substituted. |
+| `--cov-series NAME[=MCMC_DIR] ...` | draw several covariances on one axis instead of the pipeline default alone. Names are the keys of `_COV_SERIES`. `=MCMC_DIR` attaches that series' chains; without it the series is Fisher-only. |
+| `--theory {kaiser,rept,...}` | template. Default `rept`. |
+| `--mcmc-config {marg,plain}` | which chain config to read. |
+| `--fisher-cosmo {desi,fiducial,chains}` | where the Fisher half is evaluated. |
+| `--mcmc-dir DIR` | a specific sweep. **Default: the newest complete sweep in DESI's configuration whose window matches the Fisher** — `cosmology dr1_map`, covariance pinned at the fiducial, and the same windowing as the series it is drawn against, all read from each sweep's recorded `RUN.md` rather than a hardcoded name. If nothing matches, **no MCMC series is drawn** and the reason is printed: the window is worth 20-30% on sigma (§108-§113), more than the estimator effect the pairing exists to show, so a mismatched pair would be worse than none. Falls back to the legacy `logs/shapefit_mcmc_*.json` glob only if that is all there is; it unions every run ever written and is what put stale markers on the published PNG. The source is printed in every case — read it before believing the figure. |
+| `--tracers ...` | subset. |
+
+### Calling it directly
+
+```python
+from plotting.closure import Panel, Series, closure_figure
+
+closure_figure(panels, tracers, series, reference, out_path, ...)
+```
+
+| positional | meaning |
+|---|---|
+| `panels` | the rows, as `Panel(key, ylabel, correlation=False)`. |
+| `tracers` | the x axis, in order. |
+| `series` | one `Series` per covariance. |
+| `reference` | DESI, keyed `[tracer][panel key]`. |
+| `out_path` | where the PNG goes. |
+
+| keyword | default | meaning |
+|---|---|---|
+| `display` | `None` | `{tracer: label}` for the x ticks. |
+| `title` | `""` | `axes[0]` title. |
+| `reference_label` | `"DESI published"` | legend entry for the reference. |
+| `reference_name` | `"DESI"` | used in the relative-mode y labels. |
+| `relative` | `False` | deviation instead of value. |
+| `rel_band` | `None` | overrides `REL_BAND` = `{"scale": 10.0, "corr": 0.05}`, the shaded band's half-width. |
+| `annotate` | `None` | two point clouds as `[(series index, "fisher"\|"mcmc"), ...]` whose ratio to the reference is printed, first offset left, second right. Ignored in relative mode. |
+| `legend_fontsize` | `7` | |
+| `legend_loc` | `"upper right"` | |
+| `dpi` | `160` | |
+
+`Panel(key, ylabel, correlation=False)` — `correlation=True` makes relative mode
+take a plain **difference** rather than a percentage, and skips the anchor at
+zero. A ratio for rho is meaningless: DESI's ρ(D_H, D_M) is −0.461, so "10%" is
+0.046 and a sign flip inverts the reading.
+
+`Series(label, colour, fisher={}, mcmc={})` — both keyed `[tracer][panel key]`;
+an `mcmc` entry is `(value, seed rms)`. A Fisher-only series leaves `mcmc`
+unset and gets no diamond and no MCMC legend entry. **A series is drawn, and
+appears in the legend, only where it has finite values** — that is what stops a
+gathered-but-empty series advertising itself over a panel showing nothing.
+
+---
+
+## `score.py` — the two-panel Jeffreys-divergence figure
+
+Left: the covariance choice, ranked, both estimators per series. Right: the
+estimator effect per tracer, Fisher → MCMC joined by an arrow.
+
+### How to reach it from the CLI
+
+```bash
+# BAO
+python comparison_plots.py score --space config
+python comparison_plots.py score --space fourier --windowed
+python comparison_plots.py score --space frames        # config vs windowed-fourier, Fisher only
+
+# ShapeFit — needs --cov-series
+python comparison_plots.py score --cov-series windowed_conv=$LOGDIR/run_ours_win bundle_full=$LOGDIR/run_desi_full
+```
+
+BAO `score` takes `--space {config,fourier,frames}`, plus the same
+`--desi-kcov`, `--m-projected`, `--windowed`, `--cosmology` and `--mcmc-dir` as
+`forecast`. ShapeFit `score` takes `--cov-series`, `--theory`, `--mcmc-config`
+and `--fisher-cosmo`.
+
+### Calling it directly
+
+```python
+from plotting.score import ScoreRow, score_figure, dj_equiv_sigma
+
+score_figure(rows, per_tracer, tracers, out_path, suptitle=..., left_title=...)
+```
+
+| argument | default | meaning |
+|---|---|---|
+| `rows` | — | `ScoreRow` list. Sorted here by the best estimator each offers, so callers need not pre-rank. |
+| `per_tracer` | — | `{row label: {tracer: (fisher, mcmc)}}` for the right panel. A row missing from it draws nothing there. |
+| `tracers` | — | x order for the right panel. |
+| `out_path` | — | where the PNG goes. |
+| `suptitle` | *required* | figure title. |
+| `left_title` | *required* | left panel title. |
+| `right_title` | `"Estimator effect, per tracer"` | |
+| `xlabel` / `ylabel` | `"$D_J$ vs DESI DR1 ..."` | |
+| `display` | `None` | `{tracer: label}`. |
+| `dpi` | `140` | |
+
+`ScoreRow(label, colour, fisher, mcmc=None, note="", hatched=False)` —
+`mcmc=None` draws a single bar instead of a pair. `note` is appended to the bar
+text and `hatched` widens and hatches a lone bar: both exist so a bar that is
+**not comparable** to the others — a different cosmology, a shorter set of bins
+— says so on the figure instead of sitting silently in the same ranking.
+
+`dj_equiv_sigma(dj, k)` — inverts `D_J = 0.5 k (c² + 1/c² − 2)` to the uniform
+sigma error that alone would produce that `D_J`. A reference point only: it maps
+a scalar to a scalar, so it cannot say how much of a `D_J` is scale and how much
+is orientation.
+
+---
+
+## `frozen_kernel.py` — the frozen-kernel scaling CLI
+
+Measures what two approximations cost: reusing a kernel built at one **cosmology**
+across others, and the block rescale that carries a kernel across **densities**.
+
+Run through the drivers, not directly:
+
+```bash
+cd bao/       # or shapefit/
+python plot_frozen_kernel.py --collect                    # scan, cache, draw
+python plot_frozen_kernel.py                              # redraw from cache
+python plot_frozen_kernel.py --collect --axis density
+python plot_frozen_kernel.py --figure covmatrix --cov-tracer ELG2 --cov-n-factor 0.45
+```
+
+| flag | default | meaning |
+|---|---|---|
+| `--collect` | off | run the scan. Without it the figures are drawn from the cached JSON, and you get `no cached points -- run with --collect first` if there is none. |
+| `--refresh` | off | recompute points already cached. |
+| `--tracers ...` | the analysis's tracers | subset. |
+| `--omega-m ...` | BAO `0.20 0.50 0.65 0.80 0.95`; ShapeFit `0.10 0.20 0.35 0.50 0.80 0.95` | the cosmology grid. |
+| `--n-factors ...` | BAO `0.35 0.45 1.35 1.5 1.6`; ShapeFit `0.35 1.5` | the density grid. |
+| `--axis {cosmology,density}` | `cosmology` | which sweep. `density` needs kernels **built** at those densities — on the BAO grid `joblist_bao_density.tsv` is what builds them. |
+| `--figure {summary,targets,density,covmatrix,all}` | `all` | which figures. `covmatrix` is deliberately **not** part of `all` and skips the cache guard: it rebuilds three covariances from scratch and reads none of the cached scalars. |
+| `--cov-tracer` | `LRG2` | tracer for `--figure covmatrix`. |
+| `--cov-n-factor` | `0.35` | needs kernels **built** at this density — the figure refuses to draw a rescale against itself. |
+| `--cov-quantity {cov,corr}` | `cov` | `cov` shows the rescale error as a percentage, which needs floors where C passes through zero; `corr` shows an absolute Δρ, which needs none but divides the amplitude out. Complementary. |
+
+Outputs, with `prefix` = `bao` or `sf`:
+
+```
+{prefix}_frozen_kernel_summary.png     D_J on the data and target covariances
+{prefix}_frozen_kernel_targets.png     one row per tracer, sigma left, rho right
+{prefix}_density_summary.png           the same two, along the density axis
+{prefix}_density_targets.png
+{prefix}_{cov|corr}_matrix_{tracer}_n{n}.png
+```
+
+### The functions behind it
+
+| function | notes |
+|---|---|
+| `collect_cosmology(an, tracers, omegas, refresh=False, iso=None)` | frozen / frozen+full against kernels built at that Ω_m. |
+| `collect_density(an, tracers, n_factors, refresh=False, iso=None)` | the block rescale against kernels **built** at that density, both arms at the fiducial cosmology so geometry is identical. |
+| `figure_summary(an, data, out, axis="cosmology")` | the two D_J panels. |
+| `figure_targets_grid(an, data, out, axis="cosmology")` | one row per tracer. |
+| `figure_cov_matrix(an, tracer, n_factor, out, *, quantity="cov", lim=None, corr_floor=1e-3, rho_floor=0.02)` | the rescale element by element. Only the **right** panel measures anything, and it must use the `built` arm — differencing production's `C(n=1)` against production's `C(n_factor)` is circular, since `frame_fixed=True` makes both come from the same n=1 kernel. |
+| `load(an)` / `save(an, d)` | the JSON point cache at `an.cache`. |
+
+`Analysis` is the per-grid record each driver builds: `name`, `fkc` (that
+analysis's `frozen_kernel_check` module), `cache`, `om_fid`, `sigma_labels`,
+`rho_labels`, `colors`, `nbarp0`, `channels` (which target indices a record
+carries — BAO masks the degenerate channels of a qiso bin, ShapeFit has no such
+split), and optional `sigma_colors` / `rho_colors`.

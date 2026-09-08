@@ -1,0 +1,47 @@
+# BAO grid, Omega_m 0.65 / 0.80 / 0.95 for the three tracers that have only
+# 0.20 and 0.50. Companion to joblist_bao_om_high.tsv, which did LRG1.
+#
+# WHY. bao/core.py:62 samples Om ~ U(0.01, 0.99) DIRECTLY, so the median design
+# point is 0.50 and 19% of the box sits above 0.80 -- and with only two measured
+# points a tracer cannot show a SHAPE, only a pair of values. The frozen-kernel
+# figures currently draw a straight line from Om 0.20 through the exact zero at
+# the fiducial to Om 0.50, which is interpolation across territory nobody has
+# sampled. LRG1 is the one tracer with five points, and it is visibly NOT the
+# symmetric V that two points imply: it rises steeply and then FLATTENS above
+# Om 0.8 (~11% in sigma, bao/S108).
+#
+# These nine points answer whether that flattening is generic or LRG1's own
+# behaviour. It matters because the flattening is the whole reason the upper
+# half of the box looks affordable: if LRG2 or LRG3_ELG1 keep climbing past
+# Om 0.8 instead, half the design box is worse than currently believed.
+#
+# ELG2 and QSO are deliberately absent. Both are expensive (z 1.1-1.6 and
+# 0.8-2.1 -> the largest boxes), both already have unfinished jobs in the queue,
+# and neither has a COMPLETE pair at 0.20/0.50 yet -- adding a third Om to a
+# tracer with one measured point buys less than finishing its pair.
+#
+# COST. Cost tracks the base box first (z-range) and Omega_m second (the box
+# shrinks as Om rises), which is the lesson from LRG3 timing out at 2 h on the
+# shapefit array: I had reasoned only about the Om shrinkage and ignored that
+# LRG3 spans z 0.8-1.1 where BGS spans 0.1-0.4. Here every row is a SMALL box --
+# BGS and LRG2 are the two cheapest anisotropic-or-smaller bins, and all three
+# Om values are above the fiducial. LRG1 at Om 0.95 took 40 min; BGS should be
+# quicker and LRG3_ELG1 somewhat slower.
+#
+# Run (from the repo root, on NERSC). ANALYSIS and KMAX are load-bearing: the
+# shapefit tree has no kmax in its kernel filenames, so a kmax=0.3 run left on
+# the default would land on shapefit production kernels and the staleness guard
+# would RECOMPUTE over them.
+#   ANALYSIS=bao KMAX=0.3 JOBLIST=scripts/joblist_bao_om_fill.tsv \
+#       ./scripts/submit_nersc_kernels.sh --array=0-8 --time=04:00:00
+#
+# label	parent	zmin	zmax	fkp_p0	n_factor	omega_m
+BGS	BGS_BRIGHT-21.5	0.1	0.4	7000	1.0	0.6500
+BGS	BGS_BRIGHT-21.5	0.1	0.4	7000	1.0	0.8000
+BGS	BGS_BRIGHT-21.5	0.1	0.4	7000	1.0	0.9500
+LRG2	LRG	0.6	0.8	10000	1.0	0.6500
+LRG2	LRG	0.6	0.8	10000	1.0	0.8000
+LRG2	LRG	0.6	0.8	10000	1.0	0.9500
+LRG3_ELG1	LRG+ELG_LOPnotqso	0.8	1.1	6243.51	1.0	0.6500
+LRG3_ELG1	LRG+ELG_LOPnotqso	0.8	1.1	6243.51	1.0	0.8000
+LRG3_ELG1	LRG+ELG_LOPnotqso	0.8	1.1	6243.51	1.0	0.9500

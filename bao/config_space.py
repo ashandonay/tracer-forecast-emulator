@@ -54,12 +54,17 @@ from util import tracer_area as _tracer_area
 # ---------------------------------------------------------------------------
 # Fixed analysis settings
 # ---------------------------------------------------------------------------
-_FID = {"Om": 0.3152, "hrdrag": 99.08}          # single fiducial: Fisher, Grieb-cov, MCMC
-# Nominal DR1 footprint. NOT the per-tracer area -- priority and imaging vetoes
-# remove different sky per sample (DESI 2024 II Table 2: BGS 7473, LRG 5740,
-# ELG 5924, QSO 7249). Use `_tracer_area(tracer)`; this remains only for call
-# sites with no tracer in hand. See shapefit CHANGELOG S54.
-_AREA = 7500.0
+_FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below
+core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
+# NO MODULE-LEVEL AREA. Every call site here has the tracer in hand and uses
+# `_tracer_area(tracer)` (DESI 2024 II Table 2: BGS 7473, LRG 5740, ELG 5924,
+# QSO 7249). A uniform 7500 lived here until 2026-08-25: S55 (e77905b) moved the
+# n(z)/covariance geometry onto `_tracer_area` but left the three
+# `build_bao_likelihood` calls on the uniform value, so one sigma evaluation
+# carried per-tracer volumes in its covariance and 7500 in the nuisance
+# fiducials setting Sigma_nl and sigma_s -- worth +0.02% (BGS) to +3.5%
+# (ELG2 DM). That seam is closed and the constant is gone, so it cannot be
+# reintroduced by reflex.
 
 
 def _pivot(tracer: str) -> float:
@@ -243,6 +248,8 @@ def per_mode_sigma2(
     P_FKP: float = P_FKP_DEFAULT,
     n_mu: int = 64,
     return_channels: bool = False,
+    tracer_bin: str | None = None,
+    n_factor: float = 1.0,
 ):
     """Per-mode multipole variance sigma^2_{l,l'}(k) (Grieb Eq. 19).
 
@@ -259,7 +266,16 @@ def per_mode_sigma2(
     P_ells_in = np.asarray(P_ells_in, dtype=np.float64)
     Nk = k.size
 
-    I22, I44, I34, I24 = _fkp_integrals(slices, P_FKP=P_FKP)
+    # `tracer_bin` sources the moments from the randoms instead of the slice
+    # sum (S121). The slice sum evaluates sum_i V_i n_i^a w_i^b with n_i a
+    # per-slice MEAN, where the integrals want int dV n^a; since <n>^a != <n^a>
+    # that biases every moment low, in proportion to how patchy the selection
+    # function is -- 1-3% for five tracers, 29% on ELG2's I22, whose fibre
+    # priority is lowest. Worth +1.5% on sigma for BGS and +13-14% for ELG2.
+    # `n_factor` keeps the N_tracers dependence: w_fkp is recomputed at the
+    # design density, never frozen.
+    I22, I44, I34, I24 = _fkp_integrals(
+        slices, P_FKP=P_FKP, tracer_bin=tracer_bin, n_factor=n_factor)
 
     mu, mu_w = leggauss(n_mu)  # nodes in [-1,1], weights sum to 2
     L = {}
@@ -330,6 +346,8 @@ def gaussian_xi_multipole_cov(
     n_mu: int = 64,
     ds: float | np.ndarray | None = None,
     jbar_cache: Dict[int, np.ndarray] | None = None,
+    tracer_bin: str | None = None,
+    n_factor: float = 1.0,
 ) -> np.ndarray:
     """Full Gaussian xi-multipole covariance on the s-grid.
 
@@ -356,7 +374,8 @@ def gaussian_xi_multipole_cov(
     desilike / bundle xi data-vector stacking: all s for l=0, then l=2, ...).
     """
     sigma2 = per_mode_sigma2(k, P_ells_in, ells_in, ells_obs, slices,
-                             P_FKP=P_FKP, n_mu=n_mu)
+                             P_FKP=P_FKP, n_mu=n_mu,
+                             tracer_bin=tracer_bin, n_factor=n_factor)
     return xi_cov_from_sigma2(s, ells_obs, k, sigma2, ds=ds, jbar_cache=jbar_cache)
 
 
@@ -452,19 +471,24 @@ def _wide_Pell(tracer, info):
     return P  # ells_in order (0,2,4)
 
 
-def gaussxi_cov_on_bundle_grid(tracer, info, bundle):
+def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
     """Build the analytic Gaussian ξ-cov on the bundle observable s-grid.
 
     Returns (C_obsgrid, C_windowed) where C_windowed = W @ C_theory @ W^T is
     the survey-window-convolved cov on the observable grid.
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
-    theta, hrdrag = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **_FID})
+    # This used the MODULE-level _FID while its P(k) came from `info`, so a
+    # caller building `info` at another cosmology silently got a covariance
+    # whose n(z) slices and template disagreed. Pass the same cosmology to
+    # both, or neither.
+    theta, hrdrag = core._to_bao_cosmo_params(
+        {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
     cosmo = core.get_cosmo(("DESI", dict(theta)))
     slices, _ = _nz_slices_nx(
         tracer, cosmo, _tracer_area(tracer),
         # This module is DR1-only by construction: _get_ntracers reads
-        # desi_data.csv's `passed` and _AREA is the DR1 footprint (S62c).
+        # desi_data.csv's `passed`, which is DR1-only (S62c).
         float(_get_ntracers(tracer)), data_release="dr1",
     )
 
@@ -483,7 +507,7 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle):
     C_obsgrid = gaussian_xi_multipole_cov(
         s=s_grid, ells_obs=tuple(obs_ells),
         k=K_WIDE, P_ells_in=P_wide, ells_in=(0, 2, 4),
-        slices=slices, ds=ds_obs, P_FKP=_pivot(tracer),
+        slices=slices, ds=ds_obs, P_FKP=_pivot(tracer), tracer_bin=tracer,
     )
 
     # Windowed variant: build on the THEORY s-grid (th_s, th_ells) then convolve
@@ -499,7 +523,7 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle):
     C_theory = gaussian_xi_multipole_cov(
         s=s_th, ells_obs=tuple(th_ells),
         k=K_WIDE, P_ells_in=P_wide, ells_in=(0, 2, 4),
-        slices=slices, ds=ds_th, P_FKP=_pivot(tracer),
+        slices=slices, ds=ds_th, P_FKP=_pivot(tracer), tracer_bin=tracer,
     )
     W = bundle["W"]
     if W.shape[1] != C_theory.shape[0]:
@@ -556,7 +580,8 @@ def _validate_shotnoise_limit(verbose: bool = True) -> bool:
 # ===========================================================================
 # §3  Native ξ-theory + Fisher  (↔ fourier_space.run_fisher / get_bao_fisher_covariance)
 # ===========================================================================
-def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None, data_release="dr1"):
+def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
+                         data_release="dr1", cosmology=None):
     """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from native-ξ Fisher.
 
     cov_override: optional ndarray to substitute for bundle['cov']. Pass the
@@ -574,11 +599,11 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None, data
         # This path uses only the template + fiducial nuisance values; the ξ-cov
         # and native ξ-theory are built below. ~6.7× faster per cosmology.
         theta, hrdrag = core._to_bao_cosmo_params(
-            {**core.PARAM_DEFAULTS, **_FID})
+            {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
         info = core.build_bao_likelihood(
             N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
             tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-            area=_AREA, apmode=apmode, lean=True,
+            area=_tracer_area(tracer), apmode=apmode, lean=True,
         )
     if "likelihood" in info:  # full build only; template self-initializes
         info["likelihood"](**info["params"])
@@ -674,9 +699,8 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None, data
     cov_q = np.linalg.inv(F_marg)
 
     # Transform σ_q → σ(D/rd) using OUR template fid values.
-    DH = float(tmpl.DH_over_rd_fid)
-    DM = float(tmpl.DM_over_rd_fid)
-    DV = float(tmpl.DV_over_rd_fid)
+    # S103: via core.fid_over_rd so the SAMPLED hrdrag actually sets r_d.
+    DH, DM, DV = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
 
     if apmode == "qiso":
         sig_q = float(np.sqrt(cov_q[0, 0]))
@@ -784,7 +808,13 @@ class XiSigmaGenerator:
             s=self.s_th, ells_obs=tuple(self.th_ells), k=K_WIDE,
             P_ells_in=P_wide, ells_in=(0, 2, 4), slices=self._slices_for_N(N_tracers),
             ds=self.ds_th, jbar_cache=self.jbar_cache,
-            P_FKP=_pivot(self.tracer))
+            P_FKP=_pivot(self.tracer),
+            # S121: randoms-derived FKP moments. n_factor is the sampled density
+            # relative to DR1, which is what keeps w_fkp -- and so the moments --
+            # moving with N_tracers instead of frozen at the fiducial.
+            tracer_bin=self.tracer,
+            n_factor=(float(N_tracers) / self._N_fid
+                      if N_tracers is not None else 1.0))
         C = self.W @ C_theory @ self.W.T
         return 0.5 * (C + C.T)
 
@@ -800,8 +830,8 @@ class XiSigmaGenerator:
         info = core.build_bao_likelihood(
             N_tracers=N, theta_cosmo=theta_cosmo,
             hrdrag=hrdrag, tracer_bin=self.tracer, zrange=self.cfg["zrange"],
-            z_eff=float(self.cfg["z_eff"]), area=_AREA, apmode=self.apmode,
-            lean=True)
+            z_eff=float(self.cfg["z_eff"]), area=_tracer_area(self.tracer),
+            apmode=self.apmode, lean=True)
         cov = self.windowed_cov(info, N_tracers=N)
         return bundle_fisher_sigmas(self.tracer, cov_override=cov,
                                     info=info, bundle=self.bundle, data_release=self.data_release)
@@ -843,18 +873,18 @@ def _worker_xi_sigma(args_tuple):
 # ===========================================================================
 # §4  Native ξ-theory + MCMC  (the config-space posterior estimator DESI uses)
 # ===========================================================================
-def build_native_theory_mcmc(tracer, apmode):
+def build_native_theory_mcmc(tracer, apmode, cosmology=None):
     """Build (info, native ξ-theory, bundle) for the MCMC path.
 
     Uses the same fiducial (_FID) as the Fisher / Grieb-cov path.
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
     theta, hrdrag_eff = core._to_bao_cosmo_params(
-        {**core.PARAM_DEFAULTS, **_FID})
+        {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
     info = core.build_bao_likelihood(
         N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag_eff,
         tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=_AREA, apmode=apmode,
+        area=_tracer_area(tracer), apmode=apmode,
     )
     info["likelihood"](**info["params"])
     template = info["template"]
