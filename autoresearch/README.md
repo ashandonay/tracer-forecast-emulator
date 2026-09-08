@@ -3,9 +3,16 @@
 Architecture-search sandbox (after Karpathy's `autoresearch`) for the desilike
 NN σ-emulators. An agent searches over architectures here on its own branch, then
 **promotes the winner into the production `bao/` pipeline** (`bao/model.py` +
-`bao/model_config.yaml`) and merges to `main`. `prepare.py` stays read-only.
+`bao/model_config.yaml`). `prepare.py` stays read-only.
 
-See `program.md` for the full workflow (search → promote → train → eval → merge).
+Only the PROMOTION reaches `main` — the `bao/model_config.yaml` entry (plus
+`bao/model.py` / `util.py` if the architecture is structurally new). The search
+branch itself stays put as the record of how that entry was arrived at; both
+earlier campaigns (`autoresearch/dr1-base-config`,
+`autoresearch/dr1-base_omegak_w_wa-config`) are still unmerged, and their
+`experiments.md` has never been on `main`.
+
+See `program.md` for the full workflow (search → promote → train → eval).
 
 ## Files
 
@@ -17,7 +24,9 @@ See `program.md` for the full workflow (search → promote → train → eval �
 - `prepare.py` — fixed data loading, z-score standardization, `evaluate_test_mse`
   metric. **Read-only.**
 - `program.md` — the search/promotion protocol.
-- `experiments.md` — running log of what was tried and why.
+- `experiments.md` — running log of what was tried and why. Lives on the search
+  BRANCH, not on `main` (see above), so a fresh checkout of `main` will not have
+  one; each campaign starts its own.
 - `dev/` — gitignored scratch for `screen.py`/`validate.py` `.tsv`/`.log` outputs.
 
 Training is **not** done here — the real model is trained by the production
@@ -32,8 +41,13 @@ Uses the repo's conda `emulator` env — no `uv`.
 cd ~/desilike-emulator/autoresearch
 PY="$HOME/miniconda3/envs/emulator/bin/python"
 
+# EMULATOR_DATA_DIR is REQUIRED in practice: prepare.py's built-in default
+# predates the {data_release}/{cosmo_model}/{space}/{version} layout and points
+# at a path that no longer exists.
 export EMULATOR_DATA_DIR="$HOME/scratch/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v2"
 export EMULATOR_TRACER=LRG2
+# Set EMULATOR_LOG_NORMALIZE=1 to search in symlog target space (see program.md);
+# whether that wins is a property of the DATA, so screen both arms.
 
 $PY prepare.py                                   # verify data loads
 CUDA_VISIBLE_DEVICES=0 $PY screen.py   --out dev/screen.tsv   16,4,4 24,6,4 48,6,4   # fast prune

@@ -2,11 +2,13 @@
 
 Have the LLM search for the best NN architecture for a given emulator **config**
 (BAO/shapefit σ-emulators), on its own git branch, then **promote the winning
-architecture into the production `bao/` pipeline** and merge to `main`.
+architecture into the production `bao/` pipeline**.
 
 The sandbox in `autoresearch/` is yours to edit freely during a search. The
 durable output is the change to `bao/model.py` / `bao/model_config.yaml` (and
-`util.py` if a new architecture class is added), which gets merged to `main`.
+`util.py` if a new architecture class is added). ONLY that promotion goes to
+`main`; the search branch and its `experiments.md` stay where they are, as the
+record of how the entry was arrived at.
 
 ## Runtime
 
@@ -15,6 +17,8 @@ Conda `emulator` env (torch + CUDA); no `uv`. Use only packages in that env.
 ```bash
 cd ~/desilike-emulator/autoresearch
 PY="$HOME/miniconda3/envs/emulator/bin/python"
+# EMULATOR_DATA_DIR is required: prepare.py's built-in default predates the
+# {data_release}/{cosmo_model}/{space}/{version} layout and no longer resolves.
 export EMULATOR_DATA_DIR=$HOME/scratch/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v2
 export EMULATOR_TRACER=LRG2
 $PY prepare.py    # verify the data loads + print stats
@@ -56,8 +60,17 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
    - Apply the simplicity criterion: prefer the smallest model at the noise floor.
 4. **Promote the winner** (see next section) — indexed by config.
 5. **Train for real** with the production `train.py` (saves a real checkpoint).
-6. **Evaluate** with `eval.py` on that checkpoint.
-7. **Merge the branch to `main`**.
+   Note `train.py` writes its DEPLOY checkpoint unconditionally, so a short
+   experimental run silently overwrites the production model for that tracer.
+   Point experiments at a throwaway `--data-dir`.
+6. **Evaluate** with `eval.py` on that checkpoint, against the quantity the data
+   was GENERATED with -- for bao that is `config` (config-space xi), `fourier`
+   (windowed thecov, what `--space fourier --windowed` writes) or `covar`
+   (desilike's UNWINDOWED Fourier). Picking the wrong one does not raise; it
+   scores against a different observable. `eval.py` resolves it from the
+   checkpoint, which `train.py` records from `--quantity`.
+7. **Promote only**: land the `bao/model_config.yaml` entry on `main`. Do NOT
+   merge the search branch -- see the note at the top.
 
 ## Promotion (the point of the whole exercise)
 
@@ -108,9 +121,17 @@ metadata via `build_model` and scores it against the live σ generator
 
 - **Minimize the standardized test MSE** (`evaluate_test_mse`), then apply the
   **simplicity criterion**: smallest architecture at the noise floor wins.
+- Bracket the knee on BOTH sides. If the smallest config tried wins, the ladder
+  has not found a knee -- extend it downward until error rises again.
+- `evaluate_test_mse` is measured in whatever target space is active, so the
+  raw and `EMULATOR_LOG_NORMALIZE=1` arms are NOT comparable to each other on
+  it. Decide between arms on per-sample RELATIVE error in physical units.
 - **Trust only `validate.py`** for decisions. Short screens rank capacity-to-floor
-  but miss the late deep minimum from LR warm restarts (best epoch ~9000). Seed-
-  sweep before recording a winner.
+  but can miss a late deep minimum from the LR warm restarts. Where that minimum
+  falls is a property of the DATA, not of the schedule: the config-space campaign
+  peaked around epoch 9000, the windowed-Fourier one at 500-4000. Seed-sweep
+  before recording a winner, and read the best epochs off the sweep rather than
+  assuming either.
 
 ## Logging — `experiments.md`
 
