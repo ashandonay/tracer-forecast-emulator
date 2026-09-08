@@ -55,7 +55,20 @@ _SAMPLE = {"N_tracers": 6.0e5, "Om": 0.31, "hrdrag": 101.0, **_FIXED_COSMO}
 
 
 def _v2_dir():
-    scratch = os.environ.get("SCRATCH")
+    """The windowed Fourier v2 training set, or None if it is not on this box.
+
+    Resolves the root through `util._scratch_root` rather than reading
+    os.environ["SCRATCH"] directly. An unset SCRATCH is the local convention
+    (the helper falls back to ~/scratch, which is where the data actually
+    lives), not a missing dependency -- reading the env var made a fully
+    provisioned box skip this test, the only one that checks the windowed eval
+    path against REAL stored labels, while reporting a cause that was not true.
+    """
+    try:
+        import util
+        scratch = util._scratch_root()
+    except Exception:                                          # pragma: no cover
+        scratch = os.environ.get("SCRATCH")
     if not scratch:
         return None
     p = Path(scratch) / ("bedcosmo/num_tracers/emulator/bao/training_data/"
@@ -152,7 +165,8 @@ def test_fourier_reproduces_the_stored_windowed_labels():
     """Semantics: the eval ground truth IS the generator's own computation."""
     data_dir = _v2_dir()
     if data_dir is None:
-        pytest.skip("needs $SCRATCH and the windowed fourier/v2 training set")
+        pytest.skip("needs the windowed fourier/v2 training set "
+                    "(bao/training_data/dr1/base/fourier/v2)")
     try:
         import util
     except Exception as exc:                                   # pragma: no cover

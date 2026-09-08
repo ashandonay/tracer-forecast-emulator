@@ -25,7 +25,7 @@ working in the repo.
 | `shapefit/` | Full-shape (ShapeFit) forecast, Fourier space |
 | `plotting/` | Shared figure layer — one marker scheme, both analyses |
 | `autoresearch/` | Architecture-search sandbox; winners are promoted into `{bao,shapefit}/model.py` |
-| `tests/` | `pytest tests/` — 26 tests, ~3 min in one process |
+| `tests/` | `pytest tests/` — 26 tests, ~4 min in one process |
 | `data/dr1/` | Vendored DESI tables (~39 KB), committed; see `PROVENANCE.md` |
 | `notebooks/` | Exploration — training curves, errors, the ShapeFit extractor |
 | root | `train.py`, `eval.py`, `util.py`, `scale_data.py`, the submit drivers |
