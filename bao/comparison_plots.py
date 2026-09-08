@@ -15,7 +15,7 @@ Four plots, selected by a positional subcommand (default: forecast):
   comparison_plots.py theory       pipeline native ξ-theory vs bundle data (2×3).
                                    s²·ξ_ℓ: data, theory (BB=0), theory + best-fit BB.
 
-The forecast and score figures are DRAWN by plotting.forecast and plotting.score,
+The closure and score figures are DRAWN by plotting.closure and plotting.score,
 which ShapeFit draws with too; what is BAO-specific is which series they are fed.
 
 All four share the single fiducial config_space._FID and the validated pipeline
@@ -50,7 +50,7 @@ import config_space as cc
 import fourier_space
 import desi_reference as desi_ref
 from util import get_tracer_config, jeffreys, plots_dir, tracer_area
-from plotting.forecast import Panel, Series, forecast_figure
+from plotting.closure import Panel, Series, closure_figure
 from plotting.score import ScoreRow, dj_equiv_sigma, score_figure
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
@@ -72,7 +72,7 @@ _QUANTITIES = [
 # somewhere; dropping D_V would silently omit the two sparse bins.
 # rho is flagged a CORRELATION so relative mode differences it instead of
 # taking a ratio: DESI's is -0.461, so "10%" is 0.046 and the sign flips the
-# interpretation. plotting.forecast acts on the flag.
+# interpretation. plotting.closure acts on the flag.
 _FORECAST_PANELS = [
     Panel("DH_over_rs", r"$\sigma(D_H/r_d)$"),
     Panel("DM_over_rs", r"$\sigma(D_M/r_d)$"),
@@ -602,10 +602,10 @@ def _cosmology_label(cosmology):
 
 def _plot_forecast(data, out_path, space, relative=False, windowed=False,
                    cosmology="fiducial"):
-    """Fisher + MCMC against DESI bao-recon, via the shared forecast figure.
+    """Fisher + MCMC against DESI bao-recon, via the shared closure figure.
 
     Everything about how this is DRAWN -- panels, glyphs, relative mode, the
-    legend -- lives in plotting.forecast, which ShapeFit draws with too. What
+    legend -- lives in plotting.closure, which ShapeFit draws with too. What
     is BAO-specific is only the three series it feeds in and how they are
     labelled, and that is all this function does.
     """
@@ -645,7 +645,7 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False,
         series.append(Series("DESI k-space cov (PRE-recon, k<0.2)", c_kcov,
                              _fisher("fisher_kcov")))
 
-    forecast_figure(
+    closure_figure(
         _FORECAST_PANELS, tracers, series,
         {t: data[t]["recon"] for t in tracers}, out_path,
         display=_DISPLAY, relative=relative,

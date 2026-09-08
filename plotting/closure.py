@@ -1,10 +1,19 @@
-"""The stacked-panel forecast figure, drawn identically for both analyses.
+"""The stacked-panel CLOSURE figure, drawn identically for both analyses.
 
 BAO and ShapeFit ask the same question of different numbers: for each tracer
-bin, how does our sigma compare with DESI's published one, and how much of any
+bin, how close does our sigma come to DESI's published one, and how much of any
 gap is the covariance rather than the estimator? That is one figure -- panels
 stacked over a shared tracer axis, colour for the covariance, shape for the
 estimator -- so it is drawn once here and fed by each pipeline's own gatherer.
+
+CLOSURE in this repo's sense: the loop closes, the same DR1 data standing behind
+both sides, NOT DESI's mock-recovery sense of the term. shapefit/CHANGELOG.md
+S68 sets that out; nothing here is a recovery test against a known truth.
+
+Closure is the primary reading, not the only one. The same figure also carries
+comparisons internal to a pipeline -- Fisher against MCMC, one covariance
+against another under --cov-series -- where DESI is one marker among several
+rather than the thing being closed against.
 
 WHAT A CALLER SUPPLIES
 
@@ -23,7 +32,7 @@ RELATIVE MODE plots the deviation from the reference instead of the value,
 because the absolute panels cannot be read as an error: each panel's marker gap
 is in its own units, so equal gaps mean different percentages and the panels
 are not comparable by eye. DESI becomes the zero line and every scale panel
-shares one axis.
+shares one axis -- the closure reading, made direct.
 
 A correlation panel is deviated as a plain DIFFERENCE, a scale panel as a
 PERCENTAGE. A ratio for rho would be meaningless -- DESI's rho(D_H, D_M) is
@@ -88,7 +97,7 @@ def _deviate(v, ref, correlation, relative):
     return 100.0 * (v / ref - 1.0) if ref else np.nan
 
 
-def forecast_figure(panels, tracers, series, reference, out_path, *,
+def closure_figure(panels, tracers, series, reference, out_path, *,
                     display=None, title="", reference_label="DESI published",
                     reference_name="DESI", relative=False, rel_band=None,
                     annotate=None, legend_fontsize=7, legend_loc="upper right",

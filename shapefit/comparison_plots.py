@@ -132,7 +132,7 @@ from util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
 from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
                                   MARKER_FISHER, MARKER_MCMC, MS_DESI,
                                   MS_FISHER, MS_MCMC, Z_FISHER, Z_MCMC)
-from plotting.forecast import Panel, Series, forecast_figure
+from plotting.closure import Panel, Series, closure_figure
 from plotting.score import ScoreRow, score_figure
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
@@ -1641,7 +1641,7 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
     halves the earlier plots confounded, since their MCMC came from DESI's
     covariance while their Fisher came from ours.
 
-    The drawing is plotting.forecast, shared with BAO; what is ShapeFit's here
+    The drawing is plotting.closure, shared with BAO; what is ShapeFit's here
     is only which covariances become series and how they are labelled.
     """
     loaded = [(name, _load_mcmc(tracers, run_dir=d, config=mcmc_config) if d else {})
@@ -1656,7 +1656,7 @@ def plot_forecast_cov_series(data, tracers, out_path, series, theory="rept",
                             _series_targets(name, tracers, theory,
                                             fishers.get(name), fisher_cosmo),
                             mcmc))
-    forecast_figure(
+    closure_figure(
         _FORECAST_PANELS, tracers, built,
         {t: data[t]["desi"] for t in tracers}, out_path,
         display=_DISPLAY, relative=relative, reference_label=_FORECAST_REF,
@@ -1714,7 +1714,7 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
         series.append(Series(*_COV_SERIES["windowed"], fisher=_targets(win)))
         annotate = [(0, "fisher"), (len(series) - 1, "fisher")]
 
-    forecast_figure(
+    closure_figure(
         _FORECAST_PANELS, tracers, series,
         {t: data[t]["desi"] for t in tracers}, out_path,
         display=_DISPLAY, reference_label=_FORECAST_REF, annotate=annotate,
