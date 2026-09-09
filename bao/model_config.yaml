@@ -49,19 +49,51 @@ base_omegak_w_wa:
   lr_gamma: 1.0
   grad_clip: 1.0
 
-# Promoted from autoresearch (branch autoresearch/dr1-base-config): the
-# validated base-cosmo architecture for the config-space dr1 dataset
-# (bao/training_data/dr1/base/config). 24/6/4 ResNet sits at the
-# capacity/accuracy knee (32-dim ties it; 48-dim only ~1.5x lower MSE at 4x
-# params); faithful 3-seed sweeps on v2 -> mean test_mse ~2e-7 (<0.1% sigma RMS).
-# Key convention: <release>_<cosmo_model>_<space>. Select with
-#   --analysis bao --data-release dr1 --cosmo-model base --quantity config --nn-model dr1_base_config
+# Promoted from autoresearch (branch autoresearch/dr1-base-config-v5), 2026-09-09.
+# Architecture for the config-space dr1 base dataset
+# (bao/training_data/dr1/base/config/**v5**). Select with:
+#   --analysis bao --data-release dr1 --cosmo-model base --quantity config \
+#     --data-dir v5 --nn-model dr1_base_config
+# Key convention: <release>_<cosmo_model>_<space>.
+#
+# SUPERSEDES the June 2026 entry (24/6/4, raw targets), which was searched on
+# config/v2 and is now the WORST point in its own arm on v5. Both of its choices
+# are reversed, each on measured grounds:
+#
+# 1. log_normalize: TRUE, reversing the 2026-06-22 A/B that rejected symlog for
+#    this config. That A/B was correct FOR v2 and is void for v5: v2's top-0.1%
+#    of rows carried 1.2% of standardized variance, v5's carry 22.5% -- a 19x
+#    jump from the 2026-09-07 regeneration (de-wiggling fix, n(z) rework, S121,
+#    area seam), NOT from the rho schema, which arrived back in v3 at 1.0%.
+#    LRG2 sigma_DH relative error on v5, 3 seeds, faithful schedule:
+#        raw     best (8,4,4)  med 1.247%  p90 19.95%  Om[.25,.45) p90 13.18%
+#        symlog  best (6,4,4)  med 0.474%  p90  1.22%  Om[.25,.45) p90  0.96%
+#    Every symlog point beats every raw point on p90.
+#
+# 2. CAPACITY 6/4/4 (1317 params), 21x smaller than 24/6/4 (28539). Bracketed on
+#    both sides in the symlog arm (4,4,4 worse on p90; 8,4,4 worse on all), and
+#    ~2.5 sigma clear of 4,4,4 on test_mse, so the simplicity criterion does not
+#    pull lower. Keeping 24/6/4 and flipping only the transform is NOT enough:
+#    symlog 24,6,4 gives p90 2.207% vs 6/4/4's 1.219%.
+#
+# The base LR schedule transfers unchanged (best epochs span 1000-9500 with no
+# systematic preference).
+#
+# This entry is deliberately IDENTICAL to dr1_base_fourier. That is convergence,
+# not duplication: config/v5 and fourier/v1-v2 share a regeneration epoch, so
+# both carry the same Om-driven no-detection tail and both want the same small
+# net in symlog space. Do not "tidy up" the apparent duplicate -- they are
+# independently derived and free to diverge at the next regeneration.
+#
+# Caveat: searched on LRG2. BGS/QSO are single-output sigma_DV in v5 and are
+# covered by the post-training eval, not by their own capacity sweep.
 dr1_base_config:
   architecture: resnet
-  hidden_dim: 24
-  n_hidden: 6
+  hidden_dim: 6
+  n_hidden: 4
   expand: 4
   dropout: 0.0
+  log_normalize: true
   lr: 1.0e-3
   final_lr_frac: 0.01
   weight_decay: 1.0e-5
