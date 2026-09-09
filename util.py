@@ -1226,35 +1226,32 @@ def emulator_severity(
 
 
 def emulator_error_summary(
-    y_pred: np.ndarray,
-    y_true: np.ndarray,
-    target_names: List[str],
-    *,
-    mask: np.ndarray | None = None,
-    percentiles: tuple[float, ...] = (50.0, 90.0),
+    y_pred: np.ndarray, y_true: np.ndarray, target_names: List[str]
 ) -> Dict[str, Dict[str, float]]:
-    """Per-target summary of ``emulator_per_target_error``: percentiles + max.
-
-    ``mask`` (a boolean row selector) restricts the summary to a subset -- the
-    usual one being a cosmology band, e.g. the DESI-relevant Om range, since
-    these emulators are trained over priors far wider than the region anyone
-    forecasts in and the wide-box tail dominates any unmasked statistic.
+    """Per-target p50/p90/max of ``emulator_per_target_error``, over samples.
 
     Returns ``{target_name: {"p50": ..., "p90": ..., "max": ..., "n": ...}}``.
+
+    To restrict to a subset, slice the inputs before calling -- the usual subset
+    being a cosmology band, e.g. ``y_pred[band], y_true[band]`` for the
+    DESI-relevant Om range, since these emulators are trained over priors far
+    wider than the region anyone forecasts in and the wide-box tail dominates any
+    unrestricted statistic. ``n`` reports how many rows were summarised, so a
+    band that selected too few to make a meaningful p90 is visible rather than
+    silent.
+
+    The percentiles are deliberately fixed. An earlier draft made them a
+    parameter, which produced keys like "p95" that every existing caller then
+    raised KeyError on -- configurability that could only break things.
     """
     per = emulator_per_target_error(y_pred, y_true, target_names)
-    if mask is not None:
-        mask = np.asarray(mask, dtype=bool)
-        if mask.shape[0] != per.shape[0]:
-            raise ValueError(f"mask length {mask.shape[0]} != {per.shape[0]} rows")
-        per = per[mask]
     out: Dict[str, Dict[str, float]] = {}
     for col, name in enumerate(target_names):
         vals = per[:, col]
         stats: Dict[str, float] = {"n": int(vals.size)}
         if vals.size:
-            for q in percentiles:
-                stats[f"p{q:g}"] = float(np.percentile(vals, q))
+            stats["p50"] = float(np.percentile(vals, 50.0))
+            stats["p90"] = float(np.percentile(vals, 90.0))
             stats["max"] = float(vals.max())
         out[name] = stats
     return out
