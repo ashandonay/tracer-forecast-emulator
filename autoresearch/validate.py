@@ -91,14 +91,14 @@ def physical_report(model, ctx, om_band):
         pred_n * ctx["y_sigma"] + ctx["y_mu"], ctx["target_names"],
         log_normalize=ctx["log_normalize"], y_linthresh=ctx["linthresh"],
         sigma_floor=None)
-    full = emulator_error_summary(y_pred, ctx["y_test_true"], ctx["target_names"])
+    y_true = ctx["y_test_true"]
+    full = emulator_error_summary(y_pred, y_true, ctx["target_names"])
     band = None
     if ctx["om_col"] is not None and om_band is not None:
         lo, hi = om_band
         m = (ctx["x_test_raw"][:, ctx["om_col"]] >= lo) & (ctx["x_test_raw"][:, ctx["om_col"]] < hi)
         if m.any():
-            band = emulator_error_summary(
-                y_pred, ctx["y_test_true"], ctx["target_names"], mask=m)
+            band = emulator_error_summary(y_pred[m], y_true[m], ctx["target_names"])
     return full, band
 
 # --- faithful production schedule (matches train.py: scheduler_type=lambda) ---
