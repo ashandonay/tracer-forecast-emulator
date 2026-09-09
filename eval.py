@@ -1,5 +1,4 @@
 import argparse
-import json
 import math
 from datetime import datetime
 
@@ -20,6 +19,7 @@ try:
         build_model,
         decode_emulator_outputs,
         emulator_severity,
+        emulator_per_target_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
     )
 except ImportError:
@@ -32,6 +32,7 @@ except ImportError:
         build_model,
         decode_emulator_outputs,
         emulator_severity,
+        emulator_per_target_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
     )
 
@@ -260,7 +261,7 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
 
 
 
-def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quantity: str | None = None, n_samples: int = 500, seed: int = 42, hist_xlims: dict[str, tuple[float, float]] | None = None, rtol: float = 5e-3, atol: float = 1e-4, log_scale: bool = False, tracer_bin: str | None = None, min_decades: float = 2.0, triangle_color: str = "relerr") -> None:
+def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quantity: str | None = None, n_samples: int = 500, seed: int = 42, rtol: float = 5e-3, atol: float = 1e-4, log_scale: bool = False, tracer_bin: str | None = None, min_decades: float = 2.0, triangle_color: str = "relerr") -> None:
     os.makedirs(save_path, exist_ok=True)
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     np.random.seed(seed)
@@ -375,44 +376,73 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     is_cov = target_names[0].startswith("cov_")
     if is_cov:
         deltas = y_pred - y_true
-        delta_label = "absolute error"
-        delta_unit = ""
     else:
         deltas = (y_pred - y_true) / y_true * 100.0
-        delta_label = "% error"
-        delta_unit = " [%]"
 
-    # Plot histograms (dynamic grid)
+    # Per-target relative-error histograms, stacked by Om band.
+    #
+    # This deliberately plots |relative error| on a log10 axis rather than the
+    # SIGNED error on a symlog one. A symlog axis renders any zero-centred error
+    # distribution as two lobes -- bins near zero are exponentially narrow, so
+    # counts there collapse and the mass piles up at the typical |error| on both
+    # sides -- which reads as a bimodality that is not in the data. Dropping the
+    # sign shows the true single-peaked shape; the sign information is not lost,
+    # it is reported as the signed median ("bias") in each panel title.
+    #
+    # Stacking by Om band shows WHERE in the prior the error lives, which these
+    # emulators need: they train over Om in [0.01, 0.99] while DESI forecasts sit
+    # near 0.3, and accuracy varies strongly across that range.
+    per_target_err = emulator_per_target_error(y_pred, y_true, list(target_names))
+    om_idx = list(param_names).index("Om") if "Om" in list(param_names) else None
+    bands = [(0.0, 0.10), (0.10, 0.25), (0.25, 0.45), (0.45, 0.70), (0.70, 1.00)]
+    band_colors = plt.cm.viridis(np.linspace(0, 0.95, len(bands)))
+
     n_targets = len(target_names)
     ncols = min(n_targets, 4)
     nrows = math.ceil(n_targets / ncols)
-    fig, axes = plt.subplots(nrows, ncols, figsize=(4 * ncols, 3.5 * nrows))
+    fig, axes = plt.subplots(nrows, ncols, figsize=(4.6 * ncols, 3.6 * nrows))
     axes = np.atleast_1d(axes).flatten()
     for i, name in enumerate(target_names):
         ax = axes[i]
-        col = deltas[:, i]
-        if hist_xlims and name in hist_xlims:
-            lo, hi = hist_xlims[name]
-            ax.hist(col, bins=np.linspace(lo, hi, 41), range=(lo, hi),
-                    edgecolor="black", linewidth=0.5)
-        elif log_scale:
-            # symlog x when the signed error genuinely spans min_decades (self-gated
-            # by _pick_scale); a narrow, well-behaved distribution stays linear.
-            ax.hist(col, bins=_log_bins(col, min_decades=min_decades),
-                    edgecolor="black", linewidth=0.5)
-            _set_log_or_symlog(ax, "x", col, min_decades=min_decades)
-            _set_plain_formatter(ax)
+        rel = per_target_err[:, i]
+        signed = deltas[:, i]
+        pos = rel[np.isfinite(rel) & (rel > 0)]
+        if pos.size == 0:
+            ax.set_visible(False)
+            continue
+        lg = np.log10(np.clip(rel, np.percentile(pos, 0.5) * 1e-2, None))
+        bins = np.linspace(np.percentile(lg, 0.5), np.percentile(lg, 99.5), 45)
+
+        if om_idx is not None:
+            stacks, labels, colors = [], [], []
+            for (lo, hi), c in zip(bands, band_colors):
+                m = (x_raw[:, om_idx] >= lo) & (x_raw[:, om_idx] < hi)
+                if m.any():
+                    stacks.append(lg[m]); labels.append(f"{lo:.2f}-{hi:.2f}"); colors.append(c)
+            ax.hist(stacks, bins=bins, stacked=True, color=colors, label=labels,
+                    edgecolor="black", linewidth=0.3)
+            ax.legend(title=r"$\Omega_m$", fontsize=6, title_fontsize=6, loc="upper right")
         else:
-            ax.hist(col, bins=40, edgecolor="black", linewidth=0.5)
-        ax.axvline(0, color="red", linestyle="--", linewidth=1)
-        mean = np.mean(col)
-        std = np.std(col)
-        ax.set_xlabel(f"$\\Delta$ {name}{delta_unit}")
+            ax.hist(lg, bins=bins, edgecolor="black", linewidth=0.3, color=band_colors[2])
+
+        med = float(np.median(rel))
+        ax.axvline(np.log10(med), color="red", ls="--", lw=1.2,
+                   label="_nolegend_")
+        if rtol and rtol > 0:
+            ax.axvline(np.log10(rtol), color="black", ls=":", lw=1.2, label="_nolegend_")
+        unit = "" if name.startswith("sigma_") else " (abs)"
+        ax.set_xlabel(f"log10 relative error{unit}", fontsize=8)
         ax.set_ylabel("Count")
-        ax.set_title(f"{name}\nmean={mean:.2e}, std={std:.2e}")
+        ax.set_title(f"{name}   median {med * 100:.2f}%\n"
+                     f"bias (signed median) {np.median(signed):+.3g}%", fontsize=9)
     for i in range(n_targets, len(axes)):
         axes[i].set_visible(False)
-    fig.suptitle(f"NN prediction {delta_label}", fontsize=14, y=1.02)
+    # Name the MODEL, not the output directory -- save_path is normally the
+    # MLflow artifacts dir, which would put "artifacts" in every title.
+    who = " / ".join(str(v) for v in (ckpt.get("nn_model"), tracer_bin, quantity) if v)
+    fig.suptitle(f"{who} — relative error stacked by $\\Omega_m$ band  "
+                 f"(live samples, n={len(y_true)})\n"
+                 f"red = overall median, dotted = {rtol:g} tolerance", fontsize=11)
     fig.tight_layout()
     fig.savefig(os.path.join(save_path, f"eval_{timestamp}.png"), dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -468,12 +498,6 @@ def main() -> None:
     )
     parser.add_argument("--n-samples", type=int, default=200)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument(
-        "--hist-xlims",
-        type=str,
-        default=None,
-        help='JSON dict mapping target name to [lo, hi], e.g. \'{"qpar": [-1, 1], "qper": [-2, 2]}\'',
-    )
     parser.add_argument("--rtol", type=float, default=2e-3, help="Relative tolerance for allclose outlier check (default: 2e-3).")
     parser.add_argument("--atol", type=float, default=2e-3, help="Absolute tolerance for allclose outlier check (default: 2e-3).")
     parser.add_argument("--log-scale", action="store_true", help="Use log/symlog scale on the triangle plot axes and the error-histogram x-axis.")
@@ -548,10 +572,6 @@ def main() -> None:
         model_path = args.model_path
         save_path = args.save_path or get_default_save_path(analysis=args.analysis, quantity=args.quantity)
 
-    hist_xlims = None
-    if args.hist_xlims is not None:
-        raw = json.loads(args.hist_xlims)
-        hist_xlims = {k: tuple(v) for k, v in raw.items()}
 
     run_eval(
         model_path,
@@ -560,7 +580,6 @@ def main() -> None:
         quantity=args.quantity,
         n_samples=args.n_samples,
         seed=args.seed,
-        hist_xlims=hist_xlims,
         rtol=args.rtol,
         atol=args.atol,
         log_scale=args.log_scale,

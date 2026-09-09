@@ -848,7 +848,11 @@ def main() -> None:
             n_samples=1000,
             atol=args.eval_atol,
             rtol=args.eval_rtol,
-            log_scale=True,
+            # Linear x, clipped to a robust window (eval.py --hist-coverage-pct).
+            # The symlog axis this used to request renders any zero-centred error
+            # distribution as two lobes, which reads as a bimodality that is not
+            # in the data; pass --log-scale to eval.py when inspecting the tail.
+            log_scale=False,
             tracer_bin=args.tracer_bin,
         )
     else:
