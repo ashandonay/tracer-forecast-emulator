@@ -2,16 +2,25 @@
 Fixed data preparation for cosmological emulator autoresearch.
 Loads training data, standardizes it, and provides evaluation utilities.
 
-This file is READ-ONLY for the AI agent. Do not modify.
+This file is READ-ONLY for the AI agent DURING A SEARCH -- an agent must not
+tune the metric it is being judged on. Maintenance fixes to make it match
+production are a separate, reviewed change (this is one).
 
 Usage:
     python prepare.py          # verify data exists and print stats
 """
 
 import os
+import sys
 import numpy as np
 import torch
 from torch.utils.data import DataLoader, TensorDataset
+
+# The production target transform, imported rather than reimplemented. The
+# sandbox previously carried its own copy that handled only sigma_ columns
+# correctly (see _symlog_targets' removal below).
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from util import transform_emulator_targets_forward  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Constants (fixed, do not modify)
@@ -67,18 +76,38 @@ def load_data():
     if len(x_train) == 0 or len(x_test) == 0:
         raise ValueError("After dropping non-finite rows, train or test set is empty.")
 
-    return x_train, y_train, x_test, y_test
+    # Needed to dispatch the transform per target family; every emulator .npz
+    # carries it, and without it a rho_ column is indistinguishable from sigma_.
+    target_names = [str(t) for t in train["target_names"]]
+
+    return x_train, y_train, x_test, y_test, target_names
 
 
-def _symlog_targets(y_train, y_test):
-    """Per-column symlog matching production train.py: sign(y)*log1p(|y|/linthresh),
-    linthresh = min abs nonzero value in the train split. Applied before z-score."""
-    linthresh = np.empty((1, y_train.shape[1]), dtype=np.float32)
-    for col in range(y_train.shape[1]):
-        abs_nz = np.abs(y_train[:, col][y_train[:, col] != 0])
-        linthresh[0, col] = float(np.min(abs_nz)) if len(abs_nz) > 0 else 1e-8
-    f = lambda y: np.sign(y) * np.log1p(np.abs(y) / linthresh)
-    return f(y_train).astype(np.float32), f(y_test).astype(np.float32)
+def _transform_targets(y_train, y_test, target_names, log_normalize):
+    """Production's target transform, applied exactly as train.py applies it.
+
+    Delegates to `util.transform_emulator_targets_forward`, which treats the two
+    target families DIFFERENTLY:
+
+      * `sigma_*` -> symlog, and only when `log_normalize` is set;
+      * `rho_*`   -> arctanh, ALWAYS, in both arms (a correlation coefficient
+                     crosses zero, so a symlog scaled by min|nonzero| is
+                     meaningless for it).
+
+    The sandbox used to symlog every column in the log arm and leave every
+    column alone in the raw arm. Neither matches production for a `rho_` column.
+    That was invisible while the only datasets here were `config/v2`-era, which
+    carry `sigma_DV` as their third target; it became live when `config/v3`
+    (2026-06-18) switched the anisotropic tracers to `rho_DH_DM`, and it means
+    `validate.py`'s MSE was not production's objective for ANY config with a rho
+    column -- including every fourier set. The linthresh derived on the TRAIN
+    split is reused for test, as production does, so the two splits share a scale.
+    """
+    y_train_t, linthresh = transform_emulator_targets_forward(
+        y_train, target_names, log_normalize=log_normalize)
+    y_test_t, _ = transform_emulator_targets_forward(
+        y_test, target_names, log_normalize=log_normalize, y_linthresh=linthresh)
+    return y_train_t.astype(np.float32), y_test_t.astype(np.float32)
 
 
 def standardize(x_train, y_train, x_test, y_test):
@@ -115,13 +144,16 @@ def standardize(x_train, y_train, x_test, y_test):
 # Module-level loading: data is loaded and moved to GPU on import
 # ---------------------------------------------------------------------------
 
-_raw = load_data()
-if LOG_NORMALIZE:
-    _xt, _yt, _xv, _yv = _raw
-    _yt, _yv = _symlog_targets(_yt, _yv)
-    _raw = (_xt, _yt, _xv, _yv)
-    print("LOG_NORMALIZE=1: targets symlog-transformed (matches train.py --log-normalize).")
-_x_train_n, _y_train_n, _x_test_n, _y_test_n = standardize(*_raw)
+_xt, _yt, _xv, _yv, TARGET_NAMES = load_data()
+# Applied in BOTH arms, not just the log one: rho_ columns take arctanh
+# unconditionally in production, so skipping this for LOG_NORMALIZE=0 would
+# leave the raw arm mismatched too.
+_yt, _yv = _transform_targets(_yt, _yv, TARGET_NAMES, LOG_NORMALIZE)
+_rho = [t for t in TARGET_NAMES if t.startswith("rho_")]
+print(f"Target transform: sigma_ {'symlog' if LOG_NORMALIZE else 'raw'}"
+      + (f", {'/'.join(_rho)} arctanh (always)" if _rho else "")
+      + "  -- matches train.py")
+_x_train_n, _y_train_n, _x_test_n, _y_test_n = standardize(_xt, _yt, _xv, _yv)
 
 _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 x_train = torch.from_numpy(_x_train_n).to(_device)
