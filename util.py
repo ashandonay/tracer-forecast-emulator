@@ -1131,6 +1131,8 @@ def compare_losses(
 # Minimum σ(D/rd) applied at decode time for sigma_* emulator outputs.
 DEFAULT_SIGMA_FLOOR = 1e-4
 _RHO_CLIP = 1.0 - 1e-6
+# Denominator floor for relative error, so a true sigma of 0 cannot divide by zero.
+_SEVERITY_TINY = 1e-12
 
 
 def _symlog_transform_np(y: np.ndarray, linthresh: np.ndarray) -> np.ndarray:
@@ -1176,6 +1178,86 @@ def transform_emulator_targets_forward(
         elif name.startswith("rho_"):
             y[:, col] = np.arctanh(np.clip(y[:, col], -_RHO_CLIP, _RHO_CLIP))
     return y.astype(np.float32), y_linthresh.astype(np.float32) if y_linthresh is not None else None
+
+
+def emulator_per_target_error(
+    y_pred: np.ndarray, y_true: np.ndarray, target_names: List[str]
+) -> np.ndarray:
+    """Per-sample, per-target error on the scale each target is meaningful on.
+
+    ``sigma_*`` targets get a RELATIVE error ``|Δ|/|true|``; everything else
+    (``rho_*``, a correlation coefficient) gets an ABSOLUTE error, because a
+    relative error is ill-defined for a quantity that legitimately passes
+    through zero and is bounded in (-1, 1).
+
+    Returns an ``(N, T)`` array in the same column order as ``target_names``.
+
+    This is the emulator's one definition of "physical error". It exists here,
+    rather than inside a single consumer, because three places need it and had
+    each grown their own copy: ``eval.py`` (corner-plot severity),
+    ``train.py`` (checkpoint selection), and the ``autoresearch`` sandbox
+    (architecture comparison, which program.md requires be decided in physical
+    units). Score decoded, physical-unit predictions with it -- not
+    standardized or symlog-space ones.
+    """
+    y_pred = np.asarray(y_pred)
+    y_true = np.asarray(y_true)
+    if y_pred.shape != y_true.shape:
+        raise ValueError(f"shape mismatch: y_pred {y_pred.shape} vs y_true {y_true.shape}")
+    if y_pred.shape[-1] != len(target_names):
+        raise ValueError(
+            f"{y_pred.shape[-1]} columns but {len(target_names)} target names"
+        )
+    diff = np.abs(y_pred - y_true)
+    out = np.empty_like(diff, dtype=np.float64)
+    for col, name in enumerate(target_names):
+        if name.startswith("sigma_"):
+            out[:, col] = diff[:, col] / np.maximum(np.abs(y_true[:, col]), _SEVERITY_TINY)
+        else:
+            out[:, col] = diff[:, col]
+    return out
+
+
+def emulator_severity(
+    y_pred: np.ndarray, y_true: np.ndarray, target_names: List[str]
+) -> np.ndarray:
+    """Per-sample worst-target error: ``emulator_per_target_error(...).max(axis=1)``."""
+    return emulator_per_target_error(y_pred, y_true, target_names).max(axis=1)
+
+
+def emulator_error_summary(
+    y_pred: np.ndarray,
+    y_true: np.ndarray,
+    target_names: List[str],
+    *,
+    mask: np.ndarray | None = None,
+    percentiles: tuple[float, ...] = (50.0, 90.0),
+) -> Dict[str, Dict[str, float]]:
+    """Per-target summary of ``emulator_per_target_error``: percentiles + max.
+
+    ``mask`` (a boolean row selector) restricts the summary to a subset -- the
+    usual one being a cosmology band, e.g. the DESI-relevant Om range, since
+    these emulators are trained over priors far wider than the region anyone
+    forecasts in and the wide-box tail dominates any unmasked statistic.
+
+    Returns ``{target_name: {"p50": ..., "p90": ..., "max": ..., "n": ...}}``.
+    """
+    per = emulator_per_target_error(y_pred, y_true, target_names)
+    if mask is not None:
+        mask = np.asarray(mask, dtype=bool)
+        if mask.shape[0] != per.shape[0]:
+            raise ValueError(f"mask length {mask.shape[0]} != {per.shape[0]} rows")
+        per = per[mask]
+    out: Dict[str, Dict[str, float]] = {}
+    for col, name in enumerate(target_names):
+        vals = per[:, col]
+        stats: Dict[str, float] = {"n": int(vals.size)}
+        if vals.size:
+            for q in percentiles:
+                stats[f"p{q:g}"] = float(np.percentile(vals, q))
+            stats["max"] = float(vals.max())
+        out[name] = stats
+    return out
 
 
 def transform_emulator_targets_inverse(

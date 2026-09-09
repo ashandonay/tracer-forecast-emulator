@@ -30,6 +30,10 @@ See `program.md` for the full workflow (search → promote → train → eval).
 - `screen.py` — fast pre-filter (compressed schedule, cheap ranking). **Mis-ranks
   near the noise floor — prune only, never decide with it.**
 - `validate.py` — AUTHORITATIVE: faithful full production schedule, seed-swept.
+  `--physical` additionally reports per-target error in physical units (relative
+  for `sigma_*`, absolute for `rho_*`), full-box and within `--om-band` — the
+  metric program.md requires for any raw-vs-symlog comparison, since the
+  standardized `test_mse` is not comparable across target spaces.
 - `prepare.py` — fixed data loading, z-score standardization, `evaluate_test_mse`
   metric. **Read-only.**
 - `program.md` — the search/promotion protocol.
