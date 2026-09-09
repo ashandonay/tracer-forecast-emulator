@@ -203,3 +203,59 @@ learnability rather than as capacity.
 NOT move the architecture choice — 6/4/4 does not become 24/6/4 with more rows.
 It may still buy accuracy (untested here; this probe fixed size and varied
 capacity, not the reverse), but the promoted entry is correct at any volume.
+
+## E8 — re-derivation with the correct objective (2026-09-09). Both parameters UNCHANGED.
+
+Two faults were found in how E1–E3 were measured, one of them discovered by the
+sibling `config/v5` campaign:
+
+1. **Wrong objective.** The E1 ladder and E2 probe ranked on `validate.py`'s
+   standardized MSE. MSE on these targets is tail-dominated — the very reason
+   `log_normalize` is on — so it ranks by tail fit rather than by the accuracy
+   the forecast consumes.
+2. **Wrong transform for rho.** `prepare.py` (and `dev/arm_compare.py`) symlog
+   the `rho_` column; production applies `arctanh` to it unconditionally in BOTH
+   arms. Invisible for `config/v2`, which had no rho column — but `fourier/v2`
+   has one, so those models trained against a non-production objective.
+
+Re-run with `dev/physical_v5.py`, which calls `util`'s transforms directly and
+scores per-sample relative error in physical units. LRG2, 3 seeds (42/123/7),
+full production schedule.
+
+### Capacity — knee at 6/4/4, bracketed both sides (median relerr, Om[0.25,0.45))
+
+| arch | params | σ_DH | σ_DM |
+|---|---:|---|---|
+| 4/4/4 | 623 | 1.515% | 1.764% |
+| **6/4/4** | **1317** | **1.101%** | **1.127%** |
+| 8/4/4 | 2267 | 1.343% | 2.222% |
+| 12/4/4 | 4935 | 2.077% | 2.434% |
+
+An independent single-seed check across 6/12/24/48 scored on physical error put
+24/6/4 at 7.44% median vs 6/4/4's 2.68% — 2.8x worse — and found NO overfitting
+at any capacity (train/test median ratio 1.0x even at 112k params on 8k rows).
+So the MSE ladder's *direction* was right; only its objective was wrong.
+
+### Arm — symlog, by 21x at the DESI band (6/4/4, σ_DH, 3 seeds)
+
+| arm | median | Om[.25,.45) | p90 | max |
+|---|---|---|---|---|
+| raw | 6.29% | **23.27%** | 135.4% | 571972% |
+| **log** | **1.37%** | **1.10%** | **4.2%** | **112%** |
+
+E3 reached the same verdict with `arm_compare.py`; σ was decoded correctly there
+and drove the decision, so the conclusion was never really at risk — but it now
+rests on production transforms rather than on a tool with the rho defect.
+
+**Outcome: 6/4/4 + `log_normalize: true` stands, unchanged.** The deployed
+checkpoints were trained with exactly this config and are already validated
+against live ground truth, so no retrain was run — it would reproduce
+bit-identical files (`train.py` seeds deterministically; the LRG2 retrain
+reproduced epoch 5904 and its phys score exactly). Only the promotion comment in
+`bao/model_config.yaml` was updated, to cite this measurement rather than the
+compromised MSE ladder.
+
+**Cross-check.** `config/v5` (regenerated the same day as `fourier/v2`, tail
+share 22.5%) reproduces the arm result independently: symlog 0.47% vs raw 3.30%
+median. Two different observables, same tail structure, same verdict — which is
+the strongest evidence yet that the arm follows the DATA, not the space.
