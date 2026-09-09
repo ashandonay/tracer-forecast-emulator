@@ -60,8 +60,9 @@ both arms. `dr1_base_config`'s 24/6/4 is the WORST and least stable rung here.
 
 ## E2 — schedule probe (hypothesis REFUTED, keep the inherited schedule)
 
-Best epochs landed at 500–4000, never config's ~9000 late deep minimum, which
-suggested the 10-restart schedule was mostly wasted. 3-seed probe at 8/4/4:
+Best epochs landed at 500–4000, well short of the late deep minimum the
+10-restart schedule is built around, which suggested most of it was wasted.
+3-seed probe at 8/4/4:
 
 | restarts | RAW | SYMLOG |
 |---:|---|---|
@@ -70,7 +71,18 @@ suggested the 10-restart schedule was mostly wasted. 3-seed probe at 8/4/4:
 | **10 (inherited)** | **2.334e-02** | **1.763e-02** |
 
 10 restarts ties or wins in both arms. The early peak is real but is NOT a reason
-to shorten the schedule. Nothing changed.
+to shorten the schedule. Nothing changed. The probe is entirely within
+fourier/v2, so all three arms share a steps-per-epoch and the comparison is
+clean.
+
+Do NOT compare those epoch numbers to the config campaign's ~9000 without
+converting: "epoch" is relative to dataset size, and the two differ 5x.
+config/v4 is 40000 train samples at batch 256 = 157 batches/epoch, so its best
+at ~9000 epochs is ~1.4M gradient steps; fourier/v2 is 8000 samples = 32
+batches/epoch, so LRG2's best at 5904 is ~189k steps. In the unit that actually
+measures optimisation work the fourier models converge in ~7x FEWER updates,
+which is a stronger statement than "earlier in the schedule" -- and the raw
+epoch-number comparison understates it while appearing to overstate it.
 
 ## E3 — arm decision in PHYSICAL units (reverses the config A/B)
 
