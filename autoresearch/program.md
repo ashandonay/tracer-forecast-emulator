@@ -146,7 +146,12 @@ shapefit equivalents under `shapefit/`).
   has not found a knee -- extend it downward until error rises again.
 - `evaluate_test_mse` is measured in whatever target space is active, so the
   raw and `EMULATOR_LOG_NORMALIZE=1` arms are NOT comparable to each other on
-  it. Decide between arms on per-sample RELATIVE error in physical units.
+  it. Decide between arms on per-sample RELATIVE error in physical units —
+  `validate.py --physical` reports exactly that (relative for `sigma_*`,
+  absolute for `rho_*`, via `util.emulator_error_summary`), full-box and
+  restricted to `--om-band` (default the DESI-relevant 0.25–0.45). Before that
+  flag existed the sandbox could not compute this at all and the decision had to
+  be outsourced to full production A/B runs.
 - **Trust only `validate.py`** for decisions. Short screens rank capacity-to-floor
   but can miss a late deep minimum from the LR warm restarts. Where that minimum
   falls is a property of the DATA, not of the schedule: the config-space campaign

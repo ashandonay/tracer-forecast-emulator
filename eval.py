@@ -19,6 +19,7 @@ try:
         TRACER_TYPE_CHOICES,
         build_model,
         decode_emulator_outputs,
+        emulator_severity,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
     )
 except ImportError:
@@ -30,6 +31,7 @@ except ImportError:
         TRACER_TYPE_CHOICES,
         build_model,
         decode_emulator_outputs,
+        emulator_severity,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
     )
 
@@ -129,16 +131,11 @@ def _tol_normalized_error(y_pred, y_true, target_names, rtol, atol):
                       switches from an absolute floor (small σ, generous in
                       relative terms) to a pure rtol test (large σ, strict).
     """
-    tiny = 1e-12
-    diff = np.abs(y_pred - y_true)
-    per_tgt = np.empty_like(diff)
-    for c, name in enumerate(target_names):
-        if name.startswith("sigma_"):
-            per_tgt[:, c] = diff[:, c] / np.maximum(np.abs(y_true[:, c]), tiny)
-        else:
-            per_tgt[:, c] = diff[:, c]
-    severity = per_tgt.max(axis=1)
+    # Severity comes from util so eval, train and the autoresearch sandbox all
+    # score physical error the same way (see util.emulator_per_target_error).
+    severity = emulator_severity(y_pred, y_true, list(target_names))
 
+    diff = np.abs(y_pred - y_true)
     is_close = np.isclose(y_pred, y_true, rtol=rtol, atol=atol)
     is_outlier = ~np.all(is_close, axis=1)
 
