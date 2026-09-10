@@ -261,7 +261,101 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
 
 
 
-def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quantity: str | None = None, n_samples: int = 500, seed: int = 42, rtol: float = 5e-3, atol: float = 1e-4, log_scale: bool = False, tracer_bin: str | None = None, min_decades: float = 2.0, triangle_color: str = "relerr") -> None:
+def _load_test_split(ckpt, analysis, quantity, tracer_bin, data_dir=None):
+    """Held-out test split for the dataset this checkpoint was trained on.
+
+    The split is drawn (sklearn train_test_split) from the SAME LHS pool the
+    training rows came from, labelled by the same generator, and never seen in
+    training -- so for measuring emulator accuracy it is statistically equivalent
+    to freshly generated eval samples, only larger (2000 rows vs a typical 1000
+    live draws) and free. What it CANNOT do is detect drift between the generator
+    that produced it and the generator as it stands today; that is what
+    ``_generator_drift_check`` is for.
+
+    Resolution order: explicit ``data_dir``, then the absolute path recorded in
+    the checkpoint by train.py, then a rebuild from the checkpoint's
+    data_release/cosmo_model/quantity plus its recorded version.
+    """
+    path = None
+    if data_dir and os.path.isabs(data_dir) and os.path.isdir(data_dir):
+        path = data_dir
+    elif ckpt.get("data_path") and os.path.isdir(ckpt["data_path"]):
+        path = ckpt["data_path"]
+    else:
+        root = get_default_save_path(
+            analysis=analysis, quantity=quantity,
+            cosmo_model=ckpt.get("cosmo_model"), data_release=ckpt.get("data_release"))
+        version = data_dir or ckpt.get("data_dir")
+        if version and os.path.isdir(os.path.join(root, version)):
+            path = os.path.join(root, version)
+    if path is None:
+        raise FileNotFoundError(
+            "Could not locate the test split for this checkpoint. Checkpoints written "
+            "before train.py recorded 'data_path' do not carry it -- pass --data-dir "
+            "with the absolute dataset directory (or 'vN'), or use --source live."
+        )
+    prefix = f"{tracer_bin}_" if tracer_bin else ""
+    f = os.path.join(path, f"{prefix}test.npz")
+    if not os.path.exists(f):
+        raise FileNotFoundError(f"No test split at {f}")
+    a = np.load(f, allow_pickle=True)
+    print(f"Scoring against held-out test split: {f}  (n={len(a['x'])})")
+    return (a["x"].astype(np.float32), a["y"].astype(np.float32),
+            list(a["target_names"]), list(a["param_names"]))
+
+
+def _generator_drift_check(x_raw, y_stored, target_names, setup, ground_truth_fn,
+                           param_names, n, seed=0):
+    """Re-label a few stored rows with the CURRENT generator and compare.
+
+    This is the check the live-sampling path was implicitly providing, isolated:
+    it compares stored labels against freshly computed labels AT THE SAME
+    parameter values, so it measures generator drift alone rather than
+    confounding it with emulator error. That distinction matters here -- the
+    with_now='peakaverage' de-wiggling bug mislabelled sigma by ~2x, and an
+    emulator scored against its own stale labels would have looked perfect.
+
+    Returns None when disabled or when no row could be re-labelled.
+    """
+    if n <= 0:
+        return None
+    rng = np.random.default_rng(seed)
+    idx = rng.choice(len(x_raw), size=min(n, len(x_raw)), replace=False)
+    stored, fresh = [], []
+    failures = 0
+    for i in idx:
+        sample = {p: float(v) for p, v in zip(param_names, x_raw[i])}
+        try:
+            t = ground_truth_fn(setup, sample)
+            vals = [t[k] for k in target_names]
+            if not all(np.isfinite(vals)):
+                failures += 1
+                continue
+        except Exception:
+            failures += 1
+            continue
+        stored.append(y_stored[i]); fresh.append(vals)
+    if not stored:
+        print(f"Drift check: no row could be re-labelled ({failures} failures) -- SKIPPED")
+        return None
+    stored = np.asarray(stored, dtype=np.float64)
+    fresh = np.asarray(fresh, dtype=np.float64)
+    per = emulator_per_target_error(fresh, stored, target_names)
+    out = {nm: float(np.median(per[:, j])) for j, nm in enumerate(target_names)}
+    worst = max(out.values())
+    print(f"Generator drift check on {len(stored)} re-labelled rows "
+          f"({failures} failed): median |stored vs regenerated| per target: "
+          + ", ".join(f"{k} {v:.3%}" for k, v in out.items()))
+    if worst > 0.01:
+        print(f"  *** WARNING: up to {worst:.2%} disagreement between the stored labels "
+              f"and the current generator. The dataset may predate a pipeline change; "
+              f"emulator accuracy below is measured against the STORED labels.")
+    else:
+        print(f"  generator agrees with the stored labels to {worst:.3%} -- no drift.")
+    return out
+
+
+def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quantity: str | None = None, n_samples: int = 500, seed: int = 42, source: str = "test-split", drift_samples: int = 40, data_dir: str | None = None, rtol: float = 5e-3, atol: float = 1e-4, log_scale: bool = False, tracer_bin: str | None = None, min_decades: float = 2.0, triangle_color: str = "relerr") -> None:
     os.makedirs(save_path, exist_ok=True)
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     np.random.seed(seed)
@@ -309,54 +403,75 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
 
     default_priors, target_names, ground_truth_fn, setup = get_pipeline(analysis, quantity, tracer_bin=tracer_bin, param_names=param_names)
 
-    true_rows = []
-    param_rows = []
-    skipped = 0
-    batch_seed = seed
-    # `skipped` used to swallow EVERY exception with no escape: when the ground
-    # truth failed for all samples (e.g. the bao Fourier path raising
-    # KeyError('Ok') because the fixed cosmo params were never passed), this
-    # loop spun forever at 100% CPU, printing nothing. Hours of "the eval is
-    # slow" were a call that never once succeeded. Track consecutive failures
-    # and re-raise the real cause instead of retrying into the void.
-    last_exc = None
-    consecutive_failures = 0
-    MAX_CONSECUTIVE_FAILURES = 50
-    while len(true_rows) < n_samples:
-        remaining = n_samples - len(true_rows)
-        draws = latin_hypercube_samples(default_priors, n_samples=remaining, seed=batch_seed)
-        batch_seed += 1
-        for sample in draws:
-            try:
-                targets = ground_truth_fn(setup, sample)
-                vals = [targets[t] for t in target_names]
-                if not all(np.isfinite(vals)):
+    if source not in ("test-split", "live"):
+        raise ValueError(f"source must be 'test-split' or 'live', got {source!r}")
+
+    if source == "test-split":
+        # Default: score the emulator on its own held-out split (free, 2x the rows
+        # of a typical live run), and spend a few live evaluations on the question
+        # the test split genuinely cannot answer -- whether the generator still
+        # produces those labels.
+        x_raw, y_true, split_targets, split_params = _load_test_split(
+            ckpt, analysis, quantity, tracer_bin, data_dir=data_dir)
+        if list(split_targets) != list(target_names):
+            raise ValueError(
+                f"test split targets {split_targets} != pipeline targets "
+                f"{list(target_names)}; the dataset and the --quantity disagree.")
+        if list(split_params) != list(param_names):
+            raise ValueError(
+                f"test split params {split_params} != checkpoint params {list(param_names)}")
+        _generator_drift_check(x_raw, y_true, list(target_names), setup,
+                               ground_truth_fn, list(param_names), drift_samples,
+                               seed=seed)
+    else:
+        true_rows = []
+        param_rows = []
+        skipped = 0
+        batch_seed = seed
+        # `skipped` used to swallow EVERY exception with no escape: when the ground
+        # truth failed for all samples (e.g. the bao Fourier path raising
+        # KeyError('Ok') because the fixed cosmo params were never passed), this
+        # loop spun forever at 100% CPU, printing nothing. Hours of "the eval is
+        # slow" were a call that never once succeeded. Track consecutive failures
+        # and re-raise the real cause instead of retrying into the void.
+        last_exc = None
+        consecutive_failures = 0
+        MAX_CONSECUTIVE_FAILURES = 50
+        while len(true_rows) < n_samples:
+            remaining = n_samples - len(true_rows)
+            draws = latin_hypercube_samples(default_priors, n_samples=remaining, seed=batch_seed)
+            batch_seed += 1
+            for sample in draws:
+                try:
+                    targets = ground_truth_fn(setup, sample)
+                    vals = [targets[t] for t in target_names]
+                    if not all(np.isfinite(vals)):
+                        skipped += 1
+                        consecutive_failures += 1
+                        continue
+                    true_rows.append(vals)
+                    param_rows.append([sample[p] for p in param_names])
+                    consecutive_failures = 0
+                except Exception as exc:
                     skipped += 1
                     consecutive_failures += 1
+                    last_exc = exc
                     continue
-                true_rows.append(vals)
-                param_rows.append([sample[p] for p in param_names])
-                consecutive_failures = 0
-            except Exception as exc:
-                skipped += 1
-                consecutive_failures += 1
-                last_exc = exc
-                continue
-            finally:
-                if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
-                    raise RuntimeError(
-                        f"ground truth failed for {consecutive_failures} consecutive "
-                        f"samples (analysis={analysis!r}, quantity={quantity!r}, "
-                        f"tracer_bin={tracer_bin!r}); accepted {len(true_rows)} of "
-                        f"{n_samples}. Last error: {type(last_exc).__name__}: {last_exc}"
-                    ) from last_exc
-            if len(true_rows) >= n_samples:
-                break
+                finally:
+                    if consecutive_failures >= MAX_CONSECUTIVE_FAILURES:
+                        raise RuntimeError(
+                            f"ground truth failed for {consecutive_failures} consecutive "
+                            f"samples (analysis={analysis!r}, quantity={quantity!r}, "
+                            f"tracer_bin={tracer_bin!r}); accepted {len(true_rows)} of "
+                            f"{n_samples}. Last error: {type(last_exc).__name__}: {last_exc}"
+                        ) from last_exc
+                if len(true_rows) >= n_samples:
+                    break
 
-    print(f"Collected {len(true_rows)} accepted samples ({skipped} rejected).")
+        print(f"Collected {len(true_rows)} accepted samples ({skipped} rejected).")
 
-    y_true = np.array(true_rows, dtype=np.float32)
-    x_raw = np.array(param_rows, dtype=np.float32)
+        y_true = np.array(true_rows, dtype=np.float32)
+        x_raw = np.array(param_rows, dtype=np.float32)
 
     # NN predictions (standardize -> predict -> unstandardize)
     x_norm = (x_raw - x_mu) / x_sigma
@@ -440,8 +555,9 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     # Name the MODEL, not the output directory -- save_path is normally the
     # MLflow artifacts dir, which would put "artifacts" in every title.
     who = " / ".join(str(v) for v in (ckpt.get("nn_model"), tracer_bin, quantity) if v)
+    src = "held-out test split" if source == "test-split" else "live samples"
     fig.suptitle(f"{who} — relative error stacked by $\\Omega_m$ band  "
-                 f"(live samples, n={len(y_true)})\n"
+                 f"({src}, n={len(y_true)})\n"
                  f"red = overall median, dotted = {rtol:g} tolerance", fontsize=11)
     fig.tight_layout()
     fig.savefig(os.path.join(save_path, f"eval_{timestamp}.png"), dpi=150, bbox_inches="tight")
@@ -498,6 +614,21 @@ def main() -> None:
     )
     parser.add_argument("--n-samples", type=int, default=200)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--source", choices=["test-split", "live"], default="test-split",
+                        help="Where the ground truth comes from. 'test-split' (default) scores "
+                             "the model on its own held-out split: statistically equivalent to "
+                             "fresh draws (same prior, same LHS sampler, same generator, unseen "
+                             "in training), but larger and free. 'live' regenerates ground truth "
+                             "from the current pipeline for --n-samples fresh draws -- minutes, "
+                             "and what you want when validating the generator itself.")
+    parser.add_argument("--drift-samples", type=int, default=40,
+                        help="With --source test-split, re-label this many stored rows with the "
+                             "CURRENT generator and report how far they moved. This is the one "
+                             "thing a stored split cannot tell you; it catches a dataset that "
+                             "predates a pipeline change. 0 disables. Default: 40.")
+    parser.add_argument("--data-dir", type=str, default=None,
+                        help="Dataset directory for --source test-split ('vN' or an absolute "
+                             "path). Default: the path train.py recorded in the checkpoint.")
     parser.add_argument("--rtol", type=float, default=2e-3, help="Relative tolerance for allclose outlier check (default: 2e-3).")
     parser.add_argument("--atol", type=float, default=2e-3, help="Absolute tolerance for allclose outlier check (default: 2e-3).")
     parser.add_argument("--log-scale", action="store_true", help="Use log/symlog scale on the triangle plot axes and the error-histogram x-axis.")
@@ -579,6 +710,9 @@ def main() -> None:
         analysis=args.analysis,
         quantity=args.quantity,
         n_samples=args.n_samples,
+        source=args.source,
+        drift_samples=args.drift_samples,
+        data_dir=args.data_dir,
         seed=args.seed,
         rtol=args.rtol,
         atol=args.atol,
