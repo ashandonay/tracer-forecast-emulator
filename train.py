@@ -397,6 +397,10 @@ def main() -> None:
                         help="Absolute tolerance for evaluation.")
     parser.add_argument("--eval-rtol", type=float, default=2e-3,
                         help="Relative tolerance for evaluation.")
+    parser.add_argument("--eval-drift-samples", type=int, default=40,
+                        help="After training, re-label this many held-out rows with the current "
+                             "generator to check the dataset has not gone stale against pipeline "
+                             "changes. 0 disables. Default: 40.")
     parser.add_argument("--skip-eval", action="store_true",
                         help="Skip post-training Fisher ground-truth evaluation.")
     parser.add_argument(
@@ -662,6 +666,13 @@ def main() -> None:
             # Records the ground-truth generator this model was trained against so eval
             # can auto-select it instead of defaulting to the wrong ('covar') pipeline.
             "quantity": args.quantity,
+            # Records WHICH dataset this was trained on, so eval.py can find the
+            # matching held-out test split without being told. Without these it has
+            # to regenerate ground truth live (minutes) to score a model whose own
+            # test split is sitting on disk.
+            "data_release": getattr(args, "data_release", None),
+            "data_path": data_path,
+            "data_dir": os.path.basename(os.path.normpath(data_path)),
             "expand": model_cfg.get("expand", 4),
         }
         if epoch is not None:
@@ -845,6 +856,13 @@ def main() -> None:
             save_path=artifacts_dir,
             analysis=args.analysis,
             quantity=args.quantity,
+            # Score on the model's own held-out split: same prior, same LHS
+            # sampler, same generator, unseen in training -- so statistically
+            # equivalent to fresh draws, but 2x the rows and seconds instead of
+            # ~35 min. drift_samples spends a few live evaluations on the one
+            # question the stored split cannot answer.
+            source="test-split",
+            drift_samples=args.eval_drift_samples,
             n_samples=1000,
             atol=args.eval_atol,
             rtol=args.eval_rtol,
