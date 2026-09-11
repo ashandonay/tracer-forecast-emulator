@@ -14,8 +14,9 @@ There are two kinds of thing in here:
 
 | | how you use it |
 |---|---|
-| `conventions.py`, `closure.py`, `score.py` | **libraries.** You do not run them. A pipeline's `comparison_plots.py` calls them; you reach them through that CLI. |
+| `conventions.py`, `closure.py`, `score.py`, `scales.py` | **libraries.** You do not run them. A pipeline's `comparison_plots.py` calls them; you reach them through that CLI. `scales.py` is also imported by the repo-root `eval.py`. |
 | `frozen_kernel.py` | **a CLI**, behind two thin drivers: `bao/plot_frozen_kernel.py` and `shapefit/plot_frozen_kernel.py`. |
+| `visualize_training_data.py` | **a CLI**, run directly against a training-data directory. No driver — it reads the `.npz` files and needs nothing from either analysis. |
 
 The library functions write to whatever `out_path` the caller gives them; every caller in this repo builds that from `util.plots_dir()`, which is also where `plot_frozen_kernel.py` writes.
 
@@ -218,6 +219,53 @@ text and `hatched` widens and hatches a lone bar: both exist so a bar that is
 sigma error that alone would produce that `D_J`. A reference point only: it maps
 a scalar to a scalar, so it cannot say how much of a `D_J` is scale and how much
 is orientation.
+
+---
+
+## `scales.py` — data-driven axis scales
+
+No functions to run. Decides `log` / `symlog` / `linear` per axis from the data's
+dynamic **range**, not its sign, so a five-decade sigma and a bounded rho can sit
+in the same figure and each get the right axis.
+
+| function | notes |
+|---|---|
+| `pick_scale(vals, min_decades=2.0)` | the decision. Log/symlog only when \|value\| genuinely spans `min_decades`, measured from the 2.5-97.5 percentile so one near-zero sample cannot force a spurious log axis. |
+| `robust_linthresh(vals)` | symlog linthresh from the 10th percentile of \|nonzero\|, not the min. |
+| `log_bins(vals, n_bins=30, min_decades=2.0)` | histogram edges matching the chosen scale. |
+| `set_log_or_symlog(ax, axis, vals, min_decades=2.0)` | applies it to a live axis. |
+
+It lives here rather than in a caller because `eval.py` and
+`visualize_training_data.py` both need the decision, and two figures that
+disagree about whether an axis is log cannot be read side by side.
+
+---
+
+## `visualize_training_data.py` — training-set diagnostics
+
+Triangle plots of a generated emulator training set, written **into the dataset**
+at `<data_dir>/diagnostics_plots/`, so they travel with the `.npz` files they
+describe. The subdirectory keeps them out of the `*_train.npz` glob that
+discovers training data.
+
+```bash
+python plotting/visualize_training_data.py $SCRATCH/.../training_data/dr1/base/config/v5
+python plotting/visualize_training_data.py <dir> --color-by-params
+```
+
+| flag | default | effect |
+|---|---|---|
+| `--split {train,test}` | `train` | which split to read. |
+| `--out DIR` | `<data_dir>/diagnostics_plots` | where the figures go. |
+| `--color-by-params` | off | also write `{tracer}_{param}.png` per input parameter, points coloured by it and the 1D panels stacked by its equal-count quantile groups. Default writes only the plain `{tracer}.png`. |
+| `--iqr-clip K` | `3` | clip each axis to `K*IQR` past the quartiles, computed in that axis's own scale space. `0` disables. |
+| `--min-decades F` | `2` | passed to `scales.pick_scale`. |
+
+Off-range points are **not dropped**: scatter points are clamped to the frame and
+drawn as a red `x`, and a diagonal's overflow piles into the edge bin, which is
+shaded red and labelled with its count. A diagnostic that hid its outliers would
+defeat its own purpose — the fence exists so the bulk stays readable, not so the
+tail disappears.
 
 ---
 
