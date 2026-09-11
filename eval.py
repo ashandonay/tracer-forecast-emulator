@@ -36,52 +36,11 @@ except ImportError:
         mlflow_tracking_uri as util_mlflow_tracking_uri,
     )
 
-def _pick_scale(vals: np.ndarray, min_decades: float = 2.0) -> str:
-    """Choose 'log', 'symlog', or 'linear' from the data's dynamic range, not its sign.
-
-    A log/symlog axis is used only when the values genuinely span at least
-    ``min_decades`` orders of magnitude, measured robustly from the 2.5-97.5 percentile
-    range of |value|. This prevents a single sample near zero from collapsing the symlog
-    linthresh and forcing a spurious log axis, so bounded O(1)-range parameters (e.g. the
-    Ok/w0/wa uniform priors) render linear while genuine multi-decade quantities (the
-    sigma targets) stay log.
-    """
-    v = np.asarray(vals, dtype=float)
-    v = v[np.isfinite(v)]
-    if v.size == 0:
-        return "linear"
-    abs_nonzero = np.abs(v[v != 0])
-    if abs_nonzero.size == 0:
-        return "linear"
-    lo, hi = np.percentile(abs_nonzero, [2.5, 97.5])
-    if lo <= 0 or hi / lo < 10.0 ** min_decades:
-        return "linear"
-    return "log" if np.all(v > 0) else "symlog"
-
-
-def _robust_linthresh(vals: np.ndarray) -> float:
-    """Symlog linthresh from the 10th percentile of |nonzero value| (not the min, which a
-    single near-zero sample would collapse into ~5 fake decades of axis)."""
-    abs_nonzero = np.abs(vals[np.isfinite(vals) & (vals != 0)])
-    if abs_nonzero.size == 0:
-        return 1e-6
-    return max(float(np.percentile(abs_nonzero, 10)), 1e-12)
-
-
-def _log_bins(vals: np.ndarray, n_bins: int = 30, min_decades: float = 2.0) -> np.ndarray:
-    """Return histogram bin edges matching the axis scale chosen by _pick_scale."""
-    scale = _pick_scale(vals, min_decades)
-    if scale == "log":
-        return np.geomspace(vals.min(), vals.max(), n_bins + 1)
-    if scale == "symlog":
-        linthresh = _robust_linthresh(vals)
-        def fwd(x):
-            return np.sign(x) * np.log10(1 + np.abs(x) / linthresh)
-        def inv(y):
-            return np.sign(y) * linthresh * (10 ** np.abs(y) - 1)
-        t_min, t_max = fwd(vals.min()), fwd(vals.max())
-        return inv(np.linspace(t_min, t_max, n_bins + 1))
-    return np.linspace(vals.min(), vals.max(), n_bins + 1)
+# Axis-scale decisions live in plotting/ so this module and
+# plotting/visualize_training_data.py cannot disagree about whether an axis is log.
+# The sys.path.insert above puts the repo root first, so the bare form works in
+# both the package and the script context.
+from plotting.scales import log_bins, pick_scale, set_log_or_symlog  # noqa: E402
 
 
 def _set_plain_formatter(ax) -> None:
@@ -100,18 +59,6 @@ def _set_plain_formatter(ax) -> None:
         ))
         axis.set_minor_formatter(mticker.NullFormatter())
         axis.get_offset_text().set_visible(False)
-
-
-def _set_log_or_symlog(ax, axis: str, vals: np.ndarray, min_decades: float = 2.0) -> None:
-    """Set an axis scale from the data's dynamic range (see _pick_scale). Bounded,
-    low-dynamic-range data (e.g. Ok/w0/wa) stays linear even under --log-scale."""
-    setter = ax.set_xscale if axis == "x" else ax.set_yscale
-    scale = _pick_scale(vals, min_decades)
-    if scale == "log":
-        setter("log")
-    elif scale == "symlog":
-        setter("symlog", linthresh=_robust_linthresh(vals))
-    # linear: leave the matplotlib default
 
 
 def _tol_normalized_error(y_pred, y_true, target_names, rtol, atol):
@@ -148,7 +95,7 @@ def _tol_normalized_error(y_pred, y_true, target_names, rtol, atol):
 
 
 def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol,
-                 mode, log_scale, min_decades, title, panel_size):
+                 mode, min_decades, title, panel_size):
     """Triangle plot over ``data`` columns, colored per ``mode``:
 
       "relerr"  (default) — off-diagonals shade every point by continuous
@@ -185,7 +132,13 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
                 continue
             if i == j:
                 vals = data[:, i]
-                bins = _log_bins(vals, min_decades=min_decades) if log_scale else np.linspace(vals.min(), vals.max(), 31)
+                # Scale is decided PER AXIS from the data span, not from a global
+                # flag: the sigma targets span ~5 decades (a couple of extreme
+                # points otherwise squash everything into the first bin) while
+                # rho is bounded and must stay linear. pick_scale self-gates on
+                # min_decades, so bounded quantities are unaffected.
+                _auto = pick_scale(vals, min_decades=min_decades) != "linear"
+                bins = log_bins(vals, min_decades=min_decades) if _auto else np.linspace(vals.min(), vals.max(), 31)
                 if mode == "relerr":
                     # conventional marginal; the error signal lives in the off-diagonal color
                     ax.hist(vals, bins=bins, color="tab:blue", alpha=0.6)
@@ -196,8 +149,7 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
                         ax.hist(vals[fail_rtol], bins=bins, color="tab:red", alpha=0.6, label=lab_r)
                     else:
                         ax.hist(vals[is_outlier], bins=bins, color="tab:red", alpha=0.6, label="fail")
-                if log_scale:
-                    _set_log_or_symlog(ax, "x", vals, min_decades=min_decades)
+                set_log_or_symlog(ax, "x", vals, min_decades=min_decades)
             else:
                 xv, yv = data[:, j], data[:, i]
                 if mode == "relerr":
@@ -211,9 +163,8 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
                 else:
                     ax.scatter(xv[ok], yv[ok], s=4, alpha=0.4, color="tab:blue", label="pass")
                     ax.scatter(xv[is_outlier], yv[is_outlier], s=4, alpha=0.6, color="tab:red", label="fail")
-                if log_scale:
-                    _set_log_or_symlog(ax, "x", xv, min_decades=min_decades)
-                    _set_log_or_symlog(ax, "y", yv, min_decades=min_decades)
+                set_log_or_symlog(ax, "x", xv, min_decades=min_decades)
+                set_log_or_symlog(ax, "y", yv, min_decades=min_decades)
             _set_plain_formatter(ax)
             ax.tick_params(axis="both", labelsize=8)
             if i == n - 1:
@@ -229,8 +180,18 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
     if mode != "relerr":
         handles, labels = axes[n - 1, 0].get_legend_handles_labels()
         if handles:
-            fig.legend(handles, labels, loc="upper right", fontsize=11)
-    fig.suptitle(title, fontsize=22, y=1.01)
+            # Park it in the empty upper-right of the corner grid. A figure-level
+            # "upper right" legend sat on top of the suptitle, which the two-line
+            # descriptive title made unreadable.
+            if n >= 2:
+                host = axes[0, n - 1]
+                host.set_visible(True)
+                host.axis("off")
+                host.legend(handles, labels, loc="center", fontsize=10, frameon=True)
+            else:
+                fig.legend(handles, labels, loc="upper right", fontsize=10,
+                           bbox_to_anchor=(1.0, 0.90))
+    fig.suptitle(title, fontsize=15, y=1.02, va="bottom")
     fig.tight_layout()
     for i in range(n):
         for j in range(n):
@@ -389,7 +350,7 @@ def _run_descriptor(ckpt, analysis, quantity, tracer_bin, data_path=None):
     return ", ".join(f"{k}: {v}" for k, v in bits if v)
 
 
-def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quantity: str | None = None, n_samples: int = 500, seed: int = 42, source: str = "test-split", drift_samples: int = 40, data_dir: str | None = None, rtol: float = 5e-3, atol: float = 1e-4, log_scale: bool = False, tracer_bin: str | None = None, min_decades: float = 2.0, triangle_color: str = "relerr") -> None:
+def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quantity: str | None = None, n_samples: int = 500, seed: int = 42, source: str = "test-split", drift_samples: int = 40, data_dir: str | None = None, rtol: float = 5e-3, atol: float = 1e-4, tracer_bin: str | None = None, min_decades: float = 2.0, triangle_color: str = "relerr") -> None:
     os.makedirs(save_path, exist_ok=True)
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
     np.random.seed(seed)
@@ -613,7 +574,9 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     severity, is_outlier, regime_is_rtol = _tol_normalized_error(
         y_pred, y_true, list(ckpt_target_names), rtol, atol)
     n_outlier = int(is_outlier.sum())
-    panel_size = 4 if log_scale else 3
+    # Log axes need a little more room for tick labels; scale is now decided
+    # per axis, so size for the roomier case.
+    panel_size = 3.5
     modes = [triangle_color] if isinstance(triangle_color, str) else list(triangle_color)
     for mode in modes:
         if mode == "relerr":
@@ -624,14 +587,14 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
         _corner_plot(
             os.path.join(save_path, f"eval_triangle_params_{mode}_{timestamp}.png"),
             x_raw, list(param_names), severity=severity, is_outlier=is_outlier,
-            regime_is_rtol=regime_is_rtol, mode=mode, log_scale=log_scale,
-            min_decades=min_decades, title=f"Cosmo inputs — {subtitle}", panel_size=panel_size)
+            regime_is_rtol=regime_is_rtol, mode=mode,
+            min_decades=min_decades, title=f"{who}\nCosmo inputs — {subtitle}", panel_size=panel_size)
 
         _corner_plot(
             os.path.join(save_path, f"eval_triangle_targets_{mode}_{timestamp}.png"),
             y_true, list(ckpt_target_names), severity=severity, is_outlier=is_outlier,
-            regime_is_rtol=regime_is_rtol, mode=mode, log_scale=log_scale,
-            min_decades=min_decades, title=f"Target outputs — {subtitle}", panel_size=panel_size)
+            regime_is_rtol=regime_is_rtol, mode=mode,
+            min_decades=min_decades, title=f"{who}\nTarget outputs — {subtitle}", panel_size=panel_size)
 
 
 def main() -> None:
@@ -673,7 +636,6 @@ def main() -> None:
                              "path). Default: the path train.py recorded in the checkpoint.")
     parser.add_argument("--rtol", type=float, default=2e-3, help="Relative tolerance for allclose outlier check (default: 2e-3).")
     parser.add_argument("--atol", type=float, default=2e-3, help="Absolute tolerance for allclose outlier check (default: 2e-3).")
-    parser.add_argument("--log-scale", action="store_true", help="Use log/symlog scale on the triangle plot axes and the error-histogram x-axis.")
     parser.add_argument("--min-decades", type=float, default=2.0,
                         help="With --log-scale, only use a log/symlog axis when the data spans at "
                              "least this many orders of magnitude (robust 2.5-97.5 pct of |value|); "
@@ -758,7 +720,6 @@ def main() -> None:
         seed=args.seed,
         rtol=args.rtol,
         atol=args.atol,
-        log_scale=args.log_scale,
         tracer_bin=args.tracer_bin,
         min_decades=args.min_decades,
         triangle_color=triangle_modes,
