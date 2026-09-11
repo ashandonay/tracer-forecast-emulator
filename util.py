@@ -1,5 +1,6 @@
 import warnings
 import os
+import sys
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple, Type
 
@@ -1366,16 +1367,27 @@ def decode_and_unscale(
         sigma_floor=None, sigma_ceiling=None,
     )
     y = unscale_targets(y, scale_expressions, x_raw, param_names, target_names)
-    for col, name in enumerate(target_names):
-        if not str(name).startswith("sigma_"):
-            continue
-        if sigma_ceiling is not None:
-            y[..., col] = np.nan_to_num(
-                y[..., col], nan=sigma_ceiling, posinf=sigma_ceiling, neginf=0.0
-            )
-            y[..., col] = np.minimum(y[..., col], sigma_ceiling)
-        if sigma_floor is not None:
-            y[..., col] = np.maximum(y[..., col], sigma_floor)
+
+    # Clamp the sigma columns WITHOUT writing into y in place: an in-place
+    # `y[..., col] = ...` on a tensor that carries gradients makes autograd refuse
+    # the backward pass ("a variable needed for gradient computation has been
+    # modified by an inplace operation"), which would break exactly the
+    # gradient-based likelihood this path exists to serve. `where` over a column
+    # mask is out-of-place and reads identically in numpy and torch.
+    if sigma_floor is None and sigma_ceiling is None:
+        return y
+    xp = sys.modules.get("torch") if _is_tensor(y) else np
+    is_sigma = [str(name).startswith("sigma_") for name in target_names]
+    mask = (
+        xp.tensor(is_sigma, device=y.device) if xp is not np else np.array(is_sigma)
+    )
+    if sigma_ceiling is not None:
+        filled = xp.nan_to_num(
+            y, nan=sigma_ceiling, posinf=sigma_ceiling, neginf=0.0
+        )
+        y = xp.where(mask, filled.clip(max=sigma_ceiling), y)
+    if sigma_floor is not None:
+        y = xp.where(mask, y.clip(min=sigma_floor), y)
     return y
 
 
@@ -1407,6 +1419,12 @@ def cov_block_from_marginals(s_DH, s_DM, rho):
 SCALE_INFO_FILENAME = "scale_info.json"
 
 
+def _is_tensor(a) -> bool:
+    """True for a torch tensor, without importing torch just to ask."""
+    torch = sys.modules.get("torch")
+    return torch is not None and torch.is_tensor(a)
+
+
 def load_scale_expressions(data_path: str | None) -> List[str]:
     """Scale expressions recorded alongside a dataset; empty list if unscaled."""
     if not data_path:
@@ -1435,8 +1453,7 @@ def scale_factors_for(
     from scale_data import scale_factor_matrix
 
     return scale_factor_matrix(
-        list(scale_expressions), np.asarray(x_raw, dtype=np.float64),
-        list(param_names), list(target_names),
+        list(scale_expressions), x_raw, list(param_names), list(target_names),
     )
 
 
@@ -1445,7 +1462,9 @@ def unscale_targets(y, scale_expressions, x_raw, param_names, target_names):
     factor = scale_factors_for(scale_expressions, x_raw, param_names, target_names)
     if factor is None:
         return y
-    return np.asarray(y, dtype=np.float64) / factor
+    if _is_tensor(y) or _is_tensor(factor):
+        return y / factor
+    return np.asarray(y, dtype=np.float64) / np.asarray(factor, dtype=np.float64)
 
 
 def decode_emulator_outputs(

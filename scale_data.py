@@ -196,7 +196,19 @@ def parse_scale_expression(expr: str) -> tuple:
     return _parse_infix(e)
 
 
-def _eval_ast(node: tuple, env: dict[str, np.ndarray | float]) -> np.ndarray | float:
+def _eval_ast(node: tuple, env: dict):
+    """Evaluate an AST against *env*, whose values may be numpy arrays or torch tensors.
+
+    Deliberately type-agnostic, and cheaply so: ``+ - * / **`` are already
+    overloaded identically for both, and ``exp``/``log`` exist as methods on both,
+    so one evaluator covers numpy and torch with no dispatch and no parallel
+    implementation to keep in sync. The torch path then differentiates for free,
+    which is what lets a scaled emulator sit inside a gradient-based likelihood.
+
+    The two things that would break it, and are therefore avoided: coercing
+    variables with ``np.asarray`` (severs autograd and moves CUDA tensors to host),
+    and calling ``np.exp``/``np.log`` by name.
+    """
     tag = node[0]
     if tag == "lit":
         return float(node[1])
@@ -204,14 +216,15 @@ def _eval_ast(node: tuple, env: dict[str, np.ndarray | float]) -> np.ndarray | f
         name = node[1]
         if name not in env:
             raise KeyError(name)
-        return np.asarray(env[name], dtype=float)
+        return env[name]
     if tag == "call":
         fn, child = node[1], node[2]
         arg = _eval_ast(child, env)
-        if fn == "exp":
-            return np.exp(arg)
-        if fn == "log":
-            return np.log(arg)
+        if fn in ALLOWED_FUNCS:
+            # Method form: ndarray.exp() does not exist, but np.exp does; tensors
+            # have both. Falling back to the numpy function covers arrays and floats.
+            method = getattr(arg, fn, None)
+            return method() if callable(method) else getattr(np, fn)(arg)
         raise ValueError(fn)
     if tag == "unary":
         if node[1] == "-":
@@ -228,7 +241,7 @@ def _eval_ast(node: tuple, env: dict[str, np.ndarray | float]) -> np.ndarray | f
         if op == "/":
             return left / right
         if op == "**":
-            return np.power(left, right)
+            return left ** right
         raise ValueError(op)
     raise ValueError(f"bad AST node {node!r}")
 
@@ -361,25 +374,42 @@ def scale_spec_suffix(spec: str) -> str:
     return f"{scope}_{tok}" if scope else tok
 
 
+def _stack_last(columns, like):
+    """Stack per-target columns into ``(..., n_targets)``, matching *like*'s type."""
+    torch = sys.modules.get("torch")
+    if torch is not None and torch.is_tensor(like):
+        return torch.stack(columns, dim=-1)
+    return np.stack([np.asarray(c, dtype=np.float64) for c in columns], axis=-1)
+
+
 def scale_factor_matrix(
     specs: Sequence[str],
-    x: np.ndarray,
+    x,
     param_names: Sequence[str],
     target_names: Sequence[str],
-) -> np.ndarray:
+):
     """Per-row, per-target multiplicative factor implied by *specs*.
 
-    Returns ``(n_rows, n_targets)``, all-ones where no spec touches a target.
-    This is the single definition of what scaling means; ``scale_dataset`` uses it
-    to write scaled data and ``util.unscale_targets`` divides by it to get back to
-    physical units, so the two can never drift apart.
+    *x* is ``(..., n_params)``, numpy or torch; the result is ``(..., n_targets)``
+    of the same type, device and dtype, all-ones where no spec touches a target.
+    Arbitrary leading dimensions are preserved, so a batched likelihood can pass
+    ``(batch, samples, n_params)`` straight through.
+
+    This is the single definition of what scaling means: ``scale_dataset`` multiplies
+    by it and ``util.unscale_targets`` divides by it, so the two cannot drift apart.
+
+    Built column-by-column and stacked rather than accumulated into a preallocated
+    array, because in-place writes into a tensor that carries gradients make
+    autograd refuse the backward pass.
     """
     param_names = [str(p) for p in param_names]
     target_names = [str(t) for t in target_names]
-    factor = np.ones((len(x), len(target_names)), dtype=np.float64)
-    env = {
-        name: x[:, param_names.index(name)].astype(np.float64) for name in param_names
-    }
+
+    env = {name: x[..., param_names.index(name)] for name in param_names}
+    # Shape-(...) ones of x's own type/device/dtype, without branching on type.
+    ones = env[param_names[0]] * 0 + 1
+
+    columns = [None] * len(target_names)
     for spec in specs:
         pattern, expr = split_scale_spec(spec)
         needed = variables_in_scale_expression(expr)
@@ -389,12 +419,14 @@ def scale_factor_matrix(
                 f"scale spec {spec!r} needs {sorted(missing)}, "
                 f"not in param_names {param_names}"
             )
-        cols = [target_names.index(t) for t in targets_matching(pattern, target_names)]
-        values = np.asarray(
-            eval_scale_expression(expr, env), dtype=np.float64
-        ).reshape(-1)
-        factor[:, cols] *= values[:, None]
-    return factor
+        values = eval_scale_expression(expr, env)
+        for t in targets_matching(pattern, target_names):
+            j = target_names.index(t)
+            columns[j] = values if columns[j] is None else columns[j] * values
+
+    # `* ones` broadcasts an untouched target (or a constant expression) up to the
+    # row shape, so every column stacks at the same size.
+    return _stack_last([ones if c is None else c * ones for c in columns], x)
 
 
 def _ast_to_latex(node: tuple, param_latex: dict[str, str]) -> str:
