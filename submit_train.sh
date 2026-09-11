@@ -292,12 +292,14 @@ ANALYSIS="train"
 QUANTITY=""
 COSMO_MODEL=""
 NN_MODEL=""
+MLFLOW_EXP=""
 for ((i = 0; i < ${#TRAIN_ARGS[@]}; i++)); do
     case "${TRAIN_ARGS[i]}" in
         --analysis)     ANALYSIS="${TRAIN_ARGS[i + 1]:-train}" ;;
         --quantity)     QUANTITY="${TRAIN_ARGS[i + 1]:-}" ;;
         --cosmo-model)  COSMO_MODEL="${TRAIN_ARGS[i + 1]:-}" ;;
         --nn-model)     NN_MODEL="${TRAIN_ARGS[i + 1]:-}" ;;
+        --mlflow-exp)   MLFLOW_EXP="${TRAIN_ARGS[i + 1]:-}" ;;
     esac
 done
 
@@ -307,6 +309,39 @@ echo "SCRATCH: $SCRATCH"
 echo "Logs: $LOG_DIR"
 echo "One job/process per tracer: ${TRACER_NAMES[*]}"
 echo "Shared train.py args: ${TRAIN_ARGS[*]}"
+
+# Register the MLflow experiment ONCE, here, before any job forks.
+#
+# MLflow's file backend resolves a name to an id by listing the store and
+# creating the experiment if absent -- not atomically. N jobs starting together
+# all look, all miss, and several create their own directory, so one --parallel
+# run ends up split across two experiments sharing a name (and a job that loses
+# the race falls back to 'Default' entirely). Both happened on a --parallel 6
+# launch into a new experiment name; consolidating afterwards means moving run
+# directories and rewriting artifact_uri by hand.
+#
+# Same reason the shared v{N} is resolved once on the login node rather than
+# letting each job auto-increment. SLURM parallelises by job too, so this is not
+# local-only.
+if [[ -n "${MLFLOW_EXP:-}" ]]; then
+    _activate_emulator_env
+    if python - "$ANALYSIS" "$MLFLOW_EXP" <<'_PY'
+import sys
+import mlflow
+sys.path.insert(0, "${SCRIPT_DIR}")
+from util import mlflow_tracking_uri
+
+analysis, name = sys.argv[1], sys.argv[2]
+mlflow.set_tracking_uri(mlflow_tracking_uri(analysis))
+exp = mlflow.get_experiment_by_name(name)
+eid = exp.experiment_id if exp is not None else mlflow.create_experiment(name)
+print(f"MLflow experiment '{name}' -> id {eid}")
+_PY
+    then :; else
+        echo "Error: could not register MLflow experiment '$MLFLOW_EXP'" >&2
+        exit 1
+    fi
+fi
 if [[ "$EXECUTION_MODE" == "slurm" ]]; then
     echo "SLURM: time=$TIME, queue=$QUEUE"
 fi
