@@ -17,6 +17,8 @@ There are two kinds of thing in here:
 | `conventions.py`, `closure.py`, `score.py`, `scales.py` | **libraries.** You do not run them. A pipeline's `comparison_plots.py` calls them; you reach them through that CLI. `scales.py` is also imported by the repo-root `eval.py`. |
 | `frozen_kernel.py` | **a CLI**, behind two thin drivers: `bao/plot_frozen_kernel.py` and `shapefit/plot_frozen_kernel.py`. |
 | `visualize_training_data.py` | **a CLI**, run directly against a training-data directory. No driver — it reads the `.npz` files and needs nothing from either analysis. |
+| `compare_data.py` | **a CLI**, run directly. Overlay two training-data directories on one targets triangle per tracer (`tab:blue` / `tab:orange`). |
+| `compare_emulators.py` | **a CLI**, run directly. Overlay unscaled vs scaled eval-style rel/abs error histograms on a shared test split. Formerly root `compare_scaled_unscaled.py`. |
 
 The library functions write to whatever `out_path` the caller gives them; every caller in this repo builds that from `util.plots_dir()`, which is also where `plot_frozen_kernel.py` writes.
 
@@ -266,6 +268,64 @@ drawn as a red `x`, and a diagonal's overflow piles into the edge bin, which is
 shaded red and labelled with its count. A diagnostic that hid its outliers would
 defeat its own purpose — the fence exists so the bulk stays readable, not so the
 tail disappears.
+
+---
+
+## `compare_data.py` — two training sets on one triangle
+
+Overlays targets from two `{TRACER}_{split}.npz` directories with the same fencing /
+axis rules as `visualize_training_data.py`. Series colours match
+`compare_emulators.py`: `tab:blue` = first dir, `tab:orange` = second.
+Schemas must match per tracer; a `scale_info.json` (if present) is inverted so
+scaled rewrites plot in physical units.
+
+```bash
+LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
+  ~/miniconda3/envs/emulator/bin/python plotting/compare_data.py \
+  $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/fourier/v2 \
+  $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v5
+.../python plotting/compare_data.py DIR_A DIR_B --tracers LRG2 --split test
+```
+
+Output per tracer (via `util.plots_dir()`):
+
+```
+bao_compare_data_{tracer}_{label_a}_vs_{label_b}.png
+```
+
+Labels default to the last two path segments (`fourier/v2`, `config/v5`).
+Axes are **linear by default** — IQR fencing frames the bulk so multi-decade
+sigmas stay readable without log; pass `--auto-scale` for the old
+`pick_scale` behaviour.
+
+---
+
+## `compare_emulators.py` — two-emulator head-to-head
+
+Scores two checkpoint families on the **same** held-out test split (the
+unscaled dataset's `{tracer}_test.npz`) and writes eval-style error histograms
+with two overlaid series: `tab:blue` = unscaled, `tab:orange` = scaled.
+Predictions go through `util.decode_and_unscale`, so a model trained on
+`scale_data.py` targets is still compared in physical units.
+
+```bash
+LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
+  ~/miniconda3/envs/emulator/bin/python plotting/compare_emulators.py
+.../python plotting/compare_emulators.py --tracers LRG2 ELG2
+```
+
+Defaults point at bao `fourier/v2` vs `fourier/v2_sigma_hrdrag_scaled`. Output
+per tracer (via `util.plots_dir()`):
+
+```
+bao_compare_emulators_{tracer}_rel.png
+bao_compare_emulators_{tracer}_abs.png
+```
+
+Dashed vertical lines are the per-series medians. The printed "median phys err"
+uses `util.emulator_per_target_error` (relative for `sigma_*`, absolute for
+`rho_*`) — the same physical score `train.py --select-metric phys` and
+`eval.py`'s triangle severity use.
 
 ---
 
