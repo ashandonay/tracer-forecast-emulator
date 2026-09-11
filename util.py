@@ -1325,6 +1325,60 @@ def transform_emulator_targets_inverse(
     return out
 
 
+def decode_and_unscale(
+    y_norm,
+    y_mu,
+    y_sigma,
+    target_names: List[str],
+    *,
+    log_normalize: bool = False,
+    y_linthresh=None,
+    sigma_floor: float | None = DEFAULT_SIGMA_FLOOR,
+    sigma_ceiling: float | None = None,
+    scale_expressions=(),
+    x_raw=None,
+    param_names=None,
+):
+    """Emulator outputs -> PHYSICAL targets, undoing any scale_data.py scaling.
+
+    Use this, not ``decode_emulator_outputs``, anywhere the result is compared
+    against ground truth or plotted in physical units.
+
+    The sigma floor/ceiling are applied AFTER unscaling, so they keep their
+    physical meaning: a floor of 1e-4 applied in scaled space would really be
+    1e-4/hrdrag, i.e. a different (and per-row varying) threshold, which would
+    make a scaled run's tail incomparable to an unscaled one's.
+    """
+    if not scale_expressions:
+        return decode_emulator_outputs(
+            y_norm, y_mu, y_sigma, target_names,
+            log_normalize=log_normalize, y_linthresh=y_linthresh,
+            sigma_floor=sigma_floor, sigma_ceiling=sigma_ceiling,
+        )
+    if x_raw is None or param_names is None:
+        raise ValueError(
+            "decode_and_unscale needs x_raw and param_names to invert "
+            f"scale expressions {list(scale_expressions)}"
+        )
+    y = decode_emulator_outputs(
+        y_norm, y_mu, y_sigma, target_names,
+        log_normalize=log_normalize, y_linthresh=y_linthresh,
+        sigma_floor=None, sigma_ceiling=None,
+    )
+    y = unscale_targets(y, scale_expressions, x_raw, param_names, target_names)
+    for col, name in enumerate(target_names):
+        if not str(name).startswith("sigma_"):
+            continue
+        if sigma_ceiling is not None:
+            y[..., col] = np.nan_to_num(
+                y[..., col], nan=sigma_ceiling, posinf=sigma_ceiling, neginf=0.0
+            )
+            y[..., col] = np.minimum(y[..., col], sigma_ceiling)
+        if sigma_floor is not None:
+            y[..., col] = np.maximum(y[..., col], sigma_floor)
+    return y
+
+
 def cov_block_from_marginals(s_DH, s_DM, rho):
     """2×2 (DH/rd, DM/rd) covariance from marginal σ and correlation (PSD if |ρ|≤1)."""
     import torch
@@ -1338,6 +1392,60 @@ def cov_block_from_marginals(s_DH, s_DM, rho):
     c22 = s_DM * s_DM
     c12 = rho * s_DH * s_DM
     return c11, c12, c22
+
+
+# --- training-data scaling: read the recipe, and divide it back out ---------
+#
+# scale_data.py can rewrite a dataset with y multiplied by a function of the
+# inputs, to pull a known analytic dependence out of the targets before the net
+# has to learn it. Everything downstream must then divide that factor back out,
+# or it silently compares scaled predictions against physical ground truth.
+# train.py records the expressions in the checkpoint; these helpers are the only
+# place that knows how to undo them.
+
+
+SCALE_INFO_FILENAME = "scale_info.json"
+
+
+def load_scale_expressions(data_path: str | None) -> List[str]:
+    """Scale expressions recorded alongside a dataset; empty list if unscaled."""
+    if not data_path:
+        return []
+    info_path = os.path.join(data_path, SCALE_INFO_FILENAME)
+    if not os.path.exists(info_path):
+        return []
+    with open(info_path) as f:
+        info = json.load(f)
+    return [str(e) for e in info.get("scale_expressions", [])]
+
+
+def scale_factors_for(
+    scale_expressions,
+    x_raw,
+    param_names,
+    target_names,
+) -> Optional[np.ndarray]:
+    """(n_rows, n_targets) factor that scale_data.py applied, or None if unscaled.
+
+    ``x_raw`` must be the RAW (un-standardized) parameters, in ``param_names``
+    order -- the expressions are functions of physical inputs.
+    """
+    if not scale_expressions:
+        return None
+    from scale_data import scale_factor_matrix
+
+    return scale_factor_matrix(
+        list(scale_expressions), np.asarray(x_raw, dtype=np.float64),
+        list(param_names), list(target_names),
+    )
+
+
+def unscale_targets(y, scale_expressions, x_raw, param_names, target_names):
+    """Physical targets from scaled ones (inverse of scale_data.py). No-op if unscaled."""
+    factor = scale_factors_for(scale_expressions, x_raw, param_names, target_names)
+    if factor is None:
+        return y
+    return np.asarray(y, dtype=np.float64) / factor
 
 
 def decode_emulator_outputs(

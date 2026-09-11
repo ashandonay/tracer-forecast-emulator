@@ -204,10 +204,39 @@ python scale_data.py <data_dir> <expr1> [expr2 ...]
 Each expression is infix over `+ - * / ^ **`, parentheses, `exp()`, `log()`,
 and variables drawn from the dataset's own `param_names` (`N_tracers`, `Om`,
 `Ok`, `w0`, `wa`, `hrdrag`). Output goes to `<data_dir>_<suffix>_scaled` with a
-`scale_info.json`; `train.py` copies the expressions into the checkpoint so
-`eval.py` can invert them before comparing against ground truth.
-`test_cov_scaling.py` covers the expression language — despite the name it is
-an argparse plotting script, not a pytest module.
+`scale_info.json`; `train.py` copies the expressions into the checkpoint
+(`scale_expressions`, also an MLflow param) and both it and `eval.py` divide
+them back out, so **a model trained on scaled data is still scored, plotted and
+compared in physical units.** `test_cov_scaling.py` covers the expression
+language — despite the name it is an argparse plotting script, not a pytest
+module.
+
+### Scope an expression to some targets
+
+Prefix an expression with `PATTERN:` — a comma-separated list of fnmatch globs
+over target names — to leave the other targets alone. A bare expression applies
+to all of them.
+
+```bash
+python scale_data.py .../fourier/v2 'sigma_*:hrdrag'
+```
+
+**Scope it whenever the targets are not the same kind of quantity.** In the bao
+σ-triplet, `sigma_DH_over_rd` and `sigma_DM_over_rd` go as `1/hrdrag` to within
+measurement noise, so `sigma_*:hrdrag` takes that dependence out of the labels
+entirely. The dimensionless `rho_DH_DM` does not: it has no `hrdrag` dependence
+and is confined to a narrow negative band. Scaling ρ as well would inject the
+whole `hrdrag` prior range as spurious dependence into the one easy target —
+and worse, it is unrepresentable: `transform_emulator_targets_inverse` puts
+`rho_` through `tanh`, so a ρ scaled well outside ±1 could never be predicted at
+all.
+
+Unscaling happens at every boundary where scaled targets meet physical ones —
+`util.decode_and_unscale` for predictions, `util.unscale_targets` for stored
+labels. Two consequences worth knowing: the σ floor (`DEFAULT_SIGMA_FLOOR`) is
+applied *after* unscaling, so it keeps its physical meaning rather than becoming
+`1e-4/hrdrag`; and `eval.py` unscales the stored test split before the generator
+drift check, which would otherwise report the scale factor as drift.
 
 For the same problem without rewriting the data, `train.py --log-normalize`
 applies a symlog transform to the targets before the z-score.
