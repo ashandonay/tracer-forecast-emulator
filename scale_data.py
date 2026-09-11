@@ -196,7 +196,25 @@ def parse_scale_expression(expr: str) -> tuple:
     return _parse_infix(e)
 
 
-def _eval_ast(node: tuple, env: dict[str, np.ndarray | float]) -> np.ndarray | float:
+def _env_uses_torch(env: dict) -> bool:
+    try:
+        import torch
+    except ImportError:
+        return False
+    return any(isinstance(v, torch.Tensor) for v in env.values())
+
+
+def _eval_ast(node: tuple, env: dict) -> np.ndarray | float:
+    """Evaluate a scale-expression AST against *env*.
+
+    Values in *env* may be numpy arrays/scalars or ``torch.Tensor``s. When any
+    entry is a tensor the whole expression is evaluated with torch ops so the
+    result stays on the same device/dtype and (when the caller needs it)
+    participates in autograd. Numpy is the default path used by
+    ``scale_dataset`` / training-data tooling.
+    """
+    if _env_uses_torch(env):
+        return _eval_ast_torch(node, env)
     tag = node[0]
     if tag == "lit":
         return float(node[1])
@@ -233,6 +251,47 @@ def _eval_ast(node: tuple, env: dict[str, np.ndarray | float]) -> np.ndarray | f
     raise ValueError(f"bad AST node {node!r}")
 
 
+def _eval_ast_torch(node: tuple, env: dict):
+    import torch
+
+    tag = node[0]
+    if tag == "lit":
+        return float(node[1])
+    if tag == "var":
+        name = node[1]
+        if name not in env:
+            raise KeyError(name)
+        return env[name]
+    if tag == "call":
+        fn, child = node[1], node[2]
+        arg = _eval_ast_torch(child, env)
+        if fn == "exp":
+            return torch.exp(arg)
+        if fn == "log":
+            return torch.log(arg)
+        raise ValueError(fn)
+    if tag == "unary":
+        if node[1] == "-":
+            return -_eval_ast_torch(node[2], env)
+        raise ValueError(node[1])
+    if tag == "binop":
+        op = node[1]
+        left = _eval_ast_torch(node[2], env)
+        right = _eval_ast_torch(node[3], env)
+        if op == "+":
+            return left + right
+        if op == "-":
+            return left - right
+        if op == "*":
+            return left * right
+        if op == "/":
+            return left / right
+        if op == "**":
+            return left ** right
+        raise ValueError(op)
+    raise ValueError(f"bad AST node {node!r}")
+
+
 def _vars_in_ast(node: tuple) -> set[str]:
     tag = node[0]
     if tag == "lit":
@@ -262,10 +321,8 @@ def variables_in_scale_expression(expr: str) -> set[str]:
     return vs
 
 
-def eval_scale_expression(
-    expr: str, env: dict[str, np.ndarray | float]
-) -> np.ndarray | float:
-    """Evaluate expression with env[var] = scalar or 1d array (per training row)."""
+def eval_scale_expression(expr: str, env: dict) -> np.ndarray | float:
+    """Evaluate expression with env[var] = scalar, 1d array, or torch tensor."""
     ast = parse_scale_expression(expr)
     vs = _vars_in_ast(ast)
     _validate_vars(vs, expr)
@@ -363,22 +420,64 @@ def scale_spec_suffix(spec: str) -> str:
 
 def scale_factor_matrix(
     specs: Sequence[str],
-    x: np.ndarray,
+    x,
     param_names: Sequence[str],
     target_names: Sequence[str],
-) -> np.ndarray:
+):
     """Per-row, per-target multiplicative factor implied by *specs*.
 
-    Returns ``(n_rows, n_targets)``, all-ones where no spec touches a target.
-    This is the single definition of what scaling means; ``scale_dataset`` uses it
-    to write scaled data and ``util.unscale_targets`` divides by it to get back to
+    Returns ``(..., n_targets)`` matching the leading dims of *x*, all-ones where
+    no spec touches a target. *x* may be a numpy array or a ``torch.Tensor`` of
+    shape ``(..., n_params)``; the return type matches the input. This is the
+    single definition of what scaling means; ``scale_dataset`` uses it to write
+    scaled data and ``util.unscale_targets`` divides by it to get back to
     physical units, so the two can never drift apart.
     """
     param_names = [str(p) for p in param_names]
     target_names = [str(t) for t in target_names]
-    factor = np.ones((len(x), len(target_names)), dtype=np.float64)
+    n_targets = len(target_names)
+
+    try:
+        import torch
+        is_torch = isinstance(x, torch.Tensor)
+    except ImportError:
+        is_torch = False
+
+    if is_torch:
+        leading = x.shape[:-1]
+        x_flat = x.reshape(-1, x.shape[-1])
+        factor = torch.ones(
+            (x_flat.shape[0], n_targets), dtype=x.dtype, device=x.device
+        )
+        env = {name: x_flat[:, param_names.index(name)] for name in param_names}
+        for spec in specs:
+            pattern, expr = split_scale_spec(spec)
+            needed = variables_in_scale_expression(expr)
+            missing = needed - set(param_names)
+            if missing:
+                raise KeyError(
+                    f"scale spec {spec!r} needs {sorted(missing)}, "
+                    f"not in param_names {param_names}"
+                )
+            cols = [
+                target_names.index(t) for t in targets_matching(pattern, target_names)
+            ]
+            values = eval_scale_expression(expr, env)
+            if not isinstance(values, torch.Tensor):
+                values = torch.as_tensor(values, dtype=x.dtype, device=x.device)
+            values = values.reshape(-1)
+            factor[:, cols] = factor[:, cols] * values[:, None]
+        return factor.reshape(*leading, n_targets)
+
+    x = np.asarray(x, dtype=np.float64)
+    if x.ndim == 1:
+        x = x.reshape(1, -1)
+    leading = x.shape[:-1]
+    x_flat = x.reshape(-1, x.shape[-1])
+    factor = np.ones((x_flat.shape[0], n_targets), dtype=np.float64)
     env = {
-        name: x[:, param_names.index(name)].astype(np.float64) for name in param_names
+        name: x_flat[:, param_names.index(name)].astype(np.float64)
+        for name in param_names
     }
     for spec in specs:
         pattern, expr = split_scale_spec(spec)
@@ -394,7 +493,7 @@ def scale_factor_matrix(
             eval_scale_expression(expr, env), dtype=np.float64
         ).reshape(-1)
         factor[:, cols] *= values[:, None]
-    return factor
+    return factor.reshape(*leading, n_targets)
 
 
 def _ast_to_latex(node: tuple, param_latex: dict[str, str]) -> str:

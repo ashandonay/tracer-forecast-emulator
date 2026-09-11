@@ -1342,13 +1342,17 @@ def decode_and_unscale(
     """Emulator outputs -> PHYSICAL targets, undoing any scale_data.py scaling.
 
     Use this, not ``decode_emulator_outputs``, anywhere the result is compared
-    against ground truth or plotted in physical units.
+    against ground truth or plotted in physical units — including bedcosmo's
+    likelihood path, which must recover physical σ before assembling the
+    covariance.
 
     The sigma floor/ceiling are applied AFTER unscaling, so they keep their
     physical meaning: a floor of 1e-4 applied in scaled space would really be
     1e-4/hrdrag, i.e. a different (and per-row varying) threshold, which would
     make a scaled run's tail incomparable to an unscaled one's.
     """
+    import torch
+
     if not scale_expressions:
         return decode_emulator_outputs(
             y_norm, y_mu, y_sigma, target_names,
@@ -1366,6 +1370,27 @@ def decode_and_unscale(
         sigma_floor=None, sigma_ceiling=None,
     )
     y = unscale_targets(y, scale_expressions, x_raw, param_names, target_names)
+    if isinstance(y, torch.Tensor):
+        for col, name in enumerate(target_names):
+            if not str(name).startswith("sigma_"):
+                continue
+            if sigma_ceiling is not None:
+                y[..., col] = torch.nan_to_num(
+                    y[..., col],
+                    nan=sigma_ceiling,
+                    posinf=sigma_ceiling,
+                    neginf=0.0,
+                )
+                y[..., col] = torch.minimum(
+                    y[..., col],
+                    torch.as_tensor(sigma_ceiling, dtype=y.dtype, device=y.device),
+                )
+            if sigma_floor is not None:
+                y[..., col] = torch.maximum(
+                    y[..., col],
+                    torch.as_tensor(sigma_floor, dtype=y.dtype, device=y.device),
+                )
+        return y
     for col, name in enumerate(target_names):
         if not str(name).startswith("sigma_"):
             continue
@@ -1424,19 +1449,22 @@ def scale_factors_for(
     x_raw,
     param_names,
     target_names,
-) -> Optional[np.ndarray]:
-    """(n_rows, n_targets) factor that scale_data.py applied, or None if unscaled.
+):
+    """(..., n_targets) factor that scale_data.py applied, or None if unscaled.
 
     ``x_raw`` must be the RAW (un-standardized) parameters, in ``param_names``
-    order -- the expressions are functions of physical inputs.
+    order -- the expressions are functions of physical inputs. Accepts numpy
+    arrays or torch tensors.
     """
     if not scale_expressions:
         return None
-    from scale_data import scale_factor_matrix
+    try:
+        from desilike_emulator.scale_data import scale_factor_matrix
+    except ImportError:
+        from scale_data import scale_factor_matrix
 
     return scale_factor_matrix(
-        list(scale_expressions), np.asarray(x_raw, dtype=np.float64),
-        list(param_names), list(target_names),
+        list(scale_expressions), x_raw, list(param_names), list(target_names),
     )
 
 
@@ -1445,7 +1473,10 @@ def unscale_targets(y, scale_expressions, x_raw, param_names, target_names):
     factor = scale_factors_for(scale_expressions, x_raw, param_names, target_names)
     if factor is None:
         return y
-    return np.asarray(y, dtype=np.float64) / factor
+    import torch
+    if isinstance(y, torch.Tensor):
+        return y / factor
+    return np.asarray(y, dtype=np.float64) / np.asarray(factor, dtype=np.float64)
 
 
 def decode_emulator_outputs(
