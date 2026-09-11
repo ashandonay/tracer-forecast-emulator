@@ -19,6 +19,9 @@ try:
         TRACER_TYPE_CHOICES,
         build_model,
         decode_emulator_outputs,
+        decode_and_unscale,
+        load_scale_expressions,
+        unscale_targets,
         transform_emulator_targets_forward,
         deploy_checkpoint_path,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
@@ -33,6 +36,9 @@ except ImportError:
         TRACER_TYPE_CHOICES,
         build_model,
         decode_emulator_outputs,
+        decode_and_unscale,
+        load_scale_expressions,
+        unscale_targets,
         transform_emulator_targets_forward,
         deploy_checkpoint_path,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
@@ -510,6 +516,15 @@ def main() -> None:
     np.random.seed(args.seed)
 
     data = load_data(data_path, tracer_bin=args.tracer_bin)
+    # scale_data.py may have rewritten this dataset with y multiplied by a function
+    # of the inputs. The net then learns the SCALED target, so every comparison
+    # against physical units -- the 'phys' selection metric here, everything in
+    # eval.py -- has to divide the factor back out. Carried in the checkpoint so
+    # eval.py cannot be run without it.
+    scale_expressions = load_scale_expressions(data_path)
+    if scale_expressions:
+        print(f"Training data is scaled: y *= {' * '.join(scale_expressions)} "
+              f"(divided back out for physical metrics)")
     # log_normalize already resolved (CLI flag OR per-config YAML default) and stored
     # back into args before MLflow logging above. Configs whose raw targets span many
     # decades (e.g. dr1_base_omegak_w_wa_config) set `log_normalize: true` in the YAML
@@ -621,11 +636,18 @@ def main() -> None:
         model.eval()
         with torch.no_grad():
             yhn = model(torch.from_numpy(x_test).to(device)).cpu().numpy()
-        yhat = decode_emulator_outputs(
+        # Physical units on BOTH sides. The log-ratio is itself scale-invariant, but
+        # `select_detect_cap` is an absolute threshold: left in scaled units it would
+        # select a different subset, making this score incomparable between a scaled
+        # and an unscaled run of the same underlying data.
+        yhat = decode_and_unscale(
             yhn, stats["y_mu"], stats["y_sigma"], target_names,
             log_normalize=stats["log_normalize"], y_linthresh=stats["y_linthresh"],
+            scale_expressions=scale_expressions,
+            x_raw=data["x_test"], param_names=data["param_names"],
         )
-        ytrue = data["y_test"]
+        ytrue = unscale_targets(data["y_test"], scale_expressions, data["x_test"],
+                                data["param_names"], target_names)
         per_target = []
         for j in _sigma_target_idx:
             yt = ytrue[:, j]
@@ -666,6 +688,9 @@ def main() -> None:
             # Records the ground-truth generator this model was trained against so eval
             # can auto-select it instead of defaulting to the wrong ('covar') pipeline.
             "quantity": args.quantity,
+            # The scale_data.py recipe this dataset was rewritten with, so eval.py
+            # can invert it and score the model in physical units. Empty = unscaled.
+            "scale_expressions": list(scale_expressions),
             # Records WHICH dataset this was trained on, so eval.py can find the
             # matching held-out test split without being told. Without these it has
             # to regenerate ground truth live (minutes) to score a model whose own
@@ -793,16 +818,23 @@ def main() -> None:
     model.eval()
     with torch.no_grad():
         yhat_n = model(torch.from_numpy(x_test).to(device)).cpu().numpy()
-    yhat = decode_emulator_outputs(
+    # Physical units, so these are comparable against a run trained on the same
+    # data without scaling (see _phys_score).
+    yhat = decode_and_unscale(
         yhat_n,
         stats["y_mu"],
         stats["y_sigma"],
         target_names,
         log_normalize=stats["log_normalize"],
         y_linthresh=stats["y_linthresh"],
+        scale_expressions=scale_expressions,
+        x_raw=data["x_test"],
+        param_names=data["param_names"],
     )
-    mae = np.mean(np.abs(yhat - data["y_test"]), axis=0)
-    rms = np.sqrt(np.mean((yhat - data["y_test"]) ** 2, axis=0))
+    y_test_phys = unscale_targets(data["y_test"], scale_expressions, data["x_test"],
+                                  data["param_names"], target_names)
+    mae = np.mean(np.abs(yhat - y_test_phys), axis=0)
+    rms = np.sqrt(np.mean((yhat - y_test_phys) ** 2, axis=0))
     target_names = data["target_names"].tolist()
 
     print("Per-target metrics on test set (best model):")
@@ -841,6 +873,7 @@ def main() -> None:
     mlflow.log_param("out_dim", int(out_dim))
     mlflow.log_param("param_names", ", ".join(data["param_names"].tolist()))
     mlflow.log_param("target_names", ", ".join(target_names))
+    mlflow.log_param("scale_expressions", ", ".join(scale_expressions) or "none")
 
     train_params_path = os.path.join(artifacts_dir, "train_params.yaml")
     with open(train_params_path, "w") as f:

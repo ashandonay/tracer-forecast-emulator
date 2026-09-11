@@ -18,6 +18,8 @@ try:
         TRACER_TYPE_CHOICES,
         build_model,
         decode_emulator_outputs,
+        decode_and_unscale,
+        unscale_targets,
         emulator_severity,
         emulator_per_target_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
@@ -31,6 +33,8 @@ except ImportError:
         TRACER_TYPE_CHOICES,
         build_model,
         decode_emulator_outputs,
+        decode_and_unscale,
+        unscale_targets,
         emulator_severity,
         emulator_per_target_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
@@ -386,6 +390,14 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     y_linthresh = ckpt["y_linthresh"].cpu().numpy() if ckpt.get("y_linthresh") is not None else None
     param_names = ckpt["param_names"]
     ckpt_target_names = ckpt["target_names"]
+    # If scale_data.py rewrote the training targets, the net predicts the SCALED
+    # quantity while the forecast pipeline returns physical units. Divide the
+    # factor back out of both the predictions and the stored test split, or every
+    # number below is off by hrdrag (a factor of 10-1000 on this box's prior).
+    scale_expressions = ckpt.get("scale_expressions") or []
+    if scale_expressions:
+        print(f"Checkpoint trained on scaled targets: y *= {' * '.join(scale_expressions)}"
+              f"  (inverted here; all results are physical)")
 
     # Resolve the ground-truth quantity. An explicit --quantity wins; otherwise use the
     # generator the model was trained against (recorded in the checkpoint), falling back
@@ -416,6 +428,11 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
         if list(split_params) != list(param_names):
             raise ValueError(
                 f"test split params {split_params} != checkpoint params {list(param_names)}")
+        # The split on disk is scaled the same way the training rows were; the
+        # generator it is about to be compared against is not. Unscale first, or
+        # the drift check reports the scale factor as generator drift.
+        y_true = unscale_targets(y_true, scale_expressions, x_raw,
+                                 param_names, target_names).astype(np.float32)
         _generator_drift_check(x_raw, y_true, list(target_names), setup,
                                ground_truth_fn, list(param_names), drift_samples,
                                seed=seed)
@@ -473,13 +490,16 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     x_norm = (x_raw - x_mu) / x_sigma
     with torch.no_grad():
         y_pred_norm = model(torch.from_numpy(x_norm).to(device)).cpu().numpy()
-    y_pred = decode_emulator_outputs(
+    y_pred = decode_and_unscale(
         y_pred_norm,
         y_mu,
         y_sigma,
         ckpt_target_names,
         log_normalize=log_normalize,
         y_linthresh=y_linthresh,
+        scale_expressions=scale_expressions,
+        x_raw=x_raw,
+        param_names=param_names,
     )
 
     # Two companion figures: RELATIVE error and ABSOLUTE error, each stacked by

@@ -11,6 +11,15 @@ Precedence: ``^`` / ``**`` (right) > ``*`` / ``/`` > ``+`` ``-`` ; unary ``+`` /
 Use parentheses when needed; e.g. ``(hrdrag/exp(Om))^2`` differs from
 ``hrdrag/exp(Om)^2`` (the latter is ``hrdrag / (exp(Om)^2)``).
 
+An expression may be **scoped to a subset of targets** by prefixing it with
+``PATTERN:`` , where PATTERN is a comma-separated list of fnmatch globs over
+target names. A bare expression applies to every target (the original
+behaviour). Scoping matters whenever the targets are not all the same kind of
+quantity: in the bao sigma-triplet, ``sigma_DH_over_rd`` and
+``sigma_DM_over_rd`` scale as 1/hrdrag but the dimensionless correlation
+``rho_DH_DM`` has no hrdrag dependence at all, so scaling it would *inject* two
+decades of spurious dependence into an otherwise trivial target.
+
 Usage:
     python scale_data.py <data_dir> <expr1> [expr2 ...]
 
@@ -18,12 +27,18 @@ Example:
     python scale_data.py /path/to/v3 N_tracers
     python scale_data.py /path/to/v3 1/exp(Om)
     python scale_data.py /path/to/v3 'log(N_tracers)' '1/exp(Om)' 'hrdrag^2'
-    python scale_data.py /path/to/v3 'log(N_tracers)' '1/exp(Om)' 'hrdrag/log(hrdrag)'
+    python scale_data.py /path/to/v3 'sigma_*:hrdrag'
+    python scale_data.py /path/to/v3 'sigma_DH_over_rd,sigma_DM_over_rd:hrdrag'
 
 Output directory is created alongside the input directory with suffix
-_{expr1}_{expr2}_scaled. e.g.:
+_{expr1}_{expr2}_scaled, the scope folded in when present. e.g.:
     /path/to/v3 -> /path/to/v3_N_tracers_scaled
     /path/to/v3 -> /path/to/v3_inv_exp_Om__scaled
+    /path/to/v3 -> /path/to/v3_sigma_hrdrag_scaled
+
+``scale_info.json`` in the output directory records the expressions verbatim.
+``train.py`` copies them into the checkpoint and ``eval.py`` divides them back
+out, so a model trained on scaled data is still scored in physical units.
 """
 
 from __future__ import annotations
@@ -32,6 +47,8 @@ import json
 import os
 import re
 import sys
+from collections.abc import Sequence
+from fnmatch import fnmatch
 from typing import Any
 
 import numpy as np
@@ -300,6 +317,86 @@ def scale_expression_suffix(expr: str) -> str:
     return _ast_to_suffix(parse_scale_expression(expr))
 
 
+# --- target scoping: "PATTERN:expr" restricts a factor to matching targets ---
+
+
+def split_scale_spec(spec: str) -> tuple[str | None, str]:
+    """Split ``"PATTERN:expr"`` into (pattern, expr); a bare expr gives (None, expr).
+
+    ``None`` means "every target". The expression language has no ``:`` token, so
+    the first colon is an unambiguous separator.
+    """
+    head, sep, tail = spec.partition(":")
+    if not sep:
+        return None, spec.strip()
+    pattern = head.strip()
+    expr = tail.strip()
+    if not pattern:
+        raise ValueError(f"empty target pattern in scale spec {spec!r}")
+    if not expr:
+        raise ValueError(f"empty expression in scale spec {spec!r}")
+    return pattern, expr
+
+
+def targets_matching(pattern: str | None, target_names: Sequence[str]) -> list[str]:
+    """Target names matched by a comma-separated list of fnmatch globs."""
+    if pattern is None:
+        return list(target_names)
+    globs = [g.strip() for g in pattern.split(",") if g.strip()]
+    matched = [t for t in target_names if any(fnmatch(t, g) for g in globs)]
+    if not matched:
+        raise ValueError(
+            f"target pattern {pattern!r} matched none of {list(target_names)}"
+        )
+    return matched
+
+
+def scale_spec_suffix(spec: str) -> str:
+    """Filesystem-safe token for one scale spec, scope folded in."""
+    pattern, expr = split_scale_spec(spec)
+    tok = scale_expression_suffix(expr)
+    if pattern is None:
+        return tok
+    scope = re.sub(r"[^A-Za-z0-9]+", "_", pattern).strip("_")
+    return f"{scope}_{tok}" if scope else tok
+
+
+def scale_factor_matrix(
+    specs: Sequence[str],
+    x: np.ndarray,
+    param_names: Sequence[str],
+    target_names: Sequence[str],
+) -> np.ndarray:
+    """Per-row, per-target multiplicative factor implied by *specs*.
+
+    Returns ``(n_rows, n_targets)``, all-ones where no spec touches a target.
+    This is the single definition of what scaling means; ``scale_dataset`` uses it
+    to write scaled data and ``util.unscale_targets`` divides by it to get back to
+    physical units, so the two can never drift apart.
+    """
+    param_names = [str(p) for p in param_names]
+    target_names = [str(t) for t in target_names]
+    factor = np.ones((len(x), len(target_names)), dtype=np.float64)
+    env = {
+        name: x[:, param_names.index(name)].astype(np.float64) for name in param_names
+    }
+    for spec in specs:
+        pattern, expr = split_scale_spec(spec)
+        needed = variables_in_scale_expression(expr)
+        missing = needed - set(param_names)
+        if missing:
+            raise KeyError(
+                f"scale spec {spec!r} needs {sorted(missing)}, "
+                f"not in param_names {param_names}"
+            )
+        cols = [target_names.index(t) for t in targets_matching(pattern, target_names)]
+        values = np.asarray(
+            eval_scale_expression(expr, env), dtype=np.float64
+        ).reshape(-1)
+        factor[:, cols] *= values[:, None]
+    return factor
+
+
 def _ast_to_latex(node: tuple, param_latex: dict[str, str]) -> str:
     tag = node[0]
     if tag == "lit":
@@ -344,7 +441,7 @@ def scale_expression_latex(expr: str, param_latex: dict[str, str]) -> str:
 
 def scale_dataset(data_dir: str, scale_exprs: list[str]) -> str:
     data_dir = data_dir.rstrip("/")
-    suffix = "_".join(scale_expression_suffix(e) for e in scale_exprs) + "_scaled"
+    suffix = "_".join(scale_spec_suffix(e) for e in scale_exprs) + "_scaled"
     out_dir = f"{data_dir}_{suffix}"
     os.makedirs(out_dir, exist_ok=True)
 
@@ -362,21 +459,16 @@ def scale_dataset(data_dir: str, scale_exprs: list[str]) -> str:
         d = np.load(os.path.join(data_dir, fname))
         x = d["x"]
         y = d["y"]
-        param_names = list(d["param_names"])
+        param_names = [str(p) for p in d["param_names"]]
+        target_names = [str(t) for t in d["target_names"]]
 
-        scale_factor = np.ones(len(x), dtype=np.float64)
-        for expr in scale_exprs:
-            needed = variables_in_scale_expression(expr)
-            for v in needed:
-                if v not in param_names:
-                    print(f"Error: '{v}' not in param_names {param_names} (in {expr!r})")
-                    sys.exit(1)
-            env = {name: x[:, param_names.index(name)].astype(np.float64) for name in param_names}
-            scale_factor *= np.asarray(
-                eval_scale_expression(expr, env), dtype=np.float64
-            ).reshape(-1)
+        try:
+            factor = scale_factor_matrix(scale_exprs, x, param_names, target_names)
+        except (KeyError, ValueError) as exc:
+            print(f"Error scaling {fname}: {exc}")
+            sys.exit(1)
 
-        y_scaled = y * scale_factor[:, None]
+        y_scaled = y * factor
 
         out_path = os.path.join(out_dir, fname)
         np.savez(
@@ -386,7 +478,13 @@ def scale_dataset(data_dir: str, scale_exprs: list[str]) -> str:
             param_names=d["param_names"],
             target_names=d["target_names"],
         )
-        print(f"  {fname}: y * {' * '.join(scale_exprs)}, shape {y.shape}")
+        touched = [
+            t for j, t in enumerate(target_names) if not np.allclose(factor[:, j], 1.0)
+        ]
+        print(
+            f"  {fname}: y * {' * '.join(scale_exprs)}, shape {y.shape}, "
+            f"targets scaled: {touched or 'none'}"
+        )
 
     # Save scale info for downstream inversion (eval, etc.)
     scale_info = {"scale_expressions": scale_exprs, "source_dir": data_dir}
