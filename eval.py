@@ -301,7 +301,7 @@ def _load_test_split(ckpt, analysis, quantity, tracer_bin, data_dir=None):
     a = np.load(f, allow_pickle=True)
     print(f"Scoring against held-out test split: {f}  (n={len(a['x'])})")
     return (a["x"].astype(np.float32), a["y"].astype(np.float32),
-            list(a["target_names"]), list(a["param_names"]))
+            list(a["target_names"]), list(a["param_names"]), path)
 
 
 def _generator_drift_check(x_raw, y_stored, target_names, setup, ground_truth_fn,
@@ -355,6 +355,40 @@ def _generator_drift_check(x_raw, y_stored, target_names, setup, ground_truth_fn
     return out
 
 
+def _run_descriptor(ckpt, analysis, quantity, tracer_bin, data_path=None):
+    """Human-readable identity of what is being evaluated, for figure titles.
+
+    Names the DATA and the configuration rather than the model_config key: the key
+    (e.g. "dr1_base_config") is an index into model_config.yaml, not a description,
+    and it stays the same while the dataset underneath it changes -- which is
+    exactly the confusion that made the v4-vs-v5 distinction easy to miss.
+
+    Fields come from the checkpoint where present. Checkpoints written before
+    train.py recorded data_release/data_dir carry neither, so those are recovered
+    from the resolved dataset path (.../training_data/{release}/{cosmo}/{space}/{vN}).
+    Anything still unknown is omitted rather than guessed.
+    """
+    release = ckpt.get("data_release")
+    version = ckpt.get("data_dir")
+    if data_path and (release is None or version is None):
+        parts = os.path.normpath(str(data_path)).split(os.sep)
+        if "training_data" in parts:
+            tail = parts[parts.index("training_data") + 1:]
+            if version is None and len(tail) >= 4:
+                version = tail[3]
+            if release is None and len(tail) >= 1:
+                release = tail[0]
+    bits = [
+        ("dataset", (release or "").upper() or None),
+        ("analysis", (analysis or "").upper() or None),
+        ("cosmo", ckpt.get("cosmo_model")),
+        ("space", quantity),
+        ("data", version),
+        ("tracer", tracer_bin),
+    ]
+    return ", ".join(f"{k}: {v}" for k, v in bits if v)
+
+
 def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quantity: str | None = None, n_samples: int = 500, seed: int = 42, source: str = "test-split", drift_samples: int = 40, data_dir: str | None = None, rtol: float = 5e-3, atol: float = 1e-4, log_scale: bool = False, tracer_bin: str | None = None, min_decades: float = 2.0, triangle_color: str = "relerr") -> None:
     os.makedirs(save_path, exist_ok=True)
     timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
@@ -406,12 +440,13 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     if source not in ("test-split", "live"):
         raise ValueError(f"source must be 'test-split' or 'live', got {source!r}")
 
+    _split_path = None
     if source == "test-split":
         # Default: score the emulator on its own held-out split (free, 2x the rows
         # of a typical live run), and spend a few live evaluations on the question
         # the test split genuinely cannot answer -- whether the generator still
         # produces those labels.
-        x_raw, y_true, split_targets, split_params = _load_test_split(
+        x_raw, y_true, split_targets, split_params, _split_path = _load_test_split(
             ckpt, analysis, quantity, tracer_bin, data_dir=data_dir)
         if list(split_targets) != list(target_names):
             raise ValueError(
@@ -486,83 +521,90 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
         y_linthresh=y_linthresh,
     )
 
-    # Absolute error for covariance elements (off-diagonal can be near zero),
-    # percentage error for other targets.
-    is_cov = target_names[0].startswith("cov_")
-    if is_cov:
-        deltas = y_pred - y_true
-    else:
-        deltas = (y_pred - y_true) / y_true * 100.0
-
-    # Per-target relative-error histograms, stacked by Om band.
+    # Two companion figures: RELATIVE error and ABSOLUTE error, each stacked by
+    # Om band. They disagree about where the model is weakest, and both are right:
+    # for LRG2's sigma_DH the Spearman correlation with Om is +0.74 in absolute
+    # terms but -0.16 in relative terms, because low Om gives a tiny sigma (large
+    # relative, negligible absolute error) and high Om a huge one (the reverse).
+    # Neither view alone locates a deficiency, so both are produced.
     #
-    # This deliberately plots |relative error| on a log10 axis rather than the
-    # SIGNED error on a symlog one. A symlog axis renders any zero-centred error
-    # distribution as two lobes -- bins near zero are exponentially narrow, so
-    # counts there collapse and the mass piles up at the typical |error| on both
-    # sides -- which reads as a bimodality that is not in the data. Dropping the
-    # sign shows the true single-peaked shape; the sign information is not lost,
-    # it is reported as the signed median ("bias") in each panel title.
+    # Each figure uses ONE convention throughout, including rho -- an earlier
+    # version mixed an absolute rho median with a relative rho bias and drew a
+    # relative tolerance line on an absolute axis.
     #
-    # Stacking by Om band shows WHERE in the prior the error lives, which these
-    # emulators need: they train over Om in [0.01, 0.99] while DESI forecasts sit
-    # near 0.3, and accuracy varies strongly across that range.
-    per_target_err = emulator_per_target_error(y_pred, y_true, list(target_names))
+    # No signed-bias number in the panel titles: these axes are unsigned, so a
+    # signed statistic printed above them has nothing to correspond to and reads
+    # as a contradiction. Bias belongs on a plot that shows sign.
+    #
+    # No isclose/rtol marker: that criterion is |pred-true| <= atol + rtol*|true|,
+    # a sigma-dependent hybrid of both axes, so no vertical line on either plot
+    # can represent it. Drawing one at rtol implied 59.7% of LRG2 samples were
+    # "bad" where only 19.8% actually failed the test.
+    #
+    # log10 x-axis: |error| spans ~4 decades here, and on a linear axis 97% of
+    # samples fall in the first of 45 bins. The apparent peak is the mode of
+    # log|error| (the typical magnitude), not a preferred non-zero error.
     om_idx = list(param_names).index("Om") if "Om" in list(param_names) else None
     bands = [(0.0, 0.10), (0.10, 0.25), (0.25, 0.45), (0.45, 0.70), (0.70, 1.00)]
     band_colors = plt.cm.viridis(np.linspace(0, 0.95, len(bands)))
-
-    n_targets = len(target_names)
-    ncols = min(n_targets, 4)
-    nrows = math.ceil(n_targets / ncols)
-    fig, axes = plt.subplots(nrows, ncols, figsize=(4.6 * ncols, 3.6 * nrows))
-    axes = np.atleast_1d(axes).flatten()
-    for i, name in enumerate(target_names):
-        ax = axes[i]
-        rel = per_target_err[:, i]
-        signed = deltas[:, i]
-        pos = rel[np.isfinite(rel) & (rel > 0)]
-        if pos.size == 0:
-            ax.set_visible(False)
-            continue
-        lg = np.log10(np.clip(rel, np.percentile(pos, 0.5) * 1e-2, None))
-        bins = np.linspace(np.percentile(lg, 0.5), np.percentile(lg, 99.5), 45)
-
-        if om_idx is not None:
-            stacks, labels, colors = [], [], []
-            for (lo, hi), c in zip(bands, band_colors):
-                m = (x_raw[:, om_idx] >= lo) & (x_raw[:, om_idx] < hi)
-                if m.any():
-                    stacks.append(lg[m]); labels.append(f"{lo:.2f}-{hi:.2f}"); colors.append(c)
-            ax.hist(stacks, bins=bins, stacked=True, color=colors, label=labels,
-                    edgecolor="black", linewidth=0.3)
-            ax.legend(title=r"$\Omega_m$", fontsize=6, title_fontsize=6, loc="upper right")
-        else:
-            ax.hist(lg, bins=bins, edgecolor="black", linewidth=0.3, color=band_colors[2])
-
-        med = float(np.median(rel))
-        ax.axvline(np.log10(med), color="red", ls="--", lw=1.2,
-                   label="_nolegend_")
-        if rtol and rtol > 0:
-            ax.axvline(np.log10(rtol), color="black", ls=":", lw=1.2, label="_nolegend_")
-        unit = "" if name.startswith("sigma_") else " (abs)"
-        ax.set_xlabel(f"log10 relative error{unit}", fontsize=8)
-        ax.set_ylabel("Count")
-        ax.set_title(f"{name}   median {med * 100:.2f}%\n"
-                     f"bias (signed median) {np.median(signed):+.3g}%", fontsize=9)
-    for i in range(n_targets, len(axes)):
-        axes[i].set_visible(False)
-    # Name the MODEL, not the output directory -- save_path is normally the
-    # MLflow artifacts dir, which would put "artifacts" in every title.
-    who = " / ".join(str(v) for v in (ckpt.get("nn_model"), tracer_bin, quantity) if v)
+    who = _run_descriptor(ckpt, analysis, quantity, tracer_bin, _split_path)
     src = "held-out test split" if source == "test-split" else "live samples"
-    fig.suptitle(f"{who} — relative error stacked by $\\Omega_m$ band  "
-                 f"({src}, n={len(y_true)})\n"
-                 f"red = overall median, dotted = {rtol:g} tolerance", fontsize=11)
-    fig.tight_layout()
-    fig.savefig(os.path.join(save_path, f"eval_{timestamp}.png"), dpi=150, bbox_inches="tight")
-    plt.close(fig)
-    print(f"Saved evaluation plot to: {os.path.join(save_path, f'eval_{timestamp}.png')}")
+    abs_err = np.abs(y_pred - y_true)
+
+    def _error_figure(kind):
+        """kind: 'rel' (|dy|/|y|) or 'abs' (|dy|). One convention for all targets."""
+        n_targets = len(target_names)
+        ncols = min(n_targets, 4)
+        nrows = math.ceil(n_targets / ncols)
+        fig, axes = plt.subplots(nrows, ncols, figsize=(4.6 * ncols, 3.6 * nrows))
+        axes = np.atleast_1d(axes).flatten()
+        for i, name in enumerate(target_names):
+            ax = axes[i]
+            if kind == "rel":
+                vals = abs_err[:, i] / np.maximum(np.abs(y_true[:, i]), 1e-12)
+            else:
+                vals = abs_err[:, i]
+            pos = vals[np.isfinite(vals) & (vals > 0)]
+            if pos.size == 0:
+                ax.set_visible(False)
+                continue
+            lg = np.log10(np.clip(vals, np.percentile(pos, 0.5) * 1e-2, None))
+            bins = np.linspace(np.percentile(lg, 0.5), np.percentile(lg, 99.5), 45)
+            if om_idx is not None:
+                stacks, labels, colors = [], [], []
+                for (lo, hi), c in zip(bands, band_colors):
+                    m = (x_raw[:, om_idx] >= lo) & (x_raw[:, om_idx] < hi)
+                    if m.any():
+                        stacks.append(lg[m]); labels.append(f"{lo:.2f}-{hi:.2f}"); colors.append(c)
+                ax.hist(stacks, bins=bins, stacked=True, color=colors, label=labels,
+                        edgecolor="black", linewidth=0.3)
+                ax.legend(title=r"$\Omega_m$", fontsize=6, title_fontsize=6, loc="upper right")
+            else:
+                ax.hist(lg, bins=bins, edgecolor="black", linewidth=0.3, color=band_colors[2])
+            med = float(np.median(vals))
+            ax.axvline(np.log10(med), color="red", ls="--", lw=1.2, label="_nolegend_")
+            if kind == "rel":
+                head = f"median {med * 100:.2f}%"
+                xlab = "log10 relative error"
+            else:
+                head = f"median {med:.3g}"
+                xlab = "log10 absolute error  [target units]"
+            ax.set_xlabel(xlab, fontsize=8)
+            ax.set_ylabel("Count")
+            ax.set_title(f"{name}   {head}", fontsize=9)
+        for i in range(len(target_names), len(axes)):
+            axes[i].set_visible(False)
+        word = "RELATIVE" if kind == "rel" else "ABSOLUTE"
+        fig.suptitle(f"{who} — {word} error stacked by $\\Omega_m$ band  "
+                     f"({src}, n={len(y_true)})\nred = overall median", fontsize=11)
+        fig.tight_layout()
+        out = os.path.join(save_path, f"eval_{kind}_{timestamp}.png")
+        fig.savefig(out, dpi=150, bbox_inches="tight")
+        plt.close(fig)
+        print(f"Saved {word.lower()}-error plot to: {out}")
+
+    _error_figure("rel")
+    _error_figure("abs")
 
     # --- Triangle plots, colored per triangle_color (see _corner_plot) ---
     # The pass/fail and severity inputs are threshold/coloring choices only; they are
