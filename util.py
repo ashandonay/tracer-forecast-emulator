@@ -643,6 +643,37 @@ def _load_module(name: str, path: str):
     return mod
 
 
+def fiducial_sample(analysis: str) -> Dict[str, float]:
+    """Cosmology dict at the DESI fiducial, without ``N_tracers``.
+
+    Same numbers the generators use when a sample omits (or does not vary) a
+    parameter: bao's ``FID_COSMOLOGY`` + ``PARAM_DEFAULTS``, and the omega-basis
+    equivalent for shapefit. Callers sweep ``N_tracers`` on top of this.
+    """
+    if analysis == "bao":
+        from desilike_emulator.bao import core as bao_core
+        return {**bao_core.PARAM_DEFAULTS, **bao_core.FID_COSMOLOGY}
+    if analysis == "shapefit":
+        # Derive omega_cdm from bao's Om/h fiducial so the two analyses sit on
+        # the same DESI() point (assert_desi_fiducial), not a hand-copied float.
+        from desilike_emulator.bao import core as bao_core
+        from desilike_emulator.shapefit import core as sf_core
+        h = float(bao_core._H_FID)
+        om = float(bao_core.FID_COSMOLOGY["Om"])
+        omega_b = float(bao_core._OMEGA_B_FID)
+        omega_cdm = om * h * h - omega_b - float(bao_core._OMEGA_NU_FID)
+        out = {
+            "omega_cdm": omega_cdm,
+            "omega_b": omega_b,
+            "h": h,
+            "ln10A_s": float(bao_core._LN10A_S_FID),
+            "n_s": float(bao_core._N_S_FID),
+        }
+        out.update(dict(sf_core.PARAM_DEFAULTS))
+        return out
+    raise ValueError(f"Unknown analysis: {analysis!r}")
+
+
 def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, param_names=None):
     """Return (default_priors, target_names, ground_truth_fn, setup) for the given analysis/quantity.
 
@@ -681,10 +712,18 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             _nt_lo, _nt_hi = ntracers_range(tracer_bin)
             priors["N_tracers"] = {"dist": "uniform", "low": _nt_lo, "high": _nt_hi}
 
-            # z_eff stays None -> derived per sample inside the likelihood
-            # build (matches generate_covar_data.py's default).
+            # Match generate_covar_data.py's DEFAULT (--windowed): thecov survey
+            # kernel + matching wmatrix together (S149 production cell). A bare
+            # run_fisher() call here used to leave both OFF, so eval scored
+            # windowed-trained models against an unwindowed generator.
+            # z_eff stays None -> derived per sample inside the likelihood build.
             def ground_truth_fn(_setup, sample, _tracer=tracer_bin):
-                return sf_fs.run_fisher(sample, tracer_bin=_tracer)
+                from desilike_emulator.shapefit import window_matrix as _wmx
+                wmatrix = _wmx.fit_wmatrix(_tracer)
+                return sf_fs.run_fisher(
+                    sample, tracer_bin=_tracer,
+                    windowed_cov=True, wmatrix=wmatrix,
+                )
             return priors, target_names, ground_truth_fn, None
 
         # quantity == "mean": per-tracer extractor, z_eff derived PER SAMPLE.
@@ -1450,7 +1489,13 @@ def scale_factors_for(
     """
     if not scale_expressions:
         return None
-    from scale_data import scale_factor_matrix
+    # Package-qualified so consumers that import ``desilike_emulator.util``
+    # (bedcosmo) resolve the sibling module. The bare name only works when the
+    # repo root is on ``sys.path`` (CLI scripts / pytest path hacks).
+    try:
+        from desilike_emulator.scale_data import scale_factor_matrix
+    except ImportError:  # pragma: no cover
+        from scale_data import scale_factor_matrix
 
     return scale_factor_matrix(
         list(scale_expressions), x_raw, list(param_names), list(target_names),

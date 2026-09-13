@@ -19,6 +19,7 @@ There are two kinds of thing in here:
 | `visualize_training_data.py` | **a CLI**, run directly against a training-data directory. No driver — it reads the `.npz` files and needs nothing from either analysis. |
 | `compare_data.py` | **a CLI**, run directly. Overlay two training-data directories on one targets triangle per tracer (`tab:blue` / `tab:orange`). |
 | `compare_emulators.py` | **a CLI**, run directly. Overlay unscaled vs scaled eval-style rel/abs error histograms on a shared test split. Formerly root `compare_scaled_unscaled.py`. |
+| `check_nz_scaling.py` | **a CLI**, run directly. Fiducial-cosmology sweep of emulator targets vs `N_tracers`, via `util.get_pipeline` (bao config/fourier/covar; shapefit fourier→covar). |
 
 The library functions write to whatever `out_path` the caller gives them; every caller in this repo builds that from `util.plots_dir()`, which is also where `plot_frozen_kernel.py` writes.
 
@@ -326,6 +327,46 @@ Dashed vertical lines are the per-series medians. The printed "median phys err"
 uses `util.emulator_per_target_error` (relative for `sigma_*`, absolute for
 `rho_*`) — the same physical score `train.py --select-metric phys` and
 `eval.py`'s triangle severity use.
+
+---
+
+## `check_nz_scaling.py` — fiducial σ(N) via the real generator
+
+Sweeps `N_tracers` at the DESI fiducial cosmology and plots every emulator
+target. Each point is `util.get_pipeline(...).ground_truth_fn`, so the curves
+cannot drift from the path training / eval use. Cosmology comes from
+`util.fiducial_sample`.
+
+```bash
+LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
+  ~/miniconda3/envs/emulator/bin/python plotting/check_nz_scaling.py \
+  --analysis bao --space fourier
+.../python plotting/check_nz_scaling.py --analysis bao --space config --tracers LRG2
+.../python plotting/check_nz_scaling.py --analysis shapefit --space fourier --n-points 9
+```
+
+| flag | default | effect |
+|---|---|---|
+| `--analysis {bao,shapefit}` | required | which pipeline. |
+| `--space` | required | bao: `config` / `fourier` / `covar`; shapefit: `fourier` or `covar` (both → windowed `covar`). |
+| `--tracers` | all for analysis | subset; filename gets `subset_tag`. |
+| `--n-points` | `9` | geomspace over `ntracers_range`. |
+| `--workers` | `1` | spawn pool size (`maxtasksperchild=8`). |
+| `--no-guides` | off | drop the per-curve `1/√N` guides on sigma panels. |
+
+Output (via `util.plots_dir()`):
+
+```
+{analysis}_{space}_ntracers_scaling.png
+{analysis}_{space}_ntracers_scaling_{subset}.png
+```
+
+One panel per tracer in a **2×3** grid (for the usual six bins). σ curves are
+coloured by component (DH / DM / DV, or the shapefit σ set); ρ is omitted.
+x is `N / N_DR1`. Dotted / long-dash guides are `∝ 1/√N` and `∝ 1/N`.
+This supersedes the fiducial arm of `bao/plot_nz_cov_scaling.py` and
+`shapefit/plot_ntracers_dependence.py` for cross-analysis checks; those scripts
+still exist for analysis-local extras (n(z) / nP panels, training-set bands).
 
 ---
 
