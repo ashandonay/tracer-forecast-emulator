@@ -127,8 +127,14 @@ def triangle_compare(
                     if use_log
                     else np.linspace(lo, hi, 41)
                 )
-                n_lo = int(((vals_a < lo) | (vals_b < lo)).sum())
-                n_hi = int(((vals_a > hi) | (vals_b > hi)).sum())
+                # Per-series counts: the two sets need not share a row count.
+                n_lo = int((vals_a < lo).sum() + (vals_b < lo).sum())
+                n_hi = int((vals_a > hi).sum() + (vals_b > hi).sum())
+                # Fraction of rows per bin, not density: the sets may differ in
+                # size, and density divides by bin width in data units, which
+                # misreads on a log axis where geomspace widths span decades.
+                # log_bins is equal-width in the axis's own scale, so a fraction
+                # per bin compares bar for bar on linear, log and symlog alike.
                 a_p = np.clip(vals_a, bins[0], bins[-1])
                 b_p = np.clip(vals_b, bins[0], bins[-1])
                 ax.hist(
@@ -139,6 +145,7 @@ def triangle_compare(
                     color=_COLOR_A,
                     edgecolor=_COLOR_A,
                     linewidth=0.8,
+                    weights=np.full(len(a_p), 1.0 / len(a_p)),
                     label=label_a,
                 )
                 ax.hist(
@@ -149,6 +156,7 @@ def triangle_compare(
                     color=_COLOR_B,
                     edgecolor=_COLOR_B,
                     linewidth=0.8,
+                    weights=np.full(len(b_p), 1.0 / len(b_p)),
                     label=label_b,
                 )
                 for cnt, span in ((n_lo, (bins[0], bins[1])), (n_hi, (bins[-2], bins[-1]))):
@@ -165,7 +173,7 @@ def triangle_compare(
                     set_log_or_symlog(ax, "x", inr, min_decades=min_decades)
                 if rng[i] is not None:
                     ax.set_xlim(lo, hi)
-                ax.set_ylabel("Count" if j == 0 else "")
+                ax.set_ylabel("Fraction" if j == 0 else "")
                 if i == 0 and j == 0:
                     ax.legend(fontsize=8, loc="upper right")
             else:
