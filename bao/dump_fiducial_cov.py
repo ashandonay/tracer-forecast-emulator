@@ -45,7 +45,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from desilike_emulator.bao import core as pc  # noqa: E402
 from desilike_emulator.bao import windowed_cov as wc  # noqa: E402
-from util import get_tracer_config, ntracers, tracer_area  # noqa: E402
+from util import (effective_redshift, get_tracer_config, ntracers,  # noqa: E402
+                  tracer_area)
 
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO")
 _ISO = {"BGS", "QSO"}
@@ -74,10 +75,13 @@ def main() -> int:
         # Built exactly as `_sweep_fourier` builds it, so the matrix the chain
         # loads is the one it would have computed at the fiducial.
         wm = wc.bao_fit_wmatrix(t, kmax=a.kmax, apmode=apmode)
+        _n = ntracers(t, a.data_release)
         info = pc.build_bao_likelihood(
-            N_tracers=ntracers(t, a.data_release),
+            N_tracers=_n,
             theta_cosmo=theta, hrdrag=hrdrag_eff, tracer_bin=t,
-            zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
+            zrange=cfg["zrange"],
+            # derived, as `_sweep_fourier` and the labels derive it (bao/§124)
+            z_eff=effective_redshift(t, n_tracers=_n, data_release=a.data_release),
             area=tracer_area(t, a.data_release), apmode=apmode,
             wmatrix=wm, windowed_cov=True)
         C = np.asarray(info["cov_components"]["C_total"], dtype=np.float64)
@@ -101,7 +105,8 @@ def main() -> int:
 
         f = out / f"cov_{t}.npz"
         np.savez_compressed(f, cov=C, tracer=t, cosmo="fiducial",
-                            windowed=True, kmax=float(a.kmax), apmode=apmode)
+                            windowed=True, kmax=float(a.kmax), apmode=apmode,
+                            z_eff=float(info["z_eff"]))
         print(f"  {t}: {C.shape} -> {f.name}  (apmode={apmode})", flush=True)
 
     print(f"wrote {len(a.tracers)} covariances to {out}")

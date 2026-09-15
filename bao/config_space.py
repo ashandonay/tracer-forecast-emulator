@@ -117,13 +117,15 @@ _BUNDLES = {
 def _assert_bundle_zeff(tracer, z_bundle):
     """The yaml z_eff must equal the bundle's.
 
-    Config space PINS z_eff from tracers.yaml (every build_bao_likelihood call
-    here passes it explicitly) rather than deriving it, and that is deliberate:
-    the bundle ships DESI's measured window matrix and covariance for one
-    sample, which are only self-consistent with a theory evaluated at that
-    sample's z_eff. Deriving z_eff here — as the Fourier path correctly does,
-    since it builds its own analytic covariance — would evaluate the theory at
-    one redshift against a window measured at another.
+    SUPERSEDED rationale (bao/§124, 2026-09-15): this docstring used to say
+    config space PINS z_eff from tracers.yaml on purpose, because the bundle's
+    window and covariance belong to DESI's z_eff. It no longer pins anywhere:
+    the label generator (`XiSigmaGenerator.sigma_triplet`, since shapefit/§159),
+    the MCMC builder and `bundle_fisher_sigmas` all derive z_eff through
+    `util.effective_redshift` at the sample's N. At DR1's N that reproduces
+    DESI's value to <=0.12%, so the window is still evaluated at essentially the
+    redshift it was measured at. The yaml value is still what DESI published,
+    and this check still keeps it matched to the bundle release.
 
     The two silently disagreed until 2026-07-31: the yaml carried DESI's DR2
     values (LRG3+ELG1 0.934, ELG2 1.321, QSO 1.484) against DR1 bundles
@@ -600,9 +602,11 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
         # and native ξ-theory are built below. ~6.7× faster per cosmology.
         theta, hrdrag = core._to_bao_cosmo_params(
             {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
+        _n = _get_ntracers(tracer)
         info = core.build_bao_likelihood(
-            N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
-            tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
+            N_tracers=_n, theta_cosmo=theta, hrdrag=hrdrag,
+            tracer_bin=tracer, zrange=cfg["zrange"],
+            z_eff=effective_redshift(tracer, n_tracers=_n, data_release="dr1"),
             area=_tracer_area(tracer), apmode=apmode, lean=True,
         )
     if "likelihood" in info:  # full build only; template self-initializes
@@ -905,14 +909,17 @@ def _worker_xi_sigma(args_tuple):
 def build_native_theory_mcmc(tracer, apmode, cosmology=None):
     """Build (info, native ξ-theory, bundle) for the MCMC path.
 
-    Uses the same fiducial (_FID) as the Fisher / Grieb-cov path.
+    Uses the same fiducial (_FID) as the Fisher / Grieb-cov path, and derives
+    z_eff at DR1's N as the label generator does (bao/§124).
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
     theta, hrdrag_eff = core._to_bao_cosmo_params(
         {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
+    _n = _get_ntracers(tracer)
     info = core.build_bao_likelihood(
-        N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag_eff,
-        tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
+        N_tracers=_n, theta_cosmo=theta, hrdrag=hrdrag_eff,
+        tracer_bin=tracer, zrange=cfg["zrange"],
+        z_eff=effective_redshift(tracer, n_tracers=_n, data_release="dr1"),
         area=_tracer_area(tracer), apmode=apmode,
     )
     info["likelihood"](**info["params"])

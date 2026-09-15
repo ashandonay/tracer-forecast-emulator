@@ -417,8 +417,8 @@ def _gather_config(mcmc_dir=None, cosmology="fiducial"):
         # generator's cached-Bessel path but nothing checked that it stayed so.
         fisher_ana = desi_ref._prod_config_sigmas(t, cosmology=cosmology)
         # DIAGNOSTIC: DESI's own RascalC covariance, read straight from the
-        # bundle. Deliberately not the label computation (it keeps DESI's
-        # published z_eff too) -- it is here to separate covariance from theory.
+        # bundle. Deliberately not the label computation -- it is here to
+        # separate covariance from theory. Same derived z_eff as the labels.
         fisher_bun = cc.bundle_fisher_sigmas(t, cosmology=cosmology)
         # DESI's sigma_q converted with the SAME fiducial distances as the
         # label series, so the ratio is a pure sigma_q ratio.

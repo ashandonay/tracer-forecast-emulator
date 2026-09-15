@@ -54,7 +54,8 @@ warnings.filterwarnings("ignore")
 
 from desilike_emulator.bao import core
 from desilike_emulator.bao.desi_reference import _recon_sigmas
-from util import TRACER_CONFIGS, get_tracer_config, tracer_area, chains_dir
+from util import (TRACER_CONFIGS, get_tracer_config, tracer_area, chains_dir,
+                  effective_redshift)
 
 _HERE = Path(__file__).resolve().parent
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
@@ -187,7 +188,9 @@ def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
     cov_map = {"gaussxi": Cg, "bundle": Cb}
 
     tmpl = info["template"]
-    z = float(get_tracer_config(tracer, data_release=data_release)["z_eff"])
+    # The template's own z_eff -- derived at DR1's N since bao/§124 -- so DV's
+    # AP combination is evaluated at the redshift the chain's distances are.
+    z = float(info["z_eff"])
     # S103: hrdrag must set r_d. DV from the AP combination, as before.
     DH, DM, _ = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
     DV = (z * DM * DM * DH) ** (1.0 / 3.0)
@@ -419,6 +422,15 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
         theta, hrdrag_eff = pc._to_bao_cosmo_params(
             {**pc.PARAM_DEFAULTS, "Om": omega_m, "hrdrag": hrdrag})
         cfg = get_tracer_config(tracer, data_release=data_release)
+        # z_eff is DERIVED at the chain's N, as the Fourier training labels
+        # derive it (fourier_space.fisher_sigma_task passes z_eff=None). It was
+        # pinned to tracers.yaml, which put the chains at a different redshift
+        # from the Fisher series they are plotted beside (bao/§124).
+        _rel = "dr1" if cov == "bundle" else data_release
+        _n_chain = _get_ntracers(_rel, tracer)
+        _z_chain = effective_redshift(tracer, n_tracers=_n_chain, data_release=_rel)
+        print(f"  z_eff = {_z_chain:.5f} (derived at N={_n_chain:.0f}; "
+              f"tracers.yaml {float(cfg['z_eff']):.5f})", flush=True)
         _wm = None
         if windowed:
             if cov == "bundle":
@@ -453,9 +465,18 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
             with np.load(_cp, allow_pickle=True) as _z:
                 _cov_ovr = np.asarray(_z["cov"], dtype=np.float64)
                 _stamp = {k: str(_z[k]) for k in ("cosmo", "windowed") if k in _z}
+                _zf = float(_z["z_eff"]) if "z_eff" in _z else None
             print(f"  cov_override {_cov_ovr.shape} from {_cp.name}  {_stamp}")
             # The derivatives and the covariance must agree on the window --
             # core.py refuses the half-set for the same reason.
+            # Same for the redshift. The derived z_eff at the fiducial is the
+            # chain's own (it depends on N, not cosmology), so a file dumped
+            # before bao/§124 -- no stamp, pinned yaml z_eff -- is refused.
+            if _zf is None or abs(_zf - _z_chain) > 1e-9:
+                raise SystemExit(
+                    f"cov_override {_cp.name} was built at z_eff={_zf} but this "
+                    f"chain derives {_z_chain:.6f}. Re-dump it with "
+                    f"dump_fiducial_cov.py (unstamped files predate bao/§124).")
             if _stamp.get("windowed") not in (None, str(bool(windowed))):
                 raise SystemExit(
                     f"cov_override was built windowed={_stamp['windowed']} but "
@@ -477,10 +498,14 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
             # move with our cosmology.
             _thf, _hrf = pc._to_bao_cosmo_params(
                 {**pc.PARAM_DEFAULTS, **pc.resolve_cosmology("fiducial")})
+            _nf = _get_ntracers(data_release, tracer)
             _if = pc.build_bao_likelihood(
-                N_tracers=_get_ntracers(data_release, tracer),
+                N_tracers=_nf,
                 theta_cosmo=_thf, hrdrag=_hrf, tracer_bin=tracer,
-                zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]), area=area,
+                zrange=cfg["zrange"],
+                z_eff=effective_redshift(tracer, n_tracers=_nf,
+                                         data_release=data_release),
+                area=area,
                 apmode=apmode, wmatrix=_wm, windowed_cov=bool(windowed))
             _cov_ovr = np.array(_if["cov_components"]["C_total"], dtype=float)
             print(f"  {tracer}: cov built at FIDUCIAL, theory at "
@@ -496,9 +521,9 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
         # the first call.
         def _fresh():
             info = pc.build_bao_likelihood(
-                N_tracers=_get_ntracers("dr1" if cov == "bundle" else data_release, tracer),
+                N_tracers=_n_chain,
                 theta_cosmo=theta, hrdrag=hrdrag_eff, tracer_bin=tracer,
-                zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]), area=area, apmode=apmode,
+                zrange=cfg["zrange"], z_eff=_z_chain, area=area, apmode=apmode,
                 wmatrix=_wm, windowed_cov=bool(windowed),
                 cov_override=_cov_ovr)
             likelihood = info["likelihood"]
@@ -851,6 +876,7 @@ def main():
                 "cov_dir": getattr(args, "cov_dir", None),
                 "cov_at": getattr(args, "cov_at", "fiducial"),
                 "space": args.space,
+                "z_eff": "derived",
                 "settings": f"seeds={args.seeds}, nwalkers={nwalkers}, "
                             f"max_iter={args.max_iterations}, "
                             f"burnin={args.burnin_frac}"

@@ -6717,4 +6717,43 @@ QSO        DV  0.5999 | 0.4668   0.4668  | 0.4622   0.6032    0.6031 | 0.778  1.
 
 Still open: `mcmc.py` pins z_eff to tracers.yaml (lines ~190/483/501), so the
 MCMC markers beside the Fisher series are not yet the label computation.
+**Closed by §124.**
+
+## §124 — the MCMC path derives z_eff too (2026-09-15)
+
+Closes §123's open item. The chains plotted beside the closure Fisher series
+pinned z_eff to tracers.yaml. Every build now derives it at the chain's N through
+`util.effective_redshift`, as the labels do:
+
+* `mcmc._sweep_fourier`: both the per-seed likelihood and the `--cov-at fiducial`
+  covariance build. It prints the derived value next to the yaml one.
+* `mcmc._sweep_config`: via `config_space.build_native_theory_mcmc`. The DV AP
+  combination now reads `info["z_eff"]` instead of the yaml value.
+* `config_space.bundle_fisher_sigmas` default build: the Fisher counterpart of
+  the config `bundle` MCMC arm, so the pair stays at one redshift.
+* `dump_fiducial_cov.py`: derives z_eff and stamps it into the npz. `mcmc.py
+  --cov-dir` refuses a file whose stamp is absent or differs from the chain's.
+  **Covariances dumped before today must be re-dumped.**
+* Per-cell `_meta` now carries `"z_eff": "derived"`.
+
+**SUPERSEDES the `_assert_bundle_zeff` rationale in config_space.py**, which said
+config space pins z_eff deliberately because the bundle's window and covariance
+belong to DESI's z_eff. The labels (`XiSigmaGenerator`) already derived it
+against that same window, so the docstring described neither the labels nor,
+now, the MCMC. At DR1's N the derived value reproduces DESI's to <=0.12%
+(LRG2: 0.70586 vs 0.70600), so the window is still evaluated where it was
+measured. The assertion stays, as a check that tracers.yaml matches the bundle
+release.
+
+**Existing chains:** sweeps before 2026-09-15 used the yaml z_eff. The effect is
+the same <=0.1% on sigma measured for the Fisher in §123, below the <1%
+seed-to-seed noise. So `_MCMC_VALID_FROM` does NOT gain an entry: the sweeps stay
+usable, and flagging every cell stale would bury the corrections that do matter.
+Unstamped cells can be told apart by the missing `z_eff` key in `_meta`.
+
+Tests: `test_closure_matches_labels.py` adds wiring checks (all six tracers) that
+`_sweep_fourier`, `build_native_theory_mcmc` and `bundle_fisher_sigmas` hand
+`build_bao_likelihood` the derived z_eff. Re-pinning either path fails all 12. A
+40-iteration LRG2 smoke chain ran in both frames (Fourier windowed marg-linear,
+config gaussxi).
 
