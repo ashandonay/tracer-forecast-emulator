@@ -1856,7 +1856,12 @@ def build_bao_likelihood(
     # P_lin(k_BAO, z). No DESI-derived bias values used.
     nbar_3d_eff: Optional[float] = None
     v_shell_for_footprint: Optional[float] = None
-    if tracer_bin != "Lya_QSO":
+    # Its only output is the n_eff injected into `CutskyFootprint`, which only
+    # desilike's UNWINDOWED covariance reads. The windowed Fourier path (thecov
+    # kernels) and the lean config path never do, yet both ran it -- per-slice HOD
+    # solves and a Brent root-find, every sample.
+    _need_footprint_density = not (lean or windowed_cov)
+    if tracer_bin != "Lya_QSO" and _need_footprint_density:
         try:
             z_mid_slice, z_edges_slice, frac_slice, _ = _load_nz_slice_fractions(
                 tracer_bin, data_release=data_release)

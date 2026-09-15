@@ -259,7 +259,7 @@ def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
             float(a * _np.sum(nz * wf ** 4 * w)))
 
 
-def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT,
+def _fkp_integrals(slices: NZSlices | None, P_FKP: float = P_FKP_DEFAULT,
                    tracer_bin: str | None = None, n_factor: float = 1.0,
                    kernel_kmin: float = 0.01, strict: bool = False
                    ) -> Tuple[float, float, float, float]:
@@ -295,6 +295,12 @@ def _fkp_integrals(slices: NZSlices, P_FKP: float = P_FKP_DEFAULT,
     Falls back to the slice sum, loudly, when no cached kernels exist; `strict`
     turns that into an error for callers that must not degrade silently.
     """
+    # slices=None: the caller has no sky-averaged fallback to offer (the config
+    # generator), so a missing moments table must raise rather than degrade.
+    if slices is None:
+        if tracer_bin is None:
+            raise ValueError("_fkp_integrals needs slices or tracer_bin")
+        strict = True
     if tracer_bin is not None:
         try:
             # Vendored histogram first: exact, kernel-free, and the only path

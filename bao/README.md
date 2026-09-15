@@ -152,8 +152,9 @@ into one shared, auto-incremented version folder (no overwrite):
 # all 6 tracers -> next free v{N} (DR1, config space, base model)
 bao/generate_training_data.sh --space config --cosmo-model base --n-samples 10000
 
-# DR2 counts — same factors, different anchor (lands in its own v{N})
-bao/generate_training_data.sh --data-release dr2 --cosmo-model base --n-samples 10000
+# DR2 counts — same factors, different anchor (lands in its own v{N}).
+# Fourier only: config space reads DESI's DR1 correlation bundles and raises for dr2.
+bao/generate_training_data.sh --space fourier --data-release dr2 --cosmo-model base --n-samples 10000
 
 # single tracer, by hand (auto-versions per save() call — prefer the driver)
 python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG2 \

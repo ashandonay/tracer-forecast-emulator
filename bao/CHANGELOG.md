@@ -7056,3 +7056,68 @@ box's limits (unchanged when detected, box spread with no information or a
 non-finite Fisher); LRG2 at Ω_m 0.8 bounded; the label default is off; (slow)
 Fourier equals the labels at the fiducial for LRG2 and QSO, which also guards the
 pipeline-root trap.
+
+## §128 — the config Fisher matches desilike's own; config cleanup (2026-09-15)
+
+### Independent check of the hand-built config Fisher
+
+`bundle_fisher_sigmas` assembles the ξ likelihood by hand: a 5-point Jacobian,
+pcs2 broadband columns, Table 5 priors on the diagonal, and a Schur complement.
+The same analysis was rebuilt entirely in desilike and compared on the same
+inputs (lean template and nuisances, production Grieb covariance):
+- `DampedBAOWigglesTracerCorrelationFunctionMultipoles(broadband="pcs2")`, with the
+  broadband restricted to DESI 2024 III Table 5 (b_{ℓ,0}, b_{ℓ,2} on fitted ℓ;
+  a_{2,0}, a_{2,1} in 2D fits only), giving 13 free parameters in 2D and 7 in 1D
+- the bundle's W passed as the observable's window matrix
+- `ObservablesGaussianLikelihood` and `desilike.Fisher`
+
+Result, all six tracers × Ω_m 0.2/0.25/0.3152/0.4/0.5 and N×0.6/1.3 (42 cases):
+- **Model vectors** identical to 1e-17.
+- **σ_q** agree to ≤3.4e-4. The hand Fisher is 1-3e-4 high off the fiducial: the
+  residual of the directly computed spline columns (§125).
+- **ρ** agrees to ≤3e-4.
+
+The config labels therefore match a desilike-assembled analysis.
+`tests/bao/test_config_fisher_matches_desilike.py` (slow) pins LRG2 at Ω_m 0.3152 and
+0.4 and BGS at 0.25, to 1e-3.
+
+Trap found on the way: parameter updates made through a BUILT likelihood's
+`all_params` (freeing Σ∥/Σ⊥, fixing unfitted-ℓ broadband) did not take effect, and
+desilike's default `pcs2` also carries spline nodes DESI does not free. Together they
+made the first comparison look like a 4-11% disagreement. Set parameters on the
+theory's `init.params` before building.
+
+### Cleanup (no label changes)
+
+- **Renamed** `XiSigmaGenerator.windowed_cov` → `grieb_cov`, and `C_windowed` →
+  `C_rebinned` in `gaussxi_cov_on_bundle_grid`. The docstrings and comments that
+  called the bundle W a "survey window" now say what it is: a rebinning matrix (§106).
+- **Dead code removed:**
+  - The config generator no longer builds n(z) slices (`_nz_slices_nx` at init,
+    `_slices_for_N`, `slices`, `_nbar_per_N`). The FKP moments always came from the
+    vendored randoms table, which never read them. `_fkp_integrals(slices=None)` now
+    means "table or randoms only" and raises instead of falling back.
+  - `_nz_slices_nx` itself stays: `gaussxi_cov_on_bundle_grid` and diagnostic
+    scripts use it.
+- **V_eff → n_eff block skipped where unused.** `build_bao_likelihood` ran per-slice
+  HOD solves and a Brent root-find on every sample, although its only output (the
+  footprint's n_eff) is read by desilike's unwindowed covariance alone. Cheap, but
+  it read as live physics on paths it does not touch. It now runs
+  only when `not (lean or windowed_cov)`: both production label paths skip it; the
+  unwindowed path is unchanged.
+- **Config space is DR1-only and says so.** `XiSigmaGenerator`,
+  `bundle_fisher_sigmas` and `generate_covar_data --space config` raise
+  `NotImplementedError` for another `data_release`. The CLI check runs before the
+  worker pool spawns, since inside the pool every sample would fail and the loop
+  would keep drawing. The bao README and driver examples for dr2 now say
+  `--space fourier`.
+
+Regression: `regress_sigmas.py compare` against a dump of main @ 56cd920: all 1024
+arrays bit-identical (six tracers; config generator and the harness's unwindowed
+Fourier build). The harness does not exercise the WINDOWED Fourier path, where the
+V_eff skip applies, so windowed labels were compared directly through
+`fisher_sigma_task`: 2 samples per tracer, 72/72 values bit-identical. The skip saves
+no measurable time (21.55 vs 21.53 s per sample, cold loads included); it removes
+work, not cost.
+`tests/bao/test_config_cleanup.py`: the DR1 guard, the CLI failing before the pool,
+and `_fkp_integrals(None)` using the table or raising.

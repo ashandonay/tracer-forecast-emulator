@@ -235,6 +235,9 @@ def _backend(args, zrange, z_eff, param_defaults):
         )
         return fourier_space._worker_run_fisher_sigma, make_task
     from desilike_emulator.bao import config_space
+    # Fail before any worker spawns: inside the pool every sample would raise and
+    # be counted as a failure while the loop keeps drawing.
+    config_space._require_dr1(args.data_release, "--space config")
     tracer = args.tracer_bin
     make_task = lambda s: (s, tracer, args.data_release, z_eff, args.fixed_template)  # noqa: E731
     return config_space._worker_xi_sigma, make_task
