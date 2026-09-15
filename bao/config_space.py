@@ -1109,7 +1109,7 @@ def xi_sigma_task(args_tuple):
 
 
 # Per-sample fit diagnostics of the fixed-template analysis (bao/§127), saved beside
-# the labels as diag_<name>: chi2_min flags where DESI's fiducial template cannot
+# the labels as fit_<name>: chi2_min flags where DESI's fiducial template cannot
 # describe the truth, alpha_bias_* is the offset of the measured centre.
 FIT_DIAGNOSTICS = ("chi2_min", "alpha_bias_par", "alpha_bias_per", "alpha_bias_iso")
 
@@ -1125,7 +1125,7 @@ def _worker_xi_sigma(args_tuple):
         target_vals = core.fisher_sigmas_to_emulator_targets(s, tracer, data_release)
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"
-        diag = {k: s[k] for k in FIT_DIAGNOSTICS if k in s}
+        diag = {f"fit_{k}": s[k] for k in FIT_DIAGNOSTICS if k in s}
         return sample, target_vals, None, diag
     except Exception:
         import traceback

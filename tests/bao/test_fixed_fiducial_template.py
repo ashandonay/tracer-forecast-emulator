@@ -76,8 +76,8 @@ def test_worker_returns_fit_diagnostics_off_fiducial():
     worker, make_task = g._backend(args, *g._task_inputs(args))
     sample, targets, tb, diag = worker(make_task({"N_tracers": 2.0e6, "Om": 0.25, "hrdrag": 99.0}))
     assert tb is None, tb
-    assert set(diag) == {"chi2_min", "alpha_bias_par", "alpha_bias_per"}
-    assert diag["chi2_min"] > 0.0
+    assert set(diag) == {"fit_chi2_min", "fit_alpha_bias_par", "fit_alpha_bias_per"}
+    assert diag["fit_chi2_min"] > 0.0
     assert all(np.isfinite(v) for v in diag.values())
 
 
@@ -88,10 +88,10 @@ def test_save_dataset_splits_extras_with_rows(tmp_path):
     X = rng.normal(size=(50, 3)); y = rng.normal(size=(50, 2))
     tag = np.arange(50, dtype=float)
     util.save_dataset(str(tmp_path), ["a", "b", "c"], X, y, target_names=["t0", "t1"],
-                      name="T", version=1, extras={"tag": tag})
+                      name="T", version=1, extras={"fit_tag": tag})
     Xtr, Xte, ytr, yte = train_test_split(X, y, test_size=0.2, random_state=1)
     for split, Xs, ys in (("train", Xtr, ytr), ("test", Xte, yte)):
         d = np.load(tmp_path / "v1" / f"T_{split}.npz")
         np.testing.assert_array_equal(d["x"], Xs)
         np.testing.assert_array_equal(d["y"], ys)
-        np.testing.assert_array_equal(X[d["diag_tag"].astype(int)], d["x"])
+        np.testing.assert_array_equal(X[d["fit_tag"].astype(int)], d["x"])
