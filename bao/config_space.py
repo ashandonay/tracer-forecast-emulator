@@ -152,9 +152,22 @@ def _assert_bundle_zeff(tracer, z_bundle):
             f"release, or point _BUNDLES at the matching release.")
 
 
+def _require_dr1(data_release, where):
+    """Config space is DR1-only by construction: the DESI correlation bundles it
+    reads (W, s-grids) and `_get_ntracers` (desi_data.csv's `passed`) are DR1's.
+    It used to accept any `data_release` and quietly compute DR1; now it says so."""
+    if str(data_release).lower() != "dr1":
+        raise NotImplementedError(
+            f"{where}: config space supports data_release='dr1' only (DESI DR1 "
+            f"correlation bundles); got {data_release!r}. Use --space fourier for "
+            f"other releases.")
+
+
 def load_bundle(tracer):
-    """Load a DESI correlation-recon-poles bundle: cov, window W, observable
-    (ells/s/data) and theory (ells/s) grids."""
+    """Load a DESI correlation-recon-poles bundle: cov, the matrix W the file
+    stores under "window" (a theory-to-observable REBINNING operator, rows sum to
+    1, no mode coupling -- bao §106), observable (ells/s/data) and theory
+    (ells/s) grids."""
     fname, z = _BUNDLES[tracer]
     _assert_bundle_zeff(tracer, z)
     with h5py.File(_LIK_DIR / fname, "r") as f:
@@ -533,8 +546,8 @@ def _wide_Pell(tracer, info):
 def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
     """Build the analytic Gaussian ξ-cov on the bundle observable s-grid.
 
-    Returns (C_obsgrid, C_windowed) where C_windowed = W @ C_theory @ W^T is
-    the survey-window-convolved cov on the observable grid.
+    Returns (C_obsgrid, C_rebinned) where C_rebinned = W @ C_theory @ W^T is the
+    theory-grid cov rebinned onto the observable grid (W rebins; bao §106).
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
     # This used the MODULE-level _FID while its P(k) came from `info`, so a
@@ -569,9 +582,9 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
         slices=slices, ds=ds_obs, P_FKP=_pivot(tracer), tracer_bin=tracer,
     )
 
-    # Windowed variant: build on the THEORY s-grid (th_s, th_ells) then convolve
-    # with the survey window W (computed from the RANDOM catalog — geometry,
-    # not data): C_obs = W @ C_theory @ W^T.
+    # Rebinned variant: build on the THEORY s-grid (th_s, th_ells), then map onto
+    # the observable bins with the bundle's rebinning matrix W:
+    # C_obs = W @ C_theory @ W^T. W carries no survey mode coupling (bao §106).
     th_ells = list(bundle["th_ells"])
     th_s = bundle["th_s"]
     s_th = np.asarray(th_s[0], dtype=np.float64)
@@ -587,9 +600,9 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
     W = bundle["W"]
     if W.shape[1] != C_theory.shape[0]:
         raise ValueError(f"W cols {W.shape[1]} != C_theory {C_theory.shape[0]}")
-    C_windowed = W @ C_theory @ W.T
-    C_windowed = 0.5 * (C_windowed + C_windowed.T)
-    return C_obsgrid, C_windowed
+    C_rebinned = W @ C_theory @ W.T
+    C_rebinned = 0.5 * (C_rebinned + C_rebinned.T)
+    return C_obsgrid, C_rebinned
 
 
 def _validate_shotnoise_limit(verbose: bool = True) -> bool:
@@ -655,6 +668,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
     (bao/§127). The returned D/rd conversion is still info's template's; callers
     passing a centre convert cov_q themselves.
     """
+    _require_dr1(data_release, "bundle_fisher_sigmas")
     cfg = get_tracer_config(tracer, data_release="dr1")
     apmode = "qiso" if core.is_iso_tracer_bin(tracer, data_release) else "qparqper"
     if info is None:
@@ -815,12 +829,11 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
 # dependence). The DESI bundle cov is NOT usable here — it is a single fixed
 # realization at one cosmology — so the generator is purely first-principles.
 #
-# Frame-fixed survey geometry — window W, FKP volume/n̄ slices, the s-grids, and
-# the spherical-Bessel basis — is precomputed ONCE at the fiducial frame and
-# reused for every cosmology. Cosmology enters the cov ONLY through the template
-# P_ℓ(k) (+ AP via the q parameters in the Fisher); the volume/n̄ and window are
-# the SAME comoving-frame object and are held at fiducial together (see the
-# frame-consistency discussion — varying one without the other mixes frames).
+# Frame-fixed inputs — the rebinning matrix W, the s-grids, the spherical-Bessel
+# basis, and the FKP moments' geometry (the randoms-derived NX table) — are fixed
+# at DESI's fiducial frame and reused for every cosmology. Cosmology enters the
+# cov ONLY through the template P_ℓ(k) (+ AP via the q parameters in the Fisher);
+# N enters through the moments' n_factor. There is no survey window here (§106).
 #
 # Per-cosmology cost (profiled, LRG2): lean template build (~0.45 s) + Grieb cov
 # (per_mode_sigma2 + cached-Bessel matmuls, ~0.1 s) + native-ξ Fisher Jacobian.
@@ -830,14 +843,15 @@ class XiSigmaGenerator:
     each sampled cosmology. Thread the same instance across a cosmology sweep."""
 
     def __init__(self, tracer, data_release="dr1"):
+        _require_dr1(data_release, "XiSigmaGenerator")
         self.tracer = tracer
         self.data_release = data_release
         self.cfg = get_tracer_config(tracer, data_release=data_release)
         self.apmode = "qiso" if core.is_iso_tracer_bin(tracer, data_release) else "qparqper"
         self.bundle = load_bundle(tracer)
 
-        # FKP volume/n̄ at the FIDUCIAL frame (frame-fixed, like the window —
-        # NOT varied per cosmology; see the §3.5 header note).
+        # DESI's fiducial frame (frame-fixed, not varied per cosmology; see the
+        # §3.5 header note).
         theta_fid, hrdrag_fid = core._to_bao_cosmo_params(
             {**core.PARAM_DEFAULTS, **_FID})
         cosmo_fid = core.get_cosmo(("DESI", dict(theta_fid)))
@@ -845,18 +859,12 @@ class XiSigmaGenerator:
         # CLASS run is paid once per process rather than once per sample.
         self._theta_fid, self._hrdrag_fid, self._cosmo_fid = theta_fid, hrdrag_fid, cosmo_fid
         self._N_fid = float(_get_ntracers(tracer))
-        self.slices, self.nbar_source = _nz_slices_nx(
-            tracer, cosmo_fid, _tracer_area(tracer),
-            self._N_fid, data_release=self.data_release)
-        # n̄ is still exactly linear in N_design after S90 — cov_nbar_per_slice
-        # returns nbar_total × α(N) with α = N/N_dataset, and its docstring
-        # commits to that linearity for this cache — so the cov shot-noise term
-        # can be rebuilt for any sampled N_tracers by rescaling: no pandas
-        # re-read, no geometry recompute.
-        self._nbar_per_N = np.asarray(self.slices.nbar, dtype=np.float64) / self._N_fid
+        # No n(z) slices: the FKP moments come from the vendored randoms-derived
+        # table at n_factor = N/N_DR1 (`_fkp_integrals`), which never read the
+        # per-slice densities this used to build and rescale per sample.
 
-        # Theory s-grid + window: the windowed (theory-grid) cov is what feeds
-        # the Fisher, so only that grid's Bessel basis is needed.
+        # Theory s-grid + rebinning matrix: the theory-grid cov, rebinned by W, is
+        # what feeds the Fisher, so only that grid's Bessel basis is needed.
         th_s = self.bundle["th_s"]
         s_th = np.asarray(th_s[0], dtype=np.float64)
         for arr in th_s[1:]:
@@ -869,27 +877,18 @@ class XiSigmaGenerator:
         # Cosmology-independent Bessel basis on (s_th, K_WIDE, ds_th): built ONCE.
         self.jbar_cache = build_jbar_cache(self.th_ells, K_WIDE, s_th, self.ds_th)
 
-    def _slices_for_N(self, N_tracers):
-        """FKP slices rescaled to a sampled N_tracers (n̄ ∝ N_tracers). The
-        frame-fixed geometry (z_mid, V_shell) is unchanged; only n̄ moves, which
-        sets the cov shot-noise floor. None → the fiducial-N slices."""
-        if N_tracers is None:
-            return self.slices
-        return NZSlices(z_mid=self.slices.z_mid,
-                        nbar=self._nbar_per_N * float(N_tracers),
-                        V=self.slices.V)
-
-    def windowed_cov(self, info, N_tracers=None, extra_params=None):
-        """Grieb windowed Gaussian cov C = W @ C_theory @ Wᵀ via the cached
-        Bessel basis. Only the windowed cov is built (the obs-grid cov isn't
-        used by the Fisher). N_tracers rescales the n̄-dependent shot-noise.
-        extra_params (e.g. q's) are applied on top of info's when evaluating P."""
+    def grieb_cov(self, info, N_tracers=None, extra_params=None):
+        """Grieb Gaussian ξ-covariance on the observable bins, C = W C_theory Wᵀ,
+        via the cached Bessel basis. W only REBINS the theory s-grid onto the
+        bundle's observable bins; there is no survey window in config space
+        (bao §106). N_tracers sets the FKP moments' density. extra_params (e.g.
+        q's) are applied on top of info's when evaluating P."""
         if extra_params:
             info = {**info, "params": {**info["params"], **extra_params}}
         P_wide = _wide_Pell(self.tracer, info)
         C_theory = gaussian_xi_multipole_cov(
             s=self.s_th, ells_obs=tuple(self.th_ells), k=K_WIDE,
-            P_ells_in=P_wide, ells_in=(0, 2, 4), slices=self._slices_for_N(N_tracers),
+            P_ells_in=P_wide, ells_in=(0, 2, 4), slices=None,
             ds=self.ds_th, jbar_cache=self.jbar_cache,
             P_FKP=_pivot(self.tracer),
             # S121: randoms-derived FKP moments. n_factor is the sampled density
@@ -907,7 +906,7 @@ class XiSigmaGenerator:
         tracer count and cosmology as keyword overrides on PARAM_DEFAULTS, e.g.
         ``sigma_triplet(N_tracers=1e6, Om=0.31, hrdrag=99.5)``; no args → the DR1
         fiducial. N_tracers feeds BOTH the nuisance fids (Σ_par/⊥, σ_s via n̄) and
-        the cov shot-noise; the window and survey frame stay fixed.
+        the covariance's FKP moments; the rebinning W and survey frame stay fixed.
 
         ``fixed_template=False`` (the label convention): the template sits at θ with
         q = 1. ``True`` (bao/§127) forecasts the measurement DESI's pipeline would
@@ -920,9 +919,8 @@ class XiSigmaGenerator:
         DESI's fiducial frame, the same function the Fourier path uses
         (shapefit/§159). It was pinned to tracers.yaml until then, which is
         DESI's DR1 value -- reproduced by the derivation to <=0.12% at DR1's
-        density -- but froze it at that density across the whole N axis. The
-        window stays the bundle's: it is survey geometry and does not move with
-        z_eff. Pass a float to pin."""
+        density -- but froze it at that density across the whole N axis. W stays
+        the bundle's and does not move with z_eff. Pass a float to pin."""
         N = float(N_tracers) if N_tracers is not None else self._N_fid
         sample = {**core.PARAM_DEFAULTS, **_FID, **cosmo_overrides}
         theta_cosmo, hrdrag = core._to_bao_cosmo_params(sample)
@@ -934,7 +932,7 @@ class XiSigmaGenerator:
                      apmode=self.apmode, lean=True)
         info = core.build_bao_likelihood(theta_cosmo=theta_cosmo, hrdrag=hrdrag, **build)
         if not fixed_template:
-            cov = self.windowed_cov(info, N_tracers=N)
+            cov = self.grieb_cov(info, N_tracers=N)
             return bundle_fisher_sigmas(self.tracer, cov_override=cov,
                                         info=info, bundle=self.bundle, data_release=self.data_release)
         info_fid = core.build_bao_likelihood(
@@ -1104,7 +1102,7 @@ def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
 
     remap = _q_params(apmode, a_true["DH"] / a_fid["DH"], a_true["DM"] / a_fid["DM"])
     alpha_par, alpha_per = a_true["DHr"] / a_fid["DHr"], a_true["DMr"] / a_fid["DMr"]
-    cov = gen.windowed_cov(info, N_tracers=N, extra_params=remap)
+    cov = gen.grieb_cov(info, N_tracers=N, extra_params=remap)
     data = _xi_predictor(native_true, bundle)({**P_true, **remap})
 
     start = {**P_fid, "b1": P_true["b1"] * a_true["sigma8"] / a_fid["sigma8"],

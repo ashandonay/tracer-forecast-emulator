@@ -25,7 +25,7 @@
 # Examples:
 #   bao/generate_training_data.sh --cosmo-model base --n-samples 64 --workers 8 --version 99
 #   bao/generate_training_data.sh --space fourier --tracers "LRG2 QSO"
-#   bao/generate_training_data.sh --data-release dr2 --cosmo-model base --n-samples 10000
+#   bao/generate_training_data.sh --space fourier --data-release dr2 --cosmo-model base --n-samples 10000   (config is DR1-only)
 set -euo pipefail
 
 # --- env (emulator conda env; cwd must be the bao/ dir) ---------------------

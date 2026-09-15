@@ -669,7 +669,7 @@ def _resolve_windowed(space, windowed, desi_kcov):
         if windowed is not None:
             raise SystemExit("--windowed/--no-windowed is fourier-only: the "
                              "config generator always convolves with DESI's "
-                             "window (XiSigmaGenerator.windowed_cov).")
+                             "window (XiSigmaGenerator.grieb_cov).")
         return False
     if windowed is None:
         return not desi_kcov

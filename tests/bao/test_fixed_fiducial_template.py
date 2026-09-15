@@ -67,7 +67,7 @@ def test_fit_recovers_alpha_from_its_own_template():
     truth = {**P, "qpar": 1.02, "qper": 0.985}
     native = cs._native_xi_theory("LRG2", gen.bundle, info["template"])
     data = cs._xi_predictor(native, gen.bundle)(truth)
-    cov = gen.windowed_cov(info, N_tracers=N, extra_params={"qpar": 1.02, "qper": 0.985})
+    cov = gen.grieb_cov(info, N_tracers=N, extra_params={"qpar": 1.02, "qper": 0.985})
     best, chi2 = cs.fit_fixed_template("LRG2", gen.apmode, gen.bundle, info["template"], data, cov,
                                        start={**P, "qpar": 1.0, "qper": 1.0}, prior_centre=P)
     assert best["qpar"] == pytest.approx(1.02, abs=1e-6)
