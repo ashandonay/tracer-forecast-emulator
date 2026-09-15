@@ -166,7 +166,7 @@ python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG
   only affect `--space fourier`.
 - **z_eff is derived per sample in both spaces** from the n(z) slices at the
   sample's `N_tracers`, with DESI 2024 III Eq. (2.1) evaluated in DESI's
-  fiducial frame (`util.z_eff`, shapefit CHANGELOG §159). It moves
+  fiducial frame (`util.effective_redshift`, shapefit CHANGELOG §159). It moves
   with `N_tracers` and not with cosmology. `--z-eff` pins it, in either space.
   The `tracers.yaml` value is DESI's published reference, not an input.
 - **`--windowed` is the default for `--space fourier`**; `--no-windowed` gives

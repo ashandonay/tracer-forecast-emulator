@@ -424,11 +424,11 @@ def ntracers_range(tracer_bin: str, data_release: str = "dr1") -> Tuple[float, f
     return float(cfg["low"]) * p, float(cfg["high"]) * p
 
 
-_ZEFF_TABLE_CACHE: Dict[Tuple[str, str], Tuple[np.ndarray, ...]] = {}
+_EFFECTIVE_REDSHIFT_TABLES: Dict[Tuple[str, str], Tuple[np.ndarray, ...]] = {}
 
 
-def _zeff_tables(tracer_bin: str, data_release: str) -> Tuple[np.ndarray, ...]:
-    """(z_mid, S1, NX, P0, V_fid) per slice for `z_eff`, cached per tracer.
+def _effective_redshift_tables(tracer_bin: str, data_release: str) -> Tuple[np.ndarray, ...]:
+    """(z_mid, S1, NX, P0, V_fid) per slice for `effective_redshift`, cached per tracer.
 
     Reads only the two vendored tables. `{tracer}_nz_slices.csv` supplies the
     slice centres and `Vol_bin_file`, which `survey/make_nz_slices.py` computes
@@ -445,7 +445,7 @@ def _zeff_tables(tracer_bin: str, data_release: str) -> Tuple[np.ndarray, ...]:
     LRG3_ELG1). For single-tracer bins the two are identical.
     """
     key = (tracer_bin, str(data_release))
-    if key not in _ZEFF_TABLE_CACHE:
+    if key not in _EFFECTIVE_REDSHIFT_TABLES:
         import pandas as pd
         sl = pd.read_csv(nz_slices_path(f"{tracer_bin}_nz_slices.csv", data_release))
         sl = sl[sl["slice_fraction"] > 0.0]
@@ -459,12 +459,12 @@ def _zeff_tables(tracer_bin: str, data_release: str) -> Tuple[np.ndarray, ...]:
                 f"(has {len(nx)} rows). Rebuild with survey/make_desi_nx.py.")
         nbar = nx["nbar_desi_nx"].to_numpy(dtype=np.float64)
         p0 = (1.0 / nx["w_fkp_mean"].to_numpy(dtype=np.float64) - 1.0) / nbar
-        _ZEFF_TABLE_CACHE[key] = tuple(np.asarray(a, dtype=np.float64) for a in (
+        _EFFECTIVE_REDSHIFT_TABLES[key] = tuple(np.asarray(a, dtype=np.float64) for a in (
             sl["zmid"], nx["S1_weight"], nbar, p0, sl["Vol_bin_file"]))
-    return _ZEFF_TABLE_CACHE[key]
+    return _EFFECTIVE_REDSHIFT_TABLES[key]
 
 
-def z_eff(tracer_bin: str, n_tracers=None, data_release: str = "dr1"):
+def effective_redshift(tracer_bin: str, n_tracers=None, data_release: str = "dr1"):
     """DESI's effective redshift for a tracer bin at a design density.
 
     DESI 2024 III Eq. (2.1) -- z weighted by the squared weighted random
@@ -490,7 +490,7 @@ def z_eff(tracer_bin: str, n_tracers=None, data_release: str = "dr1"):
     mean is evaluated at cannot drift apart.
     """
     tracer_bin = {v: k for k, v in _CSV_NAME_MAP.items()}.get(tracer_bin, tracer_bin)
-    zm, s1, nx, p0, v = _zeff_tables(tracer_bin, data_release)
+    zm, s1, nx, p0, v = _effective_redshift_tables(tracer_bin, data_release)
     if n_tracers is None:
         alpha = 1.0
     else:

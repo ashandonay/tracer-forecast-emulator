@@ -42,7 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
 from desilike_emulator.bao import core
-from util import TRACER_CONFIGS, get_tracer_config
+from util import TRACER_CONFIGS, effective_redshift, get_tracer_config
 from desilike.theories.galaxy_clustering import (
     DampedBAOWigglesTracerCorrelationFunctionMultipoles,
     DampedBAOWigglesTracerPowerSpectrumMultipoles,
@@ -836,9 +836,8 @@ class XiSigmaGenerator:
         sample = {**core.PARAM_DEFAULTS, **_FID, **cosmo_overrides}
         theta_cosmo, hrdrag = core._to_bao_cosmo_params(sample)
         if z_eff is None:
-            from util import z_eff as desi_z_eff
-            z_eff = desi_z_eff(self.tracer, n_tracers=N,
-                               data_release=self.data_release)
+            z_eff = effective_redshift(self.tracer, n_tracers=N,
+                                       data_release=self.data_release)
         info = core.build_bao_likelihood(
             N_tracers=N, theta_cosmo=theta_cosmo,
             hrdrag=hrdrag, tracer_bin=self.tracer, zrange=self.cfg["zrange"],
