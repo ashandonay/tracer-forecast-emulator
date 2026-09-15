@@ -31,7 +31,7 @@
 #                    Every generator derives z_eff per sample from the n(z)
 #                    slices at the sample's N_tracers, with DESI 2024 III
 #                    Eq. (2.1) evaluated in DESI's fiducial frame
-#                    (`util.z_eff`), which reproduces
+#                    (`util.effective_redshift`), which reproduces
 #                    these values to <=0.12% at DR1's density. Still read by:
 #                      - `_assert_bundle_zeff`, which checks the value against
 #                        the DESI bundle it describes;
@@ -102,7 +102,7 @@
 # n(z) slices + cosmology):
 #   - z_eff          Derived in every generator from the n(z) slices and
 #                    N_tracers, in DESI's fiducial frame
-#                    (`util.z_eff`). The value above
+#                    (`util.effective_redshift`). The value above
 #                    is DESI's published reference -- see its schema entry.
 #   - nbar(z)        Comoving 3D density per slice (from nbar_file in
 #                    ~/data/desi/nz_slices/<tracer>_nz_slices.csv).

@@ -1,8 +1,9 @@
-"""`util.z_eff` -- DESI Eq. (2.1) in the fiducial frame (shapefit CHANGELOG §159).
+"""`util.effective_redshift`: DESI Eq. (2.1) in the fiducial frame.
 
-`util.z_eff` replaced `bao.core._desi_z_eff_from_nz`, which took the fiducial
-shell volumes from cosmoprimo at runtime. The REF values below were produced by
-that function immediately before it was removed; `util.z_eff` reads the same
+See shapefit CHANGELOG §159. `util.effective_redshift` replaced
+`bao.core._desi_z_eff_from_nz`, which took the fiducial shell volumes from
+cosmoprimo at runtime. The REF values below were produced by that function
+immediately before it was removed; `util.effective_redshift` reads the same
 volumes from the vendored `Vol_bin_file` column instead, so it must reproduce
 them to float precision. A change to those numbers is a change to every
 training label's redshift, not a refactor.
@@ -32,24 +33,24 @@ PUBLISHED = {"BGS": 0.295, "LRG1": 0.510, "LRG2": 0.706, "LRG3": 0.9185,
 def test_reproduces_the_removed_core_function(tracer):
     lo, hi = util.ntracers_range(tracer, "dr1")
     n_dr1 = util.ntracers(tracer, "dr1")
-    got = [util.z_eff(tracer, n, "dr1") for n in (lo, n_dr1, hi)]
+    got = [util.effective_redshift(tracer, n, "dr1") for n in (lo, n_dr1, hi)]
     np.testing.assert_allclose(got, REF[tracer], rtol=1e-12, atol=0)
 
 
 @pytest.mark.parametrize("tracer", sorted(REF))
 def test_dr1_density_matches_published(tracer):
-    assert util.z_eff(tracer, None) == pytest.approx(PUBLISHED[tracer], rel=1.5e-3)
-    assert util.z_eff(tracer, None) == util.z_eff(tracer, util.ntracers(tracer, "dr1"))
+    assert util.effective_redshift(tracer, None) == pytest.approx(PUBLISHED[tracer], rel=1.5e-3)
+    assert util.effective_redshift(tracer, None) == util.effective_redshift(tracer, util.ntracers(tracer, "dr1"))
 
 
 def test_array_and_tensor_broadcast_match_scalar():
     torch = pytest.importorskip("torch")
     n = util.ntracers("ELG2", "dr1") * np.array([[0.5, 1.0], [1.2, 1.5]])
-    scalar = np.vectorize(lambda x: util.z_eff("ELG2", float(x)))(n)
-    np.testing.assert_allclose(util.z_eff("ELG2", n), scalar, rtol=1e-13)
+    scalar = np.vectorize(lambda x: util.effective_redshift("ELG2", float(x)))(n)
+    np.testing.assert_allclose(util.effective_redshift("ELG2", n), scalar, rtol=1e-13)
 
     t = torch.tensor(n, dtype=torch.float64, requires_grad=True)
-    out = util.z_eff("ELG2", t)
+    out = util.effective_redshift("ELG2", t)
     assert out.shape == t.shape and out.dtype == t.dtype
     np.testing.assert_allclose(out.detach().numpy(), scalar, rtol=1e-13)
     out.sum().backward()          # differentiable in N, for design gradients
@@ -57,4 +58,4 @@ def test_array_and_tensor_broadcast_match_scalar():
 
 
 def test_desi_data_label_alias():
-    assert util.z_eff("LRG3+ELG1") == util.z_eff("LRG3_ELG1")
+    assert util.effective_redshift("LRG3+ELG1") == util.effective_redshift("LRG3_ELG1")

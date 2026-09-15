@@ -51,7 +51,7 @@ from util import (
     latin_hypercube_samples,
     ntracers,
     nz_slices_path,
-    z_eff as desi_z_eff,
+    effective_redshift,
 )
 
 warnings.filterwarnings("default")
@@ -654,7 +654,7 @@ def _compute_z_eff_from_nz(
     """Effective redshift from the n(z) slices.
 
     Dispatches on `Z_EFF_CONVENTION`. The default is DESI's FKP-weighted
-    definition (`util.z_eff`), which ignores `cosmo`, `fo`, `area_deg2`, `b1` and
+    definition (`util.effective_redshift`), which ignores `cosmo`, `fo`, `area_deg2`, `b1` and
     `k_pivot` -- they are kept in the signature because the V_eff convention
     below still needs them and the call sites are shared.
 
@@ -686,8 +686,8 @@ def _compute_z_eff_from_nz(
     because DESI's compressed parameters are defined at their z_eff.
     """
     if Z_EFF_CONVENTION in ("desi_eq21", "desi_fkp"):
-        return desi_z_eff(tracer_bin, n_tracers=n_tracers,
-                          data_release=data_release)
+        return effective_redshift(tracer_bin, n_tracers=n_tracers,
+                                  data_release=data_release)
     if Z_EFF_CONVENTION != "fisher_veff":
         raise ValueError(f"Unknown Z_EFF_CONVENTION {Z_EFF_CONVENTION!r}")
 
@@ -1832,7 +1832,7 @@ def build_bao_likelihood(
                 b1=float(cfg.get("bias_recon", 2.0)),
                 # z_eff moves with the sample size: the FKP weight is not
                 # linear in n̄, so alpha does not cancel (see
-                # util.z_eff). Deriving it at the file density while
+                # util.effective_redshift). Deriving it at the file density while
                 # forecasting a different N was internally inconsistent --
                 # the V_eff -> n_eff root-find below already uses N.
                 n_tracers=float(N_tracers),
