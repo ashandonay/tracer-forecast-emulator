@@ -6974,7 +6974,8 @@ the fiducial the two are identical (tested to 1e-8, χ²_min = 0).
 
 Per sample the fit also returns `chi2_min` and `alpha_bias_{par,per,iso}` =
 α_best/α_true − 1. The config worker passes them to `generate_dataset(diagnostics=)`
-and `save_dataset(extras=)` writes them as `diag_*` arrays beside x/y, split with the
+and `save_dataset(extras=)` writes them as `fit_chi2_min`, `fit_alpha_bias_*` arrays
+beside x/y, split with the
 same rows (x/y split unchanged). They are not labels: χ²_min flags samples where the
 fiducial template cannot describe the truth, the bias is the offset of the measured
 centre.

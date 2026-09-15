@@ -672,8 +672,9 @@ def save_dataset(
     version: int | None = None,
     extras: Dict[str, np.ndarray] | None = None,
 ) -> str:
-    """`extras`: optional per-row arrays (e.g. fit diagnostics) saved beside x/y as
-    `diag_<name>`, split with the same rows. Loaders reading only x/y ignore them."""
+    """`extras`: optional per-row arrays (e.g. the BAO fixed-template fit's
+    `fit_chi2_min`) saved beside x/y under their own names, split with the same
+    rows. Loaders reading only x/y ignore them."""
     if target_names is None:
         target_names = TARGET_NAMES
     if version is None:
@@ -682,6 +683,8 @@ def save_dataset(
     os.makedirs(versioned_path, exist_ok=True)
     extras = {k: np.asarray(v, dtype=np.float64) for k, v in (extras or {}).items()}
     for k, v in extras.items():
+        if k in ("x", "y", "param_names", "target_names"):
+            raise ValueError(f"extras key {k!r} collides with a dataset array")
         if len(v) != len(X):
             raise ValueError(f"extras[{k!r}] has {len(v)} rows, X has {len(X)}")
     idx_train, idx_test = train_test_split(
@@ -695,7 +698,7 @@ def save_dataset(
             y=y[idx],
             param_names=np.array(param_names),
             target_names=np.array(target_names),
-            **{f"diag_{k}": v[idx] for k, v in extras.items()},
+            **{k: v[idx] for k, v in extras.items()},
         )
     print(f"Saved {prefix}train/test files to: {versioned_path} (version {version})")
     return versioned_path
