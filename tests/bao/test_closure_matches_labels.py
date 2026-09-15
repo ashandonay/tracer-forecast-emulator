@@ -142,3 +142,51 @@ def test_closure_sigma_equals_label_sigma(space, tracer):
     # argument drift of a few tenths of a percent (the size of the z_eff pin)
     # through unseen.
     assert got == list(label), dict(zip(names, zip(got, label)))
+
+
+# ---------------------------------------------------------------------------
+# The MCMC markers beside the closure Fisher series (bao/§124)
+# ---------------------------------------------------------------------------
+def _capture_build(monkeypatch):
+    """Stop at the first build_bao_likelihood call and record its kwargs."""
+    from desilike_emulator.bao import core
+    seen = {}
+
+    def _fake(**kw):
+        seen.update(kw)
+        raise _Captured
+
+    monkeypatch.setattr(core, "build_bao_likelihood", _fake)
+    return seen
+
+
+def _derived(tracer):
+    import util
+    return util.effective_redshift(tracer, n_tracers=util.ntracers(tracer, "dr1"),
+                                   data_release="dr1")
+
+
+@pytest.mark.parametrize("tracer", TRACERS)
+def test_fourier_mcmc_derives_z_eff(monkeypatch, tracer):
+    from desilike_emulator.bao import core, mcmc
+    seen = _capture_build(monkeypatch)
+    fid = core.FID_COSMOLOGY
+    with pytest.raises(_Captured):
+        mcmc._sweep_fourier(
+            tracer, ["analytic"], [42], 8, 10, 0.3, data_release="dr1",
+            omega_m=fid["Om"], hrdrag=fid["hrdrag"], alpha_low=0.8,
+            alpha_high=1.2, apmode_arg="auto", save_chain=None)
+    assert seen["z_eff"] == _derived(tracer), (
+        "Fourier chains must sit at the labels' derived z_eff, not tracers.yaml")
+
+
+@pytest.mark.parametrize("tracer", TRACERS)
+def test_config_mcmc_and_bundle_fisher_derive_z_eff(monkeypatch, tracer):
+    from desilike_emulator.bao import config_space
+    seen = _capture_build(monkeypatch)
+    for build in (lambda: config_space.build_native_theory_mcmc(tracer, "qiso"),
+                  lambda: config_space.bundle_fisher_sigmas(tracer)):
+        seen.clear()
+        with pytest.raises(_Captured):
+            build()
+        assert seen["z_eff"] == _derived(tracer)

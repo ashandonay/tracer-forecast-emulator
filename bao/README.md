@@ -273,10 +273,10 @@ python comparison_plots.py theory                # → theory_comparison_dr1.png
   a diagnostic.
 
   **The DESI-covariance series are diagnostics, not closure**: the config
-  `bundle` arm (DESI's RascalC ξ-cov, at DESI's published z_eff),
-  `--m-projected` and `--desi-kcov` substitute DESI's own covariance on purpose.
-  The MCMC markers come from `mcmc.py` sweeps, which still pin z_eff to
-  tracers.yaml.
+  `bundle` arm (DESI's RascalC ξ-cov), `--m-projected` and `--desi-kcov`
+  substitute DESI's own covariance on purpose. The MCMC markers come from
+  `mcmc.py` sweeps, which derive z_eff at DR1's N like the Fisher series
+  (bao/§124); chains swept before 2026-09-15 used the tracers.yaml value.
 - `comparison_plots.py cov --matrix {corr|cov|both}` — 3×6 grid of analytic Grieb
   Gaussian vs DESI bundle RascalC covariance and their difference. →
   `cov_comparison_{matrix}_dr1.png`.
