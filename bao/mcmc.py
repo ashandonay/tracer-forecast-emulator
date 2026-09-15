@@ -62,7 +62,9 @@ _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _ISO = ("BGS", "QSO")
 
 # config-space sampler default
-_BB_BASIS = "desi_adame24"
+# DESI's configuration-space broadband, matching the Fisher labels (bao/§125).
+# "desi_adame24" reproduces chains run before it (polynomial terms only).
+_BB_BASIS = "desi_pcs2"
 
 # fourier-space constants
 _FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below

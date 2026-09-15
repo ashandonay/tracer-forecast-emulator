@@ -36,7 +36,7 @@ code identifier `fkp_analytic_cov._S121_COMBINED_BINS`.
 of the affected entry, where anyone has remembered to. Absence of a marker is
 not evidence an entry still stands.
 
-### Index of entries a later one corrects  (11 of them)
+### Index of entries a later one corrects  (12 of them)
 
 Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
 RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
@@ -44,7 +44,7 @@ RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
 ```
 §2 -> §37   §13 -> §31   §16d -> §17   §21 -> §22, §23   §22 -> §23
 §22a -> §23   §22b -> §24   §23a -> §24, §25   §28d -> §30   §30 -> §31
-§36 -> §37
+§36 -> §37   §33q -> §125
 ```
 
 This is a keyword scan, so treat it as a prompt to check rather than a verdict:
@@ -6757,3 +6757,137 @@ Tests: `test_closure_matches_labels.py` adds wiring checks (all six tracers) tha
 40-iteration LRG2 smoke chain ran in both frames (Fourier windowed marg-linear,
 config gaussxi).
 
+## §125 — the BAO Fisher now follows DESI 2024 III's fit conventions in both frames (2026-09-15)
+
+**CORRECTION of §33q**'s "DESI Adame+24 BB basis (0, 2)" for config space: that
+is only half of DESI's configuration-space broadband. Also corrects the "width
+2.0 on BOTH Σ_⊥ and Σ_∥ matches Adame+24 Sec 4.2.1" comment in `core.py`.
+
+An audit of convention differences between the frames — differences with no
+physics reason, as opposed to the by-design window/covariance split (§106) —
+checked against DESI 2024 III Table 5 and §4.3.2 (read from the PDF) and against
+DESI's fitting code (`desi-y1-kp`). Four were found. Each was measured alone
+before fixing, at DR1 counts and the fiducial cosmology.
+
+| # | convention | DESI | before | alone, on σ |
+|---|---|---|---|---|
+| 1 | config broadband | `pcs2`: b_{ℓ,0}, b_{ℓ,2} per fitted ℓ + a_{2,0}, a_{2,1} (13 free params 2D, 7 1D) | b terms only | +0.6–0.9% LRGs, +2.2–2.4% ELG2, 0 BGS/QSO |
+| 2 | Σ⊥ prior width | N(fid, 1.0); Σ∥ N(fid, 2.0) | 2.0 both, both frames | ≤0.1% config, ≤0.01% Fourier |
+| 3 | `dbeta` in 1D fits | fixed (`y1_data_fits_tools.py`: `if 2 not in ells`) | free on windowed Fourier | −0.28% BGS, −0.06% QSO |
+| 4 | derivatives | — (desilike Fisher, exact) | config 2-point FD | +0.28–0.52% bias in config |
+
+### Details
+
+1. **Broadband.** DESI 2024 III §4.3.2 Hankel-transforms the Fourier spline basis
+   of Eq. (4.7) and keeps only its n = 0, 1 quadrupole terms, "as all others
+   quickly go to zero on large scales", plus two polynomial systematics terms per
+   multipole. desi-y1-kp fits every DR1 correlation function with desilike's
+   `pcs2`, which is exactly that set. Config had the polynomial half. The two
+   spline columns are now `config_space.pcs2_spline_columns`: the Hankel transform
+   of desilike's own `pcs` kernel, W3(k/kp − n) with kp = 2π/r_d, rebinned by the
+   bundle's W. Computed directly because building a desilike `pcs2` theory per
+   sample cost 1.15 s of a 2 s sample. Validation:
+   - desilike's `pcs2` responses, with the polynomial half alone, reproduce the old
+     production σ exactly; the terms are linear to 1e-12.
+   - the direct columns reproduce desilike's through the full Fisher to
+     ≤3.4e-4 in σ at Ω_m 0.2/0.3152/0.5; the direct integral is converged to 2e-14
+     in its k-grid, so the residual is desilike's discretised Hankel transform.
+   - Terms on UNfitted theory multipoles (ℓ = 4, or ℓ = 2 for 1D fits) reach the
+     data only through the bundle W's 1e-4–1e-3 cross-multipole leakage, and
+     would move σ by up to +19.5% if freed. DESI does not free them (Table 5
+     counts; `y1_data_fits_tools.py` fixes `*l4_*`/`*l2_*`), so neither do we.
+2. **Σ⊥ width.** Table 5 and desi-y1-kp's post-recon setup (`bindings_fs_bao.py`:
+   (3, 1.0) and (6, 2.0)) agree. The data constrain Σ⊥: pinning it entirely moves
+   Fourier LRG2 σ_DM by 0.006%. A wrong citation, now right, with no numerical
+   consequence. Prior centres stay ours (HOD + recon physics), not DESI's Table 6.
+   `make_log_prob` now reads the same `_DESI_PRIOR_SCALE` instead of a copy.
+3. **dbeta.** desilike auto-fixes `dbeta` only when the THEORY's ells are (0,);
+   the windowed theory runs at (0, 2, 4), so it stayed free. DESI keys on the
+   FITTED ells. Fixed explicitly for qiso in `build_bao_likelihood`.
+   ⚠ Small at the fiducial but NOT everywhere: BGS at Ω_m = 0.2 moves −5.2%
+   (confirmed on unmodified main to be this change alone).
+4. **Derivatives.** Against a converged 5-point reference the 2-point steps
+   biased config σ high by 0.28–0.52% (ρ by −0.001 to −0.002), falling 4× per
+   step halving. Now 5-point at the same steps. desilike's default Fisher is
+   autodiff; its own 4th-order finite differences reproduce it to 0.001%.
+
+### Label shift (production generator workers, before → after)
+
+```
+config     fid                         N box low                   Om = 0.2
+ BGS       sDV -0.50%                  sDV -0.44%                  sDV -0.61%
+ LRG1      sDH +0.34 sDM +0.16 r-0.007 sDH +0.89 sDM +0.64 r-0.012 sDH -0.12 sDM -0.31 r-0.002
+ LRG2      sDH +0.22 sDM +0.05 r-0.006 sDH +0.74 sDM +0.52 r-0.011 sDH -0.17 sDM -0.35 r-0.002
+ LRG3_ELG1 sDH +0.33 sDM +0.39 r-0.007 sDH +0.75 sDM +0.80 r-0.012 sDH -0.03 sDM -0.12 r-0.003
+ ELG2      sDH +1.88 sDM +2.00 r-0.024 sDH +3.88 sDM +3.30 r-0.041 sDH +0.65 sDM +0.47 r-0.010
+ QSO       sDV -0.29%                  sDV -0.25%                  sDV -0.34%
+fourier
+ BGS       sDV -0.28%                  sDV -0.08%                  sDV -5.18%
+ LRG*/ELG2 |shift| <= 0.04%, |r| <= 1e-4 (Σ⊥ width only)
+ QSO       sDV -0.06%                  sDV -0.03%                  sDV -0.17%
+```
+
+Config items 1 and 4 partly cancel. None of this closes the 12–42% Fourier/config
+gap at DR1: that is the window and covariance treatment (§106), by design.
+
+Cost: config 2.00 → 2.10 s per sample (LRG2); Fourier unchanged.
+
+Closure against DESI (`comparison_plots.py score`, DR1 fiducial; main → this entry):
+
+```
+                                   mean|sigma/DESI-1|   mean|d rho|   D_J
+config  Fisher, analytic (labels)    0.192 -> 0.189      0.020 -> 0.013   0.180 -> 0.176
+config  Fisher, bundle cov (diag)    0.119 -> 0.127      0.028 -> 0.017   0.057 -> 0.060
+fourier Fisher, windowed (labels)    0.076 -> 0.075      0.036 -> 0.036   0.037 -> 0.037
+```
+
+rho improves by a third in config; sigma barely moves (ELG2 D_J 0.347 -> 0.315;
+BGS/QSO +0.003-0.005, since removing the derivative bias lowers a sigma already
+below DESI's). MCMC rows are unchanged because the chain sweeps predate this entry
+and need re-running with `bb_basis="desi_pcs2"`.
+
+Not yet checked: the hand-assembled config likelihood/Fisher against desilike's own
+xi likelihood + `Fisher` with identical inputs -- the one independent test of the
+path `lean=True` exists to feed.
+
+### Config MCMC brought into line
+
+`make_log_prob` is a validation path, but after items 1–2 it no longer matched the
+Fisher, so it moved too:
+
+- `bb_basis="desi_pcs2"` (now `mcmc.py`'s default) appends the same
+  `pcs2_spline_columns` to its analytically-marginalised polynomial broadband.
+  They depend only on the template's r_d, fixed within a chain.
+  `"desi_adame24"` keeps the old polynomial-only basis to reproduce earlier
+  chains; an unknown name now raises.
+- Priors read `_DESI_PRIOR_SCALE` (item 2).
+- `_DESI_CANONICAL_CENTERS` (used only with `desi_canonical_priors=True`) now
+  hold Table 6's POST-reconstruction centres, Σ⊥ 3.0 and Σ∥ 6.0 (BGS 8.0), with
+  σ_s 2.0. The LRG and ELG entries had the PRE-recon columns (4.5, 9.0 / 8.5) and
+  QSO a mix (3.0, 9.0); only BGS was right.
+
+Check, at zero residual (data replaced by the fiducial model, so the posterior
+Hessian IS the Fisher matrix) with the Grieb covariance:
+
+```
+            Fisher sigma_q        MCMC Hessian, desi_pcs2    MCMC Hessian, desi_adame24
+LRG2        qpar 0.022035         +0.011%                    -0.56%
+            qper 0.012110         +0.011%                    -0.65%
+ELG2        qpar 0.023195         +0.009%                    -2.13%
+            qper 0.018104         +0.009%                    -2.35%
+BGS         qiso 0.016250         +0.009%                    +0.009%   (no spline terms in 1D)
+```
+
+The residual 1e-4 is the finite-difference Hessian's own noise. Not changed:
+`comparison_plots.py theory` still overlays a polynomial best-fit broadband in its
+figure (`_BB_POWERS`) — a plot, not a σ.
+
+Tests: `tests/bao/test_desi_fit_conventions.py` pins the prior widths in both
+frames, that the direct spline columns span desilike's `pcs2` responses, that 1D
+fits get no spline terms, the MCMC's post-recon canonical centres, and (slow)
+that windowed qiso fixes `dbeta` and that the MCMC curvature reproduces the
+Fisher. All fail on the previous main.
+
+These outputs are emulator training labels: `regress_sigmas.py` baselines taken
+before this entry will differ, and training sets generated before it use the old
+conventions.
