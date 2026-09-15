@@ -59,3 +59,18 @@ def test_array_and_tensor_broadcast_match_scalar():
 
 def test_desi_data_label_alias():
     assert util.effective_redshift("LRG3+ELG1") == util.effective_redshift("LRG3_ELG1")
+
+
+def test_tensor_tables_are_cached_per_device_and_dtype():
+    """The tensor path must not rebuild/upload its tables on every call."""
+    torch = pytest.importorskip("torch")
+    util._EFFECTIVE_REDSHIFT_TENSORS.clear()
+    n = torch.tensor([util.ntracers("QSO", "dr1")], dtype=torch.float64)
+    first = util.effective_redshift("QSO", n)
+    tabs = util._EFFECTIVE_REDSHIFT_TENSORS[("QSO", "dr1", "cpu", torch.float64)]
+    again = util.effective_redshift("QSO", n * 1.3)
+    assert util._EFFECTIVE_REDSHIFT_TENSORS[("QSO", "dr1", "cpu", torch.float64)] is tabs
+    util.effective_redshift("QSO", n.to(torch.float32))
+    assert ("QSO", "dr1", "cpu", torch.float32) in util._EFFECTIVE_REDSHIFT_TENSORS
+    assert float(first) == pytest.approx(util.effective_redshift("QSO", float(n)), rel=1e-12)
+    assert float(again) == pytest.approx(util.effective_redshift("QSO", float(n) * 1.3), rel=1e-12)

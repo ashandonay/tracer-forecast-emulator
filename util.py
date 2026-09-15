@@ -464,6 +464,12 @@ def _effective_redshift_tables(tracer_bin: str, data_release: str) -> Tuple[np.n
     return _EFFECTIVE_REDSHIFT_TABLES[key]
 
 
+# (tracer, release, device, dtype) -> (z_mid, S1^2/V, NX*P0) as tensors. The tensor
+# path runs inside likelihood calls (bedcosmo's pyro_model), where rebuilding and
+# uploading the tables on every call cost ~6% of the call on GPU.
+_EFFECTIVE_REDSHIFT_TENSORS: Dict[tuple, tuple] = {}
+
+
 def effective_redshift(tracer_bin: str, n_tracers=None, data_release: str = "dr1"):
     """DESI's effective redshift for a tracer bin at a design density.
 
@@ -497,12 +503,17 @@ def effective_redshift(tracer_bin: str, n_tracers=None, data_release: str = "dr1
         alpha = n_tracers / float(ntracers(tracer_bin, data_release))
 
     if _is_tensor(alpha):
-        import torch
-        t = lambda a: torch.as_tensor(a, dtype=alpha.dtype, device=alpha.device)
-        zm, s1, nx, p0, v = map(t, (zm, s1, nx, p0, v))
-        alpha = alpha[..., None]
-        w = (s1 / (1.0 + alpha * nx * p0)) ** 2 / v
-        return (w * zm).sum(-1) / w.sum(-1)
+        key = (tracer_bin, str(data_release), str(alpha.device), alpha.dtype)
+        tabs = _EFFECTIVE_REDSHIFT_TENSORS.get(key)
+        if tabs is None:
+            import torch
+            # Constants: built once per device/dtype, never part of the graph.
+            tabs = tuple(torch.as_tensor(a, dtype=alpha.dtype, device=alpha.device)
+                         for a in (zm, s1 ** 2 / v, nx * p0))
+            _EFFECTIVE_REDSHIFT_TENSORS[key] = tabs
+        zm_t, s1sq_over_v, nx_p0 = tabs
+        w = s1sq_over_v / (1.0 + alpha[..., None] * nx_p0) ** 2
+        return (w * zm_t).sum(-1) / w.sum(-1)
 
     alpha = np.asarray(alpha, dtype=np.float64)[..., None]
     w = (s1 / (1.0 + alpha * nx * p0)) ** 2 / v
