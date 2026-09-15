@@ -30,7 +30,7 @@ not evidence an entry still stands. This file carries 11 `CORRECTION`s, 8
 `WRONG`s and a `RETRACTION` in its body — that density is normal for the
 notebook and is the point of it, but it means later entries beat earlier ones.
 
-### Index of entries a later one corrects  (41 of them)
+### Index of entries a later one corrects  (42 of them)
 
 Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
 RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
@@ -38,7 +38,7 @@ RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
 ```
 §1 -> §5   §7 -> §8   §8 -> §10   §14 -> §21   §17 -> §60   §19 -> §44
 §21 -> §22   §26a -> §29   §26c -> §29   §27 -> §28, §29   §27a -> §43
-§31 -> §32   §42 -> §54   §43 -> §46   §44 -> §45   §48 -> §49, §50, §79
+§31 -> §32   §42 -> §54, §159   §43 -> §46   §44 -> §45   §48 -> §49, §50, §79
 §49 -> §50   §53 -> §58   §54 -> §58   §55 -> §58   §57 -> §58, §63
 §61c -> §62   §64 -> §126   §68 -> §70   §73 -> §75, §126   §74 -> §75
 §83 -> §84   §85 -> §86, §87   §105 -> §106   §106 -> §108   §107 -> §152
@@ -15116,3 +15116,111 @@ five are generated.
 cd shapefit && python plot_frozen_kernel.py --figure covmatrix \
     --cov-tracer LRG2 --cov-n-factor 0.35 --cov-quantity corr
 ```
+
+## §159 — z_eff is a fiducial-frame catalogue quantity: it moves with N_tracers, not with cosmology (both pipelines)
+
+**CORRECTION of §42** (its "and on cosmology" half) and of bao/§18's framing of
+z_eff as "derived from n(z) combined with the cosmology being evaluated". The
+N_tracers dependence §42 and bao/§37 introduced stands.
+
+### The argument
+
+DESI 2024 III Eq. (2.1) computes z_eff from the catalogue: the weighted random
+density n_ran(z) = S1·w_FKP/V, with w_FKP = 1/(1 + NX·P0), integrated over r²dr.
+Every input is a fiducial-frame quantity:
+
+- **NX** — checked directly on the DR1 clustering catalogues. NX takes one value
+  per (0.01 z-bin, NTILE), so NX(z) = n(z)·C(NTILE) with C z-independent to
+  1e-16. Scanning Omega_m for the cosmology that makes NX·dV/counts flat in z,
+  each tracer's best-matching weight lands on the fiducial:
+
+  ```
+  tracer  weight                 flattest Om   rms@fid   rms@0.25  rms@0.40
+  BGS     WEIGHT_COMP*ZFAIL      0.315         7.1e-4    1.3e-2    1.6e-2
+  LRG     WEIGHT_COMP            0.310         2.7e-3    2.0e-2    2.4e-2
+  ELG     unweighted/WEIGHT      0.305-0.315   4-7e-3    1.5-1.9e-2 1.9-2.0e-2
+  QSO     WEIGHT                 0.320         1.7e-2    2.9e-2    2.6e-2
+  ```
+
+  BGS reconstructs below Poisson noise, i.e. NX was built from those counts over
+  fiducial shells. Randoms inherit NX exactly (BGS/LRG/QSO NGC: 100% match to the
+  data NX in the same bin).
+- **S1** is a sum of random weights; **r** is DESI's fiducial distance
+  (2411.12020: "for the calculation of the distance-redshift relation ... we use
+  a fiducial flat ΛCDM").
+
+The forecast holds the OBSERVED n(z) fixed across the design box (slice
+fractions, NX, N). A universe at another cosmology, observed with that n(z),
+hands DESI the same catalogue, so DESI reports the same z_eff. The FKP weight is
+not linear in density, so a survey with a different N reports a different one.
+
+### What was wrong
+
+```
+                          theta dependence   N dependence
+correct                   none               yes
+bao fourier + config      none               NONE   <- both generators pinned tracers.yaml
+shapefit covar + mean     SPURIOUS (~1%)     yes    <- V_bin from the sampled cosmology
+```
+
+The bao row corrects a belief the docs carried: `tracers.yaml` and
+bao/README said the Fourier path derives z_eff. Its generator never did —
+`generate_covar_data.py` defaulted `--z-eff` to the yaml value and
+`util.get_pipeline`'s fourier ground truth pinned it too — so both BAO frames
+froze z_eff at DR1's density across the whole N axis.
+
+`_desi_z_eff_from_nz` built V_bin from the sampled cosmology while its S1 and NX
+are fiducial-frame, mixing frames. That was the entire theta dependence.
+
+### Changes
+
+- `bao/core.py::_desi_z_eff_from_nz(tracer, n_tracers, data_release)` — no
+  cosmology or area argument. Shell volumes from `_fid_shell_chi3` (DESI()
+  exactly; the sky fraction cancels). Callers updated: `_compute_z_eff_from_nz`,
+  `shapefit/core._fs_compute_z_eff`, `shapefit/benchmark_desi.py`.
+- `bao/generate_covar_data.py` — `--z-eff` defaults to None (derive) in both
+  spaces, and now pins in config space too.
+- `bao/config_space.XiSigmaGenerator.sigma_triplet(z_eff=None)` — derives
+  z_eff(N) with the same function. The bundle window stays (survey geometry).
+  The DESI-comparison paths (`bundle_fisher_sigmas` et al., at DR1 against DESI's
+  data vector) keep DESI's published z_eff.
+- `util.get_pipeline` bao fourier — no longer pins z_eff.
+- `tracers.yaml` / `bao/README.md` — `z_eff` documented as DESI's published
+  reference, not an input.
+
+At DR1 density the derivation reproduces the published z_eff to ≤0.12% (BGS
++0.12%, LRG1 −0.08%, LRG2 −0.02%, LRG3_ELG1 −0.08%, ELG2 −0.02%, QSO −0.04%;
+LRG3 0.91845 vs 0.9185).
+
+### Measured label shift, OLD → NEW
+
+Production code on both arms, z_eff passed explicitly so the redshift is the
+only difference. Six tracers × {fid, N box low/high, Om 0.2/0.5, two corners}.
+Worst |shift| over that grid:
+
+```
+bao fourier     sigma_DH 0.52%  sigma_DM 0.56%  sigma_DV 0.28%  rho 1e-4
+bao config      sigma_DH 0.54%  sigma_DM 0.56%  sigma_DV 0.28%  rho 1e-4
+shapefit mean   f_sigmar 0.45%  qiso 0.06%  qap 0.03%  m 0.001%
+shapefit covar  (Om 0.2/0.5 run in progress; to be filled in)
+```
+
+- BAO: all of the shift is along N, largest at the low-N edge of the two bins
+  that straddle n̄P ~ 1 (LRG3_ELG1 z_eff −0.73% → σ_DH +0.5%, σ_DM −0.55%; ELG2
+  −0.67%). LRG1/LRG2/QSO ≤0.1%. The two frames move together to ~0.03%.
+- shapefit: all of the shift is along theta; nothing moves at the fiducial
+  cosmology (old and new z_eff equal to 1e-7). Largest for the wide/sparse QSO
+  bin (z_eff ±1% at Om 0.2/0.5 → f_sigmar ∓0.3-0.45%), then BGS.
+
+Every shift is sub-percent and below the emulator's median error, but it is a
+label change: datasets generated before this are in the old convention.
+
+### Consequence outside this repo
+
+bedcosmo evaluates the BAO mean D/r_d at `desi_data.csv`'s fixed z for every N
+(`experiment.py`). The σ labels now describe D/r_d at z_eff(N). The mismatch is
+≤0.73% in z_eff inside the box; closing it means bedcosmo evaluating the mean at
+z_eff(N) as well.
+
+One-off measurement scripts (`nx_frame_check.py`, `nx_ran_inherit.py`,
+`zeff_sigma_shift.py`) were not committed.

@@ -161,9 +161,14 @@ python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG
   the `{data_release}` path segment. Train with the matching `train.py --data-release`.
 - `--cosmo-model` ∈ {`base`, `base_w`, `base_w_wa`, `base_omegak`, `base_omegak_w_wa`}
   selects which cosmology parameters vary.
-- **`--space config` ignores `--area`/`--zrange`/`--z-eff`/`--nz-slices-path`** — its
+- **`--space config` ignores `--area`/`--zrange`/`--nz-slices-path`** — its
   survey frame (window + footprint) is fixed by the DESI DR1 bundle. Those flags
   only affect `--space fourier`.
+- **z_eff is derived per sample in both spaces** from the n(z) slices at the
+  sample's `N_tracers`, with DESI 2024 III Eq. (2.1) evaluated in DESI's
+  fiducial frame (`core._desi_z_eff_from_nz`, shapefit CHANGELOG §159). It moves
+  with `N_tracers` and not with cosmology. `--z-eff` pins it, in either space.
+  The `tracers.yaml` value is DESI's published reference, not an input.
 - **`--windowed` is the default for `--space fourier`**; `--no-windowed` gives
   desilike's unwindowed covariance. The windowed arm builds the covariance from
   the cached thecov survey kernels (`windowed_cov.py`), needs a BAO-grid kernel

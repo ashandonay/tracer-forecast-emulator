@@ -26,24 +26,21 @@
 #                    (Adame+24 Table 2 / DESI SV completeness; Massara+24,
 #                    Yuan+24 for ELG modeling). Physics-derivable, no σ
 #                    calibration to DESI involved.
-#   z_eff            NOT a fallback -- read this before assuming it is unused.
-#                    Two pipelines treat it differently, deliberately:
-#
-#                      config space  AUTHORITATIVE. Every build_bao_likelihood
-#                        call in bao/config_space.py passes z_eff=cfg["z_eff"]
-#                        explicitly, so for the production sigma-triplet driver
-#                        this value IS the z_eff. It must equal the z_eff of the
-#                        DESI bundle supplying the window matrix and covariance:
-#                        those were measured on that sample and are only
-#                        self-consistent with a theory evaluated there.
-#                        `_assert_bundle_zeff` enforces it at load_bundle time.
-#
-#                      Fourier / shapefit  IGNORED. They build their own
-#                        analytic covariance, so there is no measured window to
-#                        stay consistent with, and they derive z_eff from the
-#                        n(z) slices using DESI's FKP-weighted definition
-#                        (`_compute_z_eff_from_nz` in bao/core.py) -- letting it
-#                        track cosmology and N_tracers.
+#   z_eff            DESI's published DR1 value, kept as a REFERENCE and
+#                    fallback -- no production generator reads it (shapefit/§159).
+#                    Every generator derives z_eff per sample from the n(z)
+#                    slices at the sample's N_tracers, with DESI 2024 III
+#                    Eq. (2.1) evaluated in DESI's fiducial frame
+#                    (`_desi_z_eff_from_nz` in bao/core.py), which reproduces
+#                    these values to <=0.12% at DR1's density. Still read by:
+#                      - `_assert_bundle_zeff`, which checks the value against
+#                        the DESI bundle it describes;
+#                      - the DESI-comparison paths in bao/config_space.py
+#                        (`bundle_fisher_sigmas` and friends, run at DR1 against
+#                        DESI's own data vector at DESI's own z_eff);
+#                      - the fallback when a tracer has no n(z) slices.
+#                    Until §159 both bao generators pinned this value, freezing
+#                    z_eff at DR1's density across the whole N_tracers axis.
 #
 #                    Values here are DR1 (Adame+24 Table 1), matching the DR1
 #                    bundles. DR2 differs for LRG3+ELG1/ELG2/QSO
@@ -103,10 +100,10 @@
 #
 # Derived quantities NOT listed here (computed inside the pipeline from
 # n(z) slices + cosmology):
-#   - z_eff          Derived in the Fourier and shapefit paths ONLY, with
-#                    DESI's FKP-weighted convention (`_compute_z_eff_from_nz`
-#                    in bao/core.py). Config space uses the value above
-#                    instead -- see its schema entry.
+#   - z_eff          Derived in every generator from the n(z) slices and
+#                    N_tracers, in DESI's fiducial frame
+#                    (`_desi_z_eff_from_nz` in bao/core.py). The value above
+#                    is DESI's published reference -- see its schema entry.
 #   - nbar(z)        Comoving 3D density per slice (from nbar_file in
 #                    ~/data/desi/nz_slices/<tracer>_nz_slices.csv).
 #   - Σ_perp, Σ_par  Post-reconstruction BAO damping
@@ -124,7 +121,7 @@ BGS:
     # design 0.537-1.572; 1.572 = every BGS target observed (1/comp), a hard ceiling
     dr1:
       area_deg2: 7473  # DESI 2024 II Table 2, after priority+imaging vetoes
-      z_eff: 0.295                   # config-space anchor; = DESI bundle (see header)
+      z_eff: 0.295                   # DESI DR1 published; reference only (see header)
       low: 0.45
       high: 1.6
 
@@ -138,7 +135,7 @@ LRG1:
     # design 0.425-1.443; 1.443 = every LRG target observed (1/comp)
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
-      z_eff: 0.510                   # config-space anchor; = DESI bundle (see header)
+      z_eff: 0.510                   # DESI DR1 published; reference only (see header)
       low: 0.35
       high: 1.5
 
@@ -152,7 +149,7 @@ LRG2:
     # design 0.425-1.443; 1.443 = every LRG target observed (1/comp)
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
-      z_eff: 0.706                   # config-space anchor; = DESI bundle (see header)
+      z_eff: 0.706                   # DESI DR1 published; reference only (see header)
       low: 0.35
       high: 1.5
 
@@ -172,7 +169,7 @@ LRG3_ELG1:
     # design total 0.899-1.299 (two anti-correlated parents); margin kept
     dr1:
       area_deg2: 5740                # DESI 2024 II Table 2, LRG-dominated combined bin
-      z_eff: 0.930                   # config-space anchor; = DESI bundle (see header)
+      z_eff: 0.930                   # DESI DR1 published; reference only (see header)
       low: 0.5
       high: 1.45
 
@@ -209,7 +206,7 @@ ELG2:
     # design 0.561-1.218; ceiling is the 0.5-of-budget CAP, not targets (soft)
     dr1:
       area_deg2: 5924  # DESI 2024 II Table 2, after priority+imaging vetoes
-      z_eff: 1.317                   # config-space anchor; = DESI bundle (see header)
+      z_eff: 1.317                   # DESI DR1 published; reference only (see header)
       low: 0.45
       high: 1.35
 
@@ -230,7 +227,7 @@ QSO:
     # design 0.348-1.144; 1.144 = every QSO target observed (1/comp)
     dr1:
       area_deg2: 7249  # DESI 2024 II Table 2, after priority+imaging vetoes
-      z_eff: 1.491                   # config-space anchor; = DESI bundle (see header)
+      z_eff: 1.491                   # DESI DR1 published; reference only (see header)
       low: 0.28
       high: 1.25
 

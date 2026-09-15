@@ -640,9 +640,21 @@ def cov_nbar_per_slice(tracer_bin: str, frac, V_bin, n_tracers, *,
         tracer_bin, n_tracers, data_release), "NX"
 
 
-def _desi_z_eff_from_nz(tracer_bin: str, cosmo, area_deg2: float,
-                        n_tracers=None, data_release: str = "dr1") -> float:
+def _desi_z_eff_from_nz(tracer_bin: str, n_tracers=None,
+                        data_release: str = "dr1") -> float:
     """DESI's effective redshift, DESI 2024 III Eq. (2.1).
+
+    EVALUATED IN DESI'S FIDUCIAL FRAME, for every design cosmology
+    (shapefit/§159). Every input to Eq. (2.1) is a fiducial-frame catalogue
+    quantity: `NX` is weighted counts per fiducial shell volume (verified on the
+    DR1 catalogues -- NX*dV/counts is flat in z only at Omega_m ~ 0.315, 3-20x
+    worse at 0.25/0.40), `S1` is a sum of random weights, and r is DESI's
+    fiducial comoving distance. A universe at another cosmology, observed with
+    the same n(z), hands DESI the same catalogue and so the same z_eff. There is
+    therefore no cosmology argument: taking the shell volumes from the SAMPLED
+    cosmology (as this did until shapefit/§159) mixed frames and gave z_eff a
+    spurious ~1% theta dependence.
+    The N_tracers dependence below is physical and stays.
 
     Verbatim from arXiv:2404.03000 S2.2: "The z_eff values are calculated
     weighting by the square of the weighted number density of randoms (with
@@ -712,12 +724,9 @@ def _desi_z_eff_from_nz(tracer_bin: str, cosmo, area_deg2: float,
     if z_mid.size == 0:
         raise ValueError(f"No valid n(z) slices for tracer {tracer_bin}")
 
-    chi_lo = np.array([float(cosmo.comoving_radial_distance(z))
-                       for z in z_edges[:, 0]])
-    chi_hi = np.array([float(cosmo.comoving_radial_distance(z))
-                       for z in z_edges[:, 1]])
-    sky_frac = float(area_deg2) / 41252.96
-    V_bin = (4.0 / 3.0) * np.pi * (chi_hi ** 3 - chi_lo ** 3) * sky_frac
+    # Fiducial shell volumes. The sky fraction is common to every slice and
+    # cancels in the weighted mean, so the area never enters.
+    V_bin = (4.0 / 3.0) * np.pi * _fid_shell_chi3(tracer_bin, data_release)
 
     # Eq. (2.1)'s n_ran is the WEIGHTED RANDOM DENSITY, and its weights include
     # completeness / z-failures / imaging systematics (the `WEIGHT` column,
@@ -806,8 +815,8 @@ def _compute_z_eff_from_nz(
     because DESI's compressed parameters are defined at their z_eff.
     """
     if Z_EFF_CONVENTION in ("desi_eq21", "desi_fkp"):
-        return _desi_z_eff_from_nz(tracer_bin, cosmo, area_deg2,
-                                   n_tracers=n_tracers, data_release=data_release)
+        return _desi_z_eff_from_nz(tracer_bin, n_tracers=n_tracers,
+                                   data_release=data_release)
     if Z_EFF_CONVENTION != "fisher_veff":
         raise ValueError(f"Unknown Z_EFF_CONVENTION {Z_EFF_CONVENTION!r}")
 
@@ -1941,9 +1950,8 @@ def build_bao_likelihood(
         # DESI's FKP-weighted definition, n̄V/(1+n̄P₀) per slice. Falls back to
         # the yaml cfg value only if the slices file is missing/empty.
         #
-        # Reached only when the caller leaves z_eff unset — the Fourier path.
-        # config_space always passes it explicitly, because there z_eff is
-        # pinned by the DESI bundle's window and covariance (§36).
+        # Reached when the caller leaves z_eff unset. config_space derives it
+        # with the same function (shapefit/§159) and passes it in explicitly.
         try:
             z_eff = _compute_z_eff_from_nz(
                 tracer_bin=tracer_bin,

@@ -817,7 +817,10 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         from desilike_emulator.bao import fourier_space
         kw = {"tracer_bin": tracer_bin}
         if tracer_bin_cfg:
-            kw.update(zrange=tracer_bin_cfg["zrange"], z_eff=tracer_bin_cfg["z_eff"])
+            # z_eff stays None -> derived per sample, matching the generator
+            # (shapefit/§159). Pinning it here scored derived labels against a
+            # ground truth evaluated at a different redshift.
+            kw.update(zrange=tracer_bin_cfg["zrange"])
         # eval.py draws ONLY the varied params (`priors` above is restricted to
         # `param_names`), so the fixed cosmo params never reached run_fisher and
         # `_to_bao_cosmo_params` raised KeyError('Ok') on EVERY sample. eval.py's

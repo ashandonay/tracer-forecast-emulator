@@ -131,8 +131,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--z-eff", type=float, default=None,
-        help="Effective redshift. If omitted, defaults to tracer-bin config. "
-             "(fourier only; config uses the DR1 bundle z_eff)",
+        help="Pin the effective redshift (both spaces). If omitted, z_eff is "
+             "derived per sample from the n(z) slices at that sample's "
+             "N_tracers, in DESI's fiducial frame (DESI 2024 III Eq. 2.1; "
+             "shapefit/§159).",
     )
     p.add_argument(
         "--zrange", type=float, nargs=2, default=None, metavar=("Z_MIN", "Z_MAX"),
@@ -188,7 +190,10 @@ def main() -> None:
 
     tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
     zrange = tuple(args.zrange) if args.zrange is not None else tuple(tracer_bin_cfg["zrange"])
-    z_eff = args.z_eff if args.z_eff is not None else float(tracer_bin_cfg["z_eff"])
+    # None -> derived per sample inside the likelihood build (shapefit/§159).
+    # This defaulted to tracers.yaml, which pinned z_eff at DR1's density for
+    # every design point and silently discarded its N_tracers dependence.
+    z_eff = args.z_eff
 
     cosmo_model = args.cosmo_model
     model_params = COSMO_MODELS[cosmo_model]
@@ -249,7 +254,7 @@ def main() -> None:
         from desilike_emulator.bao import config_space
         tracer = args.tracer_bin
         worker_fn = config_space._worker_xi_sigma
-        make_task = lambda s: (s, tracer, args.data_release)  # noqa: E731
+        make_task = lambda s: (s, tracer, args.data_release, z_eff)  # noqa: E731
 
     target_names = emulator_target_names(args.tracer_bin, args.data_release)
 
@@ -264,7 +269,8 @@ def main() -> None:
     print("Using priors:", priors)
     print(f"Active constraints: {list(constraints.keys())}")
     if args.space == "fourier":
-        print(f"Redshift range: {zrange}, z_eff = {z_eff:.3f}")
+        print(f"Redshift range: {zrange}, z_eff = "
+              f"{'derived per sample' if z_eff is None else f'{z_eff:.3f} (pinned)'}")
         print(f"Area: "
           f"{'per-tracer from tracers.yaml' if args.area is None else f'{args.area:.3f} deg^2'}")
         if args.nz_slices_path:
@@ -273,8 +279,9 @@ def main() -> None:
                     if args.windowed else "unwindowed (desilike)")
         print(f"Covariance: {cov_desc}")
     else:
-        print("Config space: survey frame (window + area + z_eff) fixed by the "
-              "DESI DR1 bundle.")
+        print("Config space: survey frame (window + area) fixed by the DESI DR1 "
+              "bundle; z_eff "
+              f"{'derived per sample' if z_eff is None else f'{z_eff:.3f} (pinned)'}.")
     print(f"Target: {target_names}")
     print("Writing dataset to:", save_path)
 

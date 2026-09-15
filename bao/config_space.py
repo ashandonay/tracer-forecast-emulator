@@ -818,19 +818,30 @@ class XiSigmaGenerator:
         C = self.W @ C_theory @ self.W.T
         return 0.5 * (C + C.T)
 
-    def sigma_triplet(self, N_tracers=None, **cosmo_overrides):
+    def sigma_triplet(self, N_tracers=None, z_eff=None, **cosmo_overrides):
         """(N_tracers, θ) → {DH_over_rs, DM_over_rs, DV_over_rs, ...}. Pass the
         tracer count and cosmology as keyword overrides on PARAM_DEFAULTS, e.g.
         ``sigma_triplet(N_tracers=1e6, Om=0.31, hrdrag=99.5)``; no args → the DR1
         fiducial. N_tracers feeds BOTH the nuisance fids (Σ_par/⊥, σ_s via n̄) and
-        the cov shot-noise; the window and survey frame stay fixed."""
+        the cov shot-noise; the window and survey frame stay fixed.
+
+        ``z_eff=None`` derives it from the n(z) slices at this N_tracers in
+        DESI's fiducial frame, the same function the Fourier path uses
+        (shapefit/§159). It was pinned to tracers.yaml until then, which is
+        DESI's DR1 value -- reproduced by the derivation to <=0.12% at DR1's
+        density -- but froze it at that density across the whole N axis. The
+        window stays the bundle's: it is survey geometry and does not move with
+        z_eff. Pass a float to pin."""
         N = float(N_tracers) if N_tracers is not None else self._N_fid
         sample = {**core.PARAM_DEFAULTS, **_FID, **cosmo_overrides}
         theta_cosmo, hrdrag = core._to_bao_cosmo_params(sample)
+        if z_eff is None:
+            z_eff = core._desi_z_eff_from_nz(self.tracer, n_tracers=N,
+                                             data_release=self.data_release)
         info = core.build_bao_likelihood(
             N_tracers=N, theta_cosmo=theta_cosmo,
             hrdrag=hrdrag, tracer_bin=self.tracer, zrange=self.cfg["zrange"],
-            z_eff=float(self.cfg["z_eff"]), area=_tracer_area(self.tracer),
+            z_eff=float(z_eff), area=_tracer_area(self.tracer),
             apmode=self.apmode, lean=True)
         cov = self.windowed_cov(info, N_tracers=N)
         return bundle_fisher_sigmas(self.tracer, cov_override=cov,
@@ -851,7 +862,8 @@ def _worker_xi_sigma(args_tuple):
     {N_tracers + cosmo} to per-tracer emulator targets via a cached per-process
     XiSigmaGenerator. Top-level + picklable for the spawn Pool. Returns
     (sample, target_vals, tb_str) — tb_str None on success."""
-    sample, tracer, data_release = args_tuple
+    sample, tracer, data_release = args_tuple[:3]
+    z_eff = args_tuple[3] if len(args_tuple) > 3 else None
     try:
         cache_key = (tracer, data_release)
         gen = _XI_GEN_CACHE.get(cache_key)
@@ -860,7 +872,7 @@ def _worker_xi_sigma(args_tuple):
             _XI_GEN_CACHE[cache_key] = gen
         N_tracers = sample.get("N_tracers")
         cosmo_overrides = {k: v for k, v in sample.items() if k != "N_tracers"}
-        s = gen.sigma_triplet(N_tracers=N_tracers, **cosmo_overrides)
+        s = gen.sigma_triplet(N_tracers=N_tracers, z_eff=z_eff, **cosmo_overrides)
         target_vals = core.fisher_sigmas_to_emulator_targets(s, tracer, data_release)
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"
