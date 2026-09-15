@@ -2645,11 +2645,13 @@ def build_bao_likelihood(
     )
 
     # Float the BAO damping scales with Gaussian priors centered on the
-    # analytically-computed values. Width 2.0 Mpc/h on BOTH Σ_⊥ and Σ_∥
-    # matches DESI Adame+24 Sec 4.2.1 (σ=2 Mpc/h around the EZmock-fit
-    # central values). Floating Σ opens the Σ–B amplitude degeneracy that
-    # is naturally present in the BAO fit and inflates σ(qpar, qper) to
-    # match the DESI methodology.
+    # analytically-computed values. Widths follow DESI 2024 III Table 5, which is
+    # the same for P(k) and xi: Σ_⊥ ~ N(fid, 1.0), Σ_∥ ~ N(fid, 2.0) Mpc/h
+    # (desi-y1-kp's post-recon setup, bindings_fs_bao.py, carries (3, 1) and
+    # (6, 2)). This read 2.0 on BOTH, citing "Adame+24 Sec 4.2.1", until
+    # bao/§125; the data constrain Σ_⊥, so sigma moved by <=0.01%. The CENTRES
+    # stay ours (physics), not DESI's mock-fit Table 6 values. Floating Σ opens
+    # the Σ–B amplitude degeneracy that is naturally present in the BAO fit.
     # Lyα QSO is pre-recon so we don't float the damping scales.
     if float_sigma_bao and not is_lya:
         likelihood.all_params["sigmaper"].update(
@@ -2657,7 +2659,7 @@ def build_bao_likelihood(
             prior={
                 "dist": "norm",
                 "loc": float(sigma_perp_post),
-                "scale": 2.0,
+                "scale": 1.0,
             },
         )
         likelihood.all_params["sigmapar"].update(
@@ -2668,6 +2670,16 @@ def build_bao_likelihood(
                 "scale": 2.0,
             },
         )
+
+    if apmode == "qiso" and not is_lya:
+        # A monopole-only fit has no RSD information, and DESI fixes dbeta = 1
+        # whenever the quadrupole is not fitted (DESI 2024 III Table 5;
+        # desi-y1-kp y1_data_fits_tools.py, keyed on the FITTED ells). desilike's
+        # own auto-fix only triggers when the THEORY's ells are exactly (0,), and
+        # the windowed theory is evaluated at (0, 2, 4), so dbeta stayed free on
+        # that path until bao/§125 (sigma_DV +0.28% BGS, +0.06% QSO). Config space
+        # already drops it for qiso.
+        likelihood.all_params["dbeta"].update(fixed=True)
 
     if is_lya:
         # For Lyα: b1 is negative (~-0.12) which falls outside the yaml prior

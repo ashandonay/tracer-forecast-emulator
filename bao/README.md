@@ -326,8 +326,15 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
 - **σ(D_V/r_d)** from the Fourier 2×2 cov uses the AP combination
   `D_V/r_d = (z · (D_M/r_d)² · (D_H/r_d))^(1/3)`
   (`fourier_space._cov_to_sigma_triplet`); the config frame produces it natively.
-- **Broadband:** `pcs` (B-spline) for the full likelihood; the analytic-BB Fisher
-  uses a separate `power` basis with the theory BB zeroed (identical ξ at BB=0).
+- **Broadband follows DESI 2024 III per frame** (CHANGELOG §125). Fourier: `pcs`
+  splines, 9 per fitted multipole. Config: DESI's `pcs2` — the b_{ℓ,0}, b_{ℓ,2}
+  polynomial columns of `bb_basis` plus the Hankel-transformed a_{2,0}, a_{2,1}
+  spline columns of `pcs2_spline_columns` on the quadrupole; the native ξ theory
+  itself is evaluated with its broadband zeroed.
+- **Fit conventions (both frames, DESI 2024 III Table 5):** Σ⊥ ~ N(fid, 1),
+  Σ∥ ~ N(fid, 2), σ_s ~ N(fid, 2), centred on our physics fiducials; `dbeta` fixed
+  in monopole-only (qiso) fits. Config derivatives are 5-point finite differences;
+  Fourier's desilike Fisher is exact.
 
 ---
 

@@ -80,7 +80,12 @@ def _pivot(tracer: str) -> float:
     two copies of a lookup like this is precisely the seam that S54 left open
     for eight sections."""
     return fkp_p0_for(tracer)
-_DESI_PRIOR_SCALE = {"sigmapar": 2.0, "sigmaper": 2.0, "sigmas": 2.0}
+# DESI 2024 III Table 5 (both P(k) and xi): Sigma_perp ~ N(fid, 1.0),
+# Sigma_par ~ N(fid, 2.0), Sigma_s ~ N(., 2.0). desi-y1-kp's post-recon fit setup
+# (desi_y1_cosmo_bindings/bindings_fs_bao.py) carries the same widths. Sigma_perp
+# was 2.0 here until bao/§125; the data constrain it, so sigma moved <=0.1%.
+# The prior CENTRES are ours (HOD + recon physics), not DESI's mock-fit Table 6.
+_DESI_PRIOR_SCALE = {"sigmapar": 2.0, "sigmaper": 1.0, "sigmas": 2.0}
 
 _DR1_DIR = Path.home() / "data" / "desi" / "bao_dr1"
 _LIK_DIR = _DR1_DIR / "likelihoods"
@@ -167,8 +172,13 @@ def load_bundle(tracer):
 
 
 def bb_basis(obs_ells, obs_s, n_total, powers=(0, 2)):
-    """DESI Adame+24 broadband design matrix: columns s^p per (ell, power).
-    Default powers=(0,2) = the {s⁰, s²} per-ℓ basis."""
+    """Polynomial broadband design matrix: columns s^p per (ell, power).
+
+    Default powers=(0,2) are the b_{ell,0}, b_{ell,2} large-scale-systematics
+    terms of DESI 2024 III Sec 4.3.2 (desilike `pcs2`'s `bl{ell}_*`), up to a
+    rescaling of each column that a Fisher matrix is blind to. They are only PART
+    of DESI's configuration-space broadband: the Hankel-transformed spline terms
+    a_{2,0}, a_{2,1} on the quadrupole come from `pcs2_spline_columns` (bao/§125)."""
     cols = []
     cur = 0
     for _, s in zip(obs_ells, obs_s):
@@ -179,6 +189,48 @@ def bb_basis(obs_ells, obs_s, n_total, powers=(0, 2)):
             cols.append(col)
         cur += n
     return np.array(cols).T
+
+
+def pcs2_spline_columns(template, bundle, n_k=4096):
+    """Design columns for DESI's Hankel-transformed spline broadband terms.
+
+    DESI 2024 III Sec 4.3.2 / Table 5: the configuration-space fit keeps only the
+    n = 0, 1 spline terms of Eq. (4.7) on the quadrupole (a_{2,0}, a_{2,1}; the
+    others vanish on the fitted scales), plus the b_{ell,n} polynomial terms of
+    `bb_basis`. That is desilike's `pcs2` broadband, which desi-y1-kp uses for
+    every DR1 correlation-function BAO fit. DESI fixes the terms on multipoles it
+    does not fit (y1_data_fits_tools.py), so a monopole-only fit gets none.
+
+    desilike adds each term to P_2(k) as its piecewise-cubic-spline kernel
+    W3(k/kp - n), kp = 2 pi / r_d(fiducial), times a constant amplitude, and
+    Hankel-transforms to xi. A Fisher matrix is blind to a column's scale, so the
+    column is W @ [xi_2(s) = -int dk k^2 j2(ks) W3(k/kp - n) / 2pi^2], evaluated
+    here directly: building a desilike theory per sample for these two columns
+    cost ~1.2 s of a ~2 s sample. Validated against desilike's own `pcs2`
+    responses (bao/§125). Returns (n_data, n_terms); (n_data, 0) for monopole-only.
+    """
+    from scipy.special import spherical_jn
+    from desilike.theories.galaxy_clustering.bao import _kernel_func
+
+    obs = {int(l) for l in bundle["obs_ells"]}
+    n_data = sum(len(s) for s in bundle["obs_s"])
+    th_ells = [int(l) for l in bundle["th_ells"]]
+    if 2 not in obs or 2 not in th_ells:
+        return np.zeros((n_data, 0))
+    kp = 2.0 * np.pi / float(template.fiducial.rs_drag)
+    k = np.linspace(0.0, 3.0 * kp, n_k)          # W3(k/kp - n) vanishes beyond (n+2) kp, n <= 1
+    offsets = np.cumsum([0] + [len(s) for s in bundle["th_s"]])
+    i2 = th_ells.index(2)
+    s = np.asarray(bundle["th_s"][i2], dtype=np.float64)
+    j2 = spherical_jn(2, np.outer(s, k))
+    cols = []
+    for n in (0, 1):
+        kern = _kernel_func(np.abs(k / kp - n), kernel="pcs")
+        xi2 = -np.trapezoid(k ** 2 * kern * j2, k, axis=1) / (2.0 * np.pi ** 2)
+        full = np.zeros(offsets[-1])
+        full[offsets[i2]:offsets[i2 + 1]] = xi2
+        cols.append(bundle["W"] @ full)
+    return np.stack(cols, axis=1)
 
 
 def _get_ntracers(tracer):
@@ -677,18 +729,28 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
     data = np.concatenate(bundle["obs_data"])
     n_data = data.size
 
+    # 5-point central differences, O(h^4). The 2-point O(h^2) stencil used until
+    # bao/§125 biased sigma HIGH by 0.28-0.52% at these steps (against a converged
+    # 5-point reference; the error fell 4x per halving). The Fourier frame's
+    # desilike Fisher is exact (autodiff), so this also removes a frame asymmetry.
     J = np.zeros((n_data, len(nl_params)), dtype=np.float64)
     for i, p in enumerate(nl_params):
         dp = steps[p]
-        plus = predict({**fid_vals, p: fid_vals[p] + dp})
-        minus = predict({**fid_vals, p: fid_vals[p] - dp})
-        J[:, i] = (plus - minus) / (2.0 * dp)
+        f = lambda d: predict({**fid_vals, p: fid_vals[p] + d})
+        J[:, i] = (-f(2 * dp) + 8.0 * f(dp) - 8.0 * f(-dp) + f(-2 * dp)) / (12.0 * dp)
 
-    BB = bb_basis(bundle["obs_ells"], bundle["obs_s"], n_data, powers=(0, 2))
+    # DESI's configuration-space broadband (pcs2): the b_{ell,0}, b_{ell,2}
+    # polynomial terms per fitted multipole plus the a_{2,0}, a_{2,1} spline terms
+    # on the quadrupole. Until bao/§125 only the polynomial half was here.
+    BB = np.concatenate([
+        bb_basis(bundle["obs_ells"], bundle["obs_s"], n_data, powers=(0, 2)),
+        pcs2_spline_columns(tmpl, bundle),
+    ], axis=1)
     J_full = np.concatenate([J, BB], axis=1)
     F = J_full.T @ C_inv @ J_full
 
-    # Apply DESI Σ priors on Σ_par, Σ_⊥, σ_s (N(loc=fid, σ=2)).
+    # DESI Σ priors (DESI 2024 III Table 5): Σ_⊥ ~ N(fid, 1), Σ_∥ ~ N(fid, 2),
+    # σ_s ~ N(fid, 2), centred on our physics fiducials.
     for i, p in enumerate(nl_params):
         if p in _DESI_PRIOR_SCALE:
             F[i, i] += 1.0 / _DESI_PRIOR_SCALE[p] ** 2
@@ -959,13 +1021,18 @@ def _predict(native, bundle, params):
 
 
 # DESI Adame+24 canonical prior centers (used by BAOFit reductions)
+# DESI 2024 III Table 6 POST-reconstruction damping centres (this is a post-recon
+# BAO fit), and Table 5's sigma_s centre of 2.0. Until bao/§125 the LRG and ELG
+# entries carried the PRE-recon columns (4.5, 9.0 / 8.5) and QSO a mix (3.0, 9.0);
+# only BGS was right. Used only by `make_log_prob(desi_canonical_priors=True)`,
+# a validation option -- training labels centre the priors on our physics values.
 _DESI_CANONICAL_CENTERS = {
     "BGS":       {"sigmapar": 8.0, "sigmaper": 3.0, "sigmas": 2.0},
-    "QSO":       {"sigmapar": 9.0, "sigmaper": 3.0, "sigmas": 2.0},
-    "LRG1":      {"sigmapar": 9.0, "sigmaper": 4.5, "sigmas": 2.0},
-    "LRG2":      {"sigmapar": 9.0, "sigmaper": 4.5, "sigmas": 2.0},
-    "LRG3_ELG1": {"sigmapar": 8.5, "sigmaper": 4.5, "sigmas": 2.0},
-    "ELG2":      {"sigmapar": 8.5, "sigmaper": 4.5, "sigmas": 2.0},
+    "QSO":       {"sigmapar": 6.0, "sigmaper": 3.0, "sigmas": 2.0},
+    "LRG1":      {"sigmapar": 6.0, "sigmaper": 3.0, "sigmas": 2.0},
+    "LRG2":      {"sigmapar": 6.0, "sigmaper": 3.0, "sigmas": 2.0},
+    "LRG3_ELG1": {"sigmapar": 6.0, "sigmaper": 3.0, "sigmas": 2.0},
+    "ELG2":      {"sigmapar": 6.0, "sigmaper": 3.0, "sigmas": 2.0},
 }
 
 
@@ -975,13 +1042,29 @@ def make_log_prob(info, native, bundle, apmode, tracer,
                   desi_canonical_priors=False,
                   freeze_nuisance=False,
                   bb_basis="default"):
-    if bb_basis == "desi_adame24":
+    """Log-posterior for the config-space MCMC, broadband marginalised analytically.
+
+    `bb_basis`:
+      "desi_pcs2"    DESI 2024 III's configuration-space broadband, the one the
+                     Fisher labels use (`bundle_fisher_sigmas`, bao/§125): the
+                     b_{ell,0}, b_{ell,2} polynomial columns plus the a_{2,0},
+                     a_{2,1} quadrupole spline columns. The spline columns depend
+                     only on the template's r_d, which is fixed for a chain.
+      "desi_adame24" the polynomial half alone -- what this path and the Fisher
+                     both used before bao/§125. Kept to reproduce old chains.
+      "default"      the 5-term polynomial `bb_powers`.
+    """
+    if bb_basis in ("desi_adame24", "desi_pcs2"):
         bb_powers = (0, 2)
+    elif bb_basis != "default":
+        raise ValueError(f"unknown bb_basis {bb_basis!r}")
     data = np.concatenate(bundle["obs_data"])
     n_data = data.size
     cov_sym = 0.5 * (bundle["cov"] + bundle["cov"].T)
     C_inv = np.linalg.inv(cov_sym)
     BB = globals()["bb_basis"](bundle["obs_ells"], bundle["obs_s"], n_data, powers=bb_powers)
+    if bb_basis == "desi_pcs2":
+        BB = np.concatenate([BB, pcs2_spline_columns(info["template"], bundle)], axis=1)
 
     if freeze_nuisance:
         if apmode == "qiso":
@@ -1016,8 +1099,8 @@ def make_log_prob(info, native, bundle, apmode, tracer,
             if p in fid:
                 fid[p] = float(val)
 
-    # Prior config aligned with Fisher (`bundle_fisher_sigmas`) + DESI Adame+24:
-    #   - Σ_par, Σ_⊥, σ_s: Gaussian σ=2 about fid (DESI Adame+24 §4.2.1 canonical)
+    # Prior config aligned with Fisher (`bundle_fisher_sigmas`) + DESI 2024 III:
+    #   - Σ_⊥ ~ N(fid, 1), Σ_par ~ N(fid, 2), σ_s ~ N(fid, 2) (Table 5)
     #   - b1, dbeta: NO informative prior; hard bounds set wide enough to be
     #     fully inactive at >10σ from any posterior in this analysis.
     #   - q: flat in [alpha_low, alpha_high]
@@ -1026,7 +1109,7 @@ def make_log_prob(info, native, bundle, apmode, tracer,
     # truncate the posterior tails. Earlier dbeta bound [-5, 5] was active for
     # sparse tracers (qiso, ξ₀-only) where the data weakly constrains RSD;
     # widened to [-50, 50] makes it inactive while keeping the sampler stable.
-    prior_widths = {"sigmas": 2.0, "sigmapar": 2.0, "sigmaper": 2.0}
+    prior_widths = dict(_DESI_PRIOR_SCALE)   # one definition (DESI 2024 III Table 5)
     sigma_hard_max = {"sigmas": 50.0, "sigmapar": 50.0, "sigmaper": 50.0}
 
     def log_prior(theta):
