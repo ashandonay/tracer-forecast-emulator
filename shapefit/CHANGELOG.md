@@ -15202,15 +15202,19 @@ Worst |shift| over that grid:
 bao fourier     sigma_DH 0.52%  sigma_DM 0.56%  sigma_DV 0.28%  rho 1e-4
 bao config      sigma_DH 0.54%  sigma_DM 0.56%  sigma_DV 0.28%  rho 1e-4
 shapefit mean   f_sigmar 0.45%  qiso 0.06%  qap 0.03%  m 0.001%
-shapefit covar  (Om 0.2/0.5 run in progress; to be filled in)
+shapefit covar  sigma_f_sigmar 0.29%  sigma_m 0.24%  sigma_qiso/qap 0.17%  rho 0.0014
 ```
 
 - BAO: all of the shift is along N, largest at the low-N edge of the two bins
   that straddle n̄P ~ 1 (LRG3_ELG1 z_eff −0.73% → σ_DH +0.5%, σ_DM −0.55%; ELG2
   −0.67%). LRG1/LRG2/QSO ≤0.1%. The two frames move together to ~0.03%.
 - shapefit: all of the shift is along theta; nothing moves at the fiducial
-  cosmology (old and new z_eff equal to 1e-7). Largest for the wide/sparse QSO
-  bin (z_eff ±1% at Om 0.2/0.5 → f_sigmar ∓0.3-0.45%), then BGS.
+  cosmology (old and new z_eff equal to 1e-7), so the covar run was measured at
+  Om 0.2/0.5 only (the fiducial and N-edge points are identical by
+  construction; the fiducial one was run and confirmed). Largest for the
+  wide/sparse QSO bin (z_eff ±1% at Om 0.2/0.5 → mean f_sigmar ∓0.3-0.45%,
+  sigma_f_sigmar ∓0.2-0.3%), then BGS (sigma_qap −0.17%, rho ≤0.0014). The other
+  four bins move ≤0.05%.
 
 Every shift is sub-percent and below the emulator's median error, but it is a
 label change: datasets generated before this are in the old convention.
