@@ -173,6 +173,11 @@ if __name__ == "__main__":
     ap.add_argument("--weight-decay", type=float, default=WEIGHT_DECAY)
     ap.add_argument("--batch", type=int, default=BATCH)
     ap.add_argument("--eval-every", type=int, default=EVAL_EVERY)
+    ap.add_argument("--epochs", type=int, default=SCHED_EPOCHS,
+                    help="total epochs; the warmup and restart cycles stretch with it. "
+                         "Default is prepare.TOTAL_EPOCHS (production). Scale it to hold "
+                         "optimizer STEPS fixed across train-set sizes, e.g. 8k rows x "
+                         "50000 epochs = 40k rows x 10000 epochs at the same batch.")
     ap.add_argument("--physical", action="store_true",
                     help="also report per-target error in PHYSICAL units (relative for "
                          "sigma_*, absolute for rho_*). Required by program.md for any "
@@ -191,7 +196,8 @@ if __name__ == "__main__":
     WEIGHT_DECAY = args.weight_decay
     BATCH = args.batch
     EVAL_EVERY = args.eval_every
-    print(f"[schedule] lr={LR} restarts={N_RESTARTS} gamma={GAMMA} "
+    SCHED_EPOCHS = args.epochs
+    print(f"[schedule] epochs={SCHED_EPOCHS} lr={LR} restarts={N_RESTARTS} gamma={GAMMA} "
           f"wd={WEIGHT_DECAY} batch={BATCH} eval_every={EVAL_EVERY}", flush=True)
     _ctx = _decode_context() if args.physical else None
     _om_band = None
