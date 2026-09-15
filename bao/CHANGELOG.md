@@ -23,6 +23,10 @@ shapefit/CHANGELOG.md ALSO numbers its sections §N and the ranges overlap: bao
 §104 and shapefit §104 are entirely different entries. **When citing across
 files, always qualify: `bao/§104`, `shapefit/§104`.**
 
+**§121 and §122 are skipped on purpose; §120 is followed by §123.** `S121` below
+is dangling, and bare `§122`/`S122` in bao code means shapefit/§122 (the block
+rescale), so neither number could be reused without re-pointing those citations.
+
 **`S121` is a dangling reference.** It is cited 7 times here and no §121 exists
 in either changelog. It names the 2026-08-25 change that took the FKP moments
 from the randoms rather than a sky-averaged slice sum, and survives only as the
@@ -6649,3 +6653,68 @@ that the law still holds at every (Omega_m, N) rather than only along the axes
 scanned here. Fixing it at fiducial would buy more Omega_m resolution for the
 same wall-clock but would lose the ability to notice a break — and a silent
 break there rescales every label.
+
+## §123 — the closure test now runs the label generators (2026-09-14)
+
+The closure (our DR1 σ vs DESI's stat-only bao-recon) did not run the code the
+training labels come from. `desi_reference._prod_fisher_sigmas` and
+`comparison_plots._gather_config` each called `core.build_bao_likelihood` with
+their own arguments. They differed from the generators in three ways:
+
+| | label generator | closure, until now |
+|---|---|---|
+| z_eff | derived per sample, `util.effective_redshift(tracer, N)` | pinned to tracers.yaml in every path |
+| Fourier window | windowed (thecov + wmatrix, kmax 0.30), since §106 | `windowed=False`; `forecast --space fourier` unwindowed unless `--windowed` |
+| config cov | `XiSigmaGenerator.windowed_cov` (cached Bessel, lean build) | `gaussxi_cov_on_bundle_grid` on a separate full build |
+
+**Change.** The closure now builds `generate_covar_data`'s own task from its CLI
+defaults (`_task_inputs`, `_backend`, split out of `main`) and calls the worker
+body: `fourier_space.fisher_sigma_task` / `config_space.xi_sigma_task`. The
+workers are now those functions plus the target projection. Fourier closure is
+windowed by default (`--no-windowed` gives the diagnostic). `--desi-kcov` stays
+unwindowed because no kmax-0.20 kernel exists. The DESI-covariance series
+(config `bundle`, `--m-projected`, `--desi-kcov`) are labelled as diagnostics.
+DESI's σ_q is converted with the label arm's fiducial distances.
+`tests/bao/test_closure_matches_labels.py`: wiring (fast, all six tracers, both
+frames) plus closure σ == label σ **bit-for-bit** at the fiducial (slow, 12 cases).
+A mutation that unwindows or pins z_eff fails all 12 wiring cases.
+
+Training labels are unchanged: the generator code paths were refactored, not
+altered. The regression harness was not re-run; the bit-for-bit test covers the
+fiducial point only.
+
+**Measured, fiducial, DR1 N** (σ(D/rd); DESI = bao-recon stat-only):
+
+```
+tracer     q   DESI   | cfg old  cfg new |  F unw   F win old  F new | cfg/D  F/D   F/cfg
+BGS        DV  0.1657 | 0.1316   0.1317  | 0.1300   0.1867    0.1869 | 0.795  1.128 1.419
+LRG1       DH  0.6065 | 0.6665   0.6668  | 0.6638   0.7439    0.7442 | 1.099  1.227 1.116
+LRG1       DM  0.2493 | 0.2113   0.2111  | 0.2135   0.2493    0.2491 | 0.847  0.999 1.180
+LRG2       DH  0.5668 | 0.4435   0.4435  | 0.4443   0.5120    0.5121 | 0.783  0.904 1.155
+LRG2       DM  0.2986 | 0.2143   0.2142  | 0.2182   0.2625    0.2625 | 0.717  0.879 1.225
+LRG3_ELG1  DH  0.3419 | 0.3068   0.3070  | 0.2959   0.3632    0.3634 | 0.898  1.063 1.184
+LRG3_ELG1  DM  0.2759 | 0.2410   0.2409  | 0.2322   0.3037    0.3035 | 0.873  1.100 1.260
+ELG2       DH  0.4200 | 0.3209   0.3210  | 0.2798   0.4178    0.4179 | 0.764  0.995 1.302
+ELG2       DM  0.6861 | 0.4975   0.4974  | 0.4426   0.6937    0.6936 | 0.725  1.011 1.394
+QSO        DV  0.5999 | 0.4668   0.4668  | 0.4622   0.6032    0.6031 | 0.778  1.005 1.292
+```
+
+* **The old config arm agreed with the generator** to ≤0.10%. That residual is
+  the z_eff pin. The reimplemented covariance was the same maths, as expected,
+  and a test now checks that.
+* **Windowed Fourier, old vs new:** also ≤0.10%, again the z_eff pin.
+* **The default Fourier closure plot moves by up to 57%** (ELG2 σDM 0.443 →
+  0.694; BGS σDV 0.130 → 0.187), because the default was unwindowed. Any
+  Fourier closure figure made without `--windowed` scored a different observable
+  from the labels.
+* **The two frames differ by 12–42%** (F/cfg column). The windowed Fourier arm
+  sits above config on every tracer and distance. `bao/README.md`, the root
+  README and AGENTS.md said the frames "agree to ~1–2% at fiducial". That is
+  wrong for the production (windowed) Fourier arm. It is roughly true only for
+  the UNWINDOWED Fourier arm against config (F unw vs cfg above, within ~2% on BGS,
+  LRG1, LRG2 and QSO, but 4% on LRG3_ELG1 and 11–13% on ELG2), which is probably where the sentence came from. The
+  three docs now say the frames differ and give the command, not a number.
+
+Still open: `mcmc.py` pins z_eff to tracers.yaml (lines ~190/483/501), so the
+MCMC markers beside the Fisher series are not yet the label computation.
+

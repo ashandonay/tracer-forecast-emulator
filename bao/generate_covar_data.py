@@ -184,54 +184,31 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main() -> None:
-    sys.argv = [a for a in sys.argv if a.strip()]
-    args = _build_arg_parser().parse_args()
+def _task_inputs(args):
+    """(zrange, z_eff, param_defaults) as the generator resolves them from `args`.
 
+    Split out of `main` together with `_backend` so the closure test can build
+    the exact per-sample payload the labels come from, instead of a copy of it.
+    """
     tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
     zrange = tuple(args.zrange) if args.zrange is not None else tuple(tracer_bin_cfg["zrange"])
     # None -> derived per sample inside the likelihood build (shapefit/§159).
     # This defaulted to tracers.yaml, which pinned z_eff at DR1's density for
     # every design point and silently discarded its N_tracers dependence.
     z_eff = args.z_eff
-
-    cosmo_model = args.cosmo_model
-    model_params = COSMO_MODELS[cosmo_model]
-
-    # Priors: N_tracers + the varied cosmology params for this model.
-    if args.priors_json:
-        priors = parse_priors(args.priors_json)
-    else:
-        varied_keys = ["N_tracers"] + model_params
-        priors = {k: dict(DEFAULT_PRIORS[k]) for k in varied_keys}
-
-    if args.ntracers_range is not None:
-        nt_low, nt_high = args.ntracers_range
-    else:
-        nt_low, nt_high = ntracers_range(args.tracer_bin, args.data_release)
-    priors["N_tracers"] = {"dist": "uniform", "low": nt_low, "high": nt_high}
-
+    model_params = COSMO_MODELS[args.cosmo_model]
     all_cosmo_keys = {"Om", "Ok", "w0", "wa", "hrdrag"}
     fixed_keys = all_cosmo_keys - set(model_params)
     param_defaults = {k: PARAM_DEFAULTS[k] for k in fixed_keys if k in PARAM_DEFAULTS}
+    return zrange, z_eff, param_defaults
 
-    constraints = {
-        name: spec for name, spec in CONSTRAINTS.items()
-        if all(p in model_params for p in spec["params"])
-    }
 
-    save_path = os.path.abspath(
-        args.save_path if args.save_path else
-        get_default_save_path(analysis="bao", quantity=args.space,
-                              cosmo_model=cosmo_model, data_release=args.data_release)
-    )
-
-    # Backend selection: pick the picklable worker (defined in its space's module)
-    # and the per-sample task payload. generate_dataset routes every sample
-    # through worker_fn(make_task(sample)) in both the serial and parallel paths.
+def _backend(args, zrange, z_eff, param_defaults):
+    """(worker_fn, make_task): the picklable worker for `args.space` and the
+    per-sample task payload. generate_dataset routes every sample through
+    worker_fn(make_task(sample)) in both the serial and parallel paths."""
     if args.space == "fourier":
         from desilike_emulator.bao import fourier_space
-        worker_fn = fourier_space._worker_run_fisher_sigma
         if args.windowed and args.nz_slices_path:
             # `run_fisher` raises on this pairing, but only once a worker has
             # already been spawned and a sample dispatched -- fail here instead.
@@ -250,11 +227,48 @@ def main() -> None:
             args.nz_slices_path, args.data_release, args.windowed,
             args.kmax_cov,
         )
+        return fourier_space._worker_run_fisher_sigma, make_task
+    from desilike_emulator.bao import config_space
+    tracer = args.tracer_bin
+    make_task = lambda s: (s, tracer, args.data_release, z_eff)  # noqa: E731
+    return config_space._worker_xi_sigma, make_task
+
+
+def main() -> None:
+    sys.argv = [a for a in sys.argv if a.strip()]
+    args = _build_arg_parser().parse_args()
+
+    tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
+    zrange, z_eff, param_defaults = _task_inputs(args)
+
+    cosmo_model = args.cosmo_model
+    model_params = COSMO_MODELS[cosmo_model]
+
+    # Priors: N_tracers + the varied cosmology params for this model.
+    if args.priors_json:
+        priors = parse_priors(args.priors_json)
     else:
-        from desilike_emulator.bao import config_space
-        tracer = args.tracer_bin
-        worker_fn = config_space._worker_xi_sigma
-        make_task = lambda s: (s, tracer, args.data_release, z_eff)  # noqa: E731
+        varied_keys = ["N_tracers"] + model_params
+        priors = {k: dict(DEFAULT_PRIORS[k]) for k in varied_keys}
+
+    if args.ntracers_range is not None:
+        nt_low, nt_high = args.ntracers_range
+    else:
+        nt_low, nt_high = ntracers_range(args.tracer_bin, args.data_release)
+    priors["N_tracers"] = {"dist": "uniform", "low": nt_low, "high": nt_high}
+
+    constraints = {
+        name: spec for name, spec in CONSTRAINTS.items()
+        if all(p in model_params for p in spec["params"])
+    }
+
+    save_path = os.path.abspath(
+        args.save_path if args.save_path else
+        get_default_save_path(analysis="bao", quantity=args.space,
+                              cosmo_model=cosmo_model, data_release=args.data_release)
+    )
+
+    worker_fn, make_task = _backend(args, zrange, z_eff, param_defaults)
 
     target_names = emulator_target_names(args.tracer_bin, args.data_release)
 

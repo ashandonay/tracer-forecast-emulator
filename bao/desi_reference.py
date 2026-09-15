@@ -2,8 +2,9 @@
 pipeline (config_space.py) and the Fourier pipeline (core.py) are each
 compared against; they belong to neither frame.
 
-  _prod_fisher_sigmas(tracer)   — production Fisher (Fourier; analytic cov + Σ
-                                  priors). Thin wrapper over core.run_fisher.
+  _prod_fisher_sigmas(tracer)   — Fourier label generator at DR1's N (windowed).
+  _prod_config_sigmas(tracer)   — config label generator at DR1's N.
+                                  Both run the generator's own task; see below.
   _recon_sigmas(tracer, fid)    — DESI DR1 σ_q from bao-recon stat-only .h5,
                                   converted to σ(D/rd) using OUR fiducial (D/rd).
   _read_bao_recon(tracer)       — raw σ_q (and cov) from the bao-recon file.
@@ -29,21 +30,12 @@ warnings.filterwarnings("ignore")
 from desilike_emulator.bao import core
 from desilike_emulator.bao import fourier_space
 from typing import Dict
-from util import TRACER_CONFIGS, get_tracer_config, tracer_area
 
 # ---------------------------------------------------------------------------
 # Fixed analysis settings
 # ---------------------------------------------------------------------------
 _FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below
 core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
-# Per-tracer footprint, resolved by `fourier_space._resolve_area`. This module
-# passed a uniform 7500 until 2026-08-25, which is the same bug `e77905b` left in
-# the Fourier path: config space moved onto `util.tracer_area` (DESI 2024 II
-# Table 2: BGS 7473, LRG 5740, ELG 5924, QSO 7249) and the Fourier reference did
-# not, so the two frames described different surveys. Kept as the documented
-# nominal value; `None` is what the call sites pass.
-_AREA = 7500.0
-_PER_TRACER_AREA = None   # sentinel: resolve from tracers.yaml per tracer
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 
 # DR1's BAO-alone MAP now lives in core, beside the fiducial it must never
@@ -105,30 +97,64 @@ def _read_bao_recon(tracer):
 
 
 # ---------------------------------------------------------------------------
-# Production Fisher (Fourier; analytic cov, no substitution)
+# Production σ -- THE LABEL GENERATORS, at DR1's N
 # ---------------------------------------------------------------------------
-def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False,
-                        cosmology=None):
-    """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from production Fisher.
+# The closure test compares these against DESI. Both run the exact per-sample
+# computation the emulator's training labels come from: the task tuple is built
+# by `generate_covar_data` from its own CLI defaults, and handed to the body of
+# the label worker (`fourier_space.fisher_sigma_task`, `config_space.xi_sigma_task`).
+# Until 2026-09-14 this module and `comparison_plots` carried their own copies
+# that called `core.build_bao_likelihood` with their own arguments -- z_eff
+# pinned to tracers.yaml, Fourier UNWINDOWED by default, config's covariance
+# rebuilt on a separate full likelihood -- so the closure could pass or fail
+# for reasons the labels did not share. `tests/bao/test_closure_matches_labels.py`
+# asserts the two agree bit-for-bit.
+#
+# `cosmology` moves the THEORY. The survey frame (thecov kernels, the window,
+# the FKP n(z) slices) stays at the fiducial, as it does in the generator --
+# S102 measured that residual at 0.4-0.6%, against a ~16% derivative effect.
+_LABEL_KMAX_COV = 0.30   # generate_covar_data --kmax-cov default; the kernels' grid
 
-    `windowed=True` convolves both the derivatives and the Gaussian covariance
-    with DESI's survey window (thecov kernels + pypower wmatrix). It needs a
-    cached kernel set for the tracer and raises if one is absent, rather than
-    falling back -- a silent fallback is what made the unwindowed forecast look
-    like a windowed one.
+
+def _label_task(tracer, space, cosmology=None, windowed=True,
+                kmax_cov=_LABEL_KMAX_COV):
+    """The generator's task tuple for one sample at DR1's N and `cosmology`.
+
+    Built through `generate_covar_data`'s own argument resolution, so any
+    default the generator changes (windowing, kmax, z_eff, the fixed cosmology
+    params) reaches the closure without anyone editing this. `windowed` and
+    `kmax_cov` are overridable for the diagnostic series only; anything but the
+    defaults is no longer the label computation.
     """
-    cfg = get_tracer_config(tracer, data_release="dr1")
-    # `cosmology` moves the THEORY. The thecov kernels and the window are
-    # frozen at the fiducial regardless -- S102 measured that residual at
-    # 0.4-0.6%, against a ~16% derivative effect.
-    _cos = core.resolve_cosmology(cosmology)
-    sample = {**core.PARAM_DEFAULTS, **_cos, "N_tracers": _get_ntracers(tracer)}
-    _wm = None
+    from desilike_emulator.bao import generate_covar_data as gcd
+    argv = ["--space", space, "--tracer-bin", tracer, "--data-release", "dr1"]
+    if space == "fourier":
+        argv += ["--kmax-cov", repr(float(kmax_cov)),
+                 "--windowed" if windowed else "--no-windowed"]
+    args = gcd._build_arg_parser().parse_args(argv)
+    zrange, z_eff, param_defaults = gcd._task_inputs(args)
+    _, make_task = gcd._backend(args, zrange, z_eff, param_defaults)
+    sample = {**core.resolve_cosmology(cosmology),
+              "N_tracers": float(_get_ntracers(tracer))}
+    return make_task(sample)
+
+
+def _prod_fisher_sigmas(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
+                        cosmology=None):
+    """σ(DH/rd), σ(DM/rd), σ(DV/rd), ρ and the fiducial D/rd from the Fourier
+    label generator (`generate_covar_data --space fourier`) at DR1's N.
+
+    Windowed by default, as the labels are: thecov kernels for the covariance
+    and the pypower wmatrix for the derivatives, at kmax 0.30. `windowed=False`
+    or another `kmax_cov` is a diagnostic, not the label computation. A missing
+    kernel raises rather than falling back -- a silent fallback is what made
+    the unwindowed forecast look like a windowed one.
+    """
+    if kmax_cov is None:
+        kmax_cov = _LABEL_KMAX_COV
     if windowed:
-        from desilike_emulator.bao import windowed_cov as _wc
         from util import thecov_kernel_path
-        _apm = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
-        _kx = 0.30 if kmax_cov is None else float(kmax_cov)
+        _kx = float(kmax_cov)
         _kp = thecov_kernel_path(tracer, 1.0, 0.01, "bao", _kx)
         if not _kp.exists():
             raise FileNotFoundError(
@@ -138,49 +164,33 @@ def _prod_fisher_sigmas(tracer, kmax_cov=None, windowed=False,
                 f"./scripts/submit_nersc_kernels.sh --array=<i> --time=12:00:00\n"
                 f"(ANALYSIS/KMAX are environment variables, not flags -- extra "
                 f"arguments go straight to sbatch).")
-        _wm = _wc.bao_fit_wmatrix(tracer, kmax=_kx, apmode=_apm)
-    res = fourier_space.run_fisher(
-        sample, tracer_bin=tracer,
-        zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=_PER_TRACER_AREA, kmax_cov=kmax_cov,
-        wmatrix=_wm, windowed_cov=bool(windowed),
-    )
-    # res is a dict with cov_DH/DH, cov_DH/DM, cov_DM/DM (cosmology units).
-    var_DH = res["cov_DH_over_rd_DH_over_rd"]
-    var_DM = res["cov_DM_over_rd_DM_over_rd"]
-    cov_DHDM = res["cov_DH_over_rd_DM_over_rd"]
-    sig_DH = float(np.sqrt(max(var_DH, 0.0)))
-    sig_DM = float(np.sqrt(max(var_DM, 0.0)))
-    _den = sig_DH * sig_DM
-    rho_DH_DM = float(cov_DHDM / _den) if _den > 0 else float("nan")
-
-    # Compute σ(DV/rd) from (DH/rd, DM/rd) cov via AP transform.
-    # DV/rd = (z · (DM/rd)² · (DH/rd))^(1/3)
-    # ∂ln(DV)/∂(DH/rd) = 1/3 · 1/(DH/rd); same for DM with 2/3 factor.
-    # σ²(DV/rd) = (DV/rd)² · [ (1/3 · 1/(DH/rd))² var_DH + (2/3 · 1/(DM/rd))² var_DM
-    #                          + 2 · (1/3 · 1/(DH/rd)) · (2/3 · 1/(DM/rd)) · cov_DHDM ]
-    # Same cosmology for the fiducial distances that convert sigma_q ->
-    # sigma(D/rd): `_recon_sigmas` is handed these same numbers for DESI's
-    # side, so they cancel in the ratio only while both use one cosmology.
-    sample_fid = {**core.PARAM_DEFAULTS, **_cos, "N_tracers": 300_000}
-    theta, hrdrag = core._to_bao_cosmo_params(sample_fid)
-    apmode = "qiso" if tracer in ("BGS", "QSO") else "qparqper"
-    info = core.build_bao_likelihood(
-        N_tracers=_get_ntracers(tracer), theta_cosmo=theta, hrdrag=hrdrag,
-        tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-        area=tracer_area(tracer, "dr1"), apmode=apmode,
-    )
-    tmpl = info["template"]
-    # S103: via core.fid_over_rd so the requested hrdrag sets r_d. Inert at the
-    # fiducial (scale 0.99996) and wrong the moment this is called off-fiducial.
-    DH, DM, DV = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
-    a = (1.0 / 3.0) / DH
-    b = (2.0 / 3.0) / DM
-    var_DV = (DV ** 2) * (a * a * var_DH + b * b * var_DM + 2.0 * a * b * cov_DHDM)
-    sig_DV = float(np.sqrt(max(var_DV, 0.0)))
+    task = _label_task(tracer, "fourier", cosmology=cosmology,
+                       windowed=windowed, kmax_cov=kmax_cov)
+    res = fourier_space.fisher_sigma_task(task)
+    sig_DH, sig_DM, sig_DV = fourier_space._cov_to_sigma_triplet(res)
+    # rho as the label carries it (clipped): the worker's own projection. A qiso
+    # fit has no DH-DM correlation, and its label carries none.
+    rho = (float("nan") if core.is_iso_tracer_bin(tracer, "dr1") else
+           fourier_space._fisher_targets_to_emulator_targets(res, tracer, "dr1")[2])
     return {"DH_over_rs": sig_DH, "DM_over_rs": sig_DM, "DV_over_rs": sig_DV,
-            "rho_DH_DM": rho_DH_DM,
-            "DH_over_rd_fid": DH, "DM_over_rd_fid": DM, "DV_over_rd_fid": DV}
+            "rho_DH_DM": rho,
+            "DH_over_rd_fid": float(res["DH_over_rd_fid"]),
+            "DM_over_rd_fid": float(res["DM_over_rd_fid"]),
+            "DV_over_rd_fid": float(res["DV_over_rd_fid"])}
+
+
+def _prod_config_sigmas(tracer, cosmology=None):
+    """The same quantities from the config-space label generator
+    (`generate_covar_data --space config`, `XiSigmaGenerator.sigma_triplet`:
+    Grieb windowed Gaussian ξ-cov on the cached Bessel basis) at DR1's N."""
+    from desilike_emulator.bao import config_space
+    s = config_space.xi_sigma_task(_label_task(tracer, "config",
+                                               cosmology=cosmology))
+    out = {k: float(s[k]) for k in ("DH_over_rs", "DM_over_rs", "DV_over_rs",
+                                     "DH_over_rd_fid", "DM_over_rd_fid",
+                                     "DV_over_rd_fid")}
+    out["rho_DH_DM"] = float(s.get("rho_DH_DM", float("nan")))
+    return out
 
 
 # ---------------------------------------------------------------------------

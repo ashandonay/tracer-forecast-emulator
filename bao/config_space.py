@@ -857,22 +857,39 @@ XI_SIGMA_TARGET_NAMES = core.ANISO_EMULATOR_TARGET_NAMES  # legacy alias
 _XI_GEN_CACHE: Dict[str, "XiSigmaGenerator"] = {}
 
 
+def xi_sigma_generator(tracer, data_release="dr1"):
+    """The per-process cached XiSigmaGenerator the label worker uses. The
+    closure test reads it through here too, so both share one instance."""
+    cache_key = (tracer, data_release)
+    gen = _XI_GEN_CACHE.get(cache_key)
+    if gen is None:
+        gen = XiSigmaGenerator(tracer, data_release=data_release)
+        _XI_GEN_CACHE[cache_key] = gen
+    return gen
+
+
+def xi_sigma_task(args_tuple):
+    """The label generator's config-space σ for one `_worker_xi_sigma` task
+    tuple, as sigma_triplet's full dict (triplet, ρ, fiducial D/rd) rather than
+    projected onto emulator targets. The worker is this plus
+    `core.fisher_sigmas_to_emulator_targets`; the closure test calls it
+    directly (`desi_reference._prod_config_sigmas`) so the two cannot drift."""
+    sample, tracer, data_release = args_tuple[:3]
+    z_eff = args_tuple[3] if len(args_tuple) > 3 else None
+    gen = xi_sigma_generator(tracer, data_release)
+    N_tracers = sample.get("N_tracers")
+    cosmo_overrides = {k: v for k, v in sample.items() if k != "N_tracers"}
+    return gen.sigma_triplet(N_tracers=N_tracers, z_eff=z_eff, **cosmo_overrides)
+
+
 def _worker_xi_sigma(args_tuple):
     """Config-space worker for the unified emulator generator. Maps a sample
     {N_tracers + cosmo} to per-tracer emulator targets via a cached per-process
     XiSigmaGenerator. Top-level + picklable for the spawn Pool. Returns
     (sample, target_vals, tb_str) — tb_str None on success."""
     sample, tracer, data_release = args_tuple[:3]
-    z_eff = args_tuple[3] if len(args_tuple) > 3 else None
     try:
-        cache_key = (tracer, data_release)
-        gen = _XI_GEN_CACHE.get(cache_key)
-        if gen is None:
-            gen = XiSigmaGenerator(tracer, data_release=data_release)
-            _XI_GEN_CACHE[cache_key] = gen
-        N_tracers = sample.get("N_tracers")
-        cosmo_overrides = {k: v for k, v in sample.items() if k != "N_tracers"}
-        s = gen.sigma_triplet(N_tracers=N_tracers, z_eff=z_eff, **cosmo_overrides)
+        s = xi_sigma_task(args_tuple)
         target_vals = core.fisher_sigmas_to_emulator_targets(s, tracer, data_release)
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"

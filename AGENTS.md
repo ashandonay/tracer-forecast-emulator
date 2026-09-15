@@ -88,11 +88,11 @@ from neither tree — analysis-specific objects are passed in by the caller.
 python -m pytest tests/
 ```
 
-One process, both suites: **26 passed in ~4 min** (verified 2026-09-08, with
-and without `SCRATCH` set). `-m "not slow"` deselects the single test that
-builds a real forecast — the one that checks the windowed eval path against
-real stored labels, so deselect it while iterating, not when deciding whether a
-change is safe.
+One process, both suites: **92 passed in ~7 min** (verified 2026-09-14; the
+`SCRATCH` unset/set check dates from 2026-09-08). `-m "not slow"` deselects the
+13 tests that build real forecasts: the windowed eval path against stored
+labels, and the closure-equals-labels check (both frames, six tracers). Deselect
+them while iterating, not when deciding whether a change is safe.
 
 > `tests/README.md` covers the markers, the collision history and why the
 > suites now share a process.
@@ -145,8 +145,15 @@ silently. Do not reintroduce it.
 - **Score against the quantity the labels were generated with.** `eval.py`
   resolves it from the checkpoint (`train.py` records it) — let it. Bao's two
   frames, `config` (ξ(s), Grieb) and `fourier` (P(k), windowed thecov), carry
-  the same σ-triplet and agree to ~1–2% at fiducial, so nothing raises on a
-  mismatch — it just reports a fake error (~12% once, ~18–22% again in #16).
+  the same σ-triplet contract but not the same numbers (tens of percent apart
+  at DR1, bao/§123), and nothing raises on a mismatch — it just reports a fake
+  error (~12% once, ~18–22% again in #16).
+- **The closure test runs the label generators; keep it that way.**
+  `desi_reference._prod_{fisher,config}_sigmas` build `generate_covar_data`'s
+  task and call the worker body. Do not give them their own
+  `build_bao_likelihood` call — that is how the closure pinned z_eff and scored
+  unwindowed Fourier for months (bao/§123). The DESI-covariance series beside
+  it are diagnostics.
   Generation windows by default now; `--no-windowed` still writes to
   `fourier/`, where eval will read it as windowed.
 - **`covar` is not a third frame.** As a bao path segment it is the legacy

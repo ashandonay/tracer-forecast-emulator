@@ -83,9 +83,10 @@ path segment:
 | `config` | configuration space | ξ(s) multipoles | Grieb 2016 Gaussian ξ-cov | `generate_covar_data.py --space config` |
 | `fourier` | Fourier space | P(k) multipoles | thecov survey kernels, windowed | `generate_covar_data.py --space fourier` |
 
-Both carry the same target contract, `core.SIGMA_TARGET_NAMES` — so they are a
-genuine cross-check, independent routes to the same numbers, agreeing to ~1–2%
-at the fiducial cosmology and DR1 counts.
+Both carry the same target contract, `core.SIGMA_TARGET_NAMES`, but they are
+different forecasts, not a cross-check: at the fiducial cosmology and DR1 counts
+they differ by tens of percent depending on tracer and distance (bao/CHANGELOG
+§123; measure it with `bao/comparison_plots.py score --space frames`).
 
 Windowing is **on by default** for `--space fourier`; `--no-windowed` gives the
 unwindowed desilike covariance. Both arms still land in `fourier/`, since the

@@ -18,10 +18,13 @@ Four plots, selected by a positional subcommand (default: forecast):
 The closure and score figures are DRAWN by plotting.closure and plotting.score,
 which ShapeFit draws with too; what is BAO-specific is which series they are fed.
 
-All four share the single fiducial config_space._FID and the validated pipeline
-functions (build_bao_likelihood, gaussxi_cov_on_bundle_grid, bundle_fisher_sigmas,
-build_native_theory_mcmc / _predict). For the α_SN covariance analysis see
-alpha_sn_check.py.
+The analytic Fisher series in forecast and score IS the closure test: it runs
+the emulator's label generators at DR1's N (desi_reference._prod_config_sigmas /
+_prod_fisher_sigmas -> config_space.xi_sigma_task / fourier_space.fisher_sigma_task,
+the bodies of the generate_covar_data workers). The DESI-covariance series
+(bundle, --m-projected, --desi-kcov) are DIAGNOSTICS: they substitute DESI's own
+covariance on purpose and are not what the emulator is trained on. cov and
+theory are diagnostics too. For the α_SN covariance analysis see alpha_sn_check.py.
 
 Usage (from bao/, emulator env):
     LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
@@ -404,32 +407,22 @@ def _gather_config(mcmc_dir=None, cosmology="fiducial"):
     out = {}
     for t in _TRACERS:
         print(f"== {t} (config) ==", flush=True)
-        cfg = get_tracer_config(t, data_release="dr1")
-        apmode = "qiso" if _is_sparse(t) else "qparqper"
         # `cosmology` MUST reach the Fisher and the MCMC together, as in
-        # `_gather_fourier`. This built `info` at the module-level _FID and
-        # called both `bundle_fisher_sigmas` and `gaussxi_cov_on_bundle_grid`
-        # with no cosmology=, so --cosmology moved the CHAINS alone and pinned
-        # the Fisher to the fiducial -- the S102/S144 mismatch, in the frame
-        # every config plot reads (forecast AND score). `info` and `cosmology`
-        # must also agree with each other: `gaussxi_cov_on_bundle_grid` takes
-        # its P(k) from `info` and its n(z) slices from `cosmology`, and its
-        # docstring requires both or neither.
-        theta, hrdrag = core._to_bao_cosmo_params(
-            {**core.PARAM_DEFAULTS, **core.resolve_cosmology(cosmology)})
-        info = core.build_bao_likelihood(
-            N_tracers=cc._get_ntracers(t), theta_cosmo=theta, hrdrag=hrdrag,
-            tracer_bin=t, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
-            area=tracer_area(t, "dr1"), apmode=apmode)
-        info["likelihood"](**info["params"])
-        bundle = cc.load_bundle(t)
-
+        # `_gather_fourier` -- the S102/S144 mismatch otherwise.
+        #
+        # The analytic series is the config LABEL GENERATOR at DR1's N, not a
+        # copy of it: this used to build its own full likelihood at the
+        # tracers.yaml z_eff and rebuild the Grieb covariance through
+        # `gaussxi_cov_on_bundle_grid`, which is the same maths as the
+        # generator's cached-Bessel path but nothing checked that it stayed so.
+        fisher_ana = desi_ref._prod_config_sigmas(t, cosmology=cosmology)
+        # DIAGNOSTIC: DESI's own RascalC covariance, read straight from the
+        # bundle. Deliberately not the label computation (it keeps DESI's
+        # published z_eff too) -- it is here to separate covariance from theory.
         fisher_bun = cc.bundle_fisher_sigmas(t, cosmology=cosmology)
-        _, Cg = cc.gaussxi_cov_on_bundle_grid(t, info, bundle,
-                                              cosmology=cosmology)
-        fisher_ana = cc.bundle_fisher_sigmas(t, cov_override=Cg,
-                                             cosmology=cosmology)
-        recon = desi_ref._recon_sigmas(t, fisher_bun)
+        # DESI's sigma_q converted with the SAME fiducial distances as the
+        # label series, so the ratio is a pure sigma_q ratio.
+        recon = desi_ref._recon_sigmas(t, fisher_ana)
         # rho travels with the sigmas: `bundle_fisher_sigmas` already returns it
         # and DESI's comes from the same bao-recon 2x2 the sigmas do, so the
         # panel has the same provenance as the other two.
@@ -449,7 +442,7 @@ def _has_bao_kernel(tracer, kmax_cov=None):
         0.30 if kmax_cov is None else float(kmax_cov)).exists()
 
 
-def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False,
+def _gather_fourier(desi_kcov=False, m_projected=False, windowed=True,
                     mcmc_dir=None, cosmology="fiducial"):
     # The windowed and unwindowed series are DIFFERENT chains and live in
     # different caches. Loading the unwindowed one into a windowed plot is the
@@ -469,10 +462,11 @@ def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False,
         # exists to show. The MCMC series cannot follow, its chains being run
         # at the default range, so they are dropped rather than mixed in.
         _kmax = _FS_KCOV_KMAX if desi_kcov else None
-        # `--windowed` convolves the analytic series with DESI's window. It is
-        # opt-in and hard-fails on a missing kernel: the default series is
-        # UNWINDOWED, and for a long time this plot showed it while the numbers
-        # quoted alongside it came from a separate windowed probe.
+        # The analytic series is the Fourier LABEL GENERATOR at DR1's N, which
+        # windows by default (S106). It was opt-in here until 2026-09-14, so the
+        # default closure plot scored the unwindowed observable -- a different
+        # quantity from the labels by tens of percent (S101). `--no-windowed`
+        # still draws that one, as a diagnostic. A missing kernel hard-fails.
         _nanq = ("DH_over_rs", "DM_over_rs", "DV_over_rs", "rho_DH_DM")
         _nan = {q: float("nan") for q in _nanq}
         if windowed and not _has_bao_kernel(t, _kmax):
@@ -496,7 +490,7 @@ def _gather_fourier(desi_kcov=False, m_projected=False, windowed=False,
         # fiducial distances, so a dropped tracer still gets its DESI row.
         recon = desi_ref._recon_sigmas(
             t, fisher_ana if np.isfinite(fisher_ana.get("DH_over_rd_fid", np.nan))
-            else desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax,
+            else desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax, windowed=False,
                                               cosmology=cosmology))
         recon["rho_DH_DM"] = desi_ref._recon_rho(t)
         # The `bundle` series is DESI's covariance, but DESI measured BAO in
@@ -618,15 +612,20 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False,
     # bundle, in the space it was measured. In fourier it can only be reached
     # through M^T cov_xi^-1 M, and that transform is most of what the series
     # then shows -- 64-80% against DESI at a matched kmax.
-    bun_tag = "" if space == "config" else " (M-projected)"
+    bun_tag = (" (diagnostic)" if space == "config"
+               else " (M-projected, diagnostic)")
     # The "analytic" series is a DIFFERENT covariance in each configuration and
     # the legend has to say which. Grieb is the CONFIG-space double-Bessel
     # xi-covariance specifically; the Fourier frame's unwindowed series is
     # desilike's FKP Gaussian (+SSC+recon-shot), and the windowed one is not
     # ours at all -- it is thecov's, built from the survey randoms.
-    ana_tag = ("analytic (Grieb) cov" if space == "config"
-               else "thecov windowed cov" if windowed
-               else "analytic FKP Gaussian cov")
+    # Only the default configuration of each frame is what the emulator is
+    # trained on, so only that one is labelled as the label generator.
+    ana_tag = ("label generator: analytic (Grieb) cov" if space == "config"
+               else "label generator: thecov windowed cov"
+               if windowed and not has_kcov
+               else "thecov windowed cov (kmax=0.20, diagnostic)" if windowed
+               else "analytic FKP Gaussian cov, unwindowed (diagnostic)")
 
     def _fisher(src):
         return {t: data[t].get(src, {}) for t in tracers}
@@ -642,7 +641,7 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False,
     if has_kcov:
         # Fisher only: --desi-kcov drops the MCMC series, so it carries no
         # chains to pair with.
-        series.append(Series("DESI k-space cov (PRE-recon, k<0.2)", c_kcov,
+        series.append(Series("DESI k-space cov (PRE-recon, k<0.2, diagnostic)", c_kcov,
                              _fisher("fisher_kcov")))
 
     closure_figure(
@@ -657,11 +656,29 @@ def _plot_forecast(data, out_path, space, relative=False, windowed=False,
                + _cosmology_label(cosmology)))
 
 
+def _resolve_windowed(space, windowed, desi_kcov):
+    """None -> the label generator's default for the frame.
+
+    Fourier labels are windowed, so the Fourier closure is too. --desi-kcov
+    forces every series onto kmax=0.20, where no thecov kernel is built; it is a
+    diagnostic already and stays unwindowed unless --windowed is asked for (and
+    then fails on the missing kernel rather than falling back). Config has no
+    choice to make: its generator windows through the bundle's W.
+    """
+    if space != "fourier":
+        if windowed is not None:
+            raise SystemExit("--windowed/--no-windowed is fourier-only: the "
+                             "config generator always convolves with DESI's "
+                             "window (XiSigmaGenerator.windowed_cov).")
+        return False
+    if windowed is None:
+        return not desi_kcov
+    return bool(windowed)
+
+
 def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
-                 windowed=False, mcmc_dir=None, cosmology="fiducial"):
-    if windowed and space != "fourier":
-        raise SystemExit("--windowed is fourier-only: the config path convolves "
-                         "with DESI's window already (gaussxi_cov_on_bundle_grid).")
+                 windowed=None, mcmc_dir=None, cosmology="fiducial"):
+    windowed = _resolve_windowed(space, windowed, desi_kcov)
     if desi_kcov and space != "fourier":
         raise SystemExit("--desi-kcov is fourier-only: it substitutes DESI's "
                          "full-shape P(k) covariance, which has no config-space "
@@ -677,7 +694,8 @@ def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
     # first -- the same clobber class as the kernel files that did not encode
     # kmax, and the two concurrent sweeps that shared a json name.
     stem = (f"bao_forecast_comparison_{space}_dr1"
-            + ("_windowed" if windowed else "")
+            + (("_windowed" if windowed else "_unwindowed")
+               if space == "fourier" else "")
             + ("" if cosmology == "fiducial" else f"_{cosmology}")
             + ("_relative" if relative else "")
             + ("_desikcov" if desi_kcov else "")
@@ -689,7 +707,7 @@ def run_forecast(space, relative=False, desi_kcov=False, m_projected=False,
 # ===========================================================================
 # score — Jeffreys divergence against DESI's published target covariance
 # ===========================================================================
-_SCORE_SERIES = [("fisher_ana", "Fisher · analytic cov"),
+_SCORE_SERIES = [("fisher_ana", "Fisher · analytic cov (labels)"),
                  ("mcmc_ana", "MCMC · analytic cov"),
                  ("fisher_bun", "Fisher · bundle cov"),
                  ("mcmc_bun", "MCMC · bundle cov"),
@@ -793,7 +811,7 @@ def _plot_score(rows, per_tracer, out_path, space, cosmology="fiducial"):
                   + _cosmology_label(cosmology)))
 
 
-def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
+def run_score(space, desi_kcov=False, m_projected=False, windowed=None,
               mcmc_dir=None, cosmology="fiducial"):
     """Score each series' target covariance against DESI's, via D_J.
 
@@ -808,12 +826,17 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
     every tracer yet, and pairing a complete Fisher series against a partial
     MCMC one is how a frame wins on coverage rather than on agreement.
     """
+    if space == "frames" and (windowed is not None or desi_kcov or m_projected):
+        raise SystemExit("score --space frames compares the two LABEL generators "
+                         "and takes no fourier-series flags.")
+    windowed = (True if space == "frames"
+                else _resolve_windowed(space, windowed, desi_kcov))
     if space == "frames":
         cfg = _gather_config(mcmc_dir=mcmc_dir, cosmology=cosmology)
         fou = _gather_fourier(windowed=True, mcmc_dir=mcmc_dir,
                               cosmology=cosmology)
-        series = [(cfg, "fisher_ana", "Fisher \u00b7 config-space, Grieb cov"),
-                  (fou, "fisher_ana", "Fisher \u00b7 fourier-space, windowed cov")]
+        series = [(cfg, "fisher_ana", "Fisher \u00b7 config labels, Grieb cov"),
+                  (fou, "fisher_ana", "Fisher \u00b7 fourier labels, windowed cov")]
         data = cfg                      # DESI reference is the same in both
     else:
         data = (_gather_config(mcmc_dir=mcmc_dir, cosmology=cosmology)
@@ -877,7 +900,8 @@ def run_score(space, desi_kcov=False, m_projected=False, windowed=False,
     # Same clobber hazard as run_forecast's stem: without the flags in the name
     # a windowed score run overwrites the unwindowed one.
     stem = (f"bao_score_comparison_{space}_dr1"
-            + ("_windowed" if windowed else "")
+            + (("_windowed" if windowed else "_unwindowed")
+               if space == "fourier" else "")
             + ("" if cosmology == "fiducial" else f"_{cosmology}")
             + ("_desikcov" if desi_kcov else "")
             + ("_mproj" if m_projected else ""))
@@ -1040,10 +1064,11 @@ def run_theory(tracers):
 _WINDOWED_HELP = (
     "fourier only: convolve the analytic series with DESI's survey window -- "
     "thecov kernels for the covariance, pypower wmatrix for the derivatives, "
-    "which core.py requires as a pair. OFF by default, and it raises rather "
-    "than falls back when a tracer has no cached kernel, so an unwindowed "
-    "forecast can never be mistaken for a windowed one. Only tracers with a "
-    "built kernel can be plotted.")
+    "which core.py requires as a pair. ON by default, as the Fourier training "
+    "labels are (generate_covar_data --windowed); --no-windowed draws the "
+    "unwindowed forecast as a diagnostic. With --desi-kcov the default is off "
+    "(no kernel exists at kmax=0.20). A missing kernel raises rather than falls "
+    "back, so an unwindowed forecast can never be mistaken for a windowed one.")
 
 
 def main():
@@ -1073,7 +1098,8 @@ def main():
                          "reaches k=0.1975, so this series is a diagnostic of "
                          "the projection, not a forecast. No combined LRG+ELG "
                          "bundle exists, so LRG3+ELG1 is absent from it.")
-    pf.add_argument("--windowed", action="store_true", help=_WINDOWED_HELP)
+    pf.add_argument("--windowed", action=argparse.BooleanOptionalAction,
+                    default=None, help=_WINDOWED_HELP)
     pf.add_argument("--cosmology", default="fiducial",
                     choices=["fiducial", "dr1_map"],
                     help="evaluate BOTH the Fisher and the MCMC at this cosmology. dr1_map is DESI's published BAO-alone MAP. They move TOGETHER by design -- a Fisher at one cosmology beside chains at another is the mismatch S102 is about. Needs a sweep stamped with the same cosmology (S103b); the plot filename carries it.")
@@ -1096,7 +1122,8 @@ def main():
                          "(pre-recon, forces kmax=0.20 on every series)")
     ps.add_argument("--m-projected", action="store_true",
                     help="fourier only: include the M-projected bundle series")
-    ps.add_argument("--windowed", action="store_true", help=_WINDOWED_HELP)
+    ps.add_argument("--windowed", action=argparse.BooleanOptionalAction,
+                    default=None, help=_WINDOWED_HELP)
     ps.add_argument("--cosmology", default="fiducial",
                     choices=["fiducial", "dr1_map"],
                     help="evaluate BOTH the Fisher and the MCMC at this cosmology. dr1_map is DESI's published BAO-alone MAP. They move TOGETHER by design -- a Fisher at one cosmology beside chains at another is the mismatch S102 is about. Needs a sweep stamped with the same cosmology (S103b); the plot filename carries it.")
@@ -1117,7 +1144,7 @@ def main():
         run_score(getattr(args, "space", "config"),
                   desi_kcov=getattr(args, "desi_kcov", False),
                   m_projected=getattr(args, "m_projected", False),
-                  windowed=getattr(args, "windowed", False),
+                  windowed=getattr(args, "windowed", None),
                   mcmc_dir=getattr(args, "mcmc_dir", None),
                   cosmology=getattr(args, "cosmology", "fiducial"))
     elif cmd == "forecast":
@@ -1125,7 +1152,7 @@ def main():
                      relative=getattr(args, "relative", False),
                      desi_kcov=getattr(args, "desi_kcov", False),
                      m_projected=getattr(args, "m_projected", False),
-                     windowed=getattr(args, "windowed", False),
+                     windowed=getattr(args, "windowed", None),
                      mcmc_dir=getattr(args, "mcmc_dir", None),
                   cosmology=getattr(args, "cosmology", "fiducial"))
     elif cmd == "cov":
