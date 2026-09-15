@@ -327,7 +327,7 @@ def _worker_run_mean_targets(args_tuple):
     frozen at the fiducial. Both dependencies are real and neither cancels:
 
       - N_tracers, because the FKP weight is not linear in n̄ (bao core
-        `_desi_z_eff_from_nz`); up to 1.22% across the emulator box on LRG3.
+        `util.z_eff`); up to 1.22% across the emulator box on LRG3.
       - cosmology, through the comoving shell volumes; up to 1.1% on QSO
         across the prior box.
 

@@ -36,7 +36,7 @@ sys.path.insert(0, str(_HERE.parent / "bao"))
 warnings.filterwarnings("ignore")
 
 from desilike_emulator.bao import core as bao_core  # noqa: E402  (bao/core.py)
-from util import ntracers, tracer_area  # noqa: E402
+from util import ntracers, tracer_area, z_eff as desi_z_eff  # noqa: E402
 
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 
@@ -67,10 +67,9 @@ def collect():
     rows = {}
     for t in TRACERS:
         area = tracer_area(t, "dr1")
-        z = bao_core._desi_z_eff_from_nz(t, data_release="dr1")
+        z = desi_z_eff(t, data_release="dr1")
         N = float(ntracers(t, "dr1"))
-        zN = [bao_core._desi_z_eff_from_nz(t, n_tracers=f * N,
-                                           data_release="dr1")
+        zN = [desi_z_eff(t, n_tracers=f * N, data_release="dr1")
               for f in (0.5, 1.0, 1.5)]
         rows[t] = {
             "z_eff": z,

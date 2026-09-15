@@ -51,6 +51,7 @@ from util import (
     latin_hypercube_samples,
     ntracers,
     nz_slices_path,
+    z_eff as desi_z_eff,
 )
 
 warnings.filterwarnings("default")
@@ -640,136 +641,6 @@ def cov_nbar_per_slice(tracer_bin: str, frac, V_bin, n_tracers, *,
         tracer_bin, n_tracers, data_release), "NX"
 
 
-def _desi_z_eff_from_nz(tracer_bin: str, n_tracers=None,
-                        data_release: str = "dr1") -> float:
-    """DESI's effective redshift, DESI 2024 III Eq. (2.1).
-
-    EVALUATED IN DESI'S FIDUCIAL FRAME, for every design cosmology
-    (shapefit/§159). Every input to Eq. (2.1) is a fiducial-frame catalogue
-    quantity: `NX` is weighted counts per fiducial shell volume (verified on the
-    DR1 catalogues -- NX*dV/counts is flat in z only at Omega_m ~ 0.315, 3-20x
-    worse at 0.25/0.40), `S1` is a sum of random weights, and r is DESI's
-    fiducial comoving distance. A universe at another cosmology, observed with
-    the same n(z), hands DESI the same catalogue and so the same z_eff. There is
-    therefore no cosmology argument: taking the shell volumes from the SAMPLED
-    cosmology (as this did until shapefit/§159) mixed frames and gave z_eff a
-    spurious ~1% theta dependence.
-    The N_tracers dependence below is physical and stays.
-
-    Verbatim from arXiv:2404.03000 S2.2: "The z_eff values are calculated
-    weighting by the square of the weighted number density of randoms (with
-    the weights -- including FKP -- described above), n_ran(z):
-
-        z_eff = INT r^2 dr z n_ran^2(z) / INT r^2 dr n_ran^2(z)      (2.1)
-
-    where r is the comoving distance to the redshift z."
-
-    No pair sum, no separation restriction -- an integral over the SQUARED
-    weighted random density. With n_ran = n̄ w_FKP, w_FKP = 1/(1 + n̄ P_0):
-
-        z_eff = Σ_i z_i (n̄_i w_i)^2 V_i / Σ_i (n̄_i w_i)^2 V_i.
-
-    Equivalently the V_eff-weighted mean: Eq. (2.2) weights V_eff by
-    (n̄P_0/(1+n̄P_0))^2, which differs only by the constant P_0^2 -- and a
-    constant cancels in a weighted mean.
-
-    Both earlier conventions were wrong, in opposite ways:
-      - `fisher_veff` (pre-S36) squared the weight correctly but used the
-        z-DEPENDENT P_g(k,z) = b1^2 P_lin(k,z) instead of the constant pivot.
-      - `desi_fkp` (S36) fixed the pivot but DROPPED the square, on a
-        pair-weighting argument whose collapse to a single-galaxy mean
-        assumes every galaxy has the same number of partners.
-
-    Max |err| against DESI's published z_eff over the six DR1 bins:
-
-        fisher_veff  10.3%  (QSO)
-        desi_fkp      2.28% (LRG3)
-        desi_eq21     0.65% (ELG2)
-
-    The residual is most likely the n(z) input: Eq. (2.1) uses the WEIGHTED
-    random density (completeness and systematics included) where our slice
-    files carry raw n̄. The same form on DESI's own randoms lands tighter.
-
-    z_eff DEPENDS ON N_tracers, and the dependence does not cancel. Scaling
-    n̄ -> alpha*n̄ leaves w_i = alpha*n̄_i V_i / (1 + alpha*n̄_i P₀), and alpha
-    fails to factor out because slices at different densities respond
-    differently. The two limits are both alpha-independent:
-
-        n̄P << 1  ->  w -> alpha*n̄V,  alpha cancels  ->  NUMBER-weighted mean
-        n̄P >> 1  ->  w -> V/P₀,      n̄ drops out    ->  VOLUME-weighted mean
-
-    so z_eff slides between them as N changes. Physically: adding galaxies
-    saturates the dense slices first (they cross into n̄P >> 1 and stop gaining
-    weight, since extra galaxies where you already have plenty add little
-    information) while sparse slices keep gaining, so weight migrates toward
-    the sparse end.
-
-    The effect is therefore largest where the bin STRADDLES n̄P ~ 1, not where
-    the bin is widest. Measured over the emulator box [0.5, 1.5] x N_dr1:
-
-        LRG3  n̄P 0.70-5.66 (crosses 1)   +1.22%    <- largest
-        ELG2  n̄P 0.89-2.15               +0.67%
-        BGS   n̄P 4.02-5.18               +0.36%
-        QSO   n̄P 0.15-0.22               +0.10%    <- widest bin, deep in the
-        LRG1  n̄P 5.12-5.46               -0.02%       shot-noise limit, so
-        LRG2  n̄P 5.08-5.74               -0.01%       alpha nearly cancels
-
-    LRG1/LRG2 move the other way because their n(z) rises across the bin, so
-    the number-weighted mean sits ABOVE the volume-weighted one.
-
-    Pass n_tracers=None to evaluate at the data_release's own density.
-    """
-    z_mid, z_edges, _frac, nbar_file = _load_nz_slice_fractions(
-        tracer_bin, data_release=data_release)
-    if z_mid.size == 0:
-        raise ValueError(f"No valid n(z) slices for tracer {tracer_bin}")
-
-    # Fiducial shell volumes. The sky fraction is common to every slice and
-    # cancels in the weighted mean, so the area never enters.
-    V_bin = (4.0 / 3.0) * np.pi * _fid_shell_chi3(tracer_bin, data_release)
-
-    # Eq. (2.1)'s n_ran is the WEIGHTED RANDOM DENSITY, and its weights include
-    # completeness / z-failures / imaging systematics (the `WEIGHT` column,
-    # 2411.12020 Eqs. 8.1-8.2), not just FKP. Two separable pieces:
-    #
-    #   S1_s   sum WEIGHT per slice -- mask and tiling geometry. FIXED in N.
-    #   nx_s   DESI's `NX` = n(z) <C_assign> (Eq. 8.3) -- the density their own
-    #          WEIGHT_FKP is built from. SCALES with N.
-    #
-    #   n_ran,s = S1_s * w_fkp(z_s ; nx_s)  /  V_s
-    #
-    # so the Eq. (2.1) weight is (S1_s w_fkp)^2 / V_s. Reproduces DESI's
-    # published z_eff to 0.064% mean when evaluated on their randoms directly.
-    #
-    # `nbar_file` is NOT n_ran (1.19-2.37x high, per-tracer) and the covariance
-    # path (`fkp_analytic_cov.load_nz_slices`, N*frac/V) is a THIRD value again.
-    # See shapefit CHANGELOG S51-S53.
-    nx, s1, p0_eff, _ntot = _desi_nz_geometry(tracer_bin, nbar_file, data_release=data_release)
-    nbar = nx * _nz_scale_factor(tracer_bin, n_tracers, data_release)
-    # PER-SLICE pivot when DESI's own weights supply one (S82), else the scalar
-    # tracers.yaml value. Note this stays a PIVOT rather than substituting the
-    # measured w_fkp directly: N_tracers enters z_eff ONLY through
-    # w_fkp = 1/(1 + nbar*alpha(N)*P0) (S53), so freezing w_fkp at DR1's density
-    # would silently make z_eff N-independent and flatten the design axis.
-    # Using p0_eff keeps that scaling and reproduces DESI's weight exactly at
-    # alpha = 1.
-    #
-    # It matters for the combined LRG3_ELG1 bin, where the true pivot runs
-    # 11335 -> 18679 across the bin (LRG giving way to ELG) and no scalar works.
-    # For single-tracer bins p0_eff is constant and equals the yaml value.
-    p0 = p0_eff if p0_eff is not None else _fkp_p0_for_tracer(tracer_bin)
-    w_fkp = 1.0 / (1.0 + nbar * p0)
-    if s1 is None:
-        # No geometry table: fall back to the density form, n_ran = nbar w_fkp.
-        w = (nbar * w_fkp) ** 2 * V_bin
-    else:
-        w = (s1 * w_fkp) ** 2 / V_bin
-    if w.sum() <= 0.0:
-        # Degenerate n̄ (e.g. nbar_file all zero); V-weighted mean.
-        return float(np.sum(V_bin * z_mid) / np.sum(V_bin))
-    return float(np.sum(z_mid * w) / np.sum(w))
-
-
 def _compute_z_eff_from_nz(
     tracer_bin: str,
     cosmo,
@@ -783,7 +654,7 @@ def _compute_z_eff_from_nz(
     """Effective redshift from the n(z) slices.
 
     Dispatches on `Z_EFF_CONVENTION`. The default is DESI's FKP-weighted
-    definition (`_desi_z_eff_from_nz`), which ignores `fo`, `b1` and
+    definition (`util.z_eff`), which ignores `cosmo`, `fo`, `area_deg2`, `b1` and
     `k_pivot` -- they are kept in the signature because the V_eff convention
     below still needs them and the call sites are shared.
 
@@ -815,8 +686,8 @@ def _compute_z_eff_from_nz(
     because DESI's compressed parameters are defined at their z_eff.
     """
     if Z_EFF_CONVENTION in ("desi_eq21", "desi_fkp"):
-        return _desi_z_eff_from_nz(tracer_bin, n_tracers=n_tracers,
-                                   data_release=data_release)
+        return desi_z_eff(tracer_bin, n_tracers=n_tracers,
+                          data_release=data_release)
     if Z_EFF_CONVENTION != "fisher_veff":
         raise ValueError(f"Unknown Z_EFF_CONVENTION {Z_EFF_CONVENTION!r}")
 
@@ -1961,7 +1832,7 @@ def build_bao_likelihood(
                 b1=float(cfg.get("bias_recon", 2.0)),
                 # z_eff moves with the sample size: the FKP weight is not
                 # linear in n̄, so alpha does not cancel (see
-                # _desi_z_eff_from_nz). Deriving it at the file density while
+                # util.z_eff). Deriving it at the file density while
                 # forecasting a different N was internally inconsistent --
                 # the V_eff -> n_eff root-find below already uses N.
                 n_tracers=float(N_tracers),

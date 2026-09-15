@@ -1,0 +1,60 @@
+"""`util.z_eff` -- DESI Eq. (2.1) in the fiducial frame (shapefit CHANGELOG §159).
+
+`util.z_eff` replaced `bao.core._desi_z_eff_from_nz`, which took the fiducial
+shell volumes from cosmoprimo at runtime. The REF values below were produced by
+that function immediately before it was removed; `util.z_eff` reads the same
+volumes from the vendored `Vol_bin_file` column instead, so it must reproduce
+them to float precision. A change to those numbers is a change to every
+training label's redshift, not a refactor.
+"""
+import numpy as np
+import pytest
+
+import util
+
+# (N at the low edge of the design box, DR1 N, high edge)
+REF = {
+    "BGS": (0.2940769946819008, 0.29536773555307, 0.2959732381609905),
+    "LRG1": (0.5097522935301753, 0.509569609537331, 0.5095204126419718),
+    "LRG2": (0.7061143757510349, 0.7058555174671002, 0.705788451682472),
+    "LRG3": (0.9009544288326526, 0.9184500041455835, 0.9255297925027008),
+    "LRG3_ELG1": (0.9231909478647998, 0.9292796481906741, 0.9320255836901514),
+    "ELG2": (1.3081624440024724, 1.3166762543586958, 1.3205905957090283),
+    "QSO": (1.4891745250297725, 1.4903737644746182, 1.4907470584697042),
+}
+
+# DESI DR1 published z_eff (DESI 2024 III Table 1; LRG3 from 2024 V Table 1).
+PUBLISHED = {"BGS": 0.295, "LRG1": 0.510, "LRG2": 0.706, "LRG3": 0.9185,
+             "LRG3_ELG1": 0.930, "ELG2": 1.317, "QSO": 1.491}
+
+
+@pytest.mark.parametrize("tracer", sorted(REF))
+def test_reproduces_the_removed_core_function(tracer):
+    lo, hi = util.ntracers_range(tracer, "dr1")
+    n_dr1 = util.ntracers(tracer, "dr1")
+    got = [util.z_eff(tracer, n, "dr1") for n in (lo, n_dr1, hi)]
+    np.testing.assert_allclose(got, REF[tracer], rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("tracer", sorted(REF))
+def test_dr1_density_matches_published(tracer):
+    assert util.z_eff(tracer, None) == pytest.approx(PUBLISHED[tracer], rel=1.5e-3)
+    assert util.z_eff(tracer, None) == util.z_eff(tracer, util.ntracers(tracer, "dr1"))
+
+
+def test_array_and_tensor_broadcast_match_scalar():
+    torch = pytest.importorskip("torch")
+    n = util.ntracers("ELG2", "dr1") * np.array([[0.5, 1.0], [1.2, 1.5]])
+    scalar = np.vectorize(lambda x: util.z_eff("ELG2", float(x)))(n)
+    np.testing.assert_allclose(util.z_eff("ELG2", n), scalar, rtol=1e-13)
+
+    t = torch.tensor(n, dtype=torch.float64, requires_grad=True)
+    out = util.z_eff("ELG2", t)
+    assert out.shape == t.shape and out.dtype == t.dtype
+    np.testing.assert_allclose(out.detach().numpy(), scalar, rtol=1e-13)
+    out.sum().backward()          # differentiable in N, for design gradients
+    assert torch.all(torch.isfinite(t.grad)) and torch.any(t.grad != 0)
+
+
+def test_desi_data_label_alias():
+    assert util.z_eff("LRG3+ELG1") == util.z_eff("LRG3_ELG1")

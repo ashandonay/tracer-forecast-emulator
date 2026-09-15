@@ -836,8 +836,9 @@ class XiSigmaGenerator:
         sample = {**core.PARAM_DEFAULTS, **_FID, **cosmo_overrides}
         theta_cosmo, hrdrag = core._to_bao_cosmo_params(sample)
         if z_eff is None:
-            z_eff = core._desi_z_eff_from_nz(self.tracer, n_tracers=N,
-                                             data_release=self.data_release)
+            from util import z_eff as desi_z_eff
+            z_eff = desi_z_eff(self.tracer, n_tracers=N,
+                               data_release=self.data_release)
         info = core.build_bao_likelihood(
             N_tracers=N, theta_cosmo=theta_cosmo,
             hrdrag=hrdrag, tracer_bin=self.tracer, zrange=self.cfg["zrange"],
