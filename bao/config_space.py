@@ -635,7 +635,7 @@ def _validate_shotnoise_limit(verbose: bool = True) -> bool:
 # §3  Native ξ-theory + Fisher  (↔ fourier_space.run_fisher / get_bao_fisher_covariance)
 # ===========================================================================
 def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
-                         data_release="dr1", cosmology=None):
+                         data_release="dr1", cosmology=None, centre=None):
     """Return dict with σ(DH/rd), σ(DM/rd), σ(DV/rd) from native-ξ Fisher.
 
     cov_override: optional ndarray to substitute for bundle['cov']. Pass the
@@ -645,6 +645,10 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
     info, bundle: optional prebuilt lean info / loaded bundle. The multi-cosmology
     generator builds these ONCE per cosmology (info) / ONCE total (bundle) and
     passes them in, so this function doesn't redundantly rebuild the template.
+    centre: optional {param: value} the Fisher is evaluated at, overriding
+    info's nuisance values and q = 1 -- the best fit of a fixed-template analysis
+    (bao/§127). The returned D/rd conversion is still info's template's; callers
+    passing a centre convert cov_q themselves.
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
     apmode = "qiso" if core.is_iso_tracer_bin(tracer, data_release) else "qparqper"
@@ -686,6 +690,8 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
     bb_zero = {p.name: 0.0 for p in native.all_params
                if (p.name.startswith("al") or p.name.startswith("bl"))}
     base.update(bb_zero)
+    if centre:
+        base.update({k: float(v) for k, v in centre.items()})
     native_pnames = {p.name for p in native.all_params}
 
     def predict(overrides=None):
@@ -827,9 +833,12 @@ class XiSigmaGenerator:
 
         # FKP volume/n̄ at the FIDUCIAL frame (frame-fixed, like the window —
         # NOT varied per cosmology; see the §3.5 header note).
-        theta_fid, _ = core._to_bao_cosmo_params(
+        theta_fid, hrdrag_fid = core._to_bao_cosmo_params(
             {**core.PARAM_DEFAULTS, **_FID})
         cosmo_fid = core.get_cosmo(("DESI", dict(theta_fid)))
+        # Kept for the fixed analysis template (bao/§127): one instance, so its
+        # CLASS run is paid once per process rather than once per sample.
+        self._theta_fid, self._hrdrag_fid, self._cosmo_fid = theta_fid, hrdrag_fid, cosmo_fid
         self._N_fid = float(_get_ntracers(tracer))
         self.slices, self.nbar_source = _nz_slices_nx(
             tracer, cosmo_fid, _tracer_area(tracer),
@@ -865,10 +874,13 @@ class XiSigmaGenerator:
                         nbar=self._nbar_per_N * float(N_tracers),
                         V=self.slices.V)
 
-    def windowed_cov(self, info, N_tracers=None):
+    def windowed_cov(self, info, N_tracers=None, extra_params=None):
         """Grieb windowed Gaussian cov C = W @ C_theory @ Wᵀ via the cached
         Bessel basis. Only the windowed cov is built (the obs-grid cov isn't
-        used by the Fisher). N_tracers rescales the n̄-dependent shot-noise."""
+        used by the Fisher). N_tracers rescales the n̄-dependent shot-noise.
+        extra_params (e.g. q's) are applied on top of info's when evaluating P."""
+        if extra_params:
+            info = {**info, "params": {**info["params"], **extra_params}}
         P_wide = _wide_Pell(self.tracer, info)
         C_theory = gaussian_xi_multipole_cov(
             s=self.s_th, ells_obs=tuple(self.th_ells), k=K_WIDE,
@@ -884,12 +896,19 @@ class XiSigmaGenerator:
         C = self.W @ C_theory @ self.W.T
         return 0.5 * (C + C.T)
 
-    def sigma_triplet(self, N_tracers=None, z_eff=None, **cosmo_overrides):
+    def sigma_triplet(self, N_tracers=None, z_eff=None, fixed_template=True,
+                      **cosmo_overrides):
         """(N_tracers, θ) → {DH_over_rs, DM_over_rs, DV_over_rs, ...}. Pass the
         tracer count and cosmology as keyword overrides on PARAM_DEFAULTS, e.g.
         ``sigma_triplet(N_tracers=1e6, Om=0.31, hrdrag=99.5)``; no args → the DR1
         fiducial. N_tracers feeds BOTH the nuisance fids (Σ_par/⊥, σ_s via n̄) and
         the cov shot-noise; the window and survey frame stay fixed.
+
+        ``fixed_template=True`` (bao/§127) forecasts the measurement DESI's pipeline
+        would make in universe θ: the analysis template and coordinate frame are
+        DESI's fiducial, fitted to θ's data vector. ``False`` is the pre-§127
+        convention, template at θ with q = 1 -- kept for comparison; the two agree
+        exactly at the fiducial.
 
         ``z_eff=None`` derives it from the n(z) slices at this N_tracers in
         DESI's fiducial frame, the same function the Fourier path uses
@@ -904,14 +923,155 @@ class XiSigmaGenerator:
         if z_eff is None:
             z_eff = effective_redshift(self.tracer, n_tracers=N,
                                        data_release=self.data_release)
-        info = core.build_bao_likelihood(
-            N_tracers=N, theta_cosmo=theta_cosmo,
-            hrdrag=hrdrag, tracer_bin=self.tracer, zrange=self.cfg["zrange"],
-            z_eff=float(z_eff), area=_tracer_area(self.tracer),
-            apmode=self.apmode, lean=True)
-        cov = self.windowed_cov(info, N_tracers=N)
-        return bundle_fisher_sigmas(self.tracer, cov_override=cov,
-                                    info=info, bundle=self.bundle, data_release=self.data_release)
+        build = dict(N_tracers=N, tracer_bin=self.tracer, zrange=self.cfg["zrange"],
+                     z_eff=float(z_eff), area=_tracer_area(self.tracer),
+                     apmode=self.apmode, lean=True)
+        info = core.build_bao_likelihood(theta_cosmo=theta_cosmo, hrdrag=hrdrag, **build)
+        if not fixed_template:
+            cov = self.windowed_cov(info, N_tracers=N)
+            return bundle_fisher_sigmas(self.tracer, cov_override=cov,
+                                        info=info, bundle=self.bundle, data_release=self.data_release)
+        info_fid = core.build_bao_likelihood(
+            theta_cosmo=self._theta_fid, hrdrag=self._hrdrag_fid, cosmo=self._cosmo_fid, **build)
+        return fixed_template_sigmas(self, info, info_fid, hrdrag, N)
+
+
+def _native_xi_theory(tracer, bundle, template):
+    """The native ξ theory `bundle_fisher_sigmas` builds, on `template`."""
+    cfg = get_tracer_config(tracer, data_release="dr1")
+    return DampedBAOWigglesTracerCorrelationFunctionMultipoles(
+        s=bundle["th_s"][0], ells=tuple(bundle["th_ells"]), template=template,
+        mode="recsym", smoothing_radius=float(cfg["smoothing_scale"]),
+        model="fog-damping", broadband="power")
+
+
+def _xi_predictor(native, bundle):
+    names = {p.name for p in native.all_params}
+    bb_zero = {p.name: 0.0 for p in native.all_params if p.name[:2] in ("al", "bl")}
+
+    def predict(params):
+        native(**{k: v for k, v in {**bb_zero, **params}.items() if k in names})
+        xi = np.asarray(native.corr)
+        return bundle["W"] @ np.concatenate([xi[i] for i in range(xi.shape[0])])
+    return predict
+
+
+def _template_frame(native, template, params):
+    """Evaluate `native` at `params`, then read `template`'s fiducial-cosmology
+    distances (Mpc/h and over CLASS's r_drag) and growth."""
+    names = {p.name for p in native.all_params}
+    native(**{k: v for k, v in params.items() if k in names})
+    t = template
+    return dict(DH=float(t.DH_fid), DM=float(t.DM_fid),
+                DHr=float(t.DH_over_rd_fid), DMr=float(t.DM_over_rd_fid),
+                DVr=float(t.DV_over_rd_fid),
+                sigma8=float(t.sigma8_fid), fsigma8=float(t.fsigma8_fid))
+
+
+def _q_params(apmode, qpar, qper):
+    if apmode == "qiso":
+        return {"qiso": qpar ** (1.0 / 3.0) * qper ** (2.0 / 3.0)}
+    return {"qpar": qpar, "qper": qper}
+
+
+def fit_fixed_template(tracer, apmode, bundle, template, data, cov, start, prior_centre):
+    """Best fit of `template`'s native-ξ model to `data`: the nonlinear parameters
+    of `bundle_fisher_sigmas`, the pcs2 broadband marginalised analytically (it is
+    linear, so projecting it out is exact), and DESI 2024 III Table 5 Gaussian
+    priors on the Σs centred on `prior_centre`. Returns (best-fit params, χ²_min)."""
+    from scipy.optimize import least_squares
+    nl = (["qiso", "b1", "sigmas", "sigmapar", "sigmaper"] if apmode == "qiso"
+          else ["qpar", "qper", "b1", "dbeta", "sigmas", "sigmapar", "sigmaper"])
+    predict = _xi_predictor(_native_xi_theory(tracer, bundle, template), bundle)
+    BB = np.concatenate([
+        bb_basis(bundle["obs_ells"], bundle["obs_s"], data.size, powers=(0, 2)),
+        pcs2_spline_columns(template, bundle)], axis=1)
+    L = np.linalg.cholesky(0.5 * (cov + cov.T))
+    Q, _ = np.linalg.qr(np.linalg.solve(L, BB))
+    white_data = np.linalg.solve(L, data)
+    fixed = {k: v for k, v in start.items() if k not in nl}
+
+    def residuals(x):
+        p = {**fixed, **dict(zip(nl, x))}
+        r = white_data - np.linalg.solve(L, predict(p))
+        r = r - Q @ (Q.T @ r)
+        prior = [(p[k] - prior_centre[k]) / _DESI_PRIOR_SCALE[k]
+                 for k in nl if k in _DESI_PRIOR_SCALE]
+        return np.concatenate([r, prior])
+
+    x0 = np.array([float(start.get(k, 1.0)) for k in nl])
+    sol = least_squares(residuals, x0, x_scale=np.maximum(np.abs(x0), 0.1),
+                        xtol=1e-10, ftol=1e-12)
+    return {**fixed, **dict(zip(nl, sol.x))}, float(np.sum(sol.fun ** 2))
+
+
+def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
+    """σ of the measurement a DESI-fiducial analysis makes of universe θ (bao/§127).
+
+    1. The truth's data vector and covariance, in DESI's fiducial coordinates:
+       θ's template evaluated at the AP remap q' = D_θ / D_fid (Mpc/h), with θ's
+       own nuisances (b1, Σs from θ's P_lin and f).
+    2. The fixed fiducial template fitted to it: α, b1, dbeta, Σs, broadband
+       marginalised, Table 5 priors centred on the fiducial analysis's values.
+       Started from the q the truth implies, α = (D/r_d)_θ / (D/r_d)_fid, with b1
+       and dbeta rescaled by σ8 and fσ8 so the amplitude and growth match.
+    3. The Fisher of that analysis at its best fit. (At χ²_min ~ 1-15 it agrees
+       with the full χ² Hessian to ~1%; see §127.)
+
+    σ(D/r_d) = σ_α × (D/r_d)_fid, then normalised to the sampled hrdrag exactly as
+    `core.fid_over_rd` does for the truth, so σ ∝ 1/hrdrag is kept exactly.
+    """
+    tracer, bundle, apmode = gen.tracer, gen.bundle, gen.apmode
+    P_true, P_fid = dict(info["params"]), dict(info_fid["params"])
+    tmpl_true, tmpl_fid = info["template"], info_fid["template"]
+
+    native_true = _native_xi_theory(tracer, bundle, tmpl_true)
+    a_true = _template_frame(native_true, tmpl_true, P_true)
+    a_fid = _template_frame(_native_xi_theory(tracer, bundle, tmpl_fid), tmpl_fid, P_fid)
+
+    remap = _q_params(apmode, a_true["DH"] / a_fid["DH"], a_true["DM"] / a_fid["DM"])
+    alpha_par, alpha_per = a_true["DHr"] / a_fid["DHr"], a_true["DMr"] / a_fid["DMr"]
+    cov = gen.windowed_cov(info, N_tracers=N, extra_params=remap)
+    data = _xi_predictor(native_true, bundle)({**P_true, **remap})
+
+    start = {**P_fid, "b1": P_true["b1"] * a_true["sigma8"] / a_fid["sigma8"],
+             **_q_params(apmode, alpha_par, alpha_per)}
+    if apmode != "qiso":
+        start["dbeta"] = a_true["fsigma8"] / a_fid["fsigma8"]
+    best, chi2 = fit_fixed_template(tracer, apmode, bundle, tmpl_fid, data, cov,
+                                    start, prior_centre=P_fid)
+
+    out = bundle_fisher_sigmas(tracer, cov_override=cov, info=info_fid, bundle=bundle,
+                               data_release=gen.data_release, centre=best)
+    cov_q = out["cov_q"]
+    # Normalisation to the sampled hrdrag (r_d as a unit, core.fid_over_rd).
+    DH_t, DM_t, DV_t = core.fid_over_rd(tmpl_true, info["rd"] * core._H_FID)
+    norm = DH_t / a_true["DHr"]
+    DH_f, DM_f, DV_f = a_fid["DHr"] * norm, a_fid["DMr"] * norm, a_fid["DVr"] * norm
+
+    res = {"DH_over_rd_fid": DH_t, "DM_over_rd_fid": DM_t, "DV_over_rd_fid": DV_t,
+           "apmode": apmode, "cov_q": cov_q, "template": "desi_fiducial",
+           "chi2_min": chi2, "n_data": int(data.size)}
+    if apmode == "qiso":
+        alpha_iso = alpha_par ** (1.0 / 3.0) * alpha_per ** (2.0 / 3.0)
+        sig = float(np.sqrt(cov_q[0, 0]))
+        res.update(DH_over_rs=sig * DH_f, DM_over_rs=sig * DM_f, DV_over_rs=sig * DV_f,
+                   alpha_bias_iso=float(best["qiso"] / alpha_iso - 1.0))
+    else:
+        sp, sr = float(np.sqrt(cov_q[0, 0])), float(np.sqrt(cov_q[1, 1]))
+        # var(qiso) at the best fit, qiso = qpar^(1/3) qper^(2/3); D_V/r_d measured
+        # = qiso × (D_V/r_d)_fid. Reduces to production's form at q = 1.
+        qp, qr = float(best["qpar"]), float(best["qper"])
+        qiso = qp ** (1.0 / 3.0) * qr ** (2.0 / 3.0)
+        var_lnDV = qiso ** 2 * (cov_q[0, 0] / (9.0 * qp ** 2) + 4.0 * cov_q[1, 1] / (9.0 * qr ** 2)
+                                + 4.0 * cov_q[0, 1] / (9.0 * qp * qr))
+        rho = float(np.clip(cov_q[0, 1] / max(sp * sr, 1e-30), -core._RHO_CLIP, core._RHO_CLIP))
+        res.update(DH_over_rs=sp * DH_f, DM_over_rs=sr * DM_f,
+                   DV_over_rs=float(np.sqrt(max(var_lnDV, 0.0))) * DV_f,
+                   rho_DH_DM=rho, cov_DH_DM=rho * sp * DH_f * sr * DM_f,
+                   alpha_bias_par=float(best["qpar"] / alpha_par - 1.0),
+                   alpha_bias_per=float(best["qper"] / alpha_per - 1.0))
+    return res
 
 
 # Per-tracer emulator targets (see core.emulator_target_names).
@@ -948,6 +1108,12 @@ def xi_sigma_task(args_tuple):
     return gen.sigma_triplet(N_tracers=N_tracers, z_eff=z_eff, **cosmo_overrides)
 
 
+# Per-sample fit diagnostics of the fixed-template analysis (bao/§127), saved beside
+# the labels as diag_<name>: chi2_min flags where DESI's fiducial template cannot
+# describe the truth, alpha_bias_* is the offset of the measured centre.
+FIT_DIAGNOSTICS = ("chi2_min", "alpha_bias_par", "alpha_bias_per", "alpha_bias_iso")
+
+
 def _worker_xi_sigma(args_tuple):
     """Config-space worker for the unified emulator generator. Maps a sample
     {N_tracers + cosmo} to per-tracer emulator targets via a cached per-process
@@ -959,7 +1125,8 @@ def _worker_xi_sigma(args_tuple):
         target_vals = core.fisher_sigmas_to_emulator_targets(s, tracer, data_release)
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"
-        return sample, target_vals, None
+        diag = {k: s[k] for k in FIT_DIAGNOSTICS if k in s}
+        return sample, target_vals, None, diag
     except Exception:
         import traceback
         return None, None, traceback.format_exc()

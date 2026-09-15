@@ -300,6 +300,7 @@ def main() -> None:
     print("Writing dataset to:", save_path)
 
     try:
+        diagnostics = {}
         param_names, X, y = generate_dataset(
             priors=priors,
             n_samples=args.n_samples,
@@ -317,6 +318,7 @@ def main() -> None:
             nz_slices_path=args.nz_slices_path,
             worker_fn=worker_fn,
             make_task=make_task,
+            diagnostics=diagnostics,
         )
         print(f"Generated dataset with shape X={X.shape}, y={y.shape}")
         save_dataset(
@@ -328,6 +330,7 @@ def main() -> None:
             target_names=target_names,
             name=args.name if args.name is not None else args.tracer_bin,
             version=args.version,
+            extras=diagnostics,
         )
     except Exception:
         traceback.print_exc()

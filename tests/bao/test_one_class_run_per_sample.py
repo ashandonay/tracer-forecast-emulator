@@ -42,7 +42,7 @@ def _sampled_engines(monkeypatch, space, tracer):
     args = g._build_arg_parser().parse_args(
         ["--space", space, "--tracer-bin", tracer, "--cosmo-model", "base"])
     worker, make_task = g._backend(args, *g._task_inputs(args))
-    _, _, tb = worker(make_task(sample))
+    _, _, tb = worker(make_task(sample))[:3]
     assert tb is None, tb
     return seen.count(sampled)
 

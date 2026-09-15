@@ -1771,6 +1771,7 @@ def build_bao_likelihood(
     windowed_cov: bool = False,
     kernel_kmin: float = 0.01,
     cov_override: np.ndarray | None = None,
+    cosmo=None,
 ) -> Dict:
     """Build the BAO Gaussian likelihood and return it with the fiducial-value bookkeeping
     needed by downstream consumers (Fisher, MCMC, profile likelihood).
@@ -1813,7 +1814,11 @@ def build_bao_likelihood(
         zrange = tuple(cfg["zrange"])
 
     # Construct DESI fiducial cosmology object and Fourier-space helper.
-    cosmo = get_cosmo(("DESI", dict(theta_cosmo)))
+    # `cosmo`, if given, must be the Cosmology for `theta_cosmo`; a caller that
+    # builds the same cosmology every sample (the fixed DESI-fiducial template,
+    # bao/§127) passes one instance so its CLASS run is paid once per process.
+    if cosmo is None:
+        cosmo = get_cosmo(("DESI", dict(theta_cosmo)))
     fo = cosmo.get_fourier()
 
     if z_eff is None:
@@ -2836,9 +2841,25 @@ def generate_dataset(
     worker_fn=None,
     make_task=None,
     maxtasksperchild: int | None = None,
+    diagnostics: Dict[str, List[float]] | None = None,
 ) -> Tuple[List[str], np.ndarray, np.ndarray]:
+    """Draw constrained LHS samples and run `worker_fn` on each until `n_samples`
+    succeed; returns (param_names, X, y).
+
+    `diagnostics`: optional dict filled with one list per key, row-aligned with
+    X/y, from workers that return a 4th element {name: float} (the config
+    fixed-template fit's chi2_min and alpha bias, bao/§127). Workers returning
+    3-tuples are unaffected.
+    """
     if constraints is None:
         constraints = CONSTRAINTS
+
+    def _accept(sample, target_vals, extra):
+        param_rows.append([sample[p] for p in param_names])
+        target_rows.append(target_vals)
+        if diagnostics is not None and extra:
+            for k, v in extra.items():
+                diagnostics.setdefault(k, []).append(float(v))
 
     # Pluggable backend (space-agnostic engine). The caller supplies the
     # per-sample compute: fourier_space._worker_run_fisher[_sigma] or
@@ -2908,7 +2929,9 @@ def generate_dataset(
             lhs_seed += 1
 
             tasks = [make_task(s) for s in draws]
-            for sample, target_vals, tb_str in pool.imap_unordered(worker_fn, tasks):
+            for result in pool.imap_unordered(worker_fn, tasks):
+                sample, target_vals, tb_str = result[:3]
+                extra = result[3] if len(result) > 3 else None
                 total_attempts += 1
                 if sample is None:
                     failed += 1
@@ -2917,8 +2940,7 @@ def generate_dataset(
                         print("\nFirst worker Fisher failure (showing traceback once):")
                         print(tb_str)
                 else:
-                    param_rows.append([sample[p] for p in param_names])
-                    target_rows.append(target_vals)
+                    _accept(sample, target_vals, extra)
 
                 accepted = len(param_rows)
                 if total_attempts % 10 == 0 or accepted >= n_samples:
@@ -2957,7 +2979,9 @@ def generate_dataset(
 
             for sample_in in draws:
                 total_attempts += 1
-                sample, target_vals, tb_str = worker_fn(make_task(sample_in))
+                result = worker_fn(make_task(sample_in))
+                sample, target_vals, tb_str = result[:3]
+                extra = result[3] if len(result) > 3 else None
                 if sample is None:
                     failed += 1
                     if tb_str and tb_str != "non-finite target values" and not printed_exception:
@@ -2967,8 +2991,7 @@ def generate_dataset(
                         print(f"Failing sample: {sample_in}")
                     continue
 
-                param_rows.append([sample[p] for p in param_names])
-                target_rows.append(target_vals)
+                _accept(sample, target_vals, extra)
 
                 accepted = len(param_rows)
                 if accepted % 10 == 0 or accepted >= n_samples:

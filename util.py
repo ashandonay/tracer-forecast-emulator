@@ -670,31 +670,33 @@ def save_dataset(
     target_names: List[str] | None = None,
     name: str = "",
     version: int | None = None,
+    extras: Dict[str, np.ndarray] | None = None,
 ) -> str:
+    """`extras`: optional per-row arrays (e.g. fit diagnostics) saved beside x/y as
+    `diag_<name>`, split with the same rows. Loaders reading only x/y ignore them."""
     if target_names is None:
         target_names = TARGET_NAMES
     if version is None:
         version = _next_version(save_path)
     versioned_path = os.path.join(save_path, f"v{version}")
     os.makedirs(versioned_path, exist_ok=True)
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=test_size, random_state=random_state
+    extras = {k: np.asarray(v, dtype=np.float64) for k, v in (extras or {}).items()}
+    for k, v in extras.items():
+        if len(v) != len(X):
+            raise ValueError(f"extras[{k!r}] has {len(v)} rows, X has {len(X)}")
+    idx_train, idx_test = train_test_split(
+        np.arange(len(X)), test_size=test_size, random_state=random_state
     )
     prefix = f"{name}_" if name else ""
-    np.savez(
-        f"{versioned_path}/{prefix}train.npz",
-        x=X_train,
-        y=y_train,
-        param_names=np.array(param_names),
-        target_names=np.array(target_names),
-    )
-    np.savez(
-        f"{versioned_path}/{prefix}test.npz",
-        x=X_test,
-        y=y_test,
-        param_names=np.array(param_names),
-        target_names=np.array(target_names),
-    )
+    for split, idx in (("train", idx_train), ("test", idx_test)):
+        np.savez(
+            f"{versioned_path}/{prefix}{split}.npz",
+            x=X[idx],
+            y=y[idx],
+            param_names=np.array(param_names),
+            target_names=np.array(target_names),
+            **{f"diag_{k}": v[idx] for k, v in extras.items()},
+        )
     print(f"Saved {prefix}train/test files to: {versioned_path} (version {version})")
     return versioned_path
 
