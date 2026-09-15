@@ -424,6 +424,92 @@ def ntracers_range(tracer_bin: str, data_release: str = "dr1") -> Tuple[float, f
     return float(cfg["low"]) * p, float(cfg["high"]) * p
 
 
+_ZEFF_TABLE_CACHE: Dict[Tuple[str, str], Tuple[np.ndarray, ...]] = {}
+
+
+def _zeff_tables(tracer_bin: str, data_release: str) -> Tuple[np.ndarray, ...]:
+    """(z_mid, S1, NX, P0, V_fid) per slice for `z_eff`, cached per tracer.
+
+    Reads only the two vendored tables. `{tracer}_nz_slices.csv` supplies the
+    slice centres and `Vol_bin_file`, which `survey/make_nz_slices.py` computes
+    with DESI's fiducial cosmology (the sky fraction in it cancels in the
+    weighted mean). `{tracer}_desi_nx.csv` supplies S1, NX and DESI's slice-mean
+    FKP weight, row for row with the populated slices. Raises rather than
+    falling back if either table is incomplete: a fallback would silently change
+    the formula.
+
+    The pivot is the CALIBRATED one, P0 = (1/<w_fkp> - 1) / <NX>: the value that
+    reproduces DESI's own slice-mean FKP weight at this file's <NX>. It is NOT
+    the vendored `p0_eff` column, a per-object average, which is wrong for a
+    mixed bin where NX and P0 correlate within a slice (shapefit §84: -2.37% on
+    LRG3_ELG1). For single-tracer bins the two are identical.
+    """
+    key = (tracer_bin, str(data_release))
+    if key not in _ZEFF_TABLE_CACHE:
+        import pandas as pd
+        sl = pd.read_csv(nz_slices_path(f"{tracer_bin}_nz_slices.csv", data_release))
+        sl = sl[sl["slice_fraction"] > 0.0]
+        nx = pd.read_csv(nz_slices_path(f"{tracer_bin}_desi_nx.csv", data_release))
+        cols = {"S1_weight", "nbar_desi_nx", "w_fkp_mean"}
+        if len(nx) != len(sl) or not cols <= set(nx.columns) or not np.all(
+                np.isfinite(nx[sorted(cols)].to_numpy())):
+            raise ValueError(
+                f"{tracer_bin}: {tracer_bin}_desi_nx.csv must have finite "
+                f"{sorted(cols)} for each of the {len(sl)} populated slices "
+                f"(has {len(nx)} rows). Rebuild with survey/make_desi_nx.py.")
+        nbar = nx["nbar_desi_nx"].to_numpy(dtype=np.float64)
+        p0 = (1.0 / nx["w_fkp_mean"].to_numpy(dtype=np.float64) - 1.0) / nbar
+        _ZEFF_TABLE_CACHE[key] = tuple(np.asarray(a, dtype=np.float64) for a in (
+            sl["zmid"], nx["S1_weight"], nbar, p0, sl["Vol_bin_file"]))
+    return _ZEFF_TABLE_CACHE[key]
+
+
+def z_eff(tracer_bin: str, n_tracers=None, data_release: str = "dr1"):
+    """DESI's effective redshift for a tracer bin at a design density.
+
+    DESI 2024 III Eq. (2.1) -- z weighted by the squared weighted random
+    density -- summed over the n(z) slices:
+
+        z_eff = sum_i z_i W_i / sum_i W_i,
+        W_i   = (S1_i * w_i)^2 / V_i,   w_i = 1 / (1 + alpha * NX_i * P0_i),
+        P0_i  = (1 / <w_fkp>_i - 1) / NX_i   (DESI's calibrated per-slice pivot),
+
+    with alpha = n_tracers / N_DR1 (`ntracers`). Every input is a
+    fiducial-frame catalogue quantity, so z_eff depends on N_tracers (through
+    the FKP weight, which is not linear in density) and NOT on the cosmology
+    being forecast (shapefit CHANGELOG §159). At DR1's density it reproduces
+    DESI's published values to <=0.12%.
+
+    `n_tracers` may be None (DR1's own density), a scalar, a numpy array or a
+    torch tensor; arrays broadcast and a tensor stays on its device and dtype,
+    so gradients flow through it. Accepts `desi_data.csv` labels
+    (``"LRG3+ELG1"``) as well as bin keys.
+
+    This is the one implementation: the bao and shapefit pipelines call it, and
+    so does bedcosmo, so the redshift a label describes and the redshift its
+    mean is evaluated at cannot drift apart.
+    """
+    tracer_bin = {v: k for k, v in _CSV_NAME_MAP.items()}.get(tracer_bin, tracer_bin)
+    zm, s1, nx, p0, v = _zeff_tables(tracer_bin, data_release)
+    if n_tracers is None:
+        alpha = 1.0
+    else:
+        alpha = n_tracers / float(ntracers(tracer_bin, data_release))
+
+    if _is_tensor(alpha):
+        import torch
+        t = lambda a: torch.as_tensor(a, dtype=alpha.dtype, device=alpha.device)
+        zm, s1, nx, p0, v = map(t, (zm, s1, nx, p0, v))
+        alpha = alpha[..., None]
+        w = (s1 / (1.0 + alpha * nx * p0)) ** 2 / v
+        return (w * zm).sum(-1) / w.sum(-1)
+
+    alpha = np.asarray(alpha, dtype=np.float64)[..., None]
+    w = (s1 / (1.0 + alpha * nx * p0)) ** 2 / v
+    out = (w * zm).sum(-1) / w.sum(-1)
+    return float(out) if out.ndim == 0 else out
+
+
 def build_model(analysis: str, architecture: str, **kwargs) -> nn.Module:
     """Instantiate a model from ARCHITECTURE_REGISTRY using the YAML ``architecture`` field."""
     if analysis not in ARCHITECTURE_REGISTRY:

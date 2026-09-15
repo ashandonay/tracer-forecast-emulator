@@ -89,7 +89,7 @@ from desilike.theories.galaxy_clustering import (
 )
 from desilike.theories.primordial_cosmology import get_cosmo
 
-from util import get_tracer_config, tracer_area
+from util import get_tracer_config, tracer_area, z_eff as desi_z_eff
 
 # Shared survey-physics + sampling machinery from the production BAO pipeline.
 # Imported as a module (never `import core` — that would self-import when the
@@ -430,8 +430,8 @@ def _fs_compute_z_eff(
     but band-averaged instead of the single BAO pivot k=0.14).
     """
     if bao_core.Z_EFF_CONVENTION in ("desi_eq21", "desi_fkp"):
-        return bao_core._desi_z_eff_from_nz(tracer_bin, n_tracers=n_tracers,
-                                            data_release=data_release)
+        return desi_z_eff(tracer_bin, n_tracers=n_tracers,
+                          data_release=data_release)
 
     z_mid, z_edges, _frac, nbar_file = bao_core._load_nz_slice_fractions(
         tracer_bin, data_release=data_release)
@@ -569,7 +569,7 @@ def build_shapefit_likelihood(
                 b1=float(cfg.get("bias_recon", 2.0)),
                 # z_eff moves with the sample size -- the FKP weight is not
                 # linear in n̄, so alpha does not cancel (bao_core
-                # _desi_z_eff_from_nz), up to 1.22% across the emulator box
+                # util.z_eff), up to 1.22% across the emulator box
                 # on LRG3. Must match what the BAO pipeline does, or the two
                 # derive different z_eff for the same tracer and N.
                 n_tracers=float(N_tracers),
