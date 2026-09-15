@@ -7017,7 +7017,14 @@ the truth damps less than the prior centre and the sign flips (+5.6%). This is w
 fixed-prior analysis reports, so it belongs in the labels — but it makes them
 sensitive to where the prior centres are. Here they are our recon-physics Σs at the
 fiducial cosmology and the sample's N; DESI's are fixed numbers from fiducial mocks
-(Table 6). Not settled.
+(Table 6). **Decided (2026-09-15): keep the per-N centres** — a survey at another
+density would recalibrate its damping priors from mocks at that density; they stay
+fixed in θ, which is what a pipeline that does not know the truth requires.
+
+Two consequences to keep in mind. The shifts near the fiducial are only as good as
+our model of how post-recon damping varies with θ. And the label is the σ the
+analysis QUOTES: with less damping assumed than the truth has, that is narrower than
+the spread of α over noise realisations would be.
 
 ### Fisher vs full χ² Hessian at the best fit
 
@@ -7030,7 +7037,6 @@ they differ the sample is already flagged (fit failure or non-detection).
 
 - What the emulator does in the failed-fit and no-detection regions (restrict the
   prior, model an analyst who re-centres the template, or cap/down-weight).
-- Σ prior centres: fiducial recon physics per N vs DESI's fixed Table 6 values.
 - Whether bedcosmo's mean should include α bias.
 - Fourier frame, then regenerate both.
 
