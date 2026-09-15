@@ -12,7 +12,7 @@ That is 6.6 GB of reading turned into 5 KB of transfer.
     # back on the workstation
     scp <nersc>:LRG3_ELG1_desi_nx.csv data/dr1/nz_slices/
 
-WHAT IT COMPUTES (must match shapefit/make_desi_nx.py exactly)
+WHAT IT COMPUTES (must match survey/make_desi_nx.py exactly)
 --------------------------------------------------------------
 Per redshift slice, over the DR1 v1.5 random catalogues, both caps pooled:
 
