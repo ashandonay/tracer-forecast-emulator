@@ -81,7 +81,7 @@ runners sit on top. `core` is a library (no CLI).
 | | **Fourier** (`fourier_space.py`) | **config** (`config_space.py`) |
 |---|---|---|
 | Observable | P(k) multipoles | ξ(s) multipoles |
-| Covariance | analytic Gaussian (FKP + SSC + recon-shot) | first-principles Grieb 2016 Gaussian ξ-cov |
+| Covariance | thecov survey-kernel Gaussian, windowed (default); desilike FKP + SSC + recon-shot with `--no-windowed` | first-principles Grieb 2016 Gaussian ξ-cov, windowed by the bundle's W |
 | Fisher | desilike likelihood → q-Fisher → σ | native-ξ Jacobian + Schur-marg → σ |
 | Cosmology-varying cov | yes | yes |
 | DESI-data dependence | none | none (bundle window/grid only as a fixed frame) |
@@ -92,8 +92,15 @@ is the constrained quantity; `σ(D_H/r_d)` and `σ(D_M/r_d)` are the degenerate
 projections of the single `qiso` dilation. All other tracers use the anisotropic
 `qpar/qper` fit.
 
-At the fiducial cosmology + DR1 `N_tracers`, the two frames agree on every
-distance to ~1–2% (a cross-check of the two independent cov pipelines).
+The two frames carry the same target contract but do **not** give the same
+numbers: at the fiducial cosmology and DR1 `N_tracers` the windowed Fourier σ
+and the config σ differ by tens of percent, by tracer and distance (CHANGELOG
+§123). They are two different forecasts, not a cross-check of one. Measure the
+gap rather than quoting it:
+
+```bash
+python comparison_plots.py score --space frames
+```
 
 ---
 
@@ -239,8 +246,8 @@ One script, three plots, selected by a positional subcommand (default `forecast`
 
 ```bash
 # forecast σ: Fisher + MCMC vs DESI bao-recon (default; bare run == forecast config)
-python comparison_plots.py                       # → forecast_comparison_config_dr1.png
-python comparison_plots.py forecast --space fourier
+python comparison_plots.py                       # → bao_forecast_comparison_config_dr1.png
+python comparison_plots.py forecast --space fourier   # windowed, as the labels are
 
 # ξ-covariance: Grieb Gaussian vs DESI bundle RascalC, 3×6 grid
 python comparison_plots.py cov --matrix both     # → cov_comparison_{corr,cov}_dr1.png
@@ -249,12 +256,27 @@ python comparison_plots.py cov --matrix both     # → cov_comparison_{corr,cov}
 python comparison_plots.py theory                # → theory_comparison_dr1.png
 ```
 
-- `comparison_plots.py [forecast] --space {config|fourier}` — 3-panel σ(DH/DM/DV)
+- `comparison_plots.py [forecast] --space {config|fourier}` — σ(DH/DM/DV) and ρ
   comparing, per tracer, Fisher and MCMC in both the analytic and bundle covariance
   against DESI bao-recon. Fisher live; MCMC from the combined seed-sweep json
-  (`mcmc_config.json` / `mcmc_fourier.json`) — mean ± σ-of-σ over seeds. Marker
-  **color = cov** (analytic/bundle), **shape = estimator** (○ Fisher, ◇ MCMC). →
-  `forecast_comparison_{space}_dr1.png`.
+  (`mcmc_config.json` / `mcmc_fourier[_windowed].json`) — mean ± σ-of-σ over seeds.
+  Marker **color = cov** (analytic/bundle), **shape = estimator** (○ Fisher, ◇ MCMC).
+  → `bao_forecast_comparison_{space}_dr1[_windowed|_unwindowed].png`.
+
+  **The analytic Fisher series is the closure test.** It runs the label
+  generators themselves at DR1's N — `desi_reference._prod_config_sigmas` /
+  `_prod_fisher_sigmas`, which build `generate_covar_data`'s own task and call
+  the worker body (`config_space.xi_sigma_task`, `fourier_space.fisher_sigma_task`)
+  — so z_eff is derived per sample and Fourier is windowed at kmax 0.30, exactly
+  as in the labels. `tests/bao/test_closure_matches_labels.py` holds it
+  bit-for-bit. `--no-windowed` draws the unwindowed Fourier forecast instead, as
+  a diagnostic.
+
+  **The DESI-covariance series are diagnostics, not closure**: the config
+  `bundle` arm (DESI's RascalC ξ-cov, at DESI's published z_eff),
+  `--m-projected` and `--desi-kcov` substitute DESI's own covariance on purpose.
+  The MCMC markers come from `mcmc.py` sweeps, which still pin z_eff to
+  tracers.yaml.
 - `comparison_plots.py cov --matrix {corr|cov|both}` — 3×6 grid of analytic Grieb
   Gaussian vs DESI bundle RascalC covariance and their difference. →
   `cov_comparison_{matrix}_dr1.png`.

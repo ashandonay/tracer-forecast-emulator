@@ -1,7 +1,7 @@
 # Tests
 
 ```bash
-python -m pytest tests/          # 26 tests, ~4 min
+python -m pytest tests/          # 92 tests, ~7 min
 python -m pytest tests/bao       # or one suite
 ```
 
@@ -14,13 +14,20 @@ containment for a defect since fixed; see below.
 
 ## Markers
 
-`slow` marks the one test that builds a real forecast rather than checking call
-wiring: `tests/bao/test_fourier_eval_windowed.py::test_fourier_reproduces_the_stored_windowed_labels`,
-which recomputes rows from the windowed `fourier/v2` training split and asserts
-the `fourier` eval quantity reproduces the stored labels. It costs ~40 s and
-needs that dataset. `-m "not slow"` deselects it — but it is the only test
-covering the windowed eval path against real labels, so deselect it while
-iterating, not when deciding whether a change is safe.
+`slow` marks the tests that build a real forecast rather than checking call
+wiring:
+
+- `tests/bao/test_fourier_eval_windowed.py::test_fourier_reproduces_the_stored_windowed_labels`
+  recomputes rows from the windowed `fourier/v2` training split and asserts the
+  `fourier` eval quantity reproduces the stored labels (~40 s, needs that dataset);
+- `tests/bao/test_closure_matches_labels.py::test_closure_sigma_equals_label_sigma`
+  (12 cases) asserts the DR1 closure σ equals the label generator's σ bit-for-bit
+  at the fiducial, for both frames and all six tracers (~3–4 min, needs the
+  thecov BAO kernels and the DESI bundles).
+
+`-m "not slow"` deselects them. They are the only tests checking the eval path
+and the closure against real computations, so deselect them while iterating,
+not when deciding whether a change is safe.
 
 Tests that need data absent from the box skip with a reason naming what is
 missing. A skip is not a pass: check the reason is one you expect.
