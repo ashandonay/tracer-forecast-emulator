@@ -6942,111 +6942,117 @@ Test: `tests/bao/test_one_class_run_per_sample.py` counts CLASS engines created
 for the sampled parameters during one generator sample, config (fast) and Fourier
 (slow): 1 each. Previous main: 5 and 7.
 
-## §127 — config labels forecast DESI's fixed-fiducial-template measurement of universe θ (2026-09-15)
+## §127 — a fixed-DESI-fiducial-template analysis, both frames; labels keep the template at θ (2026-09-15)
 
-**CORRECTION of the template-at-truth convention** both frames inherited
-(`build_bao_likelihood(fiducial=theta_cosmo)`, the same convention shapefit/§13
-records for the covar pipeline). Config space only in this entry; Fourier follows.
+Both frames label a sampled θ with a template AT θ and q = 1
+(`build_bao_likelihood(fiducial=theta_cosmo)`, the convention shapefit/§13 records):
+an analysis whose template happens to equal the truth. DESI's pipeline instead fixes
+the template and coordinate frame at its fiducial for every universe. This entry
+builds that analysis in both frames, measures it over the whole Ω_m prior, and
+**keeps the template-at-θ labels**. The fixed-template analysis is available as
+`--fixed-template` (`sigma_triplet(fixed_template=True)`, `fourier_space.fixed_template_fisher`).
 
-The tool mimics DESI's pipeline. DESI picks a fiducial cosmology before seeing data
-and analyses every universe with it: template P(k) AND coordinate frame. The old
-labels instead gave each sampled θ its own template with q = 1 — an analysis whose
-template happens to equal the truth. It was also frame-inconsistent: window, FKP
-volumes, n̄ slices and z_eff were already at the DESI fiducial, only the template
-followed θ.
+### The fixed-template analysis
 
-### What a label is now (`fixed_template_sigmas`)
+1. **Truth, in DESI-fiducial coordinates.** θ's template and nuisances (b1, Σs from
+   θ's P_lin, f, n̄) at the AP remap q' = D_θ/D_fid (Mpc/h): the data vector and the
+   covariance (Grieb ξ-cov in config; thecov windowed Gaussian in Fourier).
+2. **Fit of DESI's model with the fiducial template**: α∥, α⊥ (or α_iso), b1, dβ, Σs;
+   broadband marginalised exactly (linear); Table 5 Gaussian Σ priors centred on the
+   FIDUCIAL analysis's values at the sample's N (decided: a survey at another density
+   would recalibrate its priors from mocks at that density); Table 5 flat bounds
+   b1 ∈ [0.2, 4], dβ ∈ [0.7, 1.3].
+3. **Quoted σ** = the Fisher at the best fit, as a Gaussian likelihood times Table 5's
+   flat priors α_iso, α_AP ∈ [0.8, 1.2], integrated flat in (α_iso, α_AP) as DESI
+   samples them (`config_space.alpha_box_posterior`; exact truncated normal in 1D).
+   Without the box a Fisher with no BAO information diverged: LRG2 at Ω_m ≥ 0.8
+   gave σ(D_H/r_d) ~ 1e11-1e13.
+4. σ(D/r_d) = σ_α × (D/r_d)_fid, normalised to the sampled hrdrag as `fid_over_rd`
+   does, so σ ∝ 1/hrdrag stays exact. Per sample it also returns `chi2_min` and
+   `alpha_bias_*` = α_best/α_true − 1 (best fit, not posterior mean, which carries
+   a ~3e-4 prior-volume shift even at the fiducial). With `--fixed-template` the
+   workers save these beside x/y as `fit_chi2_min`, `fit_alpha_bias_*`
+   (`generate_dataset(diagnostics=)`, `save_dataset(extras=)`; x/y split unchanged).
 
-1. **Truth data vector and covariance, in DESI-fiducial coordinates.** θ's template
-   and θ's own nuisances (b1, Σs from θ's P_lin, f, n̄), evaluated at the AP remap
-   q' = D_θ/D_fid (Mpc/h), through the bundle W. Noiseless.
-2. **Fit of DESI's model with the fixed fiducial template:** α∥, α⊥ (or α_iso), b1,
-   dbeta, Σs, pcs2 broadband marginalised analytically (linear, so projection is
-   exact), Table 5 Gaussian priors on the Σs centred on the FIDUCIAL analysis's
-   values — a pipeline cannot know the truth's damping. Started at
-   α = (D/r_d)_θ/(D/r_d)_fid with b1, dbeta rescaled by σ8 and fσ8.
-3. **Fisher at the best fit** (`bundle_fisher_sigmas(centre=best)`), σ(D/r_d) =
-   σ_α × (D/r_d)_fid, normalised to the sampled hrdrag exactly as `fid_over_rd`
-   does, so σ ∝ 1/hrdrag stays exact.
+At the fiducial it reproduces the labels: config ≤5e-4 (the α-coordinate Jacobian),
+Fourier ≤1e-4 (LRG2, QSO).
 
-`sigma_triplet(fixed_template=False)` keeps the old convention for comparison. At
-the fiducial the two are identical (tested to 1e-8, χ²_min = 0).
-
-Per sample the fit also returns `chi2_min` and `alpha_bias_{par,per,iso}` =
-α_best/α_true − 1. The config worker passes them to `generate_dataset(diagnostics=)`
-and `save_dataset(extras=)` writes them as `fit_chi2_min`, `fit_alpha_bias_*` arrays
-beside x/y, split with the
-same rows (x/y split unchanged). They are not labels: χ²_min flags samples where the
-fiducial template cannot describe the truth, the bias is the offset of the measured
-centre.
-
-### Label shifts, new/old − 1, DR1 N, through the generator
+### What it does over the prior — config, new/old − 1, DR1 N
 
 ```
-Ω_m        0.1       0.15      0.2       0.25     0.35     0.4      0.5      0.7
-LRG1 DH   +34%      +10%      +6.4%     +5.7%    -5.6%    -14%     -24%     +220%
-LRG1 DM   +25%      +5.8%     +1.8%     +0.6%    -0.2%    +0.4%    +9.7%    +219%
-LRG2 DH   +34%      +8.5%     +2.9%     +2.0%    -2.6%    -6.8%    -8.0%    +254%
-LRG2 DM   +25%      +3.5%     -1.1%     -1.7%    +1.5%    +4.8%    +20%     +134%
-L3E1 DH   +32%      +11%      +2.8%     +0.9%    -0.9%    -2.0%    +4.0%    +1135%
-L3E1 DM   +26%      +4.8%     -1.1%     -2.1%    +2.2%    +6.7%    +24%     +309%
-ELG2 DH   +39%      +16%      +5.9%     +1.9%    +0.7%    +4.8%    +29%     +665%
-ELG2 DM   +30%      +9.6%     +2.6%     -0.5%    +2.7%    +10%     +41%     +523%
-BGS  DV   +28%      +12%      +11%      +8.8%    -5.9%    -14%     -22%     +107%
-QSO  DV   +10%      +4.9%     +4.1%     +2.4%    +1.6%    +8.8%    +47%     +417%
-χ²_min    880-10540 58-263    8-25      1.2-2.8  0.1-0.3  0.4-1.1  0.7-2.7  0.5-3.7   (26 or 52 data)
+Ω_m        0.06     0.1   0.15    0.2   0.25   0.35    0.4    0.5    0.7    0.9   0.99
+LRG1 DH  +4e+4%   +180%    +6%    +6%    +6%    -6%   -16%   -43%   -76%   -94%   -97%
+LRG1 DM  +5e+4%   +229%   +10%    +2%    +1%    -0%    -1%    -6%   -33%   -76%   -85%
+LRG2 DH  +5e+4%   +265%   +12%    +3%    +2%    -3%    -7%   -25%   -56%   -86%   -92%
+LRG2 DM  +8e+4%   +317%   +26%    -1%    -2%    +2%    +5%   +13%    +9%   -56%   -70%
+L3E1 DH  +7e+4%   +319%   +11%    +3%    +1%    -1%    -2%   -10%   -33%   -74%   -83%
+L3E1 DM  +1e+5%   +384%    +5%    -1%    -2%    +2%    +7%   +26%   +53%   -27%   -47%
+ELG2 DH  +7e+4%   +307%   +16%    +6%    +2%    +1%    +3%    -5%   -33%   -69%   -78%
+ELG2 DM  +1e+5%   +361%   +10%    +3%    -1%    +3%    +9%   +18%   -15%   -57%   -67%
+BGS  DV  +5e+4%   +136%   +12%   +11%    +9%    -6%   -14%   -24%   -65%   -91%   -95%
+QSO  DV  +3e+4%   +630%   +43%    +4%    +2%    +2%    +9%   +34%   -28%   -65%   -75%
+χ²_min   4e4-1e8  2e3-3e4 58-520  8-25   1-3   0.1-0.3 0.4-1.1 0.7-2.7 0.7-4  2-13   2-18
 ```
 
-α bias: ≤0.3% (LRGs/ELG2/BGS) and ≤0.55% (QSO) at Ω_m 0.25-0.35, 0.3-1% at
-0.15-0.2, 1-5% at 0.5-0.7.
+Fourier spot checks (LRG2, QSO): −1% to −5% at Ω_m 0.25, −1% to +5% at 0.4,
+χ²_min ≤ 1.
 
-Three regimes:
-- **Ω_m ≲ 0.15 — the fit fails.** χ²_min in the hundreds to thousands; α misses by
-  2-10σ. A Gaussian σ at that point forecasts nothing DESI would report.
-- **Ω_m ≳ 0.5 — no BAO detection.** χ²_min ~ 1 but σ_q is 5-30%; the Fisher and the
-  full χ² Hessian differ by 12-19% at 0.5 (nonlinearity over the error bar), and at
-  0.7 the fixed-template Fisher is near-singular.
-- **In between — a sound forecast**, but with shifts of up to ±14% at 0.25-0.4.
+- **Ω_m 0.25-0.4: few percent, up to ±16%.** The sign is set by the Σ priors: the
+  data constrain Σ∥ weakly, so the fit's damping sits near the fiducial prior centre,
+  not the truth's (LRG1 at 0.4: truth Σ∥ 8.21, centre 6.16, fit 6.48; σ_qpar at the
+  fit's Σs is 21.3% below σ_qpar at the truth's).
+- **Ω_m ≳ 0.5: no detection.** σ saturates at the α box's spread (~0.10-0.13) and
+  ρ(D_H, D_M) flips from −0.45 to +0.5-0.6, the box's own shape.
+- **Ω_m ≲ 0.15: the fit fails.** χ²_min 10²-10⁸; b1 and dβ pin at their bounds; the
+  Fisher at that point is weak and the box takes over again (σ jumps up at 0.06).
+- Full χ² Hessian vs Fisher at the best fit (LRG2, QSO): ≤1.2% at Ω_m 0.2-0.25,
+  1-5% at 0.4, 12-19% at 0.5, 4-13% at 0.1 — the gap sits in the same failing regions.
 
-### Why the shifts near the fiducial go both ways: the Σ priors
+### Decision: labels keep the template at θ
 
-The Σ priors are centred on the fiducial analysis's damping, and the data constrain
-Σ∥ weakly. LRG1 at Ω_m = 0.4: truth Σ∥ 8.21, prior centre 6.16, best fit 6.48 — the
-fit assumes sharper wiggles than the truth has, and σ_qpar at the best-fit Σs is
-21.3% below σ_qpar at the truth's Σs (other best-fit parameters kept). At Ω_m = 0.25
-the truth damps less than the prior centre and the sign flips (+5.6%). This is what a
-fixed-prior analysis reports, so it belongs in the labels — but it makes them
-sensitive to where the prior centres are. Here they are our recon-physics Σs at the
-fiducial cosmology and the sample's N; DESI's are fixed numbers from fiducial mocks
-(Table 6). **Decided (2026-09-15): keep the per-N centres** — a survey at another
-density would recalibrate its damping priors from mocks at that density; they stay
-fixed in θ, which is what a pipeline that does not know the truth requires.
+The fixed-template analysis is DESI's pipeline, but the pipeline is only defined
+near its fiducial: DESI's fiducial-cosmology tests (Pérez-Fernández et al. 2024,
+arXiv:2406.06085; Carter et al. 2020, arXiv:1906.03035) validate it for modest
+departures from Planck, and a real analysis far away would re-centre its template.
+Over the full prior bedcosmo samples from, its labels are jagged, give confident σ
+where the fit is hopeless (Ω_m ≲ 0.15), and flip ρ where the BAO is gone. The
+template-at-θ labels are smooth and monotone everywhere and agree with it to a few
+percent near the fiducial, which is where the measurement that matters lives. The
+fixed-template machinery stays as the measurement of that difference.
 
-Two consequences to keep in mind. The shifts near the fiducial are only as good as
-our model of how post-recon damping varies with θ. And the label is the σ the
-analysis QUOTES: with less damping assumed than the truth has, that is narrower than
-the spread of α over noise realisations would be.
+### Pipeline-root trap (Fourier)
 
-### Fisher vs full χ² Hessian at the best fit
+Calling a desilike calculator of a built pipeline directly — the observable, or the
+covariance's `_theory_ext` — after the likelihood exists makes it a new pipeline
+root. The broadband pinning and priors set on the likelihood are dropped, and a
+later Fisher marginalises over the unconstrained nodes: QSO F_q 1864 → 505 (σ ×1.92),
+the inflation `core.py` documents for unpinned nodes. So the fixed-template Fourier
+path evaluates models only through `likelihood(**p)`, and gets the truth covariance
+from a build-time `cov_params` (the remap applied to the covariance theory before
+the likelihood is assembled). The remap and α come from the cosmologies' `efunc`
+and `comoving_angular_distance`, as desilike's template computes them.
 
-χ²_min ≠ 0 adds a residual × second-derivative term. Measured on LRG2 and QSO
-(scratch, prior centres at the truth): −0.1% at the fiducial, ≤1.2% at Ω_m 0.2-0.25,
-1-5% at 0.4, 1-3% at 0.15, 4-13% at 0.1, 12-19% at 0.5. The Fisher is kept; where
-they differ the sample is already flagged (fit failure or non-detection).
+### Code
 
-### Open
+- `core.build_bao_likelihood(cosmo=, cov_params=)`: a prebuilt Cosmology (the
+  fiducial's CLASS run once per process) and extra parameters for the windowed
+  covariance's theory. Defaults leave production unchanged.
+- `config_space`: `fixed_template_sigmas`, `fit_fixed_template`,
+  `alpha_box_posterior`, `bundle_fisher_sigmas(centre=)` (+ returns `fisher_q`),
+  `windowed_cov(extra_params=)`; `_DESI_FLAT_BOUNDS`, `_DESI_ALPHA_BOX`.
+- `fourier_space.fixed_template_fisher`; the task tuple takes an optional 11th
+  element, config's a 5th.
+- `generate_covar_data --fixed-template` (default off).
 
-- What the emulator does in the failed-fit and no-detection regions (restrict the
-  prior, model an analyst who re-centres the template, or cap/down-weight).
-- Whether bedcosmo's mean should include α bias.
-- Fourier frame, then regenerate both.
+Cost with `--fixed-template`: config ~6-7 s, Fourier ~7-8 s per sample on a loaded
+core (template at θ: ~5 s, ~4-5 s).
 
-### Cost and tests
+### Tests
 
-~6-7 s per sample on one loaded core (template-at-θ: ~5 s); `build_bao_likelihood`
-takes a prebuilt `cosmo` so the fixed template's CLASS run is paid once per process.
-`tests/bao/test_fixed_fiducial_template.py`: equal to the old convention at the
-fiducial; the fit recovers a known α exactly from its own template; the worker
-returns diagnostics off the fiducial; `save_dataset` extras stay row-aligned and x/y
-split as before. Closure = labels bit-for-bit (slow) and one CLASS run per sample
-still hold.
+`tests/bao/test_fixed_fiducial_template.py`: config equals the labels at the
+fiducial; the fit recovers a known α from its own template; the worker returns
+diagnostics with `--fixed-template`; `save_dataset` extras stay row-aligned; the α
+box's limits (unchanged when detected, box spread with no information or a
+non-finite Fisher); LRG2 at Ω_m 0.8 bounded; the label default is off; (slow)
+Fourier equals the labels at the fiducial for LRG2 and QSO, which also guards the
+pipeline-root trap.

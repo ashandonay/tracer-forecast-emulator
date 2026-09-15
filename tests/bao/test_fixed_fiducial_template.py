@@ -1,7 +1,9 @@
-"""bao/§127: config labels forecast the measurement DESI's pipeline makes of universe θ.
+"""bao/§127: the fixed-DESI-fiducial-template analysis, in both frames.
 
-The analysis template and coordinate frame are DESI's fiducial, fitted to θ's data
-vector; σ is the Fisher at that fit. Pinned here:
+`--fixed-template` / `fixed_template=True` forecasts the measurement DESI's pipeline
+makes of universe θ: DESI's fiducial template and frame fitted to θ's data vector,
+σ from the Fisher at that fit with Table 5's α box. It is NOT the label default
+(template at θ stays the default; see §127). Pinned here:
 
 1. At the fiducial the fixed-template analysis IS the old template-at-θ one:
    same σ, χ²_min = 0, no α bias.
@@ -11,6 +13,9 @@ vector; σ is the Fisher at that fit. Pinned here:
    hands them to the dataset as diagnostics.
 4. `save_dataset` splits extras with the same rows as x/y, and x/y are split
    exactly as before extras existed.
+5. The quoted σ is the posterior with Table 5's flat α box: the Fisher's where the
+   BAO is detected, the box's spread (0.4/√12) where the Fisher has no information,
+   and never divergent.
 """
 import sys
 from pathlib import Path
@@ -33,12 +38,14 @@ needs_bundles = pytest.mark.skipif(
 def test_fixed_template_equals_old_convention_at_fiducial(tracer):
     from desilike_emulator.bao import config_space as cs
     gen = cs.xi_sigma_generator(tracer)
-    new = gen.sigma_triplet()
-    old = gen.sigma_triplet(fixed_template=False)
+    new = gen.sigma_triplet(fixed_template=True)
+    old = gen.sigma_triplet()
+    # Not bit-equal: the quoted posterior is flat in (α_iso, α_AP), as DESI samples
+    # it, and that prior's Jacobian into (q∥, q⊥) moves σ by <=5e-4 at DR1.
     for k in ("DH_over_rs", "DM_over_rs", "DV_over_rs"):
-        assert new[k] == pytest.approx(old[k], rel=1e-8), k
+        assert new[k] == pytest.approx(old[k], rel=1e-3), k
     if "rho_DH_DM" in old:
-        assert new["rho_DH_DM"] == pytest.approx(old["rho_DH_DM"], abs=1e-8)
+        assert new["rho_DH_DM"] == pytest.approx(old["rho_DH_DM"], abs=1e-3)
     assert new["chi2_min"] == pytest.approx(0.0, abs=1e-12)
     for k in ("alpha_bias_par", "alpha_bias_per", "alpha_bias_iso"):
         if k in new:
@@ -72,7 +79,7 @@ def test_fit_recovers_alpha_from_its_own_template():
 def test_worker_returns_fit_diagnostics_off_fiducial():
     from desilike_emulator.bao import generate_covar_data as g
     args = g._build_arg_parser().parse_args(
-        ["--space", "config", "--tracer-bin", "LRG2", "--cosmo-model", "base"])
+        ["--space", "config", "--tracer-bin", "LRG2", "--cosmo-model", "base", "--fixed-template"])
     worker, make_task = g._backend(args, *g._task_inputs(args))
     sample, targets, tb, diag = worker(make_task({"N_tracers": 2.0e6, "Om": 0.25, "hrdrag": 99.0}))
     assert tb is None, tb
@@ -95,3 +102,60 @@ def test_save_dataset_splits_extras_with_rows(tmp_path):
         np.testing.assert_array_equal(d["x"], Xs)
         np.testing.assert_array_equal(d["y"], ys)
         np.testing.assert_array_equal(X[d["fit_tag"].astype(int)], d["x"])
+
+
+def test_alpha_box_posterior_limits():
+    from desilike_emulator.bao import config_space as cs
+    box_sd = 0.4 / np.sqrt(12.0)
+    # 1D: exact truncated normal; tiny sigma untouched, no information -> box.
+    m, c, _ = cs.alpha_box_posterior("qiso", [1.0], np.array([[1 / 0.01 ** 2]]))
+    assert np.sqrt(c[0, 0]) == pytest.approx(0.01, rel=1e-9)
+    m, c, _ = cs.alpha_box_posterior("qiso", [1.0], np.array([[1e-30]]))
+    assert np.sqrt(c[0, 0]) == pytest.approx(box_sd, rel=1e-9)
+    # 2D: detected -> the Fisher's covariance to the prior Jacobian (~1e-4).
+    C = np.array([[0.02 ** 2, -0.4 * 0.02 * 0.012], [-0.4 * 0.02 * 0.012, 0.012 ** 2]])
+    m, c, sd_iso = cs.alpha_box_posterior("qparqper", [1.0, 1.0], np.linalg.inv(C))
+    np.testing.assert_allclose(np.sqrt(np.diag(c)), np.sqrt(np.diag(C)), rtol=5e-4)
+    # 2D: no information (or a non-finite Fisher) -> α_iso spread is the box's.
+    for F in (np.eye(2) * 1e-30, np.full((2, 2), np.nan)):
+        m, c, sd_iso = cs.alpha_box_posterior("qparqper", [1.0, 1.0], F)
+        assert sd_iso == pytest.approx(box_sd, rel=1e-3)
+        assert np.all(np.isfinite(c)) and np.all(np.sqrt(np.diag(c)) < 0.2)
+
+
+@needs_bundles
+def test_no_detection_is_bounded_by_the_alpha_box():
+    """LRG2 at Ω_m = 0.8: the Fisher alone gave σ(D_H/r_d) ~ 1e11."""
+    from desilike_emulator.bao import config_space as cs
+    r = cs.xi_sigma_generator("LRG2").sigma_triplet(Om=0.8, fixed_template=True)
+    for k in ("DH", "DM", "DV"):
+        frac = r[f"{k}_over_rs"] / r[f"{k}_over_rd_fid"]
+        assert 0.05 < frac < 0.2, (k, frac)
+
+
+def test_label_default_is_template_at_theta():
+    from desilike_emulator.bao import generate_covar_data as g
+    args = g._build_arg_parser().parse_args(["--space", "config", "--tracer-bin", "LRG2"])
+    assert args.fixed_template is False
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("tracer", ["LRG2", "QSO"])
+def test_fourier_fixed_template_equals_labels_at_fiducial(tracer):
+    """Also guards the pipeline-root trap: evaluating the observable or the
+    covariance theory directly after the likelihood exists drops the broadband
+    pinning and inflates σ 1.5-2x (§127)."""
+    import util
+    from desilike_emulator.bao import generate_covar_data as g
+    if not util.thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30).exists():
+        pytest.skip(f"no BAO thecov kernel for {tracer}")
+    sample = {"N_tracers": float(util.ntracers(tracer, "dr1")), "Om": 0.3152, "hrdrag": 99.0}
+    out = []
+    for extra in ([], ["--fixed-template"]):
+        args = g._build_arg_parser().parse_args(
+            ["--space", "fourier", "--tracer-bin", tracer, "--cosmo-model", "base", *extra])
+        worker, make_task = g._backend(args, *g._task_inputs(args))
+        res = worker(make_task(sample))
+        assert res[2] is None, res[2]
+        out.append(np.asarray(res[1]))
+    np.testing.assert_allclose(out[1], out[0], rtol=1e-3, atol=1e-3)

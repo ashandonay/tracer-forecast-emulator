@@ -1772,6 +1772,7 @@ def build_bao_likelihood(
     kernel_kmin: float = 0.01,
     cov_override: np.ndarray | None = None,
     cosmo=None,
+    cov_params: Dict[str, float] | None = None,
 ) -> Dict:
     """Build the BAO Gaussian likelihood and return it with the fiducial-value bookkeeping
     needed by downstream consumers (Fisher, MCMC, profile likelihood).
@@ -2420,7 +2421,12 @@ def build_bao_likelihood(
             template=template, k=_k_ext, ells=(0, 2, 4), mode="recsym",
             smoothing_radius=float(cfg["smoothing_scale"]), model="fog-damping",
         )
-        _theory_ext(**{k: v for k, v in params.items()
+        # `cov_params` (default none) evaluates the covariance's theory at extra
+        # parameter values, e.g. the AP remap of a truth into DESI's fiducial
+        # frame (bao/§127). It has to happen HERE, before the likelihood exists:
+        # evaluating any calculator of this pipeline directly afterwards makes it a
+        # new pipeline root and drops the broadband pinning and priors set below.
+        _theory_ext(**{k: v for k, v in {**params, **(cov_params or {})}.items()
                        if k in {str(q) for q in _theory_ext.all_params}})
         # n_factor is this design point's density relative to DR1: the frozen
         # kernels carry DR1's shot noise otherwise (S122, worth -67% on QSO at

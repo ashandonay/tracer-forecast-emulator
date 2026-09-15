@@ -97,6 +97,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Fourier covariance kmax. MUST match the cached kernels' grid "
              "(BAO kernels are kmin0.01_kmax0.3): the staleness guard responds "
              "to a mismatch by RECOMPUTING, which silently burns hours.")
+    p.add_argument(
+        "--fixed-template", action="store_true",
+        help="Label with the measurement DESI's pipeline would make of each sampled "
+             "universe: DESI's fiducial template fitted to the truth, Table 5's α box "
+             "(bao/§127). Off by default: far from the fiducial that analysis fails "
+             "to fit or loses the BAO. Also saves fit_chi2_min / fit_alpha_bias_*.")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)
@@ -225,12 +231,12 @@ def _backend(args, zrange, z_eff, param_defaults):
         make_task = lambda s: (  # noqa: E731
             s, args.tracer_bin, zrange, z_eff, param_defaults, args.area,
             args.nz_slices_path, args.data_release, args.windowed,
-            args.kmax_cov,
+            args.kmax_cov, args.fixed_template,
         )
         return fourier_space._worker_run_fisher_sigma, make_task
     from desilike_emulator.bao import config_space
     tracer = args.tracer_bin
-    make_task = lambda s: (s, tracer, args.data_release, z_eff)  # noqa: E731
+    make_task = lambda s: (s, tracer, args.data_release, z_eff, args.fixed_template)  # noqa: E731
     return config_space._worker_xi_sigma, make_task
 
 

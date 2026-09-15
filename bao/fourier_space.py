@@ -446,6 +446,143 @@ def run_fisher(
     )
 
 
+# The DESI-fiducial Cosmology for the fixed template, one instance per process so its
+# CLASS run is paid once (bao/§127).
+_FID_COSMO: Dict[str, object] = {}
+
+
+def _fid_cosmology():
+    if "cosmo" not in _FID_COSMO:
+        from desilike_emulator.bao.config_space import _FID
+        theta_fid, hrdrag_fid = _to_bao_cosmo_params({**core.PARAM_DEFAULTS, **_FID})
+        _FID_COSMO.update(theta=theta_fid, hrdrag=hrdrag_fid,
+                          cosmo=core.get_cosmo(("DESI", dict(theta_fid))))
+    return _FID_COSMO
+
+
+def fixed_template_fisher(sample, tracer_bin="LRG2", zrange=None, z_eff=None, area=None,
+                          data_release="dr1", wmatrix=None, kmax_cov=None):
+    """Windowed Fourier σ of the measurement a DESI-fiducial analysis makes of
+    universe θ -- the Fourier counterpart of `config_space.fixed_template_sigmas`
+    (bao/§127).
+
+    1. The truth: θ's likelihood build gives θ's template and nuisances; its
+       windowed model and thecov covariance are evaluated at the AP remap
+       q' = D_θ / D_fid (Mpc/h), i.e. in DESI-fiducial coordinates.
+    2. The analysis: the likelihood built on DESI's fiducial template, carrying the
+       truth's covariance, is fitted to the truth's data vector -- α, b1, dβ, Σs with
+       the likelihood's own Table 5 priors, the pcs broadband marginalised exactly
+       (it is linear), b1 and dβ inside Table 5's flat bounds.
+    3. desilike's Fisher of that likelihood at the best fit, marginalised to the
+       q's, as a Gaussian likelihood times Table 5's flat α box
+       (`config_space.alpha_box_posterior`).
+
+    Returns run_fisher's dict (2x2 D/r_d covariance + the D/r_d it is relative to)
+    plus chi2_min and alpha_bias_*.
+    """
+    from scipy.optimize import least_squares
+    from desilike_emulator.bao import config_space as cs
+    import util
+
+    N = float(sample["N_tracers"])
+    theta, hrdrag = _to_bao_cosmo_params(sample)
+    area = _resolve_area(area, tracer_bin, data_release)
+    apmode = "qiso" if core.is_iso_tracer_bin(tracer_bin, data_release) else "qparqper"
+    if z_eff is None:
+        z_eff = float(util.effective_redshift(tracer_bin, n_tracers=N, data_release=data_release))
+    build = dict(N_tracers=N, tracer_bin=tracer_bin, zrange=zrange, z_eff=float(z_eff),
+                 area=area, data_release=data_release, kmax_cov=kmax_cov, apmode=apmode,
+                 wmatrix=wmatrix, windowed_cov=True)
+    fid = _fid_cosmology()
+
+    # The AP remap and the truth's α, from the two cosmologies' backgrounds (the
+    # same quantities the templates carry as *_fid; h is common, so Mpc/h ratios
+    # are distance ratios). Computed before any build: the truth covariance must
+    # be evaluated inside its build (see core's cov_params note).
+    cosmo_t = core.get_cosmo(("DESI", dict(theta)))
+    zz = float(z_eff)
+    ct, cf = cosmo_t, fid["cosmo"]   # as desilike's template: DH ∝ 1/efunc, DM = comoving_angular_distance
+    DH_ratio = float(cf.efunc(zz) / ct.efunc(zz))
+    DM_ratio = float(ct.comoving_angular_distance(zz) / cf.comoving_angular_distance(zz))
+    rd_ratio = float(cosmo_t.rs_drag / fid["cosmo"].rs_drag)
+    remap = cs._q_params(apmode, DH_ratio, DM_ratio)
+    a_par, a_per = DH_ratio / rd_ratio, DM_ratio / rd_ratio
+
+    info_t = build_bao_likelihood(theta_cosmo=theta, hrdrag=hrdrag, cosmo=cosmo_t,
+                                  cov_params=remap, **build)
+    cov_t = np.asarray(info_t["cov_components"]["C_total"])
+    like_t, obs_t = info_t["likelihood"], info_t["observable"]
+    # Evaluate through the LIKELIHOOD (the pipeline root), never the observable.
+    like_t(**{**info_t["params"], **remap})
+    data = np.array(obs_t.flattheory, dtype=np.float64)
+    tt = info_t["template"]
+
+    # The analysis likelihood: fiducial template, truth covariance.
+    info_f = build_bao_likelihood(theta_cosmo=fid["theta"], hrdrag=fid["hrdrag"],
+                                  cosmo=fid["cosmo"], cov_override=cov_t, **build)
+    like, obs_f, P_f = info_f["likelihood"], info_f["observable"], dict(info_f["params"])
+    like(**P_f)
+    tf = info_f["template"]
+    varied = [p for p in like.varied_params]
+    lin = [str(p) for p in varied if str(p)[:2] in ("al", "bl")]
+    nl = [str(p) for p in varied if str(p)[:2] not in ("al", "bl")]
+    priors = {str(p): (float(p.prior.loc), float(p.prior.scale)) for p in varied
+              if str(p) in nl and getattr(p.prior, "dist", None) == "norm"}
+
+    def model(p):
+        like(**p)
+        return np.array(obs_f.flattheory, dtype=np.float64)
+
+    s8 = float(tt.sigma8_fid) / float(tf.sigma8_fid)
+    start = {**P_f, **{k: 0.0 for k in lin}, "b1": P_f["b1"] * s8,
+             **cs._q_params(apmode, a_par, a_per)}
+    if "dbeta" in nl:
+        start["dbeta"] = float(tt.fsigma8_fid) / float(tf.fsigma8_fid)
+    base = model(start)
+    BB = np.stack([model({**start, k: 1.0}) - base for k in lin], axis=1) if lin else np.zeros((data.size, 0))
+    L = np.linalg.cholesky(0.5 * (cov_t + cov_t.T))
+    Q, _ = np.linalg.qr(np.linalg.solve(L, BB)) if lin else (np.zeros((data.size, 0)), None)
+    white = np.linalg.solve(L, data)
+    lo = np.array([cs._DESI_FLAT_BOUNDS.get(k, (-np.inf, np.inf))[0] for k in nl])
+    hi = np.array([cs._DESI_FLAT_BOUNDS.get(k, (-np.inf, np.inf))[1] for k in nl])
+
+    def residuals(x):
+        p = {**start, **dict(zip(nl, x))}
+        r = white - np.linalg.solve(L, model(p))
+        r = r - Q @ (Q.T @ r)
+        return np.concatenate([r, [(p[k] - priors[k][0]) / priors[k][1] for k in nl if k in priors]])
+
+    x0 = np.clip(np.array([float(start.get(k, 1.0)) for k in nl]), lo, hi)
+    sol = least_squares(residuals, x0, x_scale=np.maximum(np.abs(x0), 0.1),
+                        bounds=(lo, hi), xtol=1e-10, ftol=1e-12)
+    best = {**start, **dict(zip(nl, sol.x))}
+    chi2 = float(np.sum(sol.fun ** 2))
+
+    F_q = _q_fisher_from_bao_likelihood_info({"likelihood": like, "params": best})
+    q_names = ["qiso"] if apmode == "qiso" else ["qpar", "qper"]
+    _, cov_q, sd_iso = cs.alpha_box_posterior(apmode, [best[k] for k in q_names], F_q)
+
+    # Relative to the fiducial template's D/r_d, normalised to the sampled hrdrag
+    # exactly as core.fid_over_rd does for the truth.
+    DH_t, _, _ = core.fid_over_rd(tt, info_t["rd"] * core._H_FID)
+    norm = DH_t / float(tt.DH_over_rd_fid)
+    DH_f, DM_f, DV_f = (float(tf.DH_over_rd_fid) * norm, float(tf.DM_over_rd_fid) * norm,
+                        float(tf.DV_over_rd_fid) * norm)
+    J = np.array([[DH_f], [DM_f]]) if apmode == "qiso" else np.diag([DH_f, DM_f])
+    cov_phys = J @ cov_q @ J.T
+    out = dict(zip(TARGET_NAMES, cov_phys[_TRIU_I, _TRIU_J]))
+    out.update(DH_over_rd_fid=DH_f, DM_over_rd_fid=DM_f, DV_over_rd_fid=DV_f,
+               chi2_min=chi2, template="desi_fiducial")
+    if apmode == "qiso":
+        a_iso = a_par ** (1.0 / 3.0) * a_per ** (2.0 / 3.0)
+        out["alpha_bias_iso"] = float(best["qiso"] / a_iso - 1.0)
+    else:
+        out["alpha_bias_par"] = float(best["qpar"] / a_par - 1.0)
+        out["alpha_bias_per"] = float(best["qper"] / a_per - 1.0)
+        out["sigma_DV_over_rd"] = float(sd_iso * DV_f)
+    return out
+
+
 def _fisher_targets_to_emulator_targets(
     targets: Dict[str, float],
     tracer_bin: str,
@@ -525,7 +662,8 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
     and calling the worker's own body is what keeps the two from drifting.
     """
     (sample, tracer_bin, zrange, z_eff, param_defaults, area, nz_slices_path,
-     data_release, windowed, kmax_cov) = args_tuple
+     data_release, windowed, kmax_cov) = args_tuple[:10]
+    fixed_template = bool(args_tuple[10]) if len(args_tuple) > 10 else False
     # S106. Without this the generator emitted UNWINDOWED labels: the
     # payload carried no windowing and `run_fisher` defaults it off, so
     # `--space fourier` produced the arm S101 measured well short of DESI
@@ -542,6 +680,13 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
                   else "qparqper")
         wmatrix = _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov),
                                       apmode=apmode)
+    if fixed_template:
+        if not windowed or nz_slices_path is not None:
+            raise NotImplementedError("fixed_template needs the windowed, unsliced path")
+        return fixed_template_fisher(
+            {**(param_defaults or {}), **sample}, tracer_bin=tracer_bin, zrange=zrange,
+            z_eff=z_eff, area=area, data_release=data_release, wmatrix=wmatrix,
+            kmax_cov=kmax_cov)
     return run_fisher(
         sample,
         tracer_bin=tracer_bin,
@@ -572,7 +717,9 @@ def _worker_run_fisher_sigma(args_tuple):
         target_vals = _fisher_targets_to_emulator_targets(targets, tracer_bin, data_release)
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"
-        return sample, target_vals, None
+        from desilike_emulator.bao.config_space import FIT_DIAGNOSTICS
+        diag = {f"fit_{k}": targets[k] for k in FIT_DIAGNOSTICS if k in targets}
+        return sample, target_vals, None, diag
     except Exception:
         return None, None, traceback.format_exc()
 
