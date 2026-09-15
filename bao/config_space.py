@@ -86,6 +86,11 @@ def _pivot(tracer: str) -> float:
 # was 2.0 here until bao/§125; the data constrain it, so sigma moved <=0.1%.
 # The prior CENTRES are ours (HOD + recon physics), not DESI's mock-fit Table 6.
 _DESI_PRIOR_SCALE = {"sigmapar": 2.0, "sigmaper": 1.0, "sigmas": 2.0}
+# DESI 2024 III Table 5 flat priors, used by the fixed-template analysis (bao/§127):
+# the fit's bounds on b1 and dβ, and the box on the BAO dilations that the quoted
+# posterior is truncated to.
+_DESI_FLAT_BOUNDS = {"b1": (0.2, 4.0), "dbeta": (0.7, 1.3)}
+_DESI_ALPHA_BOX = (0.8, 1.2)   # α_iso and α_AP
 
 _DR1_DIR = Path.home() / "data" / "desi" / "bao_dr1"
 _LIK_DIR = _DR1_DIR / "likelihoods"
@@ -795,7 +800,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
 
     out = {"DH_over_rs": sig_DH, "DM_over_rs": sig_DM, "DV_over_rs": sig_DV,
             "DH_over_rd_fid": DH, "DM_over_rd_fid": DM, "DV_over_rd_fid": DV,
-            "apmode": apmode, "cov_q": cov_q}
+            "apmode": apmode, "cov_q": cov_q, "fisher_q": F_marg}
     if apmode == "qparqper":
         out["rho_DH_DM"] = rho_DH_DM
         out["cov_DH_DM"] = cov_DH_DM
@@ -896,7 +901,7 @@ class XiSigmaGenerator:
         C = self.W @ C_theory @ self.W.T
         return 0.5 * (C + C.T)
 
-    def sigma_triplet(self, N_tracers=None, z_eff=None, fixed_template=True,
+    def sigma_triplet(self, N_tracers=None, z_eff=None, fixed_template=False,
                       **cosmo_overrides):
         """(N_tracers, θ) → {DH_over_rs, DM_over_rs, DV_over_rs, ...}. Pass the
         tracer count and cosmology as keyword overrides on PARAM_DEFAULTS, e.g.
@@ -904,11 +909,12 @@ class XiSigmaGenerator:
         fiducial. N_tracers feeds BOTH the nuisance fids (Σ_par/⊥, σ_s via n̄) and
         the cov shot-noise; the window and survey frame stay fixed.
 
-        ``fixed_template=True`` (bao/§127) forecasts the measurement DESI's pipeline
-        would make in universe θ: the analysis template and coordinate frame are
-        DESI's fiducial, fitted to θ's data vector. ``False`` is the pre-§127
-        convention, template at θ with q = 1 -- kept for comparison; the two agree
-        exactly at the fiducial.
+        ``fixed_template=False`` (the label convention): the template sits at θ with
+        q = 1. ``True`` (bao/§127) forecasts the measurement DESI's pipeline would
+        make in universe θ -- DESI's fiducial template and frame fitted to θ's data
+        vector, with Table 5's α box. The two agree to <=5e-4 at the fiducial and
+        within a few percent near it; far from it the fixed-template analysis
+        fails to fit or loses the BAO, which is why it is not the label default.
 
         ``z_eff=None`` derives it from the n(z) slices at this N_tracers in
         DESI's fiducial frame, the same function the Fourier path uses
@@ -977,8 +983,10 @@ def _q_params(apmode, qpar, qper):
 def fit_fixed_template(tracer, apmode, bundle, template, data, cov, start, prior_centre):
     """Best fit of `template`'s native-ξ model to `data`: the nonlinear parameters
     of `bundle_fisher_sigmas`, the pcs2 broadband marginalised analytically (it is
-    linear, so projecting it out is exact), and DESI 2024 III Table 5 Gaussian
-    priors on the Σs centred on `prior_centre`. Returns (best-fit params, χ²_min)."""
+    linear, so projecting it out is exact), DESI 2024 III Table 5 Gaussian priors on
+    the Σs centred on `prior_centre` and its flat bounds on b1 and dβ. The α box is
+    applied to the posterior instead (`alpha_box_posterior`). Returns (best-fit
+    params, χ²_min)."""
     from scipy.optimize import least_squares
     nl = (["qiso", "b1", "sigmas", "sigmapar", "sigmaper"] if apmode == "qiso"
           else ["qpar", "qper", "b1", "dbeta", "sigmas", "sigmapar", "sigmaper"])
@@ -999,10 +1007,73 @@ def fit_fixed_template(tracer, apmode, bundle, template, data, cov, start, prior
                  for k in nl if k in _DESI_PRIOR_SCALE]
         return np.concatenate([r, prior])
 
-    x0 = np.array([float(start.get(k, 1.0)) for k in nl])
+    lo = np.array([_DESI_FLAT_BOUNDS.get(k, (-np.inf, np.inf))[0] for k in nl])
+    hi = np.array([_DESI_FLAT_BOUNDS.get(k, (-np.inf, np.inf))[1] for k in nl])
+    x0 = np.clip(np.array([float(start.get(k, 1.0)) for k in nl]), lo, hi)
     sol = least_squares(residuals, x0, x_scale=np.maximum(np.abs(x0), 0.1),
-                        xtol=1e-10, ftol=1e-12)
+                        bounds=(lo, hi), xtol=1e-10, ftol=1e-12)
     return {**fixed, **dict(zip(nl, sol.x))}, float(np.sum(sol.fun ** 2))
+
+
+def alpha_box_posterior(apmode, centre, fisher_q, n_sigma=8.0, n_grid=801):
+    """Mean and covariance of the q's that DESI's fit would quote: the Gaussian
+    likelihood N(centre, fisher_q⁻¹) times Table 5's flat priors α_iso, α_AP ∈
+    [0.8, 1.2] (α_iso only for 1D fits), flat in those coordinates as DESI samples
+    them.
+
+    1D: a normal truncated to the box, exactly. 2D: integrated on a grid flat in
+    (α_iso, α_AP) over the box ∩ ±n_sigma of the likelihood (linearised into α
+    coordinates), or the whole box when the Fisher has no information left. Where
+    the BAO is detected this reproduces the Fisher to ~1e-3 (the prior's Jacobian
+    between α and q coordinates); where it is not, the box's spread replaces a
+    diverging σ.
+
+    Returns (mean, cov) over (qiso,) or (qpar, qper), and for qparqper also the
+    standard deviation of α_iso (for D_V).
+    """
+    lo, hi = _DESI_ALPHA_BOX
+    F = np.atleast_2d(np.asarray(fisher_q, dtype=np.float64))
+    m = np.atleast_1d(np.asarray(centre, dtype=np.float64))
+    F = F if np.all(np.isfinite(F)) else np.zeros_like(F)
+    try:
+        cov = np.linalg.inv(F)
+        informative = bool(np.all(np.isfinite(cov)) and np.all(np.diag(cov) > 0))
+    except np.linalg.LinAlgError:
+        informative = False
+
+    if apmode == "qiso":
+        from scipy.stats import truncnorm
+        sd = float(np.sqrt(cov[0, 0])) if informative else np.inf
+        if not np.isfinite(sd) or sd > 1e3 * (hi - lo):
+            return np.array([0.5 * (lo + hi)]), np.array([[(hi - lo) ** 2 / 12.0]]), None
+        a, b = (lo - m[0]) / sd, (hi - m[0]) / sd
+        mean, var = truncnorm.stats(a, b, loc=m[0], scale=sd, moments="mv")
+        return np.array([float(mean)]), np.array([[float(var)]]), None
+
+    i_rng, a_rng = (lo, hi), (lo, hi)
+    if informative and np.all(m > 0):
+        m_iso, m_ap = m[0] ** (1 / 3) * m[1] ** (2 / 3), m[0] / m[1]
+        J = np.array([[m_iso / (3 * m[0]), 2 * m_iso / (3 * m[1])],
+                      [1.0 / m[1], -m[0] / m[1] ** 2]])
+        sd_a = np.sqrt(np.diag(J @ cov @ J.T))
+        win_i = (max(lo, m_iso - n_sigma * sd_a[0]), min(hi, m_iso + n_sigma * sd_a[0]))
+        win_a = (max(lo, m_ap - n_sigma * sd_a[1]), min(hi, m_ap + n_sigma * sd_a[1]))
+        if win_i[0] < win_i[1] and win_a[0] < win_a[1]:
+            i_rng, a_rng = win_i, win_a
+
+    cells = lambda r: r[0] + (np.arange(n_grid) + 0.5) * (r[1] - r[0]) / n_grid  # cell centres
+    AI, AA = np.meshgrid(cells(i_rng), cells(a_rng), indexing="ij")
+    QP, QR = AI * AA ** (2.0 / 3.0), AI * AA ** (-1.0 / 3.0)
+    d = np.stack([QP - m[0], QR - m[1]], axis=-1)
+    logw = -0.5 * np.einsum("...i,ij,...j->...", d, F, d)
+    w = np.exp(logw - np.max(logw))
+    w /= w.sum()
+    mean = np.array([np.sum(w * QP), np.sum(w * QR)])
+    dp, dr = QP - mean[0], QR - mean[1]
+    cov_post = np.array([[np.sum(w * dp * dp), np.sum(w * dp * dr)],
+                         [np.sum(w * dp * dr), np.sum(w * dr * dr)]])
+    sd_iso = float(np.sqrt(np.sum(w * (AI - np.sum(w * AI)) ** 2)))
+    return mean, cov_post, sd_iso
 
 
 def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
@@ -1015,8 +1086,10 @@ def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
        marginalised, Table 5 priors centred on the fiducial analysis's values.
        Started from the q the truth implies, α = (D/r_d)_θ / (D/r_d)_fid, with b1
        and dbeta rescaled by σ8 and fσ8 so the amplitude and growth match.
-    3. The Fisher of that analysis at its best fit. (At χ²_min ~ 1-15 it agrees
-       with the full χ² Hessian to ~1%; see §127.)
+    3. The Fisher of that analysis at its best fit (at χ²_min ~ 1-15 it agrees
+       with the full χ² Hessian to ~1%; see §127), as a Gaussian likelihood times
+       Table 5's flat α box: the posterior DESI's fit would quote. Identical to the
+       Fisher wherever the BAO is detected; bounded by the box where it is not.
 
     σ(D/r_d) = σ_α × (D/r_d)_fid, then normalised to the sampled hrdrag exactly as
     `core.fid_over_rd` does for the truth, so σ ∝ 1/hrdrag is kept exactly.
@@ -1043,7 +1116,11 @@ def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
 
     out = bundle_fisher_sigmas(tracer, cov_override=cov, info=info_fid, bundle=bundle,
                                data_release=gen.data_release, centre=best)
-    cov_q = out["cov_q"]
+    if apmode == "qiso":
+        mean_q, cov_q, _ = alpha_box_posterior(apmode, [best["qiso"]], out["fisher_q"])
+    else:
+        mean_q, cov_q, sd_iso = alpha_box_posterior(
+            apmode, [best["qpar"], best["qper"]], out["fisher_q"])
     # Normalisation to the sampled hrdrag (r_d as a unit, core.fid_over_rd).
     DH_t, DM_t, DV_t = core.fid_over_rd(tmpl_true, info["rd"] * core._H_FID)
     norm = DH_t / a_true["DHr"]
@@ -1052,6 +1129,9 @@ def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
     res = {"DH_over_rd_fid": DH_t, "DM_over_rd_fid": DM_t, "DV_over_rd_fid": DV_t,
            "apmode": apmode, "cov_q": cov_q, "template": "desi_fiducial",
            "chi2_min": chi2, "n_data": int(data.size)}
+    # α bias: the fit's best-fit α against the truth's. The posterior mean would also
+    # carry the flat-in-α prior's volume shift (~3e-4 even at the fiducial), which is
+    # not a template effect.
     if apmode == "qiso":
         alpha_iso = alpha_par ** (1.0 / 3.0) * alpha_per ** (2.0 / 3.0)
         sig = float(np.sqrt(cov_q[0, 0]))
@@ -1059,15 +1139,8 @@ def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
                    alpha_bias_iso=float(best["qiso"] / alpha_iso - 1.0))
     else:
         sp, sr = float(np.sqrt(cov_q[0, 0])), float(np.sqrt(cov_q[1, 1]))
-        # var(qiso) at the best fit, qiso = qpar^(1/3) qper^(2/3); D_V/r_d measured
-        # = qiso × (D_V/r_d)_fid. Reduces to production's form at q = 1.
-        qp, qr = float(best["qpar"]), float(best["qper"])
-        qiso = qp ** (1.0 / 3.0) * qr ** (2.0 / 3.0)
-        var_lnDV = qiso ** 2 * (cov_q[0, 0] / (9.0 * qp ** 2) + 4.0 * cov_q[1, 1] / (9.0 * qr ** 2)
-                                + 4.0 * cov_q[0, 1] / (9.0 * qp * qr))
         rho = float(np.clip(cov_q[0, 1] / max(sp * sr, 1e-30), -core._RHO_CLIP, core._RHO_CLIP))
-        res.update(DH_over_rs=sp * DH_f, DM_over_rs=sr * DM_f,
-                   DV_over_rs=float(np.sqrt(max(var_lnDV, 0.0))) * DV_f,
+        res.update(DH_over_rs=sp * DH_f, DM_over_rs=sr * DM_f, DV_over_rs=sd_iso * DV_f,
                    rho_DH_DM=rho, cov_DH_DM=rho * sp * DH_f * sr * DM_f,
                    alpha_bias_par=float(best["qpar"] / alpha_par - 1.0),
                    alpha_bias_per=float(best["qper"] / alpha_per - 1.0))
@@ -1102,10 +1175,12 @@ def xi_sigma_task(args_tuple):
     directly (`desi_reference._prod_config_sigmas`) so the two cannot drift."""
     sample, tracer, data_release = args_tuple[:3]
     z_eff = args_tuple[3] if len(args_tuple) > 3 else None
+    fixed_template = bool(args_tuple[4]) if len(args_tuple) > 4 else False
     gen = xi_sigma_generator(tracer, data_release)
     N_tracers = sample.get("N_tracers")
     cosmo_overrides = {k: v for k, v in sample.items() if k != "N_tracers"}
-    return gen.sigma_triplet(N_tracers=N_tracers, z_eff=z_eff, **cosmo_overrides)
+    return gen.sigma_triplet(N_tracers=N_tracers, z_eff=z_eff,
+                             fixed_template=fixed_template, **cosmo_overrides)
 
 
 # Per-sample fit diagnostics of the fixed-template analysis (bao/§127), saved beside
