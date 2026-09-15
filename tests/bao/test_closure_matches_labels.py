@@ -82,7 +82,7 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer):
     with pytest.raises(_Captured):
         desi_reference._prod_fisher_sigmas(tracer)
     worker, task = _generator_task("fourier", tracer)
-    _, _, tb = worker(task)
+    _, _, tb = worker(task)[:3]
     assert tb is not None and "_Captured" in tb, tb
 
     (s_clo, kw_clo), (s_lab, kw_lab) = calls
@@ -113,7 +113,7 @@ def test_config_closure_calls_sigma_triplet_like_the_labels(monkeypatch, tracer)
     with pytest.raises(_Captured):
         desi_reference._prod_config_sigmas(tracer)
     worker, task = _generator_task("config", tracer)
-    _, _, tb = worker(task)
+    _, _, tb = worker(task)[:3]
     assert tb is not None and "_Captured" in tb, tb
 
     kw_clo, kw_lab = calls
@@ -134,7 +134,7 @@ def test_closure_sigma_equals_label_sigma(space, tracer):
     except FileNotFoundError as exc:
         pytest.skip(f"needs the cached thecov kernels / DESI bundles: {exc}")
     worker, task = _generator_task(space, tracer)
-    _, label, tb = worker(task)
+    _, label, tb = worker(task)[:3]
     assert tb is None, tb
     names = core.emulator_target_names(tracer, "dr1")
     got = [closure[_TARGET_KEY[n]] for n in names]
