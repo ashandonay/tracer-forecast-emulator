@@ -2273,9 +2273,13 @@ def build_bao_likelihood(
     # samples in those pockets. 'wallish2018' sine-transforms to real space and
     # cuts the peak, assuming nothing about peak location, and stays smooth
     # there. On ordinary cosmologies the two agree to ~0.35% median / 1.0% max.
+    # The same Cosmology instance as above, not the ("DESI", theta) tuple: desilike
+    # re-runs a template's initialize() each time a theory adopts it, and a tuple
+    # builds a fresh Cosmology -- and a fresh CLASS run -- every time, 5-7 per
+    # sample for identical parameters. An instance carries its computed engine.
     template = BAOPowerSpectrumTemplate(
         z=z,
-        fiducial=("DESI", dict(theta_cosmo)),
+        fiducial=cosmo,
         apmode=apmode,
         with_now="wallish2018",
     )

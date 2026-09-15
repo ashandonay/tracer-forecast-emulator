@@ -6891,3 +6891,53 @@ Fisher. All fail on the previous main.
 These outputs are emulator training labels: `regress_sigmas.py` baselines taken
 before this entry will differ, and training sets generated before it use the old
 conventions.
+
+## §126 — one CLASS run per generator sample, not 5-7 (2026-09-15)
+
+Profiling one label worker per frame (LRG2, one process, one BLAS thread, on a
+box already loaded by a 56-worker generation run, which is what production
+workers see) put 90% of a config sample and 74% of a Fourier sample in
+`cosmoprimo`'s CLASS `compute`. Counting CLASS engines by cosmology showed why:
+
+```
+                  engines per sample              CLASS time per sample
+                  sampled θ    DESI fiducial      sampled θ    fiducial
+config  before        5          10                  ~19 s        0.0 s
+Fourier before        7          14                  ~27 s        0.0 s
+```
+
+The fiducial engines only compute background and cost nothing. The sampled
+cosmology's full linear-power run was repeated for IDENTICAL parameters, once per
+place desilike re-initialised the template: the likelihood's own theory,
+`_wide_Pell`'s P(k), the native ξ theory in `bundle_fisher_sigmas`, and the
+Fourier observable. `build_bao_likelihood` built the template with
+`fiducial=("DESI", theta)`; desilike re-runs a template's `initialize()` whenever
+a theory adopts it, `get_cosmo` turns a tuple into a NEW `Cosmology`, and each new
+instance runs CLASS again.
+
+Fix: pass the `Cosmology` instance `build_bao_likelihood` already builds two lines
+into the function (`cosmo = get_cosmo(("DESI", theta))`, used for z_eff and the
+n(z) slices) as the template's fiducial. `get_cosmo` returns an instance
+unchanged, and the instance carries its computed engine.
+
+Labels are **bit-identical**: 3 samples per tracer, all six DR1 tracers, Ω_m in
+[0.1, 0.5], h r_d in [80, 120], through `xi_sigma_task` / `fisher_sigma_task` —
+168/168 config and 108/108 Fourier values `array_equal` to the previous main.
+
+Warm time per sample, same loaded box:
+
+```
+            before          after
+config      19-22 s         4.4-5.7 s     (~4x)
+Fourier     29-35 s         8.5-11.7 s    (~3x)
+```
+
+The first sample in a process also drops (Fourier 46-78 s -> 25-53 s): that is
+the kernel and randoms load, unchanged. `regress_sigmas.py` baselines stay valid.
+
+Not changed: `fourier_space.run_fisher`'s sliced-n(z) path still builds its
+`template_bin` from a tuple; it is not on the windowed production path.
+
+Test: `tests/bao/test_one_class_run_per_sample.py` counts CLASS engines created
+for the sampled parameters during one generator sample, config (fast) and Fourier
+(slow): 1 each. Previous main: 5 and 7.
