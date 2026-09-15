@@ -17,7 +17,7 @@ be mistaken for good data.
 WHAT EACH GROUP IS FOR
 ----------------------
   lss         {tracer}_{cap}_clustering.dat.fits -- the galaxy catalogues.
-              shapefit/make_nz_slices.py reads (Z, WEIGHT) to build the n(z)
+              survey/make_nz_slices.py reads (Z, WEIGHT) to build the n(z)
               slice tables.                                       1.12 GB
 
   randoms     {tracer}_{cap}_{i}_clustering.ran.fits -- the random catalogues.
@@ -105,7 +105,7 @@ BAO_LOCAL = DATA_ROOT / "bao_dr1" / "likelihoods"
 COV_LOCAL = BAO_LOCAL / "covariance"
 COV_RC_LOCAL = BAO_LOCAL / "covariance_rascalc"
 
-# Catalogue stems, matching shapefit/make_nz_slices.STEM. LRG+ELG_LOPnotqso is
+# Catalogue stems, matching survey/make_nz_slices.STEM. LRG+ELG_LOPnotqso is
 # the BAO combined bin (LRG3_ELG1) -- the one tracer with no _desi_nx table, and
 # therefore the only reason `nbar_file` still has a fallback to be.
 STEMS = ["BGS_BRIGHT-21.5", "LRG", "ELG_LOPnotqso", "QSO", "LRG+ELG_LOPnotqso"]
@@ -309,7 +309,7 @@ def main() -> int:
         return 1
 
     print("\nNext:")
-    print("  python shapefit/make_nz_slices.py --install    # n(z) slice tables")
+    print("  python survey/make_nz_slices.py --install    # n(z) slice tables")
     print("  python shapefit/benchmark_desi.py              # verify vs DESI")
     return 0
 

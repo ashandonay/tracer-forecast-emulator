@@ -119,14 +119,14 @@ def fkp_p0_for(tracer_bin: str, data_release: str = "dr1") -> float:
         raise FileNotFoundError(
             f"No `{tracer_bin}_desi_nx.csv` for {data_release!r}: the FKP pivot "
             "is MEASURED from DESI's weights (S97), not configured, so there is "
-            "no fallback. Rebuild it with shapefit/make_desi_nx.py --install."
+            "no fallback. Rebuild it with survey/make_desi_nx.py --install."
         ) from exc
 
     missing = {"w_fkp_mean", "nbar_total"} - set(df.columns)
     if missing:
         raise KeyError(
             f"{path.name} lacks {sorted(missing)}; the pivot back-solve needs "
-            "both. Regenerate with shapefit/make_desi_nx.py --install.")
+            "both. Regenerate with survey/make_desi_nx.py --install.")
 
     wfm = df["w_fkp_mean"].to_numpy(dtype=_np.float64)
     ntot = df["nbar_total"].to_numpy(dtype=_np.float64)
@@ -230,7 +230,7 @@ def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
     no LRG3_ELG1 kernels, and none of the cached sets are on the BAO Fourier
     grid (kmax 0.30 vs the shapefit 0.20 they were built for).
 
-    Build with `bao/make_fkp_moments.py --install`.
+    Build with `survey/make_fkp_moments.py --install`.
 
     Serves EVERY bin since S119, LRG3_ELG1 included.
     """

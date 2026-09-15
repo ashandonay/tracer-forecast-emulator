@@ -97,7 +97,7 @@ def gather(n_factor: float):
         p = nz_slices_path(f"{t}_desi_nx.csv", "dr1")
         if not Path(p).exists():
             print(f"note: {t} table absent, skipping the parent curve "
-                  f"(build it with make_desi_nx.py --tracers {t} --install)")
+                  f"(build it with survey/make_desi_nx.py --tracers {t} --install)")
             continue
         df = pd.read_csv(p)
         out[t] = dict(z_lo=df["zlow"].to_numpy(dtype=np.float64),

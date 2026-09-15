@@ -56,7 +56,7 @@ Two things are therefore done for this bin, and only this bin:
 -- but no longer to build a density. Validated per slice against `nbar_total` in
 `LRG3_ELG1_desi_nx.csv`, which is the authoritative total.
 
-Usage (from bao/, emulator env):
+Usage (from survey/, emulator env):
     python make_fkp_moments.py --tracers LRG2 --check
     python make_fkp_moments.py --install          # all six -> data/dr1/fkp_moments/
 """

@@ -26,7 +26,7 @@ Public repo. Omit session links from commits and PRs (`Co-Authored-By` is fine).
 | Shared figures, marker + colour scheme | `plotting/README.md` |
 | Architecture search and promotion protocol | `autoresearch/README.md`, `autoresearch/program.md` |
 | **Why** a choice was made, and whether it still stands | `bao/CHANGELOG.md`, `shapefit/CHANGELOG.md` |
-| Vendored DESI tables and their origin | `data/dr1/PROVENANCE.md` |
+| Vendored DESI tables and their origin | `data/dr1/PROVENANCE.md`; builders in `survey/README.md` |
 
 ### The changelogs are the real memory
 

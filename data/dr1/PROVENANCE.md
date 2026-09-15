@@ -13,7 +13,7 @@ nothing here is hand-edited.
 
 | file | what | produced by |
 |---|---|---|
-| \`{tracer}_nz_slices.csv\` | n(z) shape: zmid/zlow/zhigh/slice_fraction/nbar_file | \`shapefit/make_nz_slices.py\` from \`*_clustering.dat.fits\` |
+| \`{tracer}_nz_slices.csv\` | n(z) shape: zmid/zlow/zhigh/slice_fraction/nbar_file | \`survey/make_nz_slices.py\` from \`*_clustering.dat.fits\` |
 | \`{tracer}_desi_nx.csv\` | \`nbar_desi_nx\` = selection-weighted <NX>, \`S1_weight\` = sum WEIGHT, per slice (2411.12020 Eqs. 8.1-8.3) | reduced from DESI v1.5 **randoms** |
 | \`desi_data.csv\` | per-tracer \`passed\` counts + published BAO sigma | DESI 2024 III/V tables |
 | \`desi_tracers.csv\` | per-component targets/comp/efficiency, for bins declaring \`components\` | DESI 2024 V Table 1 |
@@ -62,9 +62,9 @@ identified: one file gives exactly 0.50063x the committed value.
 Regeneration IS bit-exact. An earlier note here recorded max|dNX| 0.06-0.10%;
 that was measured before the full random set was local, against tables built
 from a different pair of realisations. With all 20 files present
-`make_desi_nx.py --check` now reports **0.000%** on every column of all eight
+`survey/make_desi_nx.py --check` now reports **0.000%** on every column of all eight
 tables -- including the four originally reduced on NERSC by
-`nersc_make_desi_nx.py`, so the two generators are identical, not merely
+`survey/nersc_make_desi_nx.py`, so the two generators are identical, not merely
 consistent.
 
 ## Parent decompositions (S88)
@@ -74,7 +74,7 @@ consistent.
 consumes it. It is vendored because it is the ELG half of that combined bin,
 selected out of the same `LRG+ELG_LOPnotqso` randoms by `WEIGHT_RF` (finite for
 ELG rows, NaN for LRG rows), and it makes `nbar_total` auditable: the two
-parents sum to it exactly. Rebuild with `make_desi_nx.py --tracers ELG1`; the
+parents sum to it exactly. Rebuild with `survey/make_desi_nx.py --tracers ELG1`; the
 LRG half is `--tracers LRG3p` (not vendored, it exists to be diffed).
 
 Both parents were validated against the standalone catalogues they also appear
