@@ -37,7 +37,6 @@ warnings.filterwarnings("ignore")
 
 from desilike_emulator.bao import core as bao_core  # noqa: E402  (bao/core.py)
 from util import ntracers, tracer_area  # noqa: E402
-from desilike.theories.primordial_cosmology import get_cosmo  # noqa: E402
 
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 
@@ -65,13 +64,12 @@ def _pct(a, b):
 
 
 def collect():
-    cosmo = get_cosmo("DESI")
     rows = {}
     for t in TRACERS:
         area = tracer_area(t, "dr1")
-        z = bao_core._desi_z_eff_from_nz(t, cosmo, area, data_release="dr1")
+        z = bao_core._desi_z_eff_from_nz(t, data_release="dr1")
         N = float(ntracers(t, "dr1"))
-        zN = [bao_core._desi_z_eff_from_nz(t, cosmo, area, n_tracers=f * N,
+        zN = [bao_core._desi_z_eff_from_nz(t, n_tracers=f * N,
                                            data_release="dr1")
               for f in (0.5, 1.0, 1.5)]
         rows[t] = {

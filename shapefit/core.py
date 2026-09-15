@@ -430,8 +430,7 @@ def _fs_compute_z_eff(
     but band-averaged instead of the single BAO pivot k=0.14).
     """
     if bao_core.Z_EFF_CONVENTION in ("desi_eq21", "desi_fkp"):
-        return bao_core._desi_z_eff_from_nz(tracer_bin, cosmo, area_deg2,
-                                            n_tracers=n_tracers,
+        return bao_core._desi_z_eff_from_nz(tracer_bin, n_tracers=n_tracers,
                                             data_release=data_release)
 
     z_mid, z_edges, _frac, nbar_file = bao_core._load_nz_slice_fractions(
