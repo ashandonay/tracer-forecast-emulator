@@ -136,39 +136,54 @@ dr1_base_omegak_w_wa_config:
   lr_gamma: 0.85
   grad_clip: 1.0
 
-# Promoted from autoresearch (branch autoresearch/dr1-base-fourier): the
-# validated architecture for the WINDOWED Fourier-space dr1 base dataset
-# (bao/training_data/dr1/base/fourier/v2, 10k/tracer, thecov kernels kmax 0.3).
-# Select with:
+# Promoted from autoresearch (branch autoresearch/dr1-base-fourier) on
+# fourier/v2; RE-VALIDATED unchanged on fourier/v3 (branch
+# autoresearch/dr1-base-config-v6, E3, 2026-09-16). The architecture for the
+# WINDOWED Fourier-space dr1 base dataset (thecov kernels kmax 0.3). Select with:
 #   --analysis bao --data-release dr1 --cosmo-model base --quantity fourier \
-#     --data-dir v2 --nn-model dr1_base_fourier
+#     --data-dir v3_sigma_hrdrag_scaled --nn-model dr1_base_fourier
 #
-# Two things differ from dr1_base_config, both measured, neither inherited:
+# CAPACITY 6/4/4 (1317 params), a 21x SMALLER net than dr1_base_config's 24/6/4.
+# Established on fourier/v2 (10k/tracer): the knee sat at 6/4/4 in both arms,
+# bracketed on both sides (4/4/4 undercapacity, 8/4/4 worse), with error rising
+# monotonically to 24/6/4 -- the worst and least stable of the six widths tried.
 #
-# 1. CAPACITY: 6/4/4 (1317 params), a 21x SMALLER net than config's 24/6/4
-#    (28539). Faithful 3-seed sweeps on fourier/v2 LRG2 put the knee at 6/4/4 in
-#    both target-transform arms, bracketed on both sides (4/4/4 undercapacity,
-#    8/4/4 worse), and error rises monotonically to 24/6/4 -- which is the WORST
-#    and least stable of the six widths tried here (raw 3.18e-2 +- 6.6e-3).
+# THE ROW COUNT DOUBLED AND THIS KNEE DID NOT MOVE. fourier/v3 (2026-09-15) has
+# 16k train rows, the same regeneration that moved dr1_base_config's knee from
+# 6/4/4 up to 24/6/4. It does not transfer. LRG2 sigma_DH, symlog, 3 seeds, on
+# v3_sigma_hrdrag_scaled:
+#        4,4,4   band p50/p90 0.868/1.782   full p90  2.783   rho band p90 0.430
+#        6,4,4   band p50/p90 1.039/2.238   full p90  2.313   rho band p90 0.197
+#        24,6,4  band p50/p90 1.501/3.259   full p90  4.474   rho band p90 0.239
+#        32,6,4  band p50/p90 1.341/4.026   full p90 10.264   rho band p90 0.329
+# 6/4/4 stays: 4,4,4 wins sigma_DH but loses sigma_DM, both tails and rho by
+# 2.2x, so the simplicity criterion does not reach past a tie into a worse rho.
+# The two entries are therefore genuinely different now, for a measured reason --
+# an earlier revision of this file noted they were identical and warned against
+# "tidying up" the duplicate. That warning has done its job; they have diverged.
 #
-# 2. log_normalize: TRUE, the opposite of dr1_base_config. The 2026-06-22 A/B
-#    rejected symlog for config because raw was ~50-100x better in the bulk
-#    (median relErr 0.02%) with a harmless tail. That does NOT transfer: the
-#    regenerated windowed sets are ~18x more outlier-dominated (top 0.1% of rows
-#    carry 22% of standardized variance vs 1.2% for config/v2), because sigma_DH
-#    spans 0.51 median -> 202 max over the high-Om/low-hrdrag NO-DETECTION corner
-#    at the prior edge. Raw z-scoring then spends its capacity on that corner and
-#    abandons the bulk. Per-sample relative error at 6/4/4, 3 seeds:
+# log_normalize: TRUE. (This once differed from dr1_base_config, which was raw;
+# config has been symlog since its 2026-09-09 entry, so the two now agree -- but
+# each was measured separately and neither is inherited from the other.) The
+# windowed sets are heavily outlier-dominated -- the top 0.1% of rows carry 22%
+# of standardized variance -- because sigma_DH spans 0.51 median -> 202 max over
+# the high-Om/low-hrdrag NO-DETECTION corner at the prior edge. Raw z-scoring
+# spends its capacity on that corner and abandons the bulk. At 6/4/4, 3 seeds:
 #        sigma_DH  raw median 6.12% / p90 194% / max 6.2e5%
 #                  log median 1.73% / p90 4.24% / max 142%
 #        sigma_DM  raw median 5.00% / p90 124% / max 1.9e5%
 #                  log median 1.91% / p90 4.99% / max 127%
-#    So symlog here, raw there; the arm is a property of the DATA, not the space.
 #
-# The base LR schedule transfers unchanged. Best epochs land early (500-4000,
-# not config's ~9000), which looked like a reason to cut the restarts, but a
-# 3-seed probe says otherwise: 10 restarts 2.33e-2, 3 restarts 2.34e-2, 1 restart
-# 2.64e-2 (raw; symlog agrees). Keep 10.
+# Targets are scaled by 1/hrdrag (`sigma_*:hrdrag`), and that matters MORE here
+# than the architecture does: unscaled 24,6,4 gives band p90 9.562% against
+# 3.259% scaled, a 3x effect where the whole capacity ladder spans ~1.8x.
+#
+# The base LR schedule transfers unchanged. Best epochs land early and FALL with
+# capacity (5500/3833/1000/500 across the v3 ladder), the opposite of
+# dr1_base_config, whose large nets peak at 7500-9000: this space is not
+# capacity-limited, it is tail-limited. That looked like a reason to cut the
+# restarts, but a 3-seed probe says otherwise: 10 restarts 2.33e-2, 3 restarts
+# 2.34e-2, 1 restart 2.64e-2 (raw; symlog agrees). Keep 10.
 dr1_base_fourier:
   architecture: resnet
   hidden_dim: 6
