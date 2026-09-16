@@ -45,8 +45,10 @@ from prepare import TOTAL_EPOCHS, IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, ev
 from model import ResNetRegressor
 from util import (
     emulator_error_summary,
+    load_scale_expressions,
     transform_emulator_targets_forward,
     transform_emulator_targets_inverse,
+    unscale_targets,
 )
 
 
@@ -86,9 +88,17 @@ def _decode_context():
     meta = np.load(os.path.join(prepare.DATA_DIR, f"{prefix}test.npz"), allow_pickle=True)
     param_names = list(meta["param_names"])
     om_col = param_names.index("Om") if "Om" in param_names else None
+    # scale_data.py's factor, if this dataset is a scaled copy. Needed because
+    # --select-detect-cap is an ABSOLUTE threshold on true sigma: applied to scaled
+    # targets it selects a completely different subset (on config/v6 the scaled
+    # median is ~178, so a cap of 100 would drop ~60% of rows instead of ~0.1%),
+    # and the sandbox would then be selecting on a different metric than train.py
+    # deploys on -- the very mismatch this metric exists to remove.
+    scale_expressions = load_scale_expressions(prepare.DATA_DIR)
     return dict(target_names=target_names, log_normalize=ln, linthresh=linthresh,
                 y_mu=y_mu, y_sigma=y_sigma, y_test_true=y_te, x_test_raw=x_te,
-                om_col=om_col)
+                om_col=om_col, param_names=param_names,
+                scale_expressions=scale_expressions)
 
 
 def phys_score(model, ctx, detect_cap):
@@ -119,6 +129,14 @@ def phys_score(model, ctx, detect_cap):
         log_normalize=ctx["log_normalize"], y_linthresh=ctx["linthresh"],
         sigma_floor=None)
     y_true = ctx["y_test_true"]
+    # Physical units on BOTH sides before the cap, exactly as train.py does. The
+    # log-ratio itself is scale-invariant, so this changes only WHICH rows are
+    # selected -- but that is the whole point of the cap.
+    if ctx["scale_expressions"]:
+        y_pred = unscale_targets(y_pred, ctx["scale_expressions"], ctx["x_test_raw"],
+                                 ctx["param_names"], ctx["target_names"])
+        y_true = unscale_targets(y_true, ctx["scale_expressions"], ctx["x_test_raw"],
+                                 ctx["param_names"], ctx["target_names"])
     per_target = []
     for j in idx:
         yt = y_true[:, j]
