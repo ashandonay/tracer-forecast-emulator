@@ -342,9 +342,27 @@ LRG2, symlog, one seed each, scored on the held-out test split:
 - **Best epochs are 9033-9982 for every point**, so none of these has converged by
   10000 — the `--epochs 20000` probe is still the obvious untested lever.
 
-Seed replicates (24,6,4 and 32,6,4 at seeds 123 and 7, production pipeline) are in
-flight to confirm the tie; if 32,6,4 separates from 24,6,4 by more than seed scatter
-across 3 seeds, the entry should move and this section must be updated again.
+### Seed replicates settle it: a three-way tie (2026-09-16)
+
+24,6,4 / 32,6,4 / 48,6,4 at seeds 42, 123, 7, production pipeline, LRG2. Mean over
+seeds +- half-range:
+
+| arch | sigma_DH band p50 | sigma_DH band p90 | sigma_DM band p90 | rho band p90 |
+|---|---|---|---|---|
+| 24,6,4 | 0.0410 ±0.008 | 0.1085 ±0.012 | 0.1111 ±0.012 | **0.0082** ±0.001 |
+| 32,6,4 | **0.0395** ±0.011 | **0.0987** ±0.023 | **0.0949** ±0.018 | 0.0096 ±0.004 |
+| 48,6,4 | 0.0443 ±0.007 | 0.1026 ±0.012 | 0.1098 ±0.013 | 0.0101 ±0.002 |
+
+**Every architecture overlaps every other on every column.** The 10% edge 32,6,4
+showed on one seed is 0.0987 ±0.023 vs 0.1085 ±0.012 -- the spreads swamp it.
+
+**Decision: `dr1_base_config` stays at 24,6,4**, on the simplicity criterion, now
+backed by seeds rather than by a single over-read run. No retraining needed.
+
+The wider lesson for this harness: between 24 and 48 dims, single-run differences on
+this dataset are seed noise. The only capacity signal that replicated anywhere in
+this campaign is that <=12,4,4 is undercapacity. Any future claim of a knee in this
+range needs >=3 seeds in production before it goes in the YAML.
 
 Logs: `probe_config_arch` / `probe_config_seeds` MLflow experiments; throwaway data
 dirs `config/v6_cprobe{12,32,48}`, `config/v6_s{24,32}{a,b}`.
