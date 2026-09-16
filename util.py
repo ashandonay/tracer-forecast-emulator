@@ -2,7 +2,7 @@ import warnings
 import os
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Type
+from typing import Any, Dict, List, Optional, Tuple, Type
 
 import numpy as np
 import json
@@ -1638,3 +1638,94 @@ def decode_emulator_outputs(
         sigma_floor=sigma_floor,
         sigma_ceiling=sigma_ceiling,
     )
+
+
+# --- run records -------------------------------------------------------------
+# A campaign's architecture decisions are made from many runs across two drivers
+# (autoresearch/validate.py sweeps and production train.py runs). Historically the
+# sweeps left only gitignored dev/*.tsv and the production runs left only MLflow
+# rows with no link to the code that produced them, so the sole branch-durable
+# record was whatever someone retyped into experiments.md by hand. That made a
+# predecessor's claim impossible to re-check, and a wrong claim survived two
+# dataset generations because of it.
+#
+# These records are the machine-readable half: one row per (run, target), tidy,
+# append-only, committed on the search branch next to experiments.md. `run_id` is
+# the MLflow run id where there is one, so a row here joins to the full artefacts.
+
+RUN_RECORD_COLUMNS = (
+    "utc", "source", "run_id", "git_commit", "git_dirty",
+    "analysis", "quantity", "data_dir", "tracer",
+    "dim", "blocks", "expand", "params", "seed", "epochs",
+    "select_metric", "best_score", "best_mse", "best_epoch", "seconds",
+    "target", "p50", "p90", "max", "band_lo", "band_hi", "band_p50", "band_p90", "band_n",
+)
+
+
+def git_provenance(repo_dir: str | None = None) -> Dict[str, str]:
+    """Branch / commit / dirty flag of a checkout; "unknown" if git is unavailable.
+
+    Never raises: a missing git, a detached HEAD or a tarball checkout all degrade.
+    """
+    import subprocess
+
+    root = repo_dir or os.path.dirname(os.path.abspath(__file__))
+
+    def _git(*a: str) -> str:
+        try:
+            return subprocess.run(("git", "-C", root) + a, capture_output=True,
+                                  text=True, timeout=10, check=True).stdout.strip()
+        except Exception:
+            return ""
+
+    return {
+        "git_commit": _git("rev-parse", "HEAD") or "unknown",
+        "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown",
+        "git_dirty": "true" if _git("status", "--porcelain") else "false",
+    }
+
+
+def append_run_records(path: str, rows: List[Dict[str, Any]]) -> None:
+    """Append run records to a TSV, writing the header if the file is new.
+
+    Unknown keys are rejected rather than silently dropped -- a typo in a column
+    name would otherwise produce a file that looks complete and is not. Missing
+    keys are written empty, so a driver that cannot compute a column (no Om band,
+    say) still contributes a usable row.
+    """
+    unknown = {k for r in rows for k in r} - set(RUN_RECORD_COLUMNS)
+    if unknown:
+        raise ValueError(f"unknown run-record columns: {sorted(unknown)}")
+    if not rows:
+        return
+    new = not os.path.exists(path) or os.path.getsize(path) == 0
+    os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
+    with open(path, "a") as f:
+        if new:
+            f.write("\t".join(RUN_RECORD_COLUMNS) + "\n")
+        for r in rows:
+            f.write("\t".join(str(r.get(c, "")) for c in RUN_RECORD_COLUMNS) + "\n")
+
+
+def run_record_rows(summary_full, summary_band, band=None, **run_fields) -> List[Dict[str, Any]]:
+    """Expand a per-target error summary into one record row per target.
+
+    `summary_full` / `summary_band` are `emulator_error_summary` outputs (the band
+    one may be None). `run_fields` carries the run-level columns, repeated on each
+    row so the file stays tidy and needs no join to be read.
+    """
+    lo, hi = (band or ("", ""))
+    rows = []
+    for name, st in (summary_full or {}).items():
+        b = (summary_band or {}).get(name, {})
+        rows.append({
+            **run_fields, "target": name,
+            "p50": f"{st.get('p50', float('nan')):.6e}",
+            "p90": f"{st.get('p90', float('nan')):.6e}",
+            "max": f"{st.get('max', float('nan')):.6e}",
+            "band_lo": lo, "band_hi": hi,
+            "band_p50": f"{b['p50']:.6e}" if "p50" in b else "",
+            "band_p90": f"{b['p90']:.6e}" if "p90" in b else "",
+            "band_n": b.get("n", ""),
+        })
+    return rows

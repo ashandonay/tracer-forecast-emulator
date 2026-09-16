@@ -1,6 +1,7 @@
 import argparse
 import os
 import sys
+import time
 from typing import Any, Dict, List
 
 import matplotlib.pyplot as plt
@@ -14,6 +15,10 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__))))
 try:
     # Package context (deployed as bedcosmo.num_tracers.emulator).
     from .util import (
+        append_run_records,
+        git_provenance as _git_provenance,
+        emulator_error_summary,
+        run_record_rows,
         get_default_save_path,
         _next_version,
         TRACER_TYPE_CHOICES,
@@ -31,6 +36,10 @@ try:
 except ImportError:
     # Script context (run directly from this dir; sys.path.insert above puts it first).
     from util import (
+        append_run_records,
+        git_provenance as _git_provenance,
+        emulator_error_summary,
+        run_record_rows,
         get_default_save_path,
         _next_version,
         TRACER_TYPE_CHOICES,
@@ -45,39 +54,6 @@ except ImportError:
         mlflow_tracking_dir as util_mlflow_tracking_dir,
     )
     from eval import run_eval
-
-def _git_provenance() -> Dict[str, str]:
-    """Branch / commit / dirty flag of the tree this run was launched from.
-
-    Logged as MLflow tags so a run can be traced back to the code and the campaign
-    that produced it. Without this an MLflow experiment is only a name and a
-    timestamp: architecture searches are run from per-campaign branches whose
-    `experiments.md` never reaches main, so there is otherwise nothing connecting a
-    deployed checkpoint to the sweep that chose its architecture.
-
-    Never fails the run -- a missing git, a detached HEAD or a tarball checkout all
-    degrade to "unknown".
-    """
-    import subprocess
-
-    def _git(*a: str) -> str:
-        try:
-            return subprocess.run(("git", "-C", os.path.dirname(os.path.abspath(__file__))) + a,
-                                  capture_output=True, text=True, timeout=10,
-                                  check=True).stdout.strip()
-        except Exception:
-            return ""
-
-    sha = _git("rev-parse", "HEAD")
-    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
-    return {
-        "git_commit": sha or "unknown",
-        "git_branch": branch or "unknown",
-        # A dirty tree means the checkpoint does not correspond to any commit --
-        # the single most useful thing to know when a result will not reproduce.
-        "git_dirty": "true" if _git("status", "--porcelain") else "false",
-    }
-
 
 def load_data(data_path: str, tracer_bin: str | None = None) -> Dict[str, np.ndarray]:
     if tracer_bin and os.path.isfile(f"{data_path}/{tracer_bin}_train.npz"):
@@ -406,6 +382,22 @@ def main() -> None:
              "--select-detect-cap); robust to the non-detection tail and penalises multiplicative "
              "bias. 'test_loss' = raw symlog MSE (legacy; can deploy a physically biased checkpoint "
              "whose symlog loss happens to be lowest).",
+    )
+    parser.add_argument(
+        "--om-band",
+        type=str,
+        default="0.25,0.45",
+        help="LO,HI cosmology band for the per-target band statistics (default the "
+             "DESI-relevant range); 'none' to report full-box only.",
+    )
+    parser.add_argument(
+        "--results",
+        type=str,
+        default=None,
+        help="Append one row per (run, target) to this TSV. Same schema as "
+             "autoresearch/validate.py --results, so a sweep and the production run "
+             "that confirms it land in one comparable file (joined to MLflow by "
+             "run_id). Conventionally autoresearch/results.tsv on the search branch.",
     )
     parser.add_argument(
         "--select-detect-cap",
@@ -877,6 +869,48 @@ def main() -> None:
         print(f"  {name:10s}  MAE={mae[i]:.6e}  RMSE={rms[i]:.6e}")
         mlflow.log_metric(f"mae_{name}", mae[i])
         mlflow.log_metric(f"rmse_{name}", rms[i])
+
+    # Per-target p50/p90/max in physical units -- relative for sigma_*, absolute for
+    # rho_* -- full box and restricted to the cosmology band anyone actually
+    # forecasts in. MAE/RMSE above are outlier-dominated on these priors and cannot
+    # be compared against an autoresearch sweep; these can, which is the point.
+    _band = None
+    if args.om_band and args.om_band.lower() != "none":
+        _band = tuple(float(v) for v in args.om_band.split(","))
+    _err_full = emulator_error_summary(yhat, y_test_phys, target_names)
+    _err_band = None
+    _pn = list(data["param_names"])
+    if _band is not None and "Om" in _pn:
+        _om = data["x_test"][:, _pn.index("Om")]
+        _m = (_om >= _band[0]) & (_om < _band[1])
+        if _m.any():
+            _err_band = emulator_error_summary(yhat[_m], y_test_phys[_m], target_names)
+    for name, st in _err_full.items():
+        b = (_err_band or {}).get(name, {})
+        print(f"  {name:20s} p50 {st['p50']:8.3%}  p90 {st['p90']:8.3%}  max {st['max']:10.2%}"
+              + (f"  | Om band: p50 {b['p50']:8.3%}  p90 {b['p90']:8.3%}  (n={b['n']})"
+                 if b else ""))
+        mlflow.log_metric(f"{name}_p50", st["p50"])
+        mlflow.log_metric(f"{name}_p90", st["p90"])
+        if b:
+            mlflow.log_metric(f"{name}_band_p50", b["p50"])
+            mlflow.log_metric(f"{name}_band_p90", b["p90"])
+    if args.results:
+        append_run_records(args.results, run_record_rows(
+            _err_full, _err_band, band=_band,
+            source="train", run_id=mlflow_run_id,
+            analysis=args.analysis, quantity=args.quantity,
+            data_dir=os.path.basename(os.path.normpath(data_path)),
+            tracer=args.tracer_bin or "",
+            dim=model_cfg.get("hidden_dim", ""), blocks=model_cfg.get("n_hidden", ""),
+            expand=model_cfg.get("expand", ""),
+            params=sum(p.numel() for p in model.parameters()),
+            seed=args.seed, epochs=args.epochs,
+            select_metric=args.select_metric, best_score=f"{best_score:.6e}",
+            best_mse=f"{best_test_loss:.6e}", best_epoch=best_epoch, seconds="",
+            **{k: v for k, v in _git_provenance().items() if k != "git_branch"},
+            utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+        print(f"Appended run records to {args.results}")
 
     fig, ax = plt.subplots()
     epochs_arr = np.arange(1, len(train_losses) + 1)
