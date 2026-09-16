@@ -44,16 +44,35 @@ import prepare
 from prepare import TOTAL_EPOCHS, IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_mse
 from model import ResNetRegressor
 from util import (
-    append_run_records,
     emulator_error_summary,
-    git_provenance,
     load_scale_expressions,
     mlflow_tracking_uri,
-    run_record_rows,
     transform_emulator_targets_forward,
     transform_emulator_targets_inverse,
     unscale_targets,
 )
+
+
+def _git_provenance():
+    """Branch / commit / dirty flag, as MLflow tags. "unknown" if git is unavailable.
+
+    Sandbox-local on purpose: this is the search loop's own bookkeeping and should
+    not add surface to shared production code. train.py has its own copy for the
+    same reason.
+    """
+    import subprocess
+
+    def _git(*a):
+        try:
+            return subprocess.run(("git", "-C", os.path.dirname(os.path.abspath(__file__)))
+                                  + a, capture_output=True, text=True, timeout=10,
+                                  check=True).stdout.strip()
+        except Exception:
+            return ""
+
+    return {"git_commit": _git("rev-parse", "HEAD") or "unknown",
+            "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown",
+            "git_dirty": "true" if _git("status", "--porcelain") else "false"}
 
 
 def _decode_context(band_param="Om"):
@@ -297,11 +316,6 @@ if __name__ == "__main__":
                          "production train.py runs. Off by default so ad-hoc probing "
                          "does not litter the tracking store; set it for any sweep "
                          "whose numbers might be quoted later.")
-    ap.add_argument("--results", default=None,
-                    help="Append one row per (run, target) to this TSV -- the "
-                         "branch-durable summary that experiments.md prose should "
-                         "refer to instead of hand-transcribed tables. Conventionally "
-                         "autoresearch/results.tsv, which IS tracked (unlike dev/).")
     ap.add_argument("configs", nargs="+", help="dim,blocks,expand,seed tokens")
     args = ap.parse_args()
     # Allow schedule search for new configs (base_omegak_w_wa): override the
@@ -337,7 +351,7 @@ if __name__ == "__main__":
     if new:
         f.write("dim\tblocks\texpand\tseed\tparams\tbest_score\tmetric\ttest_mse\t"
                 "best_epoch\tseconds\n"); f.flush()
-    _prov = git_provenance()
+    _prov = _git_provenance()
     _mlf = None
     if args.mlflow_exp:
         import mlflow as _mlf
@@ -365,29 +379,18 @@ if __name__ == "__main__":
                     line += f"  | Om band: p50 {b['p50']:8.3%}  p90 {b['p90']:8.3%}  (n={b['n']})"
                 print(line, flush=True)
 
-        # Run-level fields shared by the MLflow row and the results TSV, so the two
-        # cannot drift apart.
-        fields = dict(
-            source="validate", analysis=args.analysis, quantity="",
-            architecture="resnet",
-            data_dir=os.path.basename(os.path.normpath(prepare.DATA_DIR)),
-            tracer=prepare.TRACER or "", dim=dim, blocks=blocks, expand=expand,
-            params=n_params, seed=seed, epochs=SCHED_EPOCHS,
-            select_metric=SELECT_METRIC, best_score=f"{best:.6e}",
-            best_mse=f"{best_mse:.6e}", best_epoch=be, seconds=f"{secs:.1f}",
-            git_commit=_prov["git_commit"], git_dirty=_prov["git_dirty"],
-            utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        )
-        run_id = ""
         if _mlf is not None:
             with _mlf.start_run(run_name=f"{dim},{blocks},{expand} s{seed}") as r:
-                run_id = r.info.run_id
                 _mlf.set_tags({**_prov, "driver": "autoresearch/validate.py"})
-                _mlf.log_params({k: fields[k] for k in (
-                    "analysis", "data_dir", "tracer", "dim", "blocks", "expand",
-                    "params", "seed", "epochs", "select_metric")})
-                _mlf.log_params({"log_normalize": bool(prepare.LOG_NORMALIZE),
-                                 "detect_cap": DETECT_CAP})
+                _mlf.log_params({
+                    "analysis": args.analysis, "dim": dim, "blocks": blocks,
+                    "expand": expand, "params": n_params, "seed": seed,
+                    "epochs": SCHED_EPOCHS, "select_metric": SELECT_METRIC,
+                    "detect_cap": DETECT_CAP, "tracer": prepare.TRACER or "",
+                    "log_normalize": bool(prepare.LOG_NORMALIZE),
+                    "data_dir": os.path.basename(os.path.normpath(prepare.DATA_DIR)),
+                    "band_param": args.band_param, "band": str(_om_band or ""),
+                })
                 _mlf.log_metrics({"best_score": float(best), "best_mse": float(best_mse),
                                   "best_epoch": int(be), "seconds": float(secs)})
                 for name, st in (full or {}).items():
@@ -396,12 +399,4 @@ if __name__ == "__main__":
                 for name, st in (band or {}).items():
                     _mlf.log_metrics({f"{name}_band_p50": st["p50"],
                                       f"{name}_band_p90": st["p90"]})
-        if args.results:
-            if full is None:
-                print("    [results] skipped: needs --physical for the error summary",
-                      flush=True)
-            else:
-                append_run_records(args.results, run_record_rows(
-                    full, band, band=_om_band, band_param=args.band_param,
-                    run_id=run_id, **fields))
     f.close()
