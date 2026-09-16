@@ -46,6 +46,39 @@ except ImportError:
     )
     from eval import run_eval
 
+def _git_provenance() -> Dict[str, str]:
+    """Branch / commit / dirty flag of the tree this run was launched from.
+
+    Logged as MLflow tags so a run can be traced back to the code and the campaign
+    that produced it. Without this an MLflow experiment is only a name and a
+    timestamp: architecture searches are run from per-campaign branches whose
+    `experiments.md` never reaches main, so there is otherwise nothing connecting a
+    deployed checkpoint to the sweep that chose its architecture.
+
+    Never fails the run -- a missing git, a detached HEAD or a tarball checkout all
+    degrade to "unknown".
+    """
+    import subprocess
+
+    def _git(*a: str) -> str:
+        try:
+            return subprocess.run(("git", "-C", os.path.dirname(os.path.abspath(__file__))) + a,
+                                  capture_output=True, text=True, timeout=10,
+                                  check=True).stdout.strip()
+        except Exception:
+            return ""
+
+    sha = _git("rev-parse", "HEAD")
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
+    return {
+        "git_commit": sha or "unknown",
+        "git_branch": branch or "unknown",
+        # A dirty tree means the checkpoint does not correspond to any commit --
+        # the single most useful thing to know when a result will not reproduce.
+        "git_dirty": "true" if _git("status", "--porcelain") else "false",
+    }
+
+
 def load_data(data_path: str, tracer_bin: str | None = None) -> Dict[str, np.ndarray]:
     if tracer_bin and os.path.isfile(f"{data_path}/{tracer_bin}_train.npz"):
         train_file = f"{data_path}/{tracer_bin}_train.npz"
@@ -467,6 +500,8 @@ def main() -> None:
     mlflow.start_run(run_name=args.run_name)
     active_run = mlflow.active_run()
     mlflow_run_id = active_run.info.run_id
+    for k, v in _git_provenance().items():
+        mlflow.set_tag(k, v)
     artifacts_dir = os.path.join(
         util_mlflow_tracking_dir(args.analysis),
         active_run.info.experiment_id, active_run.info.run_id, "artifacts"
