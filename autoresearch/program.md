@@ -36,9 +36,12 @@ $PY prepare.py    # verify the data loads + print stats
   short compressed schedule, ranks cheaply. **Caveat: it mis-ranks** when the
   metric has a late LR-restart deep minimum (see `experiments.md`) — use it only
   to prune obviously-bad capacity, never for the final call.
-- **`validate.py`** — AUTHORITATIVE: faithful full production schedule (mirrors
-  `train.py`: 10000 epochs, `scheduler_type=lambda`, 10 restarts, gamma 0.85),
-  seed-swept. All decisions rest on this.
+- **`validate.py`** — the best SCREEN available here, not an oracle: faithful full
+  production schedule (mirrors `train.py`: 10000 epochs, `scheduler_type=lambda`,
+  10 restarts, gamma 0.85), seed-swept, selecting on `--select-metric` (default
+  **phys**, the metric `train.py` deploys on). Reliable for excluding
+  undercapacity. **NOT reliable for fine ranking between nearby capacities** —
+  see *What a ladder can and cannot decide* below. No promotion rests on it alone.
 - **`prepare.py`** — READ-ONLY metric/loader (z-score + `evaluate_test_mse`). One
   opt-in knob: `EMULATOR_LOG_NORMALIZE=1` applies the SAME symlog transform as
   production `train.py --log-normalize` before the z-score. **Required** for configs
@@ -140,8 +143,10 @@ shapefit equivalents under `shapefit/`).
 
 ## The goal & search guidance
 
-- **Minimize the standardized test MSE** (`evaluate_test_mse`), then apply the
-  **simplicity criterion**: smallest architecture at the noise floor wins.
+- **Minimize the selection metric** (`--select-metric`, default `phys` — the one
+  `train.py` deploys on), then apply the **simplicity criterion**: smallest
+  architecture at the noise floor wins. "At the noise floor" means indistinguishable
+  across >=3 seeds, not merely close on one.
 - Bracket the knee on BOTH sides. If the smallest config tried wins, the ladder
   has not found a knee -- extend it downward until error rises again.
 - `evaluate_test_mse` is measured in whatever target space is active, so the
@@ -152,17 +157,57 @@ shapefit equivalents under `shapefit/`).
   restricted to `--om-band` (default the DESI-relevant 0.25–0.45). Before that
   flag existed the sandbox could not compute this at all and the decision had to
   be outsourced to full production A/B runs.
-- **Trust only `validate.py`** for decisions. Short screens rank capacity-to-floor
-  but can miss a late deep minimum from the LR warm restarts. Where that minimum
-  falls is a property of the DATA, not of the schedule: the config-space campaign
-  peaked around epoch 9000, the windowed-Fourier one at 500-4000. Seed-sweep
-  before recording a winner, and read the best epochs off the sweep rather than
-  assuming either.
+- Short screens rank capacity-to-floor but can miss a late deep minimum from the LR
+  warm restarts. Where that minimum falls is a property of the DATA *and* of the
+  selection metric. Seed-sweep before recording a winner, and read the best epochs
+  off the sweep rather than assuming.
+
+## What a ladder can and cannot decide
+
+Added 2026-09-16 after this harness ranked the best windowed-Fourier architecture
+as its WORST and a net 3-6x weaker was promoted on the strength of it. Three rules,
+each bought with a wrong promotion:
+
+1. **Selection metric must match deployment.** `validate.py` used to select on
+   standardized `test_mse` while `train.py` deploys on `phys`. On tail-heavy data
+   these disagree about which epoch, which architecture and which direction: the
+   Fourier `test_mse` bottoms out near epoch 1000 (the low-Om non-detection tail
+   dominates the standardized variance) while physical bulk error keeps falling to
+   ~9966. `--select-metric` now defaults to `phys`. **Every table produced before
+   this date was selected on `test_mse` and its ORDERING cannot be trusted** —
+   `--select-metric test_mse` reproduces them, and is for that purpose only.
+2. **Differences inside the seed scatter are not results.** BAO seed scatter is
+   10-30%. A one-seed gap of that size is noise: config 24/32/48 looked like a
+   clean ordering on one seed and was a three-way tie on three. Use >=3 seeds, and
+   report mean +- spread, before any claim of a knee.
+3. **Confirm with production before promoting.** Run `train.py` on the candidate
+   AND at least one neighbour, then score both with the same physical statistic.
+   The loop has no other feedback path: without this step a mis-ranking harness
+   never contradicts itself, which is how the Fourier entry stayed wrong across two
+   dataset generations.
+
+Two further traps found the same day:
+
+- **Never separate architectures on full-box `max`.** For BAO that statistic lives
+  entirely at the unphysical low-Om prior edge (omega_cdm < 0 below Om ~ 0.0507) and
+  is one unlucky row. It inverted the true band ordering. Use band statistics.
+- **Schedule length is a search dimension this ladder does not cover.**
+  `prepare.TOTAL_EPOCHS` is a constant, so a knee is always measured at a fixed
+  truncated schedule — which confounds capacity with convergence RATE, and larger
+  nets converge slower. If the sweep's best epochs cluster at the end of the
+  schedule, the comparison is truncated, not converged: re-run the top candidates
+  with `--epochs` doubled before believing the ranking.
 
 ## Logging — `experiments.md`
 
 Append a short entry per experiment (what you tried, why, and the result). Keep
 the running tables of `validate.py` seed sweeps and the final promotion decision.
+
+**`experiments.md` never reaches `main` by design** (only the promotion does), so
+a lesson about the HARNESS written only there is lost at the end of the campaign.
+If a campaign finds something that would mislead the next one, fix it in
+`autoresearch/` (this file, `validate.py`) and land that as its own PR — separate
+from the search branch, which still does not get merged.
 
 ## What you CANNOT do
 
