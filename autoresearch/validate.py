@@ -56,7 +56,7 @@ from util import (
 )
 
 
-def _decode_context():
+def _decode_context(band_param="Om"):
     """Rebuild what is needed to map model output back to physical units.
 
     prepare.py is read-only and does not export its z-score statistics, so they
@@ -90,8 +90,8 @@ def _decode_context():
     # names, so read them from the same npz it loaded.
     prefix = f"{prepare.TRACER}_" if prepare.TRACER else ""
     meta = np.load(os.path.join(prepare.DATA_DIR, f"{prefix}test.npz"), allow_pickle=True)
-    param_names = list(meta["param_names"])
-    om_col = param_names.index("Om") if "Om" in param_names else None
+    param_names = [str(v) for v in meta["param_names"]]
+    om_col = param_names.index(band_param) if band_param in param_names else None
     # scale_data.py's factor, if this dataset is a scaled copy. Needed because
     # --select-detect-cap is an ABSOLUTE threshold on true sigma: applied to scaled
     # targets it selects a completely different subset (on config/v6 the scaled
@@ -272,8 +272,13 @@ if __name__ == "__main__":
                          "cross-arm (raw vs symlog) comparison, since the standardized "
                          "test_mse is not comparable between target spaces.")
     ap.add_argument("--om-band", default="0.25,0.45",
-                    help="LO,HI Om band for the secondary --physical columns "
-                         "(default the DESI-relevant range); 'none' to disable.")
+                    help="LO,HI range of --band-param for the secondary --physical "
+                         "columns (default the DESI-relevant Om range); 'none' to "
+                         "disable.")
+    ap.add_argument("--band-param", default="Om",
+                    help="Which INPUT the band restricts. 'Om' suits bao; shapefit "
+                         "samples omega_cdm/omega_b/h and has no Om column, so pass "
+                         "one of its own inputs there.")
     ap.add_argument("--select-metric", choices=("phys", "test_mse"), default="phys",
                     help="Metric used to pick each run's best checkpoint. Default "
                          "'phys' MATCHES train.py, so the ladder ranks architectures "
@@ -318,7 +323,8 @@ if __name__ == "__main__":
              else "  (LEGACY -- mis-ranks on tail-heavy data; historical tables only)"),
           flush=True)
     # 'phys' selection needs the decode context even without --physical reporting.
-    _ctx = _decode_context() if (args.physical or SELECT_METRIC == "phys") else None
+    _ctx = (_decode_context(args.band_param)
+            if (args.physical or SELECT_METRIC == "phys") else None)
     _om_band = None
     if args.physical and args.om_band.lower() != "none":
         _om_band = tuple(float(v) for v in args.om_band.split(","))
@@ -363,6 +369,7 @@ if __name__ == "__main__":
         # cannot drift apart.
         fields = dict(
             source="validate", analysis=args.analysis, quantity="",
+            architecture="resnet",
             data_dir=os.path.basename(os.path.normpath(prepare.DATA_DIR)),
             tracer=prepare.TRACER or "", dim=dim, blocks=blocks, expand=expand,
             params=n_params, seed=seed, epochs=SCHED_EPOCHS,
@@ -395,5 +402,6 @@ if __name__ == "__main__":
                       flush=True)
             else:
                 append_run_records(args.results, run_record_rows(
-                    full, band, band=_om_band, run_id=run_id, **fields))
+                    full, band, band=_om_band, band_param=args.band_param,
+                    run_id=run_id, **fields))
     f.close()
