@@ -97,6 +97,12 @@ Logs: `dev/v6/ladder_{raw,log}_gpu{0,1}.{tsv,log}` (gitignored).
 
 ## E1b — Bracketing the knee from above (2026-09-16)
 
+> **⚠ THE READING BELOW IS WRONG IN ITS REASONING, THOUGH NOT IN ITS CHOICE.
+> See E1c.** "32,6,4 buys nothing / is worse on every σ column" is a sandbox
+> artifact: in production 32,6,4 is marginally BETTER than 24,6,4 on most columns,
+> and the two are a statistical tie. 24,6,4 still wins, but on the simplicity
+> criterion, not on accuracy. Kept unedited as the record of what the sandbox said.
+
 24,6,4 won E1 as the largest architecture tried, so the optimum was not bracketed.
 Same protocol, LRG2, 3 seeds, both arms. Launched as 32,6,4 · 48,6,4 · 24,8,4 ·
 48,8,4; cut to **32,6,4 only** once it was clear that one point above the knee
@@ -301,3 +307,44 @@ Consequences to carry forward:
 - `validate.py --physical` reports physical error but still SELECTS on test_mse.
   Making selection match the production metric is the obvious harness fix and would
   have prevented this; not done here.
+
+## E1c — The config bracket, re-measured in production (2026-09-16)
+
+E3b showed `validate.py` mis-ranks architectures on the Fourier set. That raised the
+obvious question about THIS campaign's own ladder: the config promotion rested on the
+same harness, and only its WINNER had been checked against production (six tracers
+trained, ~10x better than the v5 model). Its ORDERING never had been. So the config
+bracket was re-run through `train.py` (`--select-metric phys`, every-epoch selection),
+LRG2, symlog, one seed each, scored on the held-out test split:
+
+| arch | params | band p50 | band p90 | band p99 | band max | phys | full max | best ep |
+|---|---|---|---|---|---|---|---|---|
+| 12,4,4 | 4935 | 0.126% | 0.282% | 0.428% | 0.51% | 4.797e-04 | 7177% | 9033 |
+| 24,6,4 | 28539 | **0.034%** | 0.100% | 0.172% | 0.84% | 2.266e-04 | **75%** | 9922 |
+| 32,6,4 | 50339 | 0.042% | **0.093%** | **0.153%** | **0.20%** | **2.045e-04** | 258% | 9969 |
+| 48,6,4 | 113523 | 0.039% | 0.088% | 0.192% | 0.30% | 2.309e-04 | 1160% | 9982 |
+
+### Reading
+
+- **12,4,4 is clearly undercapacity** (3-4x worse on every band column). Above it,
+  24/32/48 differ by 6-20% on one seed against 10-30% seed scatter: a **three-way
+  tie**, not a knee. The sandbox's clean ordering was not real.
+- **E1b's specific claim is refuted.** It said 32,6,4 "is worse on every σ column";
+  in production 32,6,4 is marginally BETTER on band p90, band p99 and phys. The
+  decision (keep 24,6,4) survives, but only via the simplicity criterion — smallest
+  model at the noise floor — not because it is more accurate.
+- **The full-box `max` column is a trap and was misread once here.** 75% -> 258% ->
+  1160% looks like large nets failing at the extremes. Every one of those rows sits
+  at Om ~ 0.051, the UNPHYSICAL bottom edge (omega_cdm < 0 below Om ~ 0.0507), and
+  the exceedance counts are near-identical (n>1%: 105 vs 91; n>5%: 49 vs 50; n>20%:
+  16 vs 14). Inside the DESI band the ordering REVERSES: 24,6,4 max 0.84% vs 32,6,4
+  max 0.20%. Separate architectures on band statistics, never on full-box max.
+- **Best epochs are 9033-9982 for every point**, so none of these has converged by
+  10000 — the `--epochs 20000` probe is still the obvious untested lever.
+
+Seed replicates (24,6,4 and 32,6,4 at seeds 123 and 7, production pipeline) are in
+flight to confirm the tie; if 32,6,4 separates from 24,6,4 by more than seed scatter
+across 3 seeds, the entry should move and this section must be updated again.
+
+Logs: `probe_config_arch` / `probe_config_seeds` MLflow experiments; throwaway data
+dirs `config/v6_cprobe{12,32,48}`, `config/v6_s{24,32}{a,b}`.
