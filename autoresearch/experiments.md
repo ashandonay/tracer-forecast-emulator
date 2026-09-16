@@ -95,12 +95,34 @@ for orientation only — those labels predate #40 and the z_eff fix (see *The da
 
 Logs: `dev/v6/ladder_{raw,log}_gpu{0,1}.{tsv,log}` (gitignored).
 
-## E1b — Bracketing the knee from above (running, 2026-09-15)
+## E1b — Bracketing the knee from above (2026-09-16)
 
-24,6,4 won E1 as the largest architecture tried, so the optimum is not bracketed.
-Same protocol, LRG2, 3 seeds, both arms: 32,6,4 · 48,6,4 · 24,8,4 · 48,8,4
-(the predecessor's 48,6,4 at 8k was its worst raw row, p90 9.14%).
-Logs: `dev/v6_big/`.
+24,6,4 won E1 as the largest architecture tried, so the optimum was not bracketed.
+Same protocol, LRG2, 3 seeds, both arms. Launched as 32,6,4 · 48,6,4 · 24,8,4 ·
+48,8,4; cut to **32,6,4 only** once it was clear that one point above the knee
+settles the question, and the GPUs were wanted for the Fourier sweep (E3) and for
+production training. σ_DH, 3-seed means; the 24,6,4 rows repeat E1 for comparison:
+
+| arm | dim,blk,exp | params | test_mse | band p50 | full p90 | band p90 | ρ band p90 |
+|---|---|---|---|---|---|---|---|
+| raw | 24,6,4 | 28539 | 2.877e-04 | 0.339% | 2.828% | 0.907% | 0.015% |
+| raw | 32,6,4 | 50339 | 2.871e-04 | 0.687% | 4.962% | 1.817% | 0.046% |
+| **log** | **24,6,4** | 28539 | 5.196e-04 | **0.148%** | **0.646%** | **0.381%** | 0.028% |
+| log | 32,6,4 | 50339 | 5.724e-04 | 0.179% | 0.802% | 0.418% | 0.026% |
+
+### Reading
+
+- **The knee is at 24,6,4, now bracketed on both sides** — 16,4,4 below (E1: log band
+  p90 3.981%), 32,6,4 above. Going up costs 1.8x the parameters and buys nothing:
+  symlog 32,6,4 is worse on every σ column (full p90 0.802% vs 0.646%) and only
+  0.002 pp better on ρ, well inside seed scatter.
+- **The raw arm degrades outright at 32,6,4** (band p90 0.907% -> 1.817%, ρ 0.015% ->
+  0.046%) at *identical* test_mse — the standardized metric cannot see it, which is
+  exactly why program.md requires the arm decision in physical units.
+- **Promotion: symlog 24,6,4.** Best on every σ column in the ladder; the simplicity
+  criterion does not pull either way, since the one larger point tried is worse.
+
+Logs: `dev/v6_big/ladder_{raw,log}_gpu0.{tsv,log}` (gitignored).
 
 ## E2 — Same-labels size control (queued)
 
