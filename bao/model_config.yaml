@@ -57,55 +57,26 @@ base_omegak_w_wa:
 #     --data-dir v6_sigma_hrdrag_scaled --nn-model dr1_base_config
 # Key convention: <release>_<cosmo_model>_<space>.
 #
-# CAPACITY 24/6/4 (28539 params), restoring the width the 2026-09-09 v5 entry
-# dropped to 6/4/4 -- and reversing its stated reason. That entry was right for
-# v5: at 8000 train rows 24/6/4 was among the WORST points in both arms. The
-# 2026-09-15 regeneration doubles the rows to 16000, and the knee moves with
-# them. The direction of that move is confirmed by PRODUCTION training (train.py,
-# `--select-metric phys`, every-epoch selection), LRG2, symlog, scored on the
-# held-out test split -- Om band = [0.25, 0.45):
+# DECISION: 24/6/4 (28539 params), symlog targets. 24, 32 and 48 dims are a
+# three-way tie across 3 seeds of production training, so the smallest is taken on
+# the simplicity criterion -- not because it is more accurate. 12/4/4 and below are
+# undercapacity. Supersedes the 6/4/4 of the v5 entry, whose knee moved when the
+# 2026-09-15 regeneration doubled the rows to 16000.
 #
-#   arch     band p50   band p90   band p99   band max     phys      full max
-#   12,4,4    0.126%     0.282%     0.428%      0.51%    4.797e-4     7177%
-#   24,6,4    0.034%     0.100%     0.172%      0.84%    2.266e-4       75%
-#   32,6,4    0.042%     0.093%     0.153%      0.20%    2.045e-4      258%
-#   48,6,4    0.039%     0.088%     0.192%      0.30%    2.309e-4     1160%
+# Evidence -- ladders, seed tables, and the two wrong claims an earlier revision of
+# this comment made -- is in experiments.md E1/E1b/E1c on the search branch. Harness
+# caveats that apply to ANY config (selection metric, seed scatter, confirming in
+# production before promoting) are in autoresearch/program.md; do not re-derive them
+# per entry.
 #
-# 12/4/4 is clearly undercapacity. Above that the differences are 6-20% on ONE
-# seed, against 10-30% seed scatter, i.e. 24/6/4, 32/6/4 and 48/6/4 are a
-# three-way TIE. 24/6/4 is chosen on the simplicity criterion -- smallest model
-# at the noise floor -- NOT because it is more accurate.
-#
-# !! Two earlier claims in this entry were WRONG and are corrected here:
-#   1. "32/6/4 is worse on every sigma column at 1.8x the parameters." It is not.
-#      That came from the autoresearch sandbox (validate.py, test_mse, 500-epoch
-#      grid), whose ORDERING does not survive production; in production 32/6/4 is
-#      marginally BETTER on band p90/p99 and on phys.
-#   2. "Larger nets do the extremes considerably worse" (from full max 75% ->
-#      258% -> 1160%). That tail lives entirely at Om ~ 0.051, the UNPHYSICAL
-#      bottom edge of the prior (omega_cdm < 0 below Om ~ 0.0507), and the
-#      exceedance counts are near-identical (n>5%: 49 vs 50; n>20%: 16 vs 14).
-#      INSIDE the band the ordering reverses -- 24/6/4 has the worse worst case
-#      (0.84% vs 0.20%). Do not use full-box max to separate these.
-# See the fourier entry for why the sandbox mis-ranks, and experiments.md E1b/E3b.
-#
-# log_normalize: TRUE, unchanged from the v5 entry and for the same reason: the
-# raw arm still loses on tails. Raw 24,6,4 has the better rho (band p90 0.015%
-# vs 0.028%) and the better standardized test_mse, but 4x the sigma tail (full
-# p90 2.828% vs 0.646%) -- and raw 32,6,4 degrades outright (band p90 0.907% ->
-# 1.817%) at IDENTICAL test_mse. The standardized metric cannot see that, which
-# is why program.md makes the arm decision in physical units.
-#
-# The base LR schedule transfers unchanged.
-#
-# Targets are scaled by 1/hrdrag (`sigma_*:hrdrag`, exact -- it is a unit
-# conversion, see scale_data.py). The search ran on the scaled set and the
-# deployed checkpoints must too; eval.py/bedcosmo undo it from scale_info.json.
-#
-# This entry is NO LONGER identical to dr1_base_fourier -- see that entry.
-#
-# Caveat: searched on LRG2. BGS/QSO are single-output sigma_DV and are covered
-# by the post-training eval, not by their own capacity sweep.
+# OPERATIONAL, needed to use this entry correctly:
+# - log_normalize MUST stay true: the raw arm loses badly on the sigma tail here.
+# - Train on the hrdrag-SCALED data dir. `sigma_*:hrdrag` is exact (a unit
+#   conversion, see scale_data.py); eval.py/bedcosmo undo it from scale_info.json.
+# - Searched on LRG2 only. BGS/QSO are single-output sigma_DV and are covered by
+#   the post-training eval, not by their own sweep.
+# - Base LR schedule transfers unchanged. NB every run's best epoch landed at
+#   8988-9970 of 10000, i.e. nothing has converged at this schedule length.
 dr1_base_config:
   architecture: resnet
   hidden_dim: 24
@@ -158,49 +129,29 @@ dr1_base_omegak_w_wa_config:
 #   --analysis bao --data-release dr1 --cosmo-model base --quantity fourier \
 #     --data-dir v3_sigma_hrdrag_scaled --nn-model dr1_base_fourier
 #
-# CAPACITY 24/6/4 (28539 params), replacing the 6/4/4 (1317) found on fourier/v2.
-# Measured with the PRODUCTION pipeline (train.py, `--select-metric phys`,
-# every-epoch selection), LRG2, symlog, scored on the held-out test split:
+# DECISION: 24/6/4 (28539 params), symlog targets, replacing the 6/4/4 found on
+# fourier/v2 -- which production beats by 3-6x on every tracer.
 #
-#   arch     sigma_DH band p90   sigma_DM band p90   rho band p90   phys    best ep
-#   6,4,4          1.045%              1.514%           0.080%    1.637e-3   4037
-#   12,4,4         0.925%              0.788%           0.056%    1.497e-3   9972
-#   24,6,4         0.269%              0.270%           0.021%    5.224e-4   9966
-#   32,6,4         0.347%              0.359%           0.029%    6.183e-4   8965
+# !! PROVISIONAL WIDTH. Unlike dr1_base_config, this space shows NO knee yet: over
+# 3 seeds each, 32 < 48 < 64 dims each improve on 24 monotonically on every column
+# (64/6/4 is ~1.9x better than this entry). A larger width is likely correct; it is
+# not promoted here only because the bracket is still open above and an
+# `--epochs 20000` probe is outstanding. Do not treat 24 as settled.
 #
-# Monotone to 24/6/4 and worse above it: bracketed on both sides. So the row
-# doubling moved BOTH knees to the same place, and these two entries agree again.
+# Evidence -- the v2-era ladder, the E3 result this reverses, the falsified
+# explanations for the config/fourier gap, and the seed tables -- is in
+# experiments.md E3/E3b/E3c on the search branch. Harness caveats are in
+# autoresearch/program.md.
 #
-# !! DO NOT RE-DERIVE THIS FROM autoresearch/validate.py ALONE. An earlier
-# revision of this entry kept 6/4/4 and cited a 3-seed sandbox ladder that put
-# 24,6,4 at band p90 3.259% -- 12x worse than the production number above, and
-# ranked BELOW 6/4/4. The sandbox minimizes standardized test_mse on a 500-epoch
-# grid; in this space test_mse is dominated by the wide low-Om tail and bottoms
-# out near epoch 1000, while the physical bulk error keeps falling to ~9966. The
-# two metrics disagree about which epoch, which architecture, and which
-# direction. program.md already warns that screen.py mis-ranks; on THIS dataset
-# validate.py mis-ranks too. Confirm any Fourier capacity claim with a real
-# train.py run before promoting it.
-#
-# log_normalize: TRUE. The windowed sets are heavily outlier-dominated -- the top
-# 0.1% of rows carry 22% of standardized variance -- because sigma_DH spans 0.51
-# median -> 202 max over the high-Om/low-hrdrag NO-DETECTION corner at the prior
-# edge. Raw z-scoring spends its capacity on that corner and abandons the bulk.
-# At 6/4/4, 3 seeds:
-#        sigma_DH  raw median 6.12% / p90 194% / max 6.2e5%
-#                  log median 1.73% / p90 4.24% / max 142%
-#        sigma_DM  raw median 5.00% / p90 124% / max 1.9e5%
-#                  log median 1.91% / p90 4.99% / max 127%
-#
-# Targets are scaled by 1/hrdrag (`sigma_*:hrdrag`); the law is exact here as in
-# config (residual dlog(sigma_scaled)/dlog(hrdrag) = 3e-4), so the net is really
-# learning a 2-input function.
-#
-# The base LR schedule transfers unchanged, and with the phys metric the best
-# epoch now lands LATE (8965-9972), like dr1_base_config -- the "best epochs land
-# early" reading in the previous revision was an artifact of the sandbox metric.
-# An `--epochs 20000` probe is still untested and may help, since 24/6/4 has not
-# converged by 10000 in either space.
+# OPERATIONAL, needed to use this entry correctly:
+# - log_normalize MUST stay true: these windowed sets are heavily outlier-dominated
+#   (top 0.1% of rows carry 22% of standardized variance) because sigma_DH runs to
+#   ~200 in the high-Om/low-hrdrag NO-DETECTION corner. Raw z-scoring spends its
+#   capacity there and abandons the bulk.
+# - Train on the hrdrag-SCALED data dir, as for config.
+# - Searched on LRG2 only.
+# - Base LR schedule transfers unchanged; best epochs land at 5241-9998, i.e. not
+#   converged at this schedule length.
 dr1_base_fourier:
   architecture: resnet
   hidden_dim: 24
