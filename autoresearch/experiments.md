@@ -131,8 +131,9 @@ attributed to rows alone. `config/v6_sigma_hrdrag_scaled_sub8k` is v6's train sp
 to 8000 rows (seeded draw, same 4000-row test set), i.e. identical labels at v5's size.
 Planned: the best one or two architectures from E1, 3 seeds, at
 - 10000 epochs (fixed epochs; 8k gets half the optimizer steps of 16k), and
-- 20000 epochs (fixed STEPS, `--epochs`), which is what E3/E4 showed is needed to keep
-  rows and steps apart.
+- 20000 epochs (fixed STEPS, `--epochs`), which is what the PREDECESSOR campaign's
+  E3/E4 (branch `autoresearch/dr1-base-config-v5-hrdrag`) showed is needed to keep
+  rows and steps apart. Not to be confused with this branch's E3 below.
 
 ## E3 — Does the config/v6 winner transfer to Fourier? (2026-09-16)
 
@@ -206,3 +207,24 @@ vs the deployed v5 model's 1.22% p90 / 0.96% band p90 on LRG2 — about 10x bett
 - **24,6,4 has not converged by 10000 epochs.** Every config tracer's best epoch landed
   at 9922-9990. At 6,4,4 on v5 the minimum fell mid-schedule. Worth an `--epochs 20000`
   probe before assuming the current checkpoints are the best this architecture can do.
+
+### Fourier, deployed (2026-09-16)
+
+Same scoring, on `fourier/v3_sigma_hrdrag_scaled`, entry unchanged at 6,4,4 symlog:
+
+| tracer | σ p50 | σ p90 | band p50 | band p90 | ρ p50 | best epoch |
+|---|---|---|---|---|---|---|
+| BGS (DV) | 0.194% | 0.725% | 0.193% | 0.532% | — | 9956 |
+| LRG1 (DH) | 0.432% | 1.652% | 0.586% | 1.430% | 0.065% | 5916 |
+| LRG2 (DH) | 0.373% | 1.396% | 0.461% | 1.045% | 0.032% | 4037 |
+| LRG3_ELG1 (DH) | 0.406% | 1.649% | 0.383% | 1.199% | 0.040% | 2282 |
+| ELG2 (DH) | 0.487% | 1.974% | 0.528% | 1.199% | 0.023% | 1356 |
+| QSO (DV) | 0.267% | 1.089% | 0.341% | 0.907% | — | 9959 |
+
+**Fourier is ~10x worse than config at every tracer** (LRG2 band p90 1.045% vs 0.100%),
+the same ratio the two ladders showed, so this is a property of the DATA and not of the
+promotion: the windowed sets carry a no-detection tail that config does not (per-tracer
+max 60% to 5094%, all of it at the high-Om/low-hrdrag prior edge). The gap is the
+reason the two entries want different capacity, and it will not close by training
+longer — the multi-tracer best epochs here scatter over 1356-9959 with no pattern,
+where config's cluster at 9922-9990.
