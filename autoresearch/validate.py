@@ -2,12 +2,22 @@
 Faithful validation driver: full production schedule (10000 epochs, 10 cosine
 warm restarts, gamma=0.85, warmup 0.05, batch 256, AdamW wd 1e-5, grad clip 1.0)
 mirroring the production train.py schedule. Fast index-perm loop + fused AdamW are
-math-neutral. Runs the FULL schedule (no early stop) and records best test_mse
-per (config, seed) for a clean seed-sweep comparison.
+math-neutral. Runs the FULL schedule (no early stop) and records each config's best
+checkpoint per (config, seed) for a clean seed-sweep comparison.
 
-This is the AUTHORITATIVE architecture-comparison harness; screen.py is only a
-fast pre-filter (it mis-ranks here, see experiments.md). Outputs go to the
-gitignored dev/ directory.
+Selection uses `--select-metric`, default **phys** -- the same metric train.py picks
+its DEPLOYED checkpoint with. Until 2026-09-16 this harness selected on standardized
+test_mse while production deployed on phys, and on tail-heavy datasets the two rank
+architectures in DIFFERENT ORDERS: the windowed-Fourier ladder scored its best
+architecture as its worst and a net 3-6x weaker was promoted. `--select-metric
+test_mse` restores the old behaviour for reproducing historical tables only.
+
+This is the best architecture SCREEN available here, not an oracle: it reliably
+excludes undercapacity, and it is NOT reliable for fine ranking between nearby
+capacities. Differences smaller than the seed scatter (10-30% on BAO) mean nothing
+without >=3 seeds, and program.md requires the promotion candidate and one neighbour
+to be confirmed with a real train.py run. screen.py is a cruder pre-filter still.
+Outputs go to the gitignored dev/ directory.
 
 `--physical` additionally reports per-target error in PHYSICAL units (relative
 for sigma_*, absolute for rho_*, via util.emulator_error_summary) on the same
@@ -81,6 +91,46 @@ def _decode_context():
                 om_col=om_col)
 
 
+def phys_score(model, ctx, detect_cap):
+    """Median |log10(pred/true)| over sigma targets on the detectable subset.
+
+    Mirrors ``train.py:_phys_score`` -- the metric production actually selects its
+    DEPLOYED checkpoint on. Returns None when there are no sigma targets, so the
+    caller can fall back to the standardized test MSE exactly as train.py does.
+
+    This exists because the two used to disagree. Selecting here on the
+    standardized ``test_mse`` while train.py deployed on ``phys`` made this
+    harness rank architectures in the WRONG ORDER on tail-heavy datasets: on the
+    windowed Fourier set the test_mse of a 24/6/4 net bottoms out near epoch 1000
+    (the low-Om non-detection tail dominates the standardized variance) while its
+    physical bulk error keeps falling to ~9966, so the ladder scored the best
+    architecture as the worst and a 6/4/4 net was promoted that production beats
+    by 3-6x. See bao/model_config.yaml:dr1_base_fourier.
+    """
+    idx = [j for j, t in enumerate(ctx["target_names"]) if t.startswith("sigma")]
+    if not idx:
+        return None
+    from prepare import x_test as prepared_x_test
+    model.eval()
+    with torch.no_grad():
+        pred_n = model(prepared_x_test).cpu().numpy()
+    y_pred = transform_emulator_targets_inverse(
+        pred_n * ctx["y_sigma"] + ctx["y_mu"], ctx["target_names"],
+        log_normalize=ctx["log_normalize"], y_linthresh=ctx["linthresh"],
+        sigma_floor=None)
+    y_true = ctx["y_test_true"]
+    per_target = []
+    for j in idx:
+        yt = y_true[:, j]
+        mask = yt < detect_cap
+        if not mask.any():
+            continue
+        per_target.append(float(np.median(np.abs(
+            np.log10(np.clip(y_pred[mask, j], 1e-12, None))
+            - np.log10(np.clip(yt[mask], 1e-12, None))))))
+    return float(np.mean(per_target)) if per_target else None
+
+
 def physical_report(model, ctx, om_band):
     """Per-target physical-unit error for `model`, full box and Om-band."""
     from prepare import x_test as prepared_x_test  # already standardized, on device
@@ -112,6 +162,8 @@ FINAL_LR_FRAC = 0.01
 GRAD_CLIP     = 1.0
 BATCH         = 256
 EVAL_EVERY    = 500
+SELECT_METRIC = "phys"     # matches train.py's --select-metric default
+DETECT_CAP    = 100.0      # matches train.py's --select-detect-cap default
 
 dev = x_train.device
 
@@ -133,12 +185,21 @@ def make_opt(model):
         return torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
 
 
-def run(dim, blocks, expand, seed, keep_best=False):
+def run(dim, blocks, expand, seed, keep_best=False, ctx=None):
+    """Train one config on the faithful schedule; return its best checkpoint.
+
+    Selection follows SELECT_METRIC ('phys' by default, matching train.py). The
+    standardized test MSE is always reported alongside, so a run remains
+    comparable with the historical tables that were selected on it -- those
+    tables are NOT directly comparable to a 'phys'-selected best, since the two
+    metrics can pick different epochs and different winners.
+    """
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
     model = ResNetRegressor(IN_DIM, OUT_DIM, hidden_dim=dim, n_hidden=blocks, expand=expand).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
     opt = make_opt(model); loss_fn = nn.MSELoss()
-    best = float("inf"); best_epoch = 0; best_state = None; t0 = time.time()
+    best = float("inf"); best_mse = float("nan"); best_epoch = 0
+    best_state = None; t0 = time.time()
     for epoch in range(1, SCHED_EPOCHS + 1):
         model.train()
         m = LR * lr_mult(epoch)
@@ -152,16 +213,21 @@ def run(dim, blocks, expand, seed, keep_best=False):
             torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP)
             opt.step()
         if epoch % EVAL_EVERY == 0:
-            cur = evaluate_test_mse(model)
+            mse = evaluate_test_mse(model)
+            cur = mse
+            if SELECT_METRIC == "phys":
+                p = phys_score(model, ctx, DETECT_CAP) if ctx is not None else None
+                if p is not None:                    # None = no sigma targets;
+                    cur = p                          # fall back to mse, as train.py does
             if cur < best:
-                best, best_epoch = cur, epoch
+                best, best_mse, best_epoch = cur, mse, epoch
                 if keep_best:
                     best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
-            print(f"  [{dim}/{blocks}/{expand} s{seed}] epoch {epoch}: {cur:.3e} (best {best:.3e}) "
-                  f"| {time.time()-t0:.0f}s", flush=True)
+            print(f"  [{dim}/{blocks}/{expand} s{seed}] epoch {epoch}: {cur:.3e} "
+                  f"(best {best:.3e}, mse {mse:.3e}) | {time.time()-t0:.0f}s", flush=True)
     if keep_best and best_state is not None:
         model.load_state_dict(best_state)
-    return best, best_epoch, n_params, time.time() - t0, model
+    return best, best_mse, best_epoch, n_params, time.time() - t0, model
 
 
 if __name__ == "__main__":
@@ -186,6 +252,17 @@ if __name__ == "__main__":
     ap.add_argument("--om-band", default="0.25,0.45",
                     help="LO,HI Om band for the secondary --physical columns "
                          "(default the DESI-relevant range); 'none' to disable.")
+    ap.add_argument("--select-metric", choices=("phys", "test_mse"), default="phys",
+                    help="Metric used to pick each run's best checkpoint. Default "
+                         "'phys' MATCHES train.py, so the ladder ranks architectures "
+                         "the way production will deploy them. 'test_mse' reproduces "
+                         "the pre-2026-09-16 behaviour and is kept only for "
+                         "reproducing historical tables -- it mis-ranks on tail-heavy "
+                         "datasets (see phys_score's docstring).")
+    ap.add_argument("--select-detect-cap", type=float, default=100.0,
+                    help="Upper cap on true sigma for the 'phys' metric; rows above "
+                         "it are the unlearnable non-detection tail. Matches "
+                         "train.py --select-detect-cap.")
     ap.add_argument("configs", nargs="+", help="dim,blocks,expand,seed tokens")
     args = ap.parse_args()
     # Allow schedule search for new configs (base_omegak_w_wa): override the
@@ -197,9 +274,17 @@ if __name__ == "__main__":
     BATCH = args.batch
     EVAL_EVERY = args.eval_every
     SCHED_EPOCHS = args.epochs
+    SELECT_METRIC = args.select_metric
+    DETECT_CAP = args.select_detect_cap
     print(f"[schedule] epochs={SCHED_EPOCHS} lr={LR} restarts={N_RESTARTS} gamma={GAMMA} "
           f"wd={WEIGHT_DECAY} batch={BATCH} eval_every={EVAL_EVERY}", flush=True)
-    _ctx = _decode_context() if args.physical else None
+    print(f"[select] metric={SELECT_METRIC}"
+          + (f" detect_cap={DETECT_CAP}" if SELECT_METRIC == "phys" else "")
+          + ("  (matches train.py)" if SELECT_METRIC == "phys"
+             else "  (LEGACY -- mis-ranks on tail-heavy data; historical tables only)"),
+          flush=True)
+    # 'phys' selection needs the decode context even without --physical reporting.
+    _ctx = _decode_context() if (args.physical or SELECT_METRIC == "phys") else None
     _om_band = None
     if args.physical and args.om_band.lower() != "none":
         _om_band = tuple(float(v) for v in args.om_band.split(","))
@@ -210,12 +295,16 @@ if __name__ == "__main__":
     new = not os.path.exists(args.out)
     f = open(args.out, "a")
     if new:
-        f.write("dim\tblocks\texpand\tseed\tparams\tbest_mse\tbest_epoch\tseconds\n"); f.flush()
+        f.write("dim\tblocks\texpand\tseed\tparams\tbest_score\tmetric\ttest_mse\t"
+                "best_epoch\tseconds\n"); f.flush()
     for tok in args.configs:
         dim, blocks, expand, seed = (int(v) for v in tok.split(","))
-        best, be, n_params, secs, model = run(dim, blocks, expand, seed, keep_best=args.physical)
-        f.write(f"{dim}\t{blocks}\t{expand}\t{seed}\t{n_params}\t{best:.6e}\t{be}\t{secs:.1f}\n"); f.flush()
-        print(f"DONE [{tok}] params={n_params} best={best:.3e}@{be} {secs:.0f}s", flush=True)
+        best, best_mse, be, n_params, secs, model = run(
+            dim, blocks, expand, seed, keep_best=args.physical, ctx=_ctx)
+        f.write(f"{dim}\t{blocks}\t{expand}\t{seed}\t{n_params}\t{best:.6e}\t"
+                f"{SELECT_METRIC}\t{best_mse:.6e}\t{be}\t{secs:.1f}\n"); f.flush()
+        print(f"DONE [{tok}] params={n_params} best={best:.3e}@{be} "
+              f"({SELECT_METRIC}; mse {best_mse:.3e}) {secs:.0f}s", flush=True)
         if args.physical:
             full, band = physical_report(model, _ctx, _om_band)
             for name, st in full.items():
