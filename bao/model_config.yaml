@@ -136,58 +136,59 @@ dr1_base_omegak_w_wa_config:
   lr_gamma: 0.85
   grad_clip: 1.0
 
-# Promoted from autoresearch (branch autoresearch/dr1-base-fourier) on
-# fourier/v2; RE-VALIDATED unchanged on fourier/v3 (branch
-# autoresearch/dr1-base-config-v6, E3, 2026-09-16). The architecture for the
-# WINDOWED Fourier-space dr1 base dataset (thecov kernels kmax 0.3). Select with:
+# Promoted from autoresearch (branch autoresearch/dr1-base-config-v6, E3b,
+# 2026-09-16) for the WINDOWED Fourier-space dr1 base dataset (fourier/v3, 16k
+# train rows, thecov kernels kmax 0.3). Select with:
 #   --analysis bao --data-release dr1 --cosmo-model base --quantity fourier \
 #     --data-dir v3_sigma_hrdrag_scaled --nn-model dr1_base_fourier
 #
-# CAPACITY 6/4/4 (1317 params), a 21x SMALLER net than dr1_base_config's 24/6/4.
-# Established on fourier/v2 (10k/tracer): the knee sat at 6/4/4 in both arms,
-# bracketed on both sides (4/4/4 undercapacity, 8/4/4 worse), with error rising
-# monotonically to 24/6/4 -- the worst and least stable of the six widths tried.
+# CAPACITY 24/6/4 (28539 params), replacing the 6/4/4 (1317) found on fourier/v2.
+# Measured with the PRODUCTION pipeline (train.py, `--select-metric phys`,
+# every-epoch selection), LRG2, symlog, scored on the held-out test split:
 #
-# THE ROW COUNT DOUBLED AND THIS KNEE DID NOT MOVE. fourier/v3 (2026-09-15) has
-# 16k train rows, the same regeneration that moved dr1_base_config's knee from
-# 6/4/4 up to 24/6/4. It does not transfer. LRG2 sigma_DH, symlog, 3 seeds, on
-# v3_sigma_hrdrag_scaled:
-#        4,4,4   band p50/p90 0.868/1.782   full p90  2.783   rho band p90 0.430
-#        6,4,4   band p50/p90 1.039/2.238   full p90  2.313   rho band p90 0.197
-#        24,6,4  band p50/p90 1.501/3.259   full p90  4.474   rho band p90 0.239
-#        32,6,4  band p50/p90 1.341/4.026   full p90 10.264   rho band p90 0.329
-# 6/4/4 stays: 4,4,4 wins sigma_DH but loses sigma_DM, both tails and rho by
-# 2.2x, so the simplicity criterion does not reach past a tie into a worse rho.
-# The two entries are therefore genuinely different now, for a measured reason --
-# an earlier revision of this file noted they were identical and warned against
-# "tidying up" the duplicate. That warning has done its job; they have diverged.
+#   arch     sigma_DH band p90   sigma_DM band p90   rho band p90   phys    best ep
+#   6,4,4          1.045%              1.514%           0.080%    1.637e-3   4037
+#   12,4,4         0.925%              0.788%           0.056%    1.497e-3   9972
+#   24,6,4         0.269%              0.270%           0.021%    5.224e-4   9966
+#   32,6,4         0.347%              0.359%           0.029%    6.183e-4   8965
 #
-# log_normalize: TRUE. (This once differed from dr1_base_config, which was raw;
-# config has been symlog since its 2026-09-09 entry, so the two now agree -- but
-# each was measured separately and neither is inherited from the other.) The
-# windowed sets are heavily outlier-dominated -- the top 0.1% of rows carry 22%
-# of standardized variance -- because sigma_DH spans 0.51 median -> 202 max over
-# the high-Om/low-hrdrag NO-DETECTION corner at the prior edge. Raw z-scoring
-# spends its capacity on that corner and abandons the bulk. At 6/4/4, 3 seeds:
+# Monotone to 24/6/4 and worse above it: bracketed on both sides. So the row
+# doubling moved BOTH knees to the same place, and these two entries agree again.
+#
+# !! DO NOT RE-DERIVE THIS FROM autoresearch/validate.py ALONE. An earlier
+# revision of this entry kept 6/4/4 and cited a 3-seed sandbox ladder that put
+# 24,6,4 at band p90 3.259% -- 12x worse than the production number above, and
+# ranked BELOW 6/4/4. The sandbox minimizes standardized test_mse on a 500-epoch
+# grid; in this space test_mse is dominated by the wide low-Om tail and bottoms
+# out near epoch 1000, while the physical bulk error keeps falling to ~9966. The
+# two metrics disagree about which epoch, which architecture, and which
+# direction. program.md already warns that screen.py mis-ranks; on THIS dataset
+# validate.py mis-ranks too. Confirm any Fourier capacity claim with a real
+# train.py run before promoting it.
+#
+# log_normalize: TRUE. The windowed sets are heavily outlier-dominated -- the top
+# 0.1% of rows carry 22% of standardized variance -- because sigma_DH spans 0.51
+# median -> 202 max over the high-Om/low-hrdrag NO-DETECTION corner at the prior
+# edge. Raw z-scoring spends its capacity on that corner and abandons the bulk.
+# At 6/4/4, 3 seeds:
 #        sigma_DH  raw median 6.12% / p90 194% / max 6.2e5%
 #                  log median 1.73% / p90 4.24% / max 142%
 #        sigma_DM  raw median 5.00% / p90 124% / max 1.9e5%
 #                  log median 1.91% / p90 4.99% / max 127%
 #
-# Targets are scaled by 1/hrdrag (`sigma_*:hrdrag`), and that matters MORE here
-# than the architecture does: unscaled 24,6,4 gives band p90 9.562% against
-# 3.259% scaled, a 3x effect where the whole capacity ladder spans ~1.8x.
+# Targets are scaled by 1/hrdrag (`sigma_*:hrdrag`); the law is exact here as in
+# config (residual dlog(sigma_scaled)/dlog(hrdrag) = 3e-4), so the net is really
+# learning a 2-input function.
 #
-# The base LR schedule transfers unchanged. Best epochs land early and FALL with
-# capacity (5500/3833/1000/500 across the v3 ladder), the opposite of
-# dr1_base_config, whose large nets peak at 7500-9000: this space is not
-# capacity-limited, it is tail-limited. That looked like a reason to cut the
-# restarts, but a 3-seed probe says otherwise: 10 restarts 2.33e-2, 3 restarts
-# 2.34e-2, 1 restart 2.64e-2 (raw; symlog agrees). Keep 10.
+# The base LR schedule transfers unchanged, and with the phys metric the best
+# epoch now lands LATE (8965-9972), like dr1_base_config -- the "best epochs land
+# early" reading in the previous revision was an artifact of the sandbox metric.
+# An `--epochs 20000` probe is still untested and may help, since 24/6/4 has not
+# converged by 10000 in either space.
 dr1_base_fourier:
   architecture: resnet
-  hidden_dim: 6
-  n_hidden: 4
+  hidden_dim: 24
+  n_hidden: 6
   expand: 4
   dropout: 0.0
   log_normalize: true
