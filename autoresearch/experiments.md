@@ -133,3 +133,76 @@ Planned: the best one or two architectures from E1, 3 seeds, at
 - 10000 epochs (fixed epochs; 8k gets half the optimizer steps of 16k), and
 - 20000 epochs (fixed STEPS, `--epochs`), which is what E3/E4 showed is needed to keep
   rows and steps apart.
+
+## E3 — Does the config/v6 winner transfer to Fourier? (2026-09-16)
+
+The config knee moved from 6,4,4 to 24,6,4 when the rows doubled. The windowed-Fourier
+set was regenerated in the same epoch (`fourier/v3`, also 16k rows), and its deployed
+entry is the same 6,4,4 symlog, so the obvious question is whether its knee moved too.
+
+LRG2, symlog, 3 seeds, faithful schedule, on `fourier/v3_sigma_hrdrag_scaled` (built
+here with `scale_data.py <v3> 'sigma_*:hrdrag'` to mirror the config campaign). A
+4th job repeats 24,6,4 on the UNSCALED v3 to price the scaling itself.
+
+| dataset | dim,blk,exp | params | test_mse | best_ep | σ_DH band p50/p90 | σ_DH full p90 | σ_DM band p90 | ρ band p90 |
+|---|---|---|---|---|---|---|---|---|
+| scaled | 4,4,4 | 623 | 2.111e-02 | 5500 | 0.868 / 1.782 | 2.783 | 2.632 | 0.430 |
+| **scaled** | **6,4,4** | 1317 | 2.184e-02 | 3833 | 1.039 / **2.238** | **2.313** | **2.006** | **0.197** |
+| scaled | 24,6,4 | 28539 | 2.471e-02 | 1000 | 1.501 / 3.259 | 4.474 | 3.261 | 0.239 |
+| scaled | 32,6,4 | 50339 | 2.640e-02 | 500 | 1.341 / 4.026 | 10.264 | 3.813 | 0.329 |
+| unscaled | 24,6,4 | 28539 | 2.871e-02 | 500 | 6.352 / 9.562 | 15.524 | 7.941 | 0.667 |
+
+### Reading
+
+- **It does NOT transfer. The Fourier knee stayed at 6,4,4.** 24,6,4 is ~45% worse on
+  σ_DH band p90 and ~2x worse on the full-box tail; 32,6,4 is worse again, with a
+  10.3% full p90. Doubling the rows moved config's knee up 21x in parameters and left
+  Fourier's exactly where it was.
+- **6,4,4 is bracketed below on v3 too.** 4,4,4 wins σ_DH band p50/p90 but loses σ_DM
+  (band p90 2.632 vs 2.006), the tails (2.783/2.741 vs 2.313/2.065) and ρ by 2.2x
+  (0.430 vs 0.197). Mixed and mostly inside seed scatter -> no reason to go smaller,
+  and the simplicity criterion does not reach past a tie into a worse ρ.
+- **Best epochs stay EARLY and fall with capacity** (5500 / 3833 / 1000 / 500), the
+  opposite of config/v6, where the large nets peak at 7500-9000. Same signature the v2
+  Fourier campaign saw. This space is not capacity-limited; it is tail-limited.
+- **Scaling is worth more here than architecture.** Unscaled 24,6,4 is 9.562% band p90
+  against 3.259% scaled — a 3x effect, where the entire capacity ladder spans ~1.8x.
+  Not a change (the deployed Fourier model already trains on scaled v2), but it does
+  confirm the `sigma_*:hrdrag` scaling is load-bearing in this space.
+- **Decision: no promotion. `dr1_base_fourier` keeps 6,4,4 symlog**, now measured on
+  v3 rather than inherited from v2. The YAML's "deliberately identical to
+  dr1_base_config" note is void as of v6/v3 and is corrected there.
+
+Logs: `dev/v3_fourier/{scaled,unscaled}_log_*.{tsv,log}` (gitignored).
+
+## Production training (2026-09-16)
+
+Both spaces trained for real on the promoted entries, 6 tracers each, 10000 epochs:
+config on `v6_sigma_hrdrag_scaled` (exp `bao_base_config_v6_hrdrag_scaled`, 24,6,4),
+Fourier on `v3_sigma_hrdrag_scaled` (exp `bao_base_fourier_v3_hrdrag_scaled`, 6,4,4).
+
+Config, scored on the held-out test split in physical units (σ relative, ρ absolute):
+
+| tracer | σ p50 | σ p90 | band p50 | band p90 | ρ p50 |
+|---|---|---|---|---|---|
+| BGS (DV) | 0.067% | 0.259% | 0.042% | 0.113% | — |
+| LRG1 (DH) | 0.090% | 0.307% | 0.074% | 0.202% | 0.008% |
+| LRG2 (DH) | 0.054% | 0.180% | 0.034% | 0.100% | 0.005% |
+| LRG3_ELG1 (DH) | 0.054% | 0.178% | 0.043% | 0.110% | 0.010% |
+| ELG2 (DH) | 0.056% | 0.167% | 0.051% | 0.117% | 0.008% |
+| QSO (DV) | 0.055% | 0.183% | 0.033% | 0.078% | — |
+
+vs the deployed v5 model's 1.22% p90 / 0.96% band p90 on LRG2 — about 10x better.
+
+### Two caveats on reading this sandbox against production
+
+- **The ladder is systematically PESSIMISTIC vs production**, ~3.8x on LRG2 band p90
+  (0.381% here, 0.100% deployed) for the *same* architecture, data and schedule. The
+  gap is entirely in checkpoint selection: `validate.py` evaluates every 500 epochs and
+  keeps the best of 20 on standardized test_mse, while `train.py` evaluates EVERY epoch
+  and defaults to `--select-metric phys` (median |log10(pred/true)| over σ on the
+  detectable subset). Rankings are unaffected — every ladder point shares the rule —
+  but ladder numbers must not be quoted as production performance.
+- **24,6,4 has not converged by 10000 epochs.** Every config tracer's best epoch landed
+  at 9922-9990. At 6,4,4 on v5 the minimum fell mid-schedule. Worth an `--epochs 20000`
+  probe before assuming the current checkpoints are the best this architecture can do.
