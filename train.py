@@ -14,6 +14,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__))))
 try:
     # Package context (deployed as bedcosmo.num_tracers.emulator).
     from .util import (
+        git_provenance as _git_provenance,
         get_default_save_path,
         _next_version,
         TRACER_TYPE_CHOICES,
@@ -31,6 +32,7 @@ try:
 except ImportError:
     # Script context (run directly from this dir; sys.path.insert above puts it first).
     from util import (
+        git_provenance as _git_provenance,
         get_default_save_path,
         _next_version,
         TRACER_TYPE_CHOICES,
@@ -45,39 +47,6 @@ except ImportError:
         mlflow_tracking_dir as util_mlflow_tracking_dir,
     )
     from eval import run_eval
-
-def _git_provenance() -> Dict[str, str]:
-    """Branch / commit / dirty flag of the tree this run was launched from.
-
-    Logged as MLflow tags so a run can be traced back to the code and the campaign
-    that produced it. Without this an MLflow experiment is only a name and a
-    timestamp: architecture searches are run from per-campaign branches whose
-    `experiments.md` never reaches main, so there is otherwise nothing connecting a
-    deployed checkpoint to the sweep that chose its architecture.
-
-    Never fails the run -- a missing git, a detached HEAD or a tarball checkout all
-    degrade to "unknown".
-    """
-    import subprocess
-
-    def _git(*a: str) -> str:
-        try:
-            return subprocess.run(("git", "-C", os.path.dirname(os.path.abspath(__file__))) + a,
-                                  capture_output=True, text=True, timeout=10,
-                                  check=True).stdout.strip()
-        except Exception:
-            return ""
-
-    sha = _git("rev-parse", "HEAD")
-    branch = _git("rev-parse", "--abbrev-ref", "HEAD")
-    return {
-        "git_commit": sha or "unknown",
-        "git_branch": branch or "unknown",
-        # A dirty tree means the checkpoint does not correspond to any commit --
-        # the single most useful thing to know when a result will not reproduce.
-        "git_dirty": "true" if _git("status", "--porcelain") else "false",
-    }
-
 
 def load_data(data_path: str, tracer_bin: str | None = None) -> Dict[str, np.ndarray]:
     if tracer_bin and os.path.isfile(f"{data_path}/{tracer_bin}_train.npz"):
