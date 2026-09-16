@@ -1656,9 +1656,15 @@ def decode_emulator_outputs(
 RUN_RECORD_COLUMNS = (
     "utc", "source", "run_id", "git_commit", "git_dirty",
     "analysis", "quantity", "data_dir", "tracer",
-    "dim", "blocks", "expand", "params", "seed", "epochs",
+    "architecture", "dim", "blocks", "expand", "params", "seed", "epochs",
     "select_metric", "best_score", "best_mse", "best_epoch", "seconds",
-    "target", "p50", "p90", "max", "band_lo", "band_hi", "band_p50", "band_p90", "band_n",
+    "target", "p50", "p90", "max",
+    # The band is "the region anyone actually forecasts in", which is analysis
+    # specific: bao samples Om directly, shapefit samples omega_cdm/omega_b/h and
+    # has no Om column at all. `band_param` records WHICH input was restricted, so
+    # rows from different analyses remain comparable and an empty band is
+    # distinguishable from a band on a different variable.
+    "band_param", "band_lo", "band_hi", "band_p50", "band_p90", "band_n",
 )
 
 
@@ -1707,7 +1713,8 @@ def append_run_records(path: str, rows: List[Dict[str, Any]]) -> None:
             f.write("\t".join(str(r.get(c, "")) for c in RUN_RECORD_COLUMNS) + "\n")
 
 
-def run_record_rows(summary_full, summary_band, band=None, **run_fields) -> List[Dict[str, Any]]:
+def run_record_rows(summary_full, summary_band, band=None, band_param="",
+                    **run_fields) -> List[Dict[str, Any]]:
     """Expand a per-target error summary into one record row per target.
 
     `summary_full` / `summary_band` are `emulator_error_summary` outputs (the band
@@ -1715,6 +1722,8 @@ def run_record_rows(summary_full, summary_band, band=None, **run_fields) -> List
     row so the file stays tidy and needs no join to be read.
     """
     lo, hi = (band or ("", ""))
+    if summary_band is None:
+        band_param, lo, hi = "", "", ""
     rows = []
     for name, st in (summary_full or {}).items():
         b = (summary_band or {}).get(name, {})
@@ -1723,7 +1732,7 @@ def run_record_rows(summary_full, summary_band, band=None, **run_fields) -> List
             "p50": f"{st.get('p50', float('nan')):.6e}",
             "p90": f"{st.get('p90', float('nan')):.6e}",
             "max": f"{st.get('max', float('nan')):.6e}",
-            "band_lo": lo, "band_hi": hi,
+            "band_param": band_param, "band_lo": lo, "band_hi": hi,
             "band_p50": f"{b['p50']:.6e}" if "p50" in b else "",
             "band_p90": f"{b['p90']:.6e}" if "p90" in b else "",
             "band_n": b.get("n", ""),

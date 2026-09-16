@@ -387,8 +387,17 @@ def main() -> None:
         "--om-band",
         type=str,
         default="0.25,0.45",
-        help="LO,HI cosmology band for the per-target band statistics (default the "
-             "DESI-relevant range); 'none' to report full-box only.",
+        help="LO,HI range of --band-param for the per-target band statistics "
+             "(default the DESI-relevant Om range); 'none' to report full-box only.",
+    )
+    parser.add_argument(
+        "--band-param",
+        type=str,
+        default="Om",
+        help="Which INPUT the band restricts. 'Om' suits bao; shapefit samples "
+             "omega_cdm/omega_b/h and has no Om column, so pass one of its own "
+             "inputs there. If the named parameter is absent the band statistics "
+             "are skipped with a warning rather than silently reported as empty.",
     )
     parser.add_argument(
         "--results",
@@ -879,9 +888,13 @@ def main() -> None:
         _band = tuple(float(v) for v in args.om_band.split(","))
     _err_full = emulator_error_summary(yhat, y_test_phys, target_names)
     _err_band = None
-    _pn = list(data["param_names"])
-    if _band is not None and "Om" in _pn:
-        _om = data["x_test"][:, _pn.index("Om")]
+    _pn = [str(v) for v in data["param_names"]]
+    if _band is not None and args.band_param not in _pn:
+        print(f"  [band] '{args.band_param}' is not an input for this dataset "
+              f"({_pn}); reporting full-box statistics only.")
+        _band = None
+    if _band is not None:
+        _om = data["x_test"][:, _pn.index(args.band_param)]
         _m = (_om >= _band[0]) & (_om < _band[1])
         if _m.any():
             _err_band = emulator_error_summary(yhat[_m], y_test_phys[_m], target_names)
@@ -897,8 +910,9 @@ def main() -> None:
             mlflow.log_metric(f"{name}_band_p90", b["p90"])
     if args.results:
         append_run_records(args.results, run_record_rows(
-            _err_full, _err_band, band=_band,
+            _err_full, _err_band, band=_band, band_param=args.band_param,
             source="train", run_id=mlflow_run_id,
+            architecture=architecture,
             analysis=args.analysis, quantity=args.quantity,
             data_dir=os.path.basename(os.path.normpath(data_path)),
             tracer=args.tracer_bin or "",
