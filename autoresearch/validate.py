@@ -45,34 +45,13 @@ from prepare import TOTAL_EPOCHS, IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, ev
 from model import ResNetRegressor
 from util import (
     emulator_error_summary,
+    git_provenance as _git_provenance,
     load_scale_expressions,
     mlflow_tracking_uri,
     transform_emulator_targets_forward,
     transform_emulator_targets_inverse,
     unscale_targets,
 )
-
-
-def _git_provenance():
-    """Branch / commit / dirty flag, as MLflow tags. "unknown" if git is unavailable.
-
-    Sandbox-local on purpose: this is the search loop's own bookkeeping and should
-    not add surface to shared production code. train.py has its own copy for the
-    same reason.
-    """
-    import subprocess
-
-    def _git(*a):
-        try:
-            return subprocess.run(("git", "-C", os.path.dirname(os.path.abspath(__file__)))
-                                  + a, capture_output=True, text=True, timeout=10,
-                                  check=True).stdout.strip()
-        except Exception:
-            return ""
-
-    return {"git_commit": _git("rev-parse", "HEAD") or "unknown",
-            "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown",
-            "git_dirty": "true" if _git("status", "--porcelain") else "false"}
 
 
 def _decode_context(band_param="Om"):

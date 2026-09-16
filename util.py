@@ -1025,6 +1025,40 @@ def mlflow_tracking_dir(analysis: str) -> str:
         scratch, "bedcosmo", "num_tracers", "emulator", analysis, "mlruns")
 
 
+def git_provenance(repo_dir: Optional[str] = None) -> Dict[str, str]:
+    """Branch / commit / dirty flag of a checkout, for tagging an MLflow run.
+
+    Without this an MLflow run is only a name and a timestamp. That is not enough
+    here: architecture searches run on per-campaign branches whose `experiments.md`
+    never reaches main, and experiment names are free-form strings (the default,
+    "default", is a junk drawer), so nothing otherwise connects a DEPLOYED
+    checkpoint to the sweep that chose its architecture.
+
+    `git_dirty` is the load-bearing field: a dirty tree means the checkpoint
+    corresponds to no commit at all and cannot be reproduced from anything in git
+    -- exactly what you want to know when a result will not replicate.
+
+    Never raises: a missing git, a detached HEAD or a tarball checkout all degrade
+    to "unknown", so this can never fail a training run.
+    """
+    import subprocess
+
+    root = repo_dir or os.path.dirname(os.path.abspath(__file__))
+
+    def _git(*a: str) -> str:
+        try:
+            return subprocess.run(("git", "-C", root) + a, capture_output=True,
+                                  text=True, timeout=10, check=True).stdout.strip()
+        except Exception:
+            return ""
+
+    return {
+        "git_commit": _git("rev-parse", "HEAD") or "unknown",
+        "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown",
+        "git_dirty": "true" if _git("status", "--porcelain") else "false",
+    }
+
+
 def mlflow_tracking_uri(analysis: str) -> str:
     """``file:`` URI of the per-analysis MLflow store."""
     return f"file:{mlflow_tracking_dir(analysis)}"
