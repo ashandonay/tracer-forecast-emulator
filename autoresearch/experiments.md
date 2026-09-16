@@ -56,7 +56,51 @@ What would answer the question:
   data buys capacity.
 - **knee stays at 4–6 dims and errors are flat** ⇒ the limit is not rows.
 
+### Results (2026-09-15, LRG2 σ_DH, 3-seed means; relative error in physical units)
+
+| arm | arch | params | p50 | p90 | band p90 | best epochs | v5 @8k p50/p90/band |
+|---|---|---:|---:|---:|---:|---|---|
+| raw | 4,4,4 | 623 | 0.424% | 7.70% | 3.16% | 4500/6500/8000 | 0.202/2.50/1.20 |
+| raw | 6,4,4 | 1317 | 0.392% | 8.85% | 3.43% | 1000/4500/5500 | 0.161/1.35/0.69 |
+| raw | 8,4,4 | 2267 | 0.296% | 5.74% | 2.42% | 5000/7500/8000 | 0.233/3.04/1.29 |
+| raw | 12,4,4 | 4935 | 0.187% | 4.47% | 1.57% | 7000/8500/9000 | 0.236/4.57/1.64 |
+| raw | 16,4,4 | 8627 | 0.253% | 6.07% | 2.36% | 4000/6500/8000 | 0.208/4.03/1.49 |
+| **raw** | **24,6,4** | 28539 | **0.127%** | 2.83% | 0.91% | 7500/8000/9000 | 0.254/3.64/1.18 |
+| log | 4,4,4 | 623 | 0.352% | 0.979% | 0.782% | 4000/9000/9500 | 0.221/**0.70**/0.51 |
+| log | 6,4,4 | 1317 | 0.484% | 1.254% | 0.823% | 3000/4500/6000 | 0.469/1.00/0.80 |
+| log | 8,4,4 | 2267 | 0.504% | 1.390% | 0.779% | 1000/1500/4000 | 0.438/1.12/0.96 |
+| log | 12,4,4 | 4935 | 0.788% | 2.559% | 1.447% | 1500/3000/5500 | 0.494/1.11/0.96 |
+| log | 16,4,4 | 8627 | 1.381% | 4.356% | 3.981% | 500/500/1500 | 0.606/1.41/1.08 |
+| **log** | **24,6,4** | 28539 | **0.204%** | **0.646%** | **0.381%** | 3500/5000/9000 | 0.575/1.50/1.35 |
+
+Band = Om ∈ [0.25, 0.45). v5 columns are the predecessor's E1 means on scaled v5 (8k),
+for orientation only — those labels predate #40 and the z_eff fix (see *The data*).
+
+### Reading
+
+- **The knee moved up, decisively.** 24,6,4 is the BEST architecture in both arms at 16k
+  rows, where on 8k it was among the worst in both (v5 raw p90 3.64%, log 1.50%). The
+  ladder is no longer bracketed above → extended in E1b.
+- **It is not overfitting any more.** The large nets peak LATE (raw 24,6,4 at epochs
+  7500–9000, 12,4,4 at 7000–9000), where on 8k rows everything ≥ 12,4,4 peaked at
+  1000–2000. That is the signature of a capacity ceiling lifting, not of a better seed.
+- **Best overall so far: symlog 24,6,4** — p90 0.646% and band p90 0.381%, against the
+  predecessor's best-anywhere 0.70% / 0.51% (log 4,4,4 at 8k). The deployed v5 model
+  (unscaled log 6,4,4) was 1.22% / 0.96%.
+- **The raw arm still loses on tails** (best p90 2.83% vs symlog 0.646%) even while
+  winning on median (0.127%), the same raw/symlog split the predecessor found.
+- **Anomaly:** log 16,4,4 (1.381% p50, best epochs 500/500/1500) breaks the trend
+  between 12,4,4 and 24,6,4. Seed noise in the middle of the ladder; worth a re-run
+  before any promotion decision rests on the ladder's shape rather than its winner.
+
 Logs: `dev/v6/ladder_{raw,log}_gpu{0,1}.{tsv,log}` (gitignored).
+
+## E1b — Bracketing the knee from above (running, 2026-09-15)
+
+24,6,4 won E1 as the largest architecture tried, so the optimum is not bracketed.
+Same protocol, LRG2, 3 seeds, both arms: 32,6,4 · 48,6,4 · 24,8,4 · 48,8,4
+(the predecessor's 48,6,4 at 8k was its worst raw row, p90 9.14%).
+Logs: `dev/v6_big/`.
 
 ## E2 — Same-labels size control (queued)
 
