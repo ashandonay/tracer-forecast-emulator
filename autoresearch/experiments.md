@@ -137,6 +137,14 @@ Planned: the best one or two architectures from E1, 3 seeds, at
 
 ## E3 — Does the config/v6 winner transfer to Fourier? (2026-09-16)
 
+> **⚠ THE CONCLUSION OF THIS EXPERIMENT IS WRONG. See E3b.** The table below is a
+> faithful record of what `validate.py` reported, but its ranking does not survive
+> contact with the production pipeline: 24,6,4 is in fact **3-5x BETTER** than 6,4,4
+> on this dataset, not 45% worse. The sandbox minimizes standardized test_mse, which
+> in this space is dominated by the low-Om tail and bottoms out near epoch 1000,
+> while the physical bulk error keeps falling to ~9966. Kept unedited because the
+> failure mode is the most useful thing this campaign found.
+
 The config knee moved from 6,4,4 to 24,6,4 when the rows doubled. The windowed-Fourier
 set was regenerated in the same epoch (`fourier/v3`, also 16k rows), and its deployed
 entry is the same 6,4,4 symlog, so the obvious question is whether its knee moved too.
@@ -228,3 +236,68 @@ max 60% to 5094%, all of it at the high-Om/low-hrdrag prior edge). The gap is th
 reason the two entries want different capacity, and it will not close by training
 longer — the multi-tracer best epochs here scatter over 1356-9959 with no pattern,
 where config's cluster at 9922-9990.
+
+## E3b — E3 was wrong: the Fourier knee DID move (2026-09-16)
+
+### Why this was re-opened
+
+E3 concluded "no promotion" from a 3-seed `validate.py` ladder. The deployed Fourier
+emulator then came out ~10x worse than the config one at every tracer, and the
+question "how can the two spaces differ that much when the data is structured the
+same way" did not have an answer. Three candidate explanations were tested and all
+three were **falsified**:
+
+| hypothesis | test | result |
+|---|---|---|
+| a no-detection tail dominates Fourier | deployed error binned by Om, by N, by σ magnitude | worse in EVERY bin, ratio *largest mid-range* (13-15x at Om 0.15-0.43), smallest at the extremes — a tail does the opposite |
+| the Fourier generator is noisier | 60-point Om scan at fixed N/hrdrag, residuals vs a deg-5 polynomial | config 0.0032-0.0039%, fourier 0.0016-0.0056% — Fourier is if anything SMOOTHER |
+| the 1/hrdrag scaling is inexact in Fourier | residual dlog(σ_scaled)/dlog(hrdrag) among (N,Om) neighbours | config 2e-4, fourier 3e-4 — exact in both |
+
+What did discriminate: a **local quadratic fit** on the 40 nearest training
+neighbours — no net, no capacity ceiling, no loss function, no schedule — giving
+σ_DH band p50 of **0.0129% (config) vs 0.0145% (fourier)**. The two datasets are
+equally interpolable at the density available, yet the deployed emulators differed
+13x on that exact target. The config model sat 2.6x above this floor; the Fourier
+model sat **32x** above it. That located the gap in the TRAINING, not the data.
+
+### The bracket, re-measured with the production pipeline
+
+`train.py`, `--select-metric phys`, every-epoch selection, LRG2, symlog, scored on
+the held-out test split (one run each; the effect is far outside the ~10-30% seed
+scatter seen in E1):
+
+| arch | params | σ_DH band p90 | σ_DM band p90 | ρ band p90 | phys score | best epoch |
+|---|---|---|---|---|---|---|
+| 6,4,4 (was deployed) | 1317 | 1.045% | 1.514% | 0.080% | 1.637e-03 | 4037 |
+| 12,4,4 | 4935 | 0.925% | 0.788% | 0.056% | 1.497e-03 | 9972 |
+| **24,6,4** | 28539 | **0.269%** | **0.270%** | **0.021%** | **5.224e-04** | 9966 |
+| 32,6,4 | 50339 | 0.347% | 0.359% | 0.029% | 6.183e-04 | 8965 |
+
+Monotone up to 24,6,4, worse above: bracketed on both sides. **Both knees moved to
+the same place**, so the two YAML entries agree again — and E3's "they have
+genuinely diverged" note was wrong too.
+
+### The harness lesson
+
+`program.md` says screen.py mis-ranks and validate.py is AUTHORITATIVE. On this
+dataset **validate.py mis-ranks as well**, and in the worst possible way: it ranked
+the best architecture last. Two independent causes, both in checkpoint selection:
+
+1. **Metric.** validate.py minimizes standardized test_mse; train.py defaults to
+   `phys` (median |log10(pred/true)| over σ on the detectable subset). In Fourier the
+   low-Om tail carries enough standardized variance that the two disagree about which
+   architecture is better, not merely by how much. Compare E1b, where raw 32,6,4
+   degraded 2x in physical units at *identical* test_mse — same failure, caught that
+   time only because both arms were being compared in physical units.
+2. **Cadence.** validate.py evaluates every 500 epochs (best of 20); train.py every
+   epoch (best of 10000). Worth ~3.8x on config LRG2 band p90 on its own.
+
+Consequences to carry forward:
+- A sandbox ladder is a *screen*, including validate.py. Confirm the winner — and at
+  least one neighbour — with a real `train.py` run before promoting.
+- The E1 "anomaly" (log 16,4,4 worse than both neighbours) is most likely this same
+  artifact rather than seed noise. The config ladder's WINNER survived production
+  training, but its SHAPE should not be quoted.
+- `validate.py --physical` reports physical error but still SELECTS on test_mse.
+  Making selection match the production metric is the obvious harness fix and would
+  have prevented this; not done here.
