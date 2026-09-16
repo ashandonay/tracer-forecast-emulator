@@ -61,17 +61,33 @@ base_omegak_w_wa:
 # dropped to 6/4/4 -- and reversing its stated reason. That entry was right for
 # v5: at 8000 train rows 24/6/4 was among the WORST points in both arms. The
 # 2026-09-15 regeneration doubles the rows to 16000, and the knee moves with
-# them. LRG2 sigma_DH, 3 seeds, faithful schedule, symlog arm, on v6:
-#        4,4,4   med 0.400%  p90 0.979%  Om[.25,.45) p90 0.782%
-#        6,4,4   med 0.410%  p90 1.254%  Om[.25,.45) p90 0.823%   <- the v5 entry
-#        16,4,4  med 2.017%  p90 4.356%  Om[.25,.45) p90 3.981%
-#        24,6,4  med 0.148%  p90 0.646%  Om[.25,.45) p90 0.381%   <- promoted
-#        32,6,4  med 0.179%  p90 0.802%  Om[.25,.45) p90 0.418%
-# Bracketed on both sides, so the simplicity criterion does not pull either way:
-# the one larger point tried is worse on every sigma column at 1.8x the
-# parameters. The capacity ceiling lifting (not seed luck) is also visible in
-# WHERE the minimum falls -- large nets peak at epochs 7500-9000 on v6 where on
-# v5's 8k rows everything >= 12,4,4 peaked at 1000-2000.
+# them. The direction of that move is confirmed by PRODUCTION training (train.py,
+# `--select-metric phys`, every-epoch selection), LRG2, symlog, scored on the
+# held-out test split -- Om band = [0.25, 0.45):
+#
+#   arch     band p50   band p90   band p99   band max     phys      full max
+#   12,4,4    0.126%     0.282%     0.428%      0.51%    4.797e-4     7177%
+#   24,6,4    0.034%     0.100%     0.172%      0.84%    2.266e-4       75%
+#   32,6,4    0.042%     0.093%     0.153%      0.20%    2.045e-4      258%
+#   48,6,4    0.039%     0.088%     0.192%      0.30%    2.309e-4     1160%
+#
+# 12/4/4 is clearly undercapacity. Above that the differences are 6-20% on ONE
+# seed, against 10-30% seed scatter, i.e. 24/6/4, 32/6/4 and 48/6/4 are a
+# three-way TIE. 24/6/4 is chosen on the simplicity criterion -- smallest model
+# at the noise floor -- NOT because it is more accurate.
+#
+# !! Two earlier claims in this entry were WRONG and are corrected here:
+#   1. "32/6/4 is worse on every sigma column at 1.8x the parameters." It is not.
+#      That came from the autoresearch sandbox (validate.py, test_mse, 500-epoch
+#      grid), whose ORDERING does not survive production; in production 32/6/4 is
+#      marginally BETTER on band p90/p99 and on phys.
+#   2. "Larger nets do the extremes considerably worse" (from full max 75% ->
+#      258% -> 1160%). That tail lives entirely at Om ~ 0.051, the UNPHYSICAL
+#      bottom edge of the prior (omega_cdm < 0 below Om ~ 0.0507), and the
+#      exceedance counts are near-identical (n>5%: 49 vs 50; n>20%: 16 vs 14).
+#      INSIDE the band the ordering reverses -- 24/6/4 has the worse worst case
+#      (0.84% vs 0.20%). Do not use full-box max to separate these.
+# See the fourier entry for why the sandbox mis-ranks, and experiments.md E1b/E3b.
 #
 # log_normalize: TRUE, unchanged from the v5 entry and for the same reason: the
 # raw arm still loses on tails. Raw 24,6,4 has the better rho (band p90 0.015%
