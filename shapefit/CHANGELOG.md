@@ -15228,3 +15228,46 @@ z_eff(N) as well.
 
 One-off measurement scripts (`nx_frame_check.py`, `nx_ran_inherit.py`,
 `zeff_sigma_shift.py`) were not committed.
+
+## §160 — one sampled-cosmology CLASS setup per generator sample, not 13 (2026-09-17)
+
+The same defect as bao/§126, still present here after bao's fix (#41):
+`build_shapefit_likelihood` built the `ShapeFitPowerSpectrumTemplate` with
+`fiducial=("DESI", theta_cosmo)`. desilike re-runs a template's `initialize()`
+each time a theory adopts it, and `get_cosmo` turns a tuple into a NEW
+`Cosmology`, so the sampled cosmology's CLASS run was repeated for identical
+parameters. The fix is the same: pass the `cosmo` instance the function
+already builds for z_eff and the footprint.
+
+Measured through the production covar worker
+(`fourier_space._worker_run_fisher_targets`, `--windowed`, one BLAS thread,
+12 workers in parallel on the box), all six DR1 tracers × the eight
+`regress_sigmas.COSMO_GRID` points (fid, Ω_cdm/h/A_s edges, w0wa, N×0.55/1.45).
+`ClassEngine._set_classy` calls per sample, all cosmologies:
+
+```
+                     first sample (incl. window + kernels)   later samples
+before                 45 CLASS setups, 58-76 s              39, 39-53 s
+after                   9 CLASS setups, 28-46 s               3, 13-17 s
+```
+
+Warm speedup 3.0× median (2.5-3.6×). The mean worker is untouched: its
+extractor's fiducial is the fixed DESI cosmology and CLASS runs per call by
+design.
+
+**Labels unchanged.** 48 rows × 10 targets: BGS, LRG1 and LRG2 identical
+between arms on the first run; LRG3, ELG2 and QSO differed by ≤2.5e-10
+absolute. That difference is pre-existing run-to-run nondeterminism, not this
+change: rerunning those three tracers on both arms, before≡after exactly on all
+24 rows, while the SAME arm differed from its own first run by up to 2.5e-10
+(before on LRG3, after on ELG2 and QSO). Existing datasets stay valid.
+
+The residual nondeterminism survives one-BLAS-thread pinning (§99's fix). Its
+source was not chased here — it is six orders of magnitude below the emulator's error — but it
+means an exact-equality compare of windowed labels needs a same-arm rerun as its
+control.
+
+Also corrected here: three comments still said z_eff depends on the sampled
+cosmology (`_worker_run_mean_targets`, `generate_mean_data.py`'s docstring, the
+z_eff block in `build_shapefit_likelihood`). §159 made it a fiducial-frame
+quantity that moves with N_tracers only; the code already did that.
