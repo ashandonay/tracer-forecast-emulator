@@ -53,13 +53,8 @@ CONSTRAINTS = sf_core.CONSTRAINTS
 DEFAULT_PRIORS = sf_core.DEFAULT_PRIORS
 PARAM_DEFAULTS = sf_core.PARAM_DEFAULTS
 
-_FID_SAMPLE = {
-    "omega_cdm": 0.1200,
-    "omega_b": 0.02237,
-    "h": 0.6736,
-    "ln10A_s": 3.036394,
-    "n_s": 0.9649,
-}
+# The one copy lives in core (the fixed-template analysis fits with it too).
+_FID_SAMPLE = sf_core.FIDUCIAL_SAMPLE
 
 
 def _fiducial_z_eff(tracer_bin: str, area: float,

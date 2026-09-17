@@ -153,9 +153,18 @@ def _sf_fisher_reduction(info: Dict, return_full: bool = False):
 
     cov_sf = _cov_keep_from_fisher_matrix(F_full, all_names, _SF_INTERNAL)
 
+    # The Jacobian is evaluated AT `params`. For the labels that point is the
+    # template's own fiducial (df = 1, dm = 0) and the two lines below reduce to
+    # the previous constants; the fixed-template analysis (S161) reduces its
+    # Fisher at a best fit that is nowhere near it, and there
+    # d(f_sigmar)/d(df) = f_sigmar_fid e^{c dm} and
+    # d(f_sigmar)/d(dm) = c f_sigmar_fid df e^{c dm}.
     f_sigmar_fid = float(info["f_sigmar_fid"])
-    J = np.diag([1.0, 1.0, f_sigmar_fid, 1.0])
-    J[2, 3] = desi_reference._SF_DM_COEFF * f_sigmar_fid
+    c = desi_reference._SF_DM_COEFF
+    df_at = float(params.get("df", 1.0))
+    dm_at = float(params.get("dm", 0.0))
+    J = np.diag([1.0, 1.0, f_sigmar_fid * np.exp(c * dm_at), 1.0])
+    J[2, 3] = c * f_sigmar_fid * df_at * np.exp(c * dm_at)
     cov_phys = J @ cov_sf @ J.T
     if return_full:
         return cov_phys, F_full, all_names
@@ -176,6 +185,226 @@ def fisher_cov_to_emulator_targets(cov_phys: np.ndarray) -> List[float]:
                             sf_core._RHO_CLIP))
         out.append(rho)
     return out
+
+
+# ===========================================================================
+# Fixed-DESI-fiducial-template analysis (S161; bao/§127 is the BAO original)
+# ===========================================================================
+# The template fiducial's Cosmology, one instance per process so its CLASS run
+# is paid once (S160's lesson: a ("DESI", theta) tuple re-runs CLASS).
+_FID_STATE: Dict[str, object] = {}
+
+# Exactly linear in the model, verified to 5e-13 by a three-point test on every
+# one of them (test_fixed_fiducial_template.py). They are marginalized in closed
+# form rather than fitted: with a Gaussian prior N(0, s^2) on a linear direction
+# B, marginalizing is C -> C + B diag(s^2) B^T, which is exact and costs one
+# model evaluation per parameter instead of a fit dimension each.
+# b2p and bsp are NOT linear (ratio ~2) and are fitted.
+_LINEAR_NUISANCES = ("alpha0p", "alpha2p", "alpha4p", "sn0p", "sn2p", "sn4p")
+
+
+def _fid_cosmology() -> Dict:
+    if "cosmo" not in _FID_STATE:
+        from desilike.theories.primordial_cosmology import get_cosmo
+        theta = sf_core._to_shapefit_cosmo_params(
+            {**sf_core.PARAM_DEFAULTS, **sf_core.FIDUCIAL_SAMPLE})
+        _FID_STATE.update(theta=theta, cosmo=get_cosmo(("DESI", dict(theta))))
+    return _FID_STATE
+
+
+def _ap_remap(cosmo_t, cosmo_f, z: float) -> Dict[str, float]:
+    """desilike's (qiso, qap) for coordinates assumed fiducial, universe θ.
+
+    `APEffect` builds qpar = DH/DH_fid and qper = DM/DM_fid in Mpc/h (h cancels
+    in both ratios), then qiso = qpar^(1/3) qper^(2/3), qap = qpar/qper. This is
+    the GEOMETRIC remap, with no r_d in it: it is what puts θ's own model on
+    DESI-fiducial coordinates. The compressed q's the fit should RECOVER are
+    r_d-normalized, and `_truth_compressed` takes those from the extractor.
+    """
+    qpar = float(cosmo_f.efunc(z) / cosmo_t.efunc(z))
+    qper = float(cosmo_t.comoving_angular_distance(z)
+                 / cosmo_f.comoving_angular_distance(z))
+    return {"qiso": qpar ** (1.0 / 3.0) * qper ** (2.0 / 3.0), "qap": qpar / qper}
+
+
+def _truth_compressed(sample: Dict[str, float], tracer_bin: str,
+                      z_eff: float) -> Dict[str, float]:
+    """(qiso, qap, f_sigmar, m) of θ against the fiducial -- DESI's definition,
+    from the same extractor the MEAN labels use, so the bias diagnostics below
+    are measured against the mean pipeline rather than a second convention.
+
+    The extractor is cached on z rounded to `_MEAN_Z_QUANTUM` decimals, so these
+    sit at a marginally different redshift from the data vector's exact z_eff.
+    Measured floor on the comparison: 1.2e-6 in qap, four orders below the
+    biases the fixed-template analysis finds.
+    """
+    extractor = _get_mean_extractor(tracer_bin, z_eff)
+    extractor(**sf_core._to_mean_extractor_params(sample))
+    extractor.get()
+    return {"qiso": float(extractor.qiso), "qap": float(extractor.qap),
+            "f_sigmar": float(desi_reference.fix_desilike_fsigmar(
+                extractor.f_sigmar, extractor.dm)),
+            "m": float(extractor.dm)}
+
+
+def fixed_template_fisher(
+    sample: Dict[str, float],
+    tracer_bin: str = "LRG2",
+    zrange: Tuple[float, float] | None = None,
+    z_eff: float | None = None,
+    param_defaults: Dict[str, float] | None = None,
+    area: float | None = None,
+    data_release: str = "dr1",
+    wmatrix=None,
+    theory_cls=None,
+    theory_kwargs: Dict | None = None,
+) -> Tuple[Dict[str, float], Dict[str, float]]:
+    """σ of the measurement a DESI-fiducial ShapeFit analysis makes of universe θ.
+
+    The Fourier counterpart of bao/§127, in the compressed basis
+    (qiso, qap, f_sigmar, m):
+
+    1. **The truth.** θ's own likelihood build supplies θ's template, its REPT
+       theory and its covariance. Both are evaluated at the AP remap
+       q = D_θ/D_fid, i.e. in DESI-fiducial coordinates. The data vector is θ's
+       exact model, not a ShapeFit compression of it.
+    2. **The analysis.** The likelihood built on the FIDUCIAL template, carrying
+       the truth's covariance, is fitted to that data vector over
+       (qiso, qap, df, dm, b1p, b2p, bsp) inside the likelihood's own flat
+       bounds -- DESI's box, qiso/qap ∈ [0.8, 1.2] among them. The six linear
+       nuisances are marginalized in closed form (`_LINEAR_NUISANCES`).
+    3. **σ.** desilike's Fisher of that likelihood at the best fit, reduced to
+       the physical 4x4 with the Jacobian evaluated AT the best fit.
+
+    Returns (targets, diagnostics). `targets` is `run_fisher`'s dict; the
+    diagnostics carry the fit's chi2_min, the bias in each compressed parameter
+    against the mean pipeline's extractor, and whether the fit sat on a bound.
+
+    Where θ is far from the fiducial the fixed template cannot describe it: the
+    fit hits DESI's box, chi2_min explodes, and the σ is the width of a
+    likelihood at a boundary rather than a measurement. That is a property of
+    the analysis, not a failure of this function -- read the diagnostics before
+    reading the σ (bao/§127 found the same, which is why the labels keep the
+    template at θ).
+    """
+    from scipy.optimize import least_squares
+    import util
+
+    if wmatrix is None:
+        raise ValueError(
+            "fixed_template_fisher needs the windowed production cell: pass "
+            "wmatrix=window_matrix.fit_wmatrix(tracer_bin). The unwindowed arm "
+            "is not a cell the labels have ever been validated in (S149).")
+
+    if param_defaults:
+        sample = {**param_defaults, **sample}
+    N_tracers = float(sample["N_tracers"])
+    theta = sf_core._to_shapefit_cosmo_params(sample)
+    if area is None:
+        area = sf_core.tracer_area(tracer_bin, data_release)
+    if z_eff is None:
+        z_eff = float(util.effective_redshift(
+            tracer_bin, n_tracers=N_tracers, data_release=data_release))
+    build = dict(N_tracers=N_tracers, tracer_bin=tracer_bin, zrange=zrange,
+                 z_eff=float(z_eff), area=float(area), data_release=data_release,
+                 windowed_cov=True, wmatrix=wmatrix)
+    if theory_cls is not None:
+        build["theory_cls"] = theory_cls
+    if theory_kwargs is not None:
+        build["theory_kwargs"] = theory_kwargs
+
+    from desilike.theories.primordial_cosmology import get_cosmo
+    cosmo_t = get_cosmo(("DESI", dict(theta)))
+    fid = _fid_cosmology()
+    remap = _ap_remap(cosmo_t, fid["cosmo"], float(z_eff))
+
+    # --- 1. the truth, in fiducial coordinates ----------------------------
+    info_t = sf_core.build_shapefit_likelihood(theta_cosmo=theta, cov_params=remap,
+                                               **build)
+    cov_t = np.asarray(info_t["cov_components"]["C_total"], dtype=np.float64)
+    # Evaluate through the LIKELIHOOD, the pipeline root. Calling the observable
+    # or the theory directly re-roots the pipeline and drops what the build set
+    # on it (the trap bao/§127 records).
+    info_t["likelihood"](**{**info_t["params"], **remap})
+    data = np.array(info_t["observable"].flattheory, dtype=np.float64)
+
+    # --- 2. the fiducial-template analysis --------------------------------
+    info_f = sf_core.build_shapefit_likelihood(theta_cosmo=fid["theta"],
+                                               cov_override=cov_t, **build)
+    like, obs_f = info_f["likelihood"], info_f["observable"]
+    varied = {str(p): p for p in like.varied_params}
+    fitted = [n for n in varied if n not in _LINEAR_NUISANCES]
+
+    # Every parameter pinned on every call: desilike keeps an unpassed parameter
+    # at whatever the previous call left it at, which silently makes a linear
+    # direction look curved.
+    base = {"qiso": 1.0, "qap": 1.0, "df": 1.0, "dm": 0.0,
+            **{n: 0.0 for n in varied if n not in ("qiso", "qap", "df", "dm")},
+            **{k: float(v) for k, v in info_f["params"].items() if k in varied}}
+
+    def model(p: Dict[str, float]) -> np.ndarray:
+        like(**{**base, **p})
+        return np.array(obs_f.flattheory, dtype=np.float64)
+
+    # Closed-form marginalization of the linear nuisances, at their prior widths.
+    m0 = model({})
+    B = np.stack([model({n: 1.0}) - m0 for n in _LINEAR_NUISANCES], axis=1)
+    s_prior = np.array([float(varied[n].prior.scale) for n in _LINEAR_NUISANCES])
+    C_eff = cov_t + (B * s_prior ** 2) @ B.T
+    L = np.linalg.cholesky(0.5 * (C_eff + C_eff.T))
+
+    # --- the fit ----------------------------------------------------------
+    truth = _truth_compressed(sample, tracer_bin, float(z_eff))
+    c_dm = desi_reference._SF_DM_COEFF
+    # m IS desilike's dm (sf_core.MEAN_TARGET_NAMES), so no m_fid offset: the
+    # template's own m_fid is a different zero-point (-0.67 on LRG2) and adding
+    # it would put this diagnostic in a convention the mean labels do not use.
+    dm_start = truth["m"]
+    start = {
+        "qiso": truth["qiso"], "qap": truth["qap"], "dm": dm_start,
+        "df": truth["f_sigmar"] / (float(info_f["f_sigmar_fid"])
+                                   * float(np.exp(c_dm * dm_start))),
+        # b1p is the physical combination b1 sigma8(z), so the truth's value is
+        # the one the fiducial-template fit should land on, not the fiducial's.
+        "b1p": float(info_t["params"].get("b1p", base.get("b1p", 1.0))),
+    }
+    lo = np.array([float(varied[n].prior.limits[0]) for n in fitted])
+    hi = np.array([float(varied[n].prior.limits[1]) for n in fitted])
+    x0 = np.clip(np.array([float(start.get(n, base[n])) for n in fitted]), lo, hi)
+    # Gaussian priors on the fitted nuisances (b2p, bsp) enter as residuals.
+    gauss = {n: (float(varied[n].prior.loc), float(varied[n].prior.scale))
+             for n in fitted if getattr(varied[n].prior, "dist", None) == "norm"}
+
+    def residuals(x: np.ndarray) -> np.ndarray:
+        p = dict(zip(fitted, x))
+        r = np.linalg.solve(L, data - model(p))
+        return np.concatenate([r, [(p[n] - loc) / scale
+                                   for n, (loc, scale) in gauss.items()]])
+
+    sol = least_squares(residuals, x0, x_scale=np.maximum(np.abs(x0), 0.1),
+                        bounds=(lo, hi), xtol=1e-10, ftol=1e-12)
+    best = {**base, **dict(zip(fitted, sol.x))}
+    at_bound = bool(np.any((sol.x <= lo + 1e-8) | (sol.x >= hi - 1e-8)))
+
+    # --- 3. the Fisher at the best fit ------------------------------------
+    cov_phys = _sf_fisher_reduction({"likelihood": like, "params": best,
+                                     "f_sigmar_fid": info_f["f_sigmar_fid"]})
+    targets = dict(zip(TARGET_NAMES, fisher_cov_to_emulator_targets(cov_phys)))
+    f_sigmar_best = (float(info_f["f_sigmar_fid"]) * best["df"]
+                     * float(np.exp(c_dm * best["dm"])))
+    m_best = float(best["dm"])
+    targets.update(z_eff=float(z_eff), f_sigmar_fid=float(info_f["f_sigmar_fid"]),
+                   m_fid=float(info_f["m_fid"]), template="desi_fiducial")
+    diagnostics = {
+        "fit_chi2_min": float(np.sum(sol.fun ** 2)),
+        "fit_bias_qiso": float(best["qiso"] / truth["qiso"] - 1.0),
+        "fit_bias_qap": float(best["qap"] / truth["qap"] - 1.0),
+        "fit_bias_f_sigmar": float(f_sigmar_best / truth["f_sigmar"] - 1.0),
+        # m is a tilt around zero, so an absolute difference, not a ratio.
+        "fit_bias_m": float(m_best - truth["m"]),
+        "fit_at_bound": float(at_bound),
+    }
+    return targets, diagnostics
 
 
 # ===========================================================================
@@ -279,6 +508,10 @@ def _worker_run_fisher_targets(args_tuple):
     (sample, tracer_bin, zrange, z_eff, param_defaults, area,
      data_release) = args_tuple[:7]
     windowed_cov = bool(args_tuple[7]) if len(args_tuple) > 7 else False
+    # 9th element is `fixed_template` (S161): the fixed-DESI-fiducial-template
+    # analysis instead of the label convention (template at θ). Off by default,
+    # and it needs the windowed cell, which `fixed_template_fisher` enforces.
+    fixed_template = bool(args_tuple[8]) if len(args_tuple) > 8 else False
     try:
         # S151. The window matrix is built HERE rather than shipped in the task
         # tuple: it depends only on (tracer, fit grid) -- nothing about the
@@ -294,6 +527,15 @@ def _worker_run_fisher_targets(args_tuple):
         if windowed_cov:
             from desilike_emulator.shapefit import window_matrix as _wmx
             wmatrix = _wmx.fit_wmatrix(tracer_bin)
+        if fixed_template:
+            targets, diagnostics = fixed_template_fisher(
+                sample, tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff,
+                param_defaults=param_defaults, area=area,
+                data_release=data_release, wmatrix=wmatrix)
+            target_vals = [targets[t] for t in TARGET_NAMES]
+            if not all(np.isfinite(v) for v in target_vals):
+                return None, None, "non-finite target values"
+            return sample, target_vals, None, diagnostics
         targets = run_fisher(
             sample,
             tracer_bin=tracer_bin,

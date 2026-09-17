@@ -50,13 +50,9 @@ from util import (TRACER_TYPE_CHOICES, get_tracer_config, ntracers,
 
 TRACERS_ALL = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 
-FID_SAMPLE = {
-    "omega_cdm": 0.1200,
-    "omega_b": 0.02237,
-    "h": 0.6736,
-    "ln10A_s": 3.036394,
-    "n_s": 0.9649,
-}
+# One copy, in core: the mean labels are measured against it and the
+# fixed-template analysis fits with it (S161).
+FID_SAMPLE = sf_core.FIDUCIAL_SAMPLE
 
 
 def _fid_sample_for(tracer: str, n_factor: float = 1.0) -> dict:
