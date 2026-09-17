@@ -129,19 +129,38 @@ dr1_base_omegak_w_wa_config:
 #   --analysis bao --data-release dr1 --cosmo-model base --quantity fourier \
 #     --data-dir v3_sigma_hrdrag_scaled --nn-model dr1_base_fourier
 #
-# DECISION: 24/6/4 (28539 params), symlog targets, replacing the 6/4/4 found on
-# fourier/v2 -- which production beats by 3-6x on every tracer.
+# DECISION: 64/6/4 (198979 params), symlog targets, replacing the 6/4/4 found on
+# fourier/v2 -- which production beats by 6x on every tracer.
 #
-# !! PROVISIONAL WIDTH. Unlike dr1_base_config, this space shows NO knee yet: over
-# 3 seeds each, 32 < 48 < 64 dims each improve on 24 monotonically on every column
-# (64/6/4 is ~1.9x better than this entry). A larger width is likely correct; it is
-# not promoted here only because the bracket is still open above and an
-# `--epochs 20000` probe is outstanding. Do not treat 24 as settled.
+# Bracketed on both sides at the production schedule (10000 epochs), LRG2, 3 seeds
+# each, sigma_DH band p90: 24 -> 0.321%, 48 -> 0.227%, 64 -> 0.165%, 96 -> 0.210%.
+# Monotone down to 64 and up again at 96. Individual error bars overlap, so the
+# evidence is the consistent ordering across all nine columns (a 9/9 sign test,
+# p ~ 0.4%), not any single number -- contrast dr1_base_config, whose 24/32/48
+# orderings are inconsistent between columns, which is what a real tie looks like.
 #
-# Evidence -- the v2-era ladder, the E3 result this reverses, the falsified
-# explanations for the config/fourier gap, and the seed tables -- is in
-# experiments.md E3/E3b/E3c on the search branch. Harness caveats are in
-# autoresearch/program.md.
+# THIS IS 2.7x WIDER THAN dr1_base_config, and that asymmetry is the campaign's
+# main physical result. The two datasets are equally interpolable -- a local
+# quadratic fit on 40 neighbours gives band p50 0.0129% (config) vs 0.0145%
+# (fourier) -- but the deployed config model sits 3.2x above that floor while
+# fourier sat 7.7x above it. Config has saturated and stops paying for width;
+# fourier had not, and did.
+#
+# Evidence, including the three falsified explanations for the config/fourier gap
+# (tail, generator noise, inexact hrdrag scaling) and the E3 result this reverses:
+# experiments.md E3/E3b/E3c on branch autoresearch/dr1-base-v6. Harness caveats
+# that apply to any config are in autoresearch/program.md.
+#
+# SCHEDULE: this entry is chosen AT 10000 epochs, deliberately. Training longer is
+# a real, measured, and unexhausted lever -- config phys 2.33e-4 -> 1.60e-4 ->
+# 1.13e-4 at 10k/20k/40k, still improving -- and E5 shows the cause is optimizer
+# STEPS, not the LR schedule shape (2x steps via batch 128 reproduces the
+# 20000-epoch result to 1%; holding steps fixed and annealing harder buys nothing,
+# and a steeper decay envelope costs 31%). It is not spent because emulator error
+# here is ~200x smaller than the ~23% systematic gap between this pipeline and
+# DESI's published sigmas, so halving it changes no downstream answer. If that ever
+# stops being true, buy steps -- and re-derive the WIDTH at the new budget, because
+# 48/6/4 at 20000 epochs (0.134%) beats 64/6/4 at 10000 (0.165%).
 #
 # OPERATIONAL, needed to use this entry correctly:
 # - log_normalize MUST stay true: these windowed sets are heavily outlier-dominated
@@ -149,12 +168,11 @@ dr1_base_omegak_w_wa_config:
 #   ~200 in the high-Om/low-hrdrag NO-DETECTION corner. Raw z-scoring spends its
 #   capacity there and abandons the bulk.
 # - Train on the hrdrag-SCALED data dir, as for config.
-# - Searched on LRG2 only.
-# - Base LR schedule transfers unchanged; best epochs land at 5241-9998, i.e. not
-#   converged at this schedule length.
+# - Searched on LRG2 only; BGS/QSO are single-output sigma_DV and are covered by
+#   the post-training eval, not by their own sweep.
 dr1_base_fourier:
   architecture: resnet
-  hidden_dim: 24
+  hidden_dim: 64
   n_hidden: 6
   expand: 4
   dropout: 0.0
