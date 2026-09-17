@@ -68,17 +68,24 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
      ≥3 seeds). Edit `model.py` for structural ideas.
    - Apply the simplicity criterion: prefer the smallest model at the noise floor.
 4. **Promote the winner** (see next section) — indexed by config.
-5. **Train for real** with the production `train.py` (saves a real checkpoint).
-   Note `train.py` writes its DEPLOY checkpoint unconditionally, so a short
-   experimental run silently overwrites the production model for that tracer.
-   Point experiments at a throwaway `--data-dir`.
-6. **Evaluate** with `eval.py` on that checkpoint, against the quantity the data
+5. **Train for real** with the production `train.py`. It writes nothing to
+   `models/` -- every run's best model lands in its own
+   `artifacts/checkpoints/model_best.pt`, which is what `summarize.py` and
+   `deploy.py` read. So confirmation runs (rule 3 below) cost nothing but GPU time
+   and cannot disturb a deployed model.
+6. **Deploy**, separately and deliberately: `python deploy.py --exp <experiment>`
+   resolves one run per tracer and writes `models/`, stamping the source run id and
+   experiment into each file. Until 2026-09-17 `train.py` deployed on EVERY run, with
+   the path derived from `--data-dir` alone -- so experiments overwrote each other,
+   the workaround was a throwaway dataset copy per run, and one campaign left 41
+   dataset copies and 60 stray deploy dirs against 2 real ones.
+7. **Evaluate** with `eval.py` on that checkpoint, against the quantity the data
    was GENERATED with -- for bao that is `config` (config-space xi), `fourier`
    (windowed thecov, what `--space fourier --windowed` writes) or `covar`
    (desilike's UNWINDOWED Fourier). Picking the wrong one does not raise; it
    scores against a different observable. `eval.py` resolves it from the
    checkpoint, which `train.py` records from `--quantity`.
-7. **Promote only**: land the `bao/model_config.yaml` entry on `main`. Do NOT
+8. **Promote only**: land the `bao/model_config.yaml` entry on `main`. Do NOT
    merge the search branch -- see the note at the top.
 
 ## Promotion (the point of the whole exercise)
@@ -119,8 +126,13 @@ export LD_LIBRARY_PATH=$HOME/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH
 # bao. Uses <analysis>/model.py + the model_config.yaml key; saves model_best.pt
 # under the MLflow run artifacts, then auto-runs eval.
 # Add --parallel N to submit_train.sh --local to do all six tracers at once.
+# Nothing here writes to models/; run deploy.py when you have chosen a run.
 $PY train.py --analysis bao --data-release dr1 --cosmo-model base --quantity config \
     --data-dir v2 --tracer-bin LRG2 --nn-model dr1_base_config --epochs 10000
+
+# Deploy the runs you chose (one per tracer) to models/, where bedcosmo looks.
+$PY deploy.py --exp bao_base_config_v6_hrdrag_scaled --dry-run   # inspect first
+$PY deploy.py --exp bao_base_config_v6_hrdrag_scaled
 
 # shapefit. No --data-release / --cosmo-model split, and --nn-model falls back
 # to the `default` block, so the same loop is a shorter command line.

@@ -24,7 +24,6 @@ try:
         load_scale_expressions,
         unscale_targets,
         transform_emulator_targets_forward,
-        deploy_checkpoint_path,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
         mlflow_tracking_dir as util_mlflow_tracking_dir,
     )
@@ -42,7 +41,6 @@ except ImportError:
         load_scale_expressions,
         unscale_targets,
         transform_emulator_targets_forward,
-        deploy_checkpoint_path,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
         mlflow_tracking_dir as util_mlflow_tracking_dir,
     )
@@ -908,24 +906,14 @@ def main() -> None:
     else:
         print("\nSkipping evaluation (--skip-eval).")
 
-    deploy_path = deploy_checkpoint_path(data_path, args.analysis, args.tracer_bin)
-    if deploy_path is not None:
-        os.makedirs(os.path.dirname(deploy_path), exist_ok=True)
-        deploy_state = best_state_dict
-        if deploy_state is None:
-            deploy_state = {k: v.clone() for k, v in model.state_dict().items()}
-        torch.save(
-            _make_payload(deploy_state, epoch=best_epoch or final_epoch, test_loss=best_test_loss),
-            deploy_path,
-        )
-        print(f"Saved deploy checkpoint: {deploy_path}")
-    elif args.tracer_bin is None:
-        print("Skipping deploy checkpoint (no --tracer-bin).")
-    else:
-        print(
-            f"Warning: could not resolve deploy checkpoint path from data_path={data_path!r}; "
-            f"expected under training_data/{args.analysis}/."
-        )
+    # Deployment is NOT done here. train.py produces a run; choosing which run goes
+    # live is a separate, later decision -- see deploy.py. Coupling them meant every
+    # experiment overwrote models/ (the path derives from --data-dir alone, so it
+    # carries no architecture or seed), which is why one campaign left 60 stray
+    # deploy directories against 2 real ones, and why a smoke test could destroy a
+    # deployed emulator.
+    print(f"Best model saved to run artifacts; deploy it with:\n"
+          f"  python deploy.py --run-id {mlflow_run_id}")
 
     mlflow.end_run()
     print(f"MLflow run completed: {mlflow_run_id}")
