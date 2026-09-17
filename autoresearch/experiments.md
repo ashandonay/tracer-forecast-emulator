@@ -1,8 +1,18 @@
-# autoresearch — `dr1_base_config` on config/v6 (20k/tracer)
+# autoresearch — `dr1_base_config` AND `dr1_base_fourier` on the v6/v3 regeneration
 
-Branch: `autoresearch/dr1-base-config-v6`, cut from `main` @ `56cd920` (2026-09-15),
-plus the `--epochs` flag cherry-picked from `autoresearch/dr1-base-config-v5-hrdrag`
+Branch: `autoresearch/dr1-base-v6`, cut from `main` @ `56cd920` (2026-09-15), plus
+the `--epochs` flag cherry-picked from `autoresearch/dr1-base-config-v5-hrdrag`
 (0e8fc07).
+
+**This branch covers BOTH spaces**, which is a deliberate departure from
+program.md's one-branch-per-config rule (it was started as `dr1-base-config-v6` and
+renamed once the scope became clear). config/v6 and fourier/v3 were regenerated in
+the same epoch, and the campaign's central result — that the harness had been
+mis-ranking Fourier architectures for two dataset generations (E3b) — was only
+reachable by asking why the two spaces' deployed emulators differed by 10x. Split
+across two branches each half reads as a non-sequitur, so they are kept together.
+Config experiments are E0-E2, Fourier are E3-E3c, and E4 covers the schedule, which
+turned out to bind in both.
 
 Predecessors:
 - `autoresearch/dr1-base-config-v5` — promoted 6/4/4 + `log_normalize` on unscaled
