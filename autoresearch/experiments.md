@@ -464,3 +464,104 @@ Note the existing evidence for keeping 10 restarts (program.md: "10 restarts 2.3
 
 Logs: `probe_epochs` / `probe_schedule` MLflow experiments; throwaway data dirs
 `config/v6_e24*`, `fourier/v3_e48*`.
+
+## E5 — The schedule gain is STEPS, not annealing (2026-09-16)
+
+E4 left `--epochs` confounded: it changes total optimizer steps AND the length of
+every LR cycle, while leaving the LR floor identical (each cycle ends at
+`final_lr_frac = 0.01`, so the last bottoms at `1e-3 × 0.85⁹ × 0.01 ≈ 2.3e-6` at any
+schedule length). Every run being best in its final anneal fits both "undertrained,
+needs steps" and "needs more time at low LR" — and those have different price tags:
+steps cost 2-4x compute, annealing is free.
+
+Three arms, config 24,6,4 on v6_sigma_hrdrag_scaled, LRG2, 10000 epochs, 2 seeds
+each. Baseline is the same thing already run (batch 256, 10 restarts, gamma 0.85):
+phys 2.33e-04. Target is the 20000-epoch result: 1.60e-04.
+
+| arm | change | compute | best phys (2 seeds) | vs baseline |
+|---|---|---|---|---|
+| **A** | batch 128 → 2x steps | 2x | **1.622e-04** ±5.0e-06 | **31% better** |
+| C | 1 restart instead of 10 | 1x | 2.418e-04 ±5.1e-05 | no better |
+| D | lr_gamma 0.6 instead of 0.85 | 1x | 3.051e-04 ±1.2e-05 | 31% WORSE |
+
+### Reading
+
+- **Steps.** Arm A reaches 1.622e-04 against the 20000-epoch run's 1.60e-04 — two
+  unrelated knobs (halve the batch / double the epochs) reaching the same 1250k
+  optimizer steps and landing within 1% of each other. Meanwhile both fixed-budget
+  annealing arms fail. The reading was pre-committed in `dev/run_lr_test.sh` before
+  the arms finished.
+- **No free win.** Arm A costs the same wall-clock as `--epochs 20000` (same step
+  count; measured ~186 epochs/min vs ~324 for a batch-256 arm). 2x steps costs 2x
+  compute however it is spelled.
+- **The 10 restarts are LOAD-BEARING, not legacy.** Arm D decays the envelope faster
+  (0.6⁹ = 0.010 vs 0.85⁹ = 0.232, so the last cycle starts 23x lower) and is 31%
+  WORSE. Returning to high LR repeatedly is doing real work. This matters because
+  program.md's existing evidence for keeping 10 (a fourier/v2 probe: 10 restarts
+  2.33e-2, 3 restarts 2.34e-2, 1 restart 2.64e-2) came from a `test_mse`-selected
+  sweep that #46 established mis-ranks. The conclusion survives on new evidence.
+- **One restart is also unstable**: arm C's seeds are 2.93e-04 and 1.91e-04, a 53%
+  spread against ~3-6% for the 10-restart arms. Restarts reduce seed variance as
+  well as improving the mean.
+- **Caveat on arm A**: batch 128 also doubles gradient noise, so it is not a pure
+  "steps only" knob. That it agrees with the epochs route to 1% is itself evidence
+  the noise difference is not what is driving the result.
+
+### Decision: measured, quantified, NOT spent
+
+config phys 2.33e-04 → 1.60e-04 → 1.13e-04 at 10k/20k/40k epochs, still improving.
+Not bought, because emulator error here is ~200x smaller than the ~23% systematic
+gap between this pipeline and DESI's published sigmas (see the Fisher-vs-DESI
+notes) — halving it changes no downstream answer. Both entries are therefore chosen
+AT 10000 epochs.
+
+**If that ever stops being true, buy steps — and re-derive the WIDTH at the new
+budget.** The two interact: fourier 48,6,4 at 20000 epochs (band p90 0.134%) beats
+64,6,4 at 10000 (0.165%), so the right architecture is a function of the schedule.
+
+Logs: `probe_lr` MLflow experiment; `dev/run_lr_test.sh`.
+
+## Deployed — final state of this campaign (2026-09-16)
+
+| | architecture | data | epochs |
+|---|---|---|---|
+| `dr1_base_config` | 24,6,4 symlog | `config/v6_sigma_hrdrag_scaled` | 10000 |
+| `dr1_base_fourier` | 64,6,4 symlog | `fourier/v3_sigma_hrdrag_scaled` | 10000 |
+
+Six tracers each. Fourier sigma band p90, across the three generations trained today:
+
+| tracer | 6,4,4 (inherited) | 24,6,4 | **64,6,4 (deployed)** | total |
+|---|---|---|---|---|
+| BGS (DV) | 0.532% | 0.219% | **0.116%** | 4.6x |
+| LRG1 (DH) | 1.430% | 0.223% | **0.149%** | 9.6x |
+| LRG2 (DH) | 1.045% | 0.269% | **0.363%** | 2.9x |
+| LRG3_ELG1 (DH) | 1.199% | 0.291% | **0.332%** | 3.6x |
+| ELG2 (DH) | 1.199% | 0.270% | **0.189%** | 6.3x |
+| QSO (DV) | 0.907% | 0.144% | **0.086%** | 10.6x |
+
+Config: LRG2 0.054% p50 / 0.100% band p90, against the v5 model's 1.22% / 0.96%.
+
+### ⚠ OPEN: LRG2 and LRG3_ELG1 got WORSE from 24,6,4 to 64,6,4
+
+Four tracers improved 1.5-1.9x; two regressed (LRG2 0.269% → 0.363%, LRG3_ELG1
+0.291% → 0.332%). LRG2 is the tracer the ENTIRE width bracket was measured on, which
+makes this the uncomfortable one.
+
+Two readings, not distinguished:
+
+1. **Seed noise.** These are ONE run per tracer. LRG2's own 3-seed spread at 24,6,4
+   was ±0.093 on band p90 — wide enough to contain 0.269 ↔ 0.363 entirely. The
+   bracket's means (24 → 0.321, 64 → 0.165) came from seeds 42/123/7; the deployment
+   is a single draw.
+2. **Per-tracer variation.** 64,6,4 may sit past the knee for some tracers and short
+   of it for others, in which case ONE entry for all six is the wrong shape and the
+   sweep-on-LRG2-only convention is the thing to revisit.
+
+The promotion stands regardless: every tracer beats the inherited 6,4,4 entry by
+2.9-10.6x. But **64 should not be called settled**. The cheap resolution is 2 more
+seeds of 64,6,4 on LRG2 (~50 min); deliberately not run, so that this is recorded as
+an open question rather than quietly resolved in one direction.
+
+Note this is the same failure mode the campaign spent the day correcting — a single
+run read as a result — so it should not be waved through on the grounds that the
+overall direction is favourable.
