@@ -40,9 +40,130 @@ from util import (  # noqa: E402
     build_model,
     emulator_error_summary,
     mlflow_tracking_uri,
+    plots_dir,
     transform_emulator_targets_inverse,
     unscale_targets,
 )
+
+
+def _per_sample_error(ckpt_path, data_dir, tracer):
+    """(inputs, param_names, per-sample error per target, target names), physical units.
+
+    Relative for sigma_*, absolute for rho_*, matching util.emulator_error_summary
+    so a plot and a table of the same runs cannot disagree.
+    """
+    import torch
+
+    ck = torch.load(ckpt_path, map_location="cpu", weights_only=False)
+    d = np.load(os.path.join(data_dir, f"{tracer}_test.npz"), allow_pickle=True)
+    x, y = d["x"].astype(float), d["y"].astype(float)
+    pn = [str(s_) for s_ in d["param_names"]]
+    tn = [str(s_) for s_ in d["target_names"]]
+    model = build_model(
+        analysis=ck.get("analysis", "bao"), architecture=ck.get("architecture", "resnet"),
+        in_dim=len(pn), out_dim=len(tn), hidden_dim=ck["hidden_dim"],
+        n_hidden=ck["n_hidden"], dropout=ck.get("dropout", 0.0), expand=ck.get("expand", 4))
+    model.load_state_dict(ck["state_dict"])
+    model.eval()
+    xs = (x - ck["x_mu"].cpu().numpy()) / ck["x_sigma"].cpu().numpy()
+    with torch.no_grad():
+        out = model(torch.tensor(xs, dtype=torch.float32)).numpy()
+    yt = out * ck["y_sigma"].cpu().numpy() + ck["y_mu"].cpu().numpy()
+    lt = ck["y_linthresh"].cpu().numpy() if ck.get("y_linthresh") is not None else None
+    pred = transform_emulator_targets_inverse(
+        yt, tn, log_normalize=ck.get("log_normalize", False), y_linthresh=lt)
+    ex = ck.get("scale_expressions") or []
+    pred, y = unscale_targets(pred, ex, x, pn, tn), unscale_targets(y, ex, x, pn, tn)
+    err = np.abs(pred - y)
+    for j, t in enumerate(tn):
+        if t.startswith("sigma"):
+            err[:, j] /= np.abs(y[:, j])
+    label = f"{ck['hidden_dim']},{ck['n_hidden']},{ck.get('expand', 4)}"
+    return x, pn, 100.0 * err, tn, label
+
+
+def plot_ladder(groups, metric, group_by, series_by, out_path):
+    """Metric vs a grouping parameter, one line per series, seed spread as error bars.
+
+    This is the campaign's headline view: whether two schedules give PARALLEL lines
+    is the claim "the schedule is additive and does not interact with capacity", and
+    that is a statement about curves, not about four numbers in a table.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.4, 4.2))
+    for si, (sname, pts) in enumerate(sorted(groups.items())):
+        xs = sorted(pts)
+        mu = [float(np.mean(pts[k])) for k in xs]
+        half = [float((np.max(pts[k]) - np.min(pts[k])) / 2) for k in xs]
+        n = [len(pts[k]) for k in xs]
+        ax.errorbar([float(k) for k in xs], mu, yerr=half, marker="o", capsize=3,
+                    lw=1.6, label=f"{series_by}={sname}" if series_by else None,
+                    color=f"C{si}")
+        for xv, yv, nn in zip(xs, mu, n):
+            if nn == 1:
+                ax.annotate("1 seed", (float(xv), yv), textcoords="offset points",
+                            xytext=(0, 8), fontsize=7, ha="center", color=f"C{si}")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlabel(group_by)
+    ax.set_ylabel(metric)
+    ax.grid(True, which="both", alpha=0.25, lw=0.5)
+    if series_by:
+        ax.legend(frameon=False)
+    ax.set_title(f"best {metric} vs {group_by}  (bars = half-range over seeds)",
+                 fontsize=10)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    print(f"wrote {out_path}")
+
+
+def plot_bins(entries, bin_param, target, nbins, out_path, band=None):
+    """Median error binned along one input, several checkpoints overlaid.
+
+    The view that showed the config/fourier gap was present in EVERY Om bin and
+    largest mid-range -- which falsified the no-detection-tail explanation that a
+    summary statistic had made look obvious.
+    """
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots(figsize=(6.8, 4.2))
+    for i, (name, ckpt, ddir, tracer) in enumerate(entries):
+        x, pn, err, tn, arch = _per_sample_error(ckpt, ddir, tracer)
+        if bin_param not in pn:
+            print(f"  [bins] '{bin_param}' is not an input for {name} ({pn}); skipped.")
+            continue
+        if target not in tn:
+            print(f"  [bins] '{target}' is not a target for {name} ({tn}); skipped.")
+            continue
+        v = x[:, pn.index(bin_param)]
+        j = tn.index(target)
+        edges = np.percentile(v, np.linspace(0, 100, nbins + 1))
+        cen, med = [], []
+        for k in range(nbins):
+            m = (v >= edges[k]) & (v <= edges[k + 1] if k == nbins - 1 else v < edges[k + 1])
+            if m.sum() >= 10:
+                cen.append(0.5 * (edges[k] + edges[k + 1]))
+                med.append(float(np.median(err[m, j])))
+        ax.plot(cen, med, marker="o", ms=3.5, lw=1.5, label=f"{name} ({arch})", color=f"C{i}")
+    if band:
+        ax.axvspan(band[1], band[2], color="0.85", zorder=0,
+                   label=f"{band[0]} {band[1]}-{band[2]}")
+    ax.set_yscale("log")
+    ax.set_xlabel(bin_param)
+    ax.set_ylabel(f"median error in {target} [%]")
+    ax.grid(True, which="both", alpha=0.25, lw=0.5)
+    ax.legend(frameon=False, fontsize=8)
+    ax.set_title(f"{target}: median error vs {bin_param} (equal-count bins)", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=150)
+    plt.close(fig)
+    print(f"wrote {out_path}")
 
 
 def score_checkpoint(ckpt_path, data_dir, tracer, band=None):
@@ -101,19 +222,65 @@ def _parse_band(spec):
     return name, lo, hi
 
 
-def from_mlflow(exp_name, analysis, group_by, metrics):
-    """Group an experiment's runs by a logged param and report mean +- half-range."""
+def metric_value(run, key, agg="min"):
+    """A run's value for `key`, aggregated over its logged HISTORY.
+
+    MLflow's `run.data.metrics` holds only the LAST value logged for a key, and
+    train.py logs `epoch_phys_score` every epoch -- so the default view reports the
+    FINAL epoch, while the deployed checkpoint is the BEST one. Every metric here is
+    an error, so `min` is the meaningful summary; `last` reproduces the raw MLflow
+    value and `max` exists for completeness.
+    """
+    if agg == "last":
+        return run.data.metrics.get(key)
+    if key not in run.data.metrics:
+        return None
+    from mlflow.tracking import MlflowClient
+
+    hist = MlflowClient().get_metric_history(run.info.run_id, key)
+    if not hist:
+        return None
+    vals = [h.value for h in hist]
+    return min(vals) if agg == "min" else max(vals)
+
+
+def _load_runs(exp_names, analysis, where, include_running=False):
+    """Runs from one or more experiments, filtered by logged params."""
     import mlflow
 
     mlflow.set_tracking_uri(mlflow_tracking_uri(analysis))
-    exps = [e for e in mlflow.search_experiments() if e.name == exp_name]
-    if not exps:
-        raise SystemExit(f"no MLflow experiment named {exp_name!r}")
+    wanted = dict(w.split("=", 1) for w in where)
     runs = []
-    for e in exps:   # a name can be duplicated by a race between concurrent launches
-        runs += mlflow.search_runs(experiment_ids=[e.experiment_id], output_format="list")
+    for name in exp_names:
+        # A name can be duplicated by a race between concurrent launches, so match
+        # every experiment carrying it rather than the first.
+        exps = [e for e in mlflow.search_experiments() if e.name == name]
+        if not exps:
+            raise SystemExit(f"no MLflow experiment named {name!r}")
+        for e in exps:
+            runs += mlflow.search_runs(experiment_ids=[e.experiment_id],
+                                       output_format="list")
+    if wanted:
+        runs = [r for r in runs
+                if all(r.data.params.get(k) == v for k, v in wanted.items())]
+    # An in-progress run's best-so-far is not its result: a 40000-epoch job read at
+    # epoch 15000 plots as if it had finished, and these runs improve to the last
+    # epoch. Drop them unless asked, and say so rather than silently.
+    live = [r for r in runs if r.info.status != "FINISHED"]
+    if live and not include_running:
+        print(f"  [runs] excluding {len(live)} unfinished run(s) "
+              f"({', '.join(sorted({r.data.params.get('data_dir', '?') for r in live}))})"
+              f"; --include-running to keep them.")
+        runs = [r for r in runs if r.info.status == "FINISHED"]
     if not runs:
-        raise SystemExit(f"experiment {exp_name!r} has no runs")
+        raise SystemExit(f"no finished runs in {exp_names} matching {wanted or '{}'}")
+    return runs
+
+
+def from_mlflow(exp_names, analysis, group_by, metrics, where, agg="min",
+                include_running=False):
+    """Group runs by a logged param and report mean +- half-range."""
+    runs = _load_runs(exp_names, analysis, where, include_running)
 
     groups = defaultdict(list)
     for r in runs:
@@ -124,16 +291,19 @@ def from_mlflow(exp_name, analysis, group_by, metrics):
                               if m.endswith(("_band_p50", "_band_p90", "phys", "best_score"))})
     if not auto:
         auto = sorted({m for r in runs for m in r.data.metrics})[:6]
-    print(f"{exp_name}: {len(runs)} runs grouped by {group_by}\n")
+    print(f"{'+'.join(exp_names)}: {len(runs)} runs grouped by {group_by}\n")
     print(f"{group_by:>10} {'n':>3}  " + "  ".join(f"{m[:26]:>26}" for m in auto))
     for k in keys:
         cells = []
         for m in auto:
-            v = np.array([r.data.metrics[m] for r in groups[k] if m in r.data.metrics])
+            v = np.array([x for x in (metric_value(r, m, agg) for r in groups[k])
+                          if x is not None])
             cells.append(f"{v.mean():>12.5g} ±{(v.max() - v.min()) / 2:<12.3g}"
                          if v.size else f"{'-':>26}")
         print(f"{k:>10} {len(groups[k]):>3}  " + "  ".join(cells))
-    print("\n± is half-range over runs in the group, NOT a standard error. "
+    print(f"\nmetric aggregated over each run's history with '{agg}' "
+          f"({'best epoch -- matches the deployed checkpoint' if agg == 'min' else agg}).")
+    print("± is half-range over runs in the group, NOT a standard error. "
           "program.md: differences inside seed scatter are not results.")
 
 
@@ -141,7 +311,13 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--analysis", default="bao")
-    ap.add_argument("--exp", help="MLflow experiment to summarise.")
+    ap.add_argument("--exp", nargs="+", default=None,
+                    help="MLflow experiment(s) to summarise. Several are pooled, so a "
+                         "comparison spanning campaigns (e.g. one experiment per "
+                         "schedule) can be plotted as one figure.")
+    ap.add_argument("--where", action="append", default=[], metavar="PARAM=VALUE",
+                    help="Keep only runs whose logged PARAM equals VALUE (repeatable). "
+                         "Needed when an experiment pools quantities or datasets.")
     ap.add_argument("--group", default="dim", help="Logged param to group runs by.")
     ap.add_argument("--metric", action="append", default=[],
                     help="Metric to report (repeatable). Default: the band/phys ones.")
@@ -151,12 +327,79 @@ def main():
     ap.add_argument("--data", nargs="+", default=[],
                     help="Matching test-split directories for --score (or one, reused).")
     ap.add_argument("--tracer", default="LRG2")
+    ap.add_argument("--plot-ladder", nargs="?", const="auto", default=None,
+                    help="Plot --metric against --group (log-log), one line per "
+                         "--series, error bars = half-range over seeds. Give a path, "
+                         "or pass the flag bare to write into the repo plots/ dir.")
+    ap.add_argument("--series", default=None,
+                    help="Second logged param to split --plot-ladder into lines "
+                         "(e.g. 'epochs' to see whether schedules give parallel curves).")
+    ap.add_argument("--plot-bins", nargs="?", const="auto", default=None,
+                    help="Plot median error along --bin-param for every --score "
+                         "checkpoint, overlaid. Reveals whether a gap is a tail or "
+                         "is present everywhere.")
+    ap.add_argument("--bin-param", default="Om", help="Input to bin --plot-bins along.")
+    ap.add_argument("--bin-target", default=None,
+                    help="Target to plot for --plot-bins (default: first sigma_*).")
+    ap.add_argument("--nbins", type=int, default=10)
+    ap.add_argument("--include-running", action="store_true",
+                    help="Keep runs that have not finished. Their best-so-far is not "
+                         "their result -- these schedules improve to the last epoch.")
+    ap.add_argument("--metric-agg", choices=("min", "last", "max"), default="min",
+                    help="How to reduce a metric logged once per epoch. Default 'min' "
+                         "= the best epoch, matching the DEPLOYED checkpoint; 'last' "
+                         "is MLflow's raw final-epoch value, which is not what ships.")
     ap.add_argument("--band", default="Om:0.25,0.45",
                     help="NAME:LO,HI region of interest, chosen at report time; "
                          "'none' for full box only. There is no universal choice -- "
                          "see the module docstring.")
     args = ap.parse_args()
     band = _parse_band(args.band)
+
+    def _out(flag, stem):
+        return str(plots_dir() / stem) if flag == "auto" else flag
+
+    if args.plot_bins:
+        if not args.score:
+            raise SystemExit("--plot-bins needs --score (and --data)")
+        datas = args.data or []
+        if len(datas) == 1:
+            datas = datas * len(args.score)
+        if len(datas) != len(args.score):
+            raise SystemExit("--data must be given once, or once per --score entry")
+        target = args.bin_target
+        if target is None:
+            probe = np.load(os.path.join(datas[0], f"{args.tracer}_test.npz"),
+                            allow_pickle=True)
+            target = next(str(t) for t in probe["target_names"]
+                          if str(t).startswith("sigma"))
+        entries = [(os.path.basename(c), os.path.join(c, f"{args.tracer}.pt"), d,
+                    args.tracer) for c, d in zip(args.score, datas)]
+        plot_bins(entries, args.bin_param, target, args.nbins,
+                  _out(args.plot_bins, f"summarize_bins_{args.tracer}_{target}.png"),
+                  band=band)
+        return
+
+    if args.plot_ladder:
+        if not args.exp:
+            raise SystemExit("--plot-ladder reads an MLflow experiment; give --exp")
+        runs = _load_runs(args.exp, args.analysis, args.where, args.include_running)
+        metric = (args.metric or ["epoch_phys_score"])[0]
+        groups = defaultdict(lambda: defaultdict(list))
+        for r in runs:
+            val = metric_value(r, metric, args.metric_agg)
+            g = r.data.params.get(args.group)
+            if val is None or g is None:
+                continue
+            s_ = r.data.params.get(args.series, "") if args.series else ""
+            groups[s_][g].append(val)
+        if not groups:
+            raise SystemExit(f"no runs have both metric {metric!r} and "
+                             f"param {args.group!r}")
+        plot_ladder(groups, metric, args.group, args.series,
+                    _out(args.plot_ladder,
+                         f"summarize_ladder_{'_'.join(args.exp)}_{metric}.png"))
+        return
 
     if args.score:
         datas = args.data or []
@@ -180,7 +423,8 @@ def main():
 
     if not args.exp:
         raise SystemExit("give --exp (MLflow) or --score (checkpoints)")
-    from_mlflow(args.exp, args.analysis, args.group, args.metric)
+    from_mlflow(args.exp, args.analysis, args.group, args.metric, args.where,
+                args.metric_agg, args.include_running)
 
 
 if __name__ == "__main__":
