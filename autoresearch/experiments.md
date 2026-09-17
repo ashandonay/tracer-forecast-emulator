@@ -376,3 +376,91 @@ range needs >=3 seeds in production before it goes in the YAML.
 
 Logs: `probe_config_arch` / `probe_config_seeds` MLflow experiments; throwaway data
 dirs `config/v6_cprobe{12,32,48}`, `config/v6_s{24,32}{a,b}`.
+
+## E3c — The Fourier width bracket, with seeds (2026-09-16)
+
+E3b promoted 24,6,4 on ONE seed per architecture, which is the same evidence
+standard that produced the wrong entry in the first place. Three seeds each,
+production pipeline, LRG2, σ_DH, mean ± half-range:
+
+| arch | params | band p50 | band p90 | σ_DM band p90 | ρ band p90 |
+|---|---|---|---|---|---|
+| 24,6,4 | 28539 | 0.1186 ±0.045 | 0.3211 ±0.093 | 0.3295 ±0.100 | 0.0252 ±0.004 |
+| 32,6,4 | 50339 | 0.1003 ±0.030 | 0.2662 ±0.072 | 0.2802 ±0.083 | 0.0244 ±0.004 |
+| 48,6,4 | 112371 | 0.0806 ±0.023 | 0.2272 ±0.066 | 0.2221 ±0.047 | 0.0210 ±0.006 |
+| **64,6,4** | 198979 | **0.0620** ±0.008 | **0.1649** ±0.024 | — | — |
+| 96,6,4 | 445923 | 0.0769 ±0.003 | 0.2095 ±0.021 | — | — |
+
+### Reading
+
+- **The knee is at 64,6,4, not 24.** Error falls monotonically 24 → 32 → 48 → 64 on
+  all nine columns where all four were measured (a 9/9 sign test, p ≈ 0.4%) and then
+  RISES at 96, so it is bracketed on both sides. 64,6,4 is 1.9x better than the
+  24,6,4 that E3b promoted.
+- **Individual error bars overlap**; the evidence is the consistent ordering, not any
+  single column. Contrast E1c, where config's 24/32/48 orderings were inconsistent
+  between columns — that is what a real tie looks like.
+- **Seed spread TIGHTENS with capacity** (±0.045 at 24 dims → ±0.008 at 64). Bigger
+  nets are not only better here, they are more reproducible — the opposite of the
+  overfitting story the sandbox metric told.
+- **Do not promote 64 on this alone** — see E4: at a longer schedule the widths
+  reorder, and part of what this ladder measures is compensation for truncation.
+
+## E4 — The schedule was the untested axis (2026-09-16)
+
+Every run in this campaign peaked at the very end of its schedule (config seeds
+8988-9970 of 10000; Fourier 5241-9998). A capacity comparison made at a cutoff none
+of the models have reached confounds capacity with convergence RATE, and larger nets
+converge slower — the same error the sandbox made in E3, one level up. `--epochs`
+(merged in #44) makes this testable for the first time; neither this campaign nor
+its two predecessors had varied it.
+
+LRG2, production pipeline, σ_DH band p50 / band p90, 3 seeds at each schedule:
+
+| config | epochs | band p50 | band p90 | vs 10000 |
+|---|---|---|---|---|
+| config 24,6,4 | 10000 | 0.0410 ±0.008 | 0.1085 ±0.012 | — |
+| config 24,6,4 | **20000** | **0.0244** ±0.001 | **0.0647** ±0.008 | **40% better** |
+| fourier 48,6,4 | 10000 | 0.0806 ±0.023 | 0.2272 ±0.066 | — |
+| fourier 48,6,4 | **20000** | **0.0484** ±0.009 | **0.1344** ±0.029 | **41% better** |
+
+ρ improves too: config band p90 0.0084 → 0.0063, Fourier 0.0210 → 0.0116.
+
+### Reading
+
+- **Replicates on every seed in both spaces**, and the gain (0.044 pp on config)
+  dwarfs the seed spread (±0.008). This is not a lucky run.
+- **The gain is the same size in both spaces — 40% and 41% — although their WIDTH
+  behaviour is completely different** (config saturates by 24 dims, Fourier improves
+  to 64). So the schedule is not interacting with capacity; it is a separate,
+  roughly additive axis that every entry in model_config.yaml was set without.
+- **It is still not converged.** Best epochs at 20000: 19907, 19954, 19983 — the wall
+  again. E4c (40000 epochs) is running to find where this stops, or to establish
+  that it does not stop by 40000 either.
+- **This does not demote the width findings.** Width is the larger lever where a net
+  is undersized: Fourier 6,4,4 → 24,6,4 is 3.3x (1.045% → 0.321% band p90), config
+  12,4,4 → 24,6,4 is 2.6x, Fourier 24 → 64 is 1.9x. The schedule is a smaller but
+  UNIVERSAL correction that applies on top, including to `base_omegak_w_wa` and the
+  shapefit entry, neither of which has been revisited.
+
+### What is NOT yet separated
+
+`--epochs` changes two things at once: total optimizer steps, AND the length of each
+LR cycle (warmup is 5% of the total; the 10 cosine restarts are spread across the
+rest). It does NOT change the LR floor — at the end of each cycle the multiplier
+collapses to `final_lr_frac = 0.01`, so the last cycle bottoms at
+`1e-3 × 0.85⁹ × 0.01 ≈ 2.3e-6` at either schedule length. That every run is best in
+the final anneal is consistent with BOTH "undertrained, needs steps" and "needs more
+time at low LR".
+
+The disentangler is one A/B at matched steps: **10000 epochs at batch 128** vs
+**20000 at batch 256**. Landing together ⇒ step count, and the LR shape is fine;
+20000 winning ⇒ the stretch itself matters and the restart structure needs revisiting.
+That matters because one answer costs 2x compute and the other is free. NOT RUN.
+
+Note the existing evidence for keeping 10 restarts (program.md: "10 restarts 2.33e-2,
+3 restarts 2.34e-2, 1 restart 2.64e-2") is from a fourier/v2 sweep selected on
+`test_mse`, which #46 established mis-ranks on this data. Treat it as unverified.
+
+Logs: `probe_epochs` / `probe_schedule` MLflow experiments; throwaway data dirs
+`config/v6_e24*`, `fourier/v3_e48*`.
