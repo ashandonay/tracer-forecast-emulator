@@ -60,14 +60,15 @@ base_omegak_w_wa:
 # DECISION: 24/6/4 (28539 params), symlog targets. 24, 32 and 48 dims are a
 # three-way tie across 3 seeds of production training, so the smallest is taken on
 # the simplicity criterion -- not because it is more accurate. 12/4/4 and below are
-# undercapacity. Supersedes the 6/4/4 of the v5 entry, whose knee moved when the
-# 2026-09-15 regeneration doubled the rows to 16000.
+# undercapacity. Supersedes the 6/4/4 of the v5 entry, which lost at every budget
+# tested -- including v5's own rows and epochs -- so this is not a knee that moved
+# with the 2026-09-15 regeneration, as an earlier revision of this comment claimed.
 #
-# Evidence -- ladders, seed tables, and the two wrong claims an earlier revision of
-# this comment made -- is in experiments.md E1/E1b/E1c on the search branch. Harness
-# caveats that apply to ANY config (selection metric, seed scatter, confirming in
-# production before promoting) are in autoresearch/program.md; do not re-derive them
-# per entry.
+# Evidence -- ladders, seed tables, the rows-vs-steps control, and the wrong claims
+# earlier revisions of this comment made -- is in experiments.md E1/E1b/E1c/E2 on
+# the search branch. Harness caveats that apply to ANY config (selection metric,
+# seed scatter, confirming in production before promoting) are in
+# autoresearch/program.md; do not re-derive them per entry.
 #
 # OPERATIONAL, needed to use this entry correctly:
 # - log_normalize MUST stay true: the raw arm loses badly on the sigma tail here.
