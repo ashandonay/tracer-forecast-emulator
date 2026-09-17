@@ -89,6 +89,20 @@ def _per_sample_error(ckpt_path, data_dir, tracer):
     return x, pn, 100.0 * err, tn, label
 
 
+def _numeric_key(k):
+    """Sort key that orders numeric-looking labels numerically, others as text.
+
+    MLflow params are strings, so a plain sort puts hidden_dim in the order
+    12, 24, 32, 48, 6, 64, 96 -- which silently draws a ladder plot as a zigzag
+    doubling back on itself, and ranks a table's rows wrongly. Both looked
+    plausible enough to miss on a first read.
+    """
+    try:
+        return (0, float(k), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(k))
+
+
 def plot_ladder(groups, metric, group_by, series_by, out_path):
     """Metric vs a grouping parameter, one line per series, seed spread as error bars.
 
@@ -101,19 +115,45 @@ def plot_ladder(groups, metric, group_by, series_by, out_path):
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
-    for si, (sname, pts) in enumerate(sorted(groups.items())):
-        xs = sorted(pts)
+    # The grouping param may be numeric (hidden_dim, epochs) or categorical
+    # (nn_model, data_dir). Numeric gets a log x-axis so a capacity ladder reads
+    # as a curve; categorical gets evenly spaced ticks, since the labels have no
+    # magnitude and pretending otherwise would invent one.
+    all_keys = sorted({k for pts in groups.values() for k in pts}, key=_numeric_key)
+
+    def _is_num(k):
+        try:
+            float(k)
+            return True
+        except (TypeError, ValueError):
+            return False
+
+    numeric = all(_is_num(k) for k in all_keys)
+    pos = {k: (float(k) if numeric else i) for i, k in enumerate(all_keys)}
+
+    for si, (sname, pts) in enumerate(
+            sorted(groups.items(), key=lambda kv: _numeric_key(kv[0]))):
+        xs = sorted(pts, key=_numeric_key)
         mu = [float(np.mean(pts[k])) for k in xs]
         half = [float((np.max(pts[k]) - np.min(pts[k])) / 2) for k in xs]
         n = [len(pts[k]) for k in xs]
-        ax.errorbar([float(k) for k in xs], mu, yerr=half, marker="o", capsize=3,
-                    lw=1.6, label=f"{series_by}={sname}" if series_by else None,
+        # Categorical groups are not ordered, so joining them with a line would
+        # imply a trend between arbitrary neighbours. Markers only in that case.
+        ax.errorbar([pos[k] for k in xs], mu, yerr=half, marker="o", capsize=3,
+                    lw=1.6 if numeric else 0, linestyle="-" if numeric else "none",
+                    elinewidth=1.2,  # lw=0 would otherwise erase the bars too
+                    label=f"{series_by}={sname}" if series_by else None,
                     color=f"C{si}")
         for xv, yv, nn in zip(xs, mu, n):
             if nn == 1:
-                ax.annotate("1 seed", (float(xv), yv), textcoords="offset points",
+                ax.annotate("1 seed", (pos[xv], yv), textcoords="offset points",
                             xytext=(0, 8), fontsize=7, ha="center", color=f"C{si}")
-    ax.set_xscale("log")
+    if numeric:
+        ax.set_xscale("log")
+    else:
+        ax.set_xticks(range(len(all_keys)))
+        ax.set_xticklabels(all_keys, rotation=20, ha="right", fontsize=8)
+        ax.set_xlim(-0.5, len(all_keys) - 0.5)
     ax.set_yscale("log")
     ax.set_xlabel(group_by)
     ax.set_ylabel(metric)
@@ -293,7 +333,7 @@ def from_mlflow(exp_names, analysis, group_by, metrics, where, agg="min",
     for r in runs:
         groups[r.data.params.get(group_by, "?")].append(r)
 
-    keys = sorted(groups, key=lambda k: (len(k), k))
+    keys = sorted(groups, key=_numeric_key)
     auto = metrics or sorted({m for r in runs for m in r.data.metrics
                               if m.endswith(("_band_p50", "_band_p90", "phys", "best_score"))})
     if not auto:
