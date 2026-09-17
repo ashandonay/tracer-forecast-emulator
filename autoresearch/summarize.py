@@ -25,7 +25,14 @@ Usage:
     python summarize.py --exp probe_config_seeds
     python summarize.py --exp probe_config_seeds --group dim --band Om:0.25,0.45
     python summarize.py --score models/dr1/base/config/v6_cprobe32 \
-        --data training_data/dr1/base/config/v6_cprobe32 --tracer LRG2
+        --data training_data/dr1/base/config/v6_sigma_hrdrag_scaled --tracer LRG2
+
+`--data` is the TEST SPLIT to score against, not the directory the checkpoint was
+trained from. Architecture probes are usually run against throwaway copies of one
+dataset (train.py writes its deploy checkpoint per --data-dir, so each probe needs
+its own), and those copies get cleaned up while the checkpoints are kept. Point
+`--data` at the canonical dataset: the test splits are identical, and scoring every
+architecture on the same rows is what makes the comparison meaningful.
 """
 import argparse
 import os
