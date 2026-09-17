@@ -323,18 +323,17 @@ def _worker_run_fisher_targets(args_tuple):
 def _worker_run_mean_targets(args_tuple):
     """Mean-pipeline worker: (cosmology, N_tracers) -> (qiso, qap, f_sigmar, m).
 
-    z_eff is derived PER SAMPLE from the sampled cosmology and N_tracers, not
-    frozen at the fiducial. Both dependencies are real and neither cancels:
+    z_eff is derived PER SAMPLE from the sample's N_tracers, not frozen at
+    DR1's density: the FKP weight is not linear in n̄
+    (`util.effective_redshift`), up to 1.22% across the emulator box on LRG3.
+    It does NOT depend on the sampled cosmology -- DESI Eq. 2.1 is a
+    fiducial-frame catalogue quantity (S159, which supersedes the
+    cosmology dependence S42 described here).
 
-      - N_tracers, because the FKP weight is not linear in n̄ (bao core
-        `util.effective_redshift`); up to 1.22% across the emulator box on LRG3.
-      - cosmology, through the comoving shell volumes; up to 1.1% on QSO
-        across the prior box.
-
-    Freezing z_eff also made mu and C inconsistent: the covar pipeline has
-    always derived z_eff from the sampled cosmology, so the mean and the
-    covariance of the SAME per-tracer Gaussian likelihood were evaluated at
-    different redshifts. See shapefit CHANGELOG S42.
+    Freezing z_eff also made mu and C inconsistent: the covar pipeline derives
+    z_eff through the same function, so a frozen mean z_eff put the mean and
+    the covariance of the SAME per-tracer Gaussian likelihood at different
+    redshifts. See shapefit CHANGELOG S42.
 
     `z_eff` may be a float to pin it (--z-eff, for sensitivity checks), or
     None to derive.

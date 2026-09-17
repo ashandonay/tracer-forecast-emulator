@@ -557,9 +557,10 @@ def build_shapefit_likelihood(
     fo = cosmo.get_fourier()
 
     if z_eff is None:
-        # Cosmology-clean: derive z_eff from the (data-only) n(z) slices with
-        # the FS band weight. The b1 here is only a weighting fiducial (same
-        # convention as the BAO pipeline, which uses the recon-committed bias).
+        # Under the production convention (desi_eq21) this is
+        # util.effective_redshift: fiducial-frame tables only, so z_eff moves
+        # with N_tracers and not with theta_cosmo (S159); cosmo/fo/b1 are used
+        # only by the retained "fisher_veff" convention.
         try:
             z_eff = _fs_compute_z_eff(
                 tracer_bin=tracer_bin,
@@ -820,9 +821,14 @@ def build_shapefit_likelihood(
     # (S76 verified the REPT path is bit-identical); it makes Kaiser agree with
     # REPT so that Kaiser-vs-REPT deltas measure the THEORY MODEL and not a
     # silent de-wiggling swap on top of it.
+    #
+    # The same Cosmology instance as above, not the ("DESI", theta) tuple
+    # (bao/§126): desilike re-runs a template's initialize() each time a theory
+    # adopts it, and a tuple builds a fresh Cosmology -- and a fresh CLASS run
+    # -- every time. An instance carries its computed engine.
     template = ShapeFitPowerSpectrumTemplate(
         z=z,
-        fiducial=("DESI", dict(theta_cosmo)),
+        fiducial=cosmo,
         apmode="qisoqap",
         with_now="peakaverage",
     )

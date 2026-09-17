@@ -10,9 +10,9 @@ no differentiable f_sigmar/m of its own); the "covar" side is
 generate_covar_data.py.
 
 Per-tracer because z_eff differs per tracer. z_eff is derived PER SAMPLE from
-that sample's cosmology and N_tracers -- neither dependence cancels, and
-freezing it also left mu and C evaluated at different redshifts within one
-Gaussian likelihood (CHANGELOG S42). N_tracers is an emulator input for this
+that sample's N_tracers (not its cosmology: DESI Eq. 2.1 is a fiducial-frame
+quantity, CHANGELOG S159); freezing it also left mu and C evaluated at
+different redshifts within one Gaussian likelihood (CHANGELOG S42). N_tracers is an emulator input for this
 reason: the compressed parameters are DEFINED at z_eff, so the predicted mean
 depends on the sample size. --z-eff pins it for sensitivity checks.
 
