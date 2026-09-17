@@ -140,16 +140,55 @@ production training. σ_DH, 3-seed means; the 24,6,4 rows repeat E1 for comparis
 
 Logs: `dev/v6_big/ladder_{raw,log}_gpu0.{tsv,log}` (gitignored).
 
-## E2 — Same-labels size control (queued)
+## E2 — Same-labels size control: rows bought nothing (2026-09-17)
 
-v6's labels differ from v5's, so an improvement over the predecessor's table cannot be
-attributed to rows alone. `config/v6_sigma_hrdrag_scaled_sub8k` is v6's train split cut
-to 8000 rows (seeded draw, same 4000-row test set), i.e. identical labels at v5's size.
-Planned: the best one or two architectures from E1, 3 seeds, at
-- 10000 epochs (fixed epochs; 8k gets half the optimizer steps of 16k), and
-- 20000 epochs (fixed STEPS, `--epochs`), which is what the PREDECESSOR campaign's
-  E3/E4 (branch `autoresearch/dr1-base-config-v5-hrdrag`) showed is needed to keep
-  rows and steps apart. Not to be confused with this branch's E3 below.
+The campaign's opening claim — that doubling the rows moved the config knee from
+6,4,4 up to 24,6,4 — was never controlled. v5 → v6 changed the rows (8000 → 16000)
+AND the labels (#40 fit conventions, the z_eff fix), and the v5 evidence came from a
+sandbox ladder selected on `test_mse`, which #46 established mis-ranks. Three things
+at once, no control.
+
+`config/v6_sigma_hrdrag_scaled_sub8k` is v6's train split cut to 8000 rows with the
+same 4000-row test set: identical labels at v5's size. LRG2, 2 seeds per cell, phys
+score (lower better):
+
+| rows | epochs | steps | 6,4,4 | 24,6,4 | ratio |
+|---|---|---|---|---|---|
+| 8000 | 10000 | 312k | 7.36e-04 | **4.22e-04** | 1.7x |
+| 8000 | 20000 | 625k | 5.58e-04 | **2.03e-04** | 2.7x |
+| 16000 | 10000 | 625k | — | 2.33e-04 | *(deployed)* |
+
+### Reading
+
+- **6,4,4 was never right for this config.** It loses at v5's EXACT budget — v5's
+  rows and v5's epochs — by 1.7x. So the knee did not move; the v5 entry was the
+  same failure as `dr1_base_fourier`, a large net ranked last by a harness selecting
+  on standardized test_mse. Two entries, two dataset generations, one bug.
+- **The gap WIDENS with budget** (1.7x → 2.7x). That is the small net being
+  capacity-bound, not the large one overfitting — the opposite of what the sandbox
+  metric reported.
+- **Rows and steps were confounded, and the rows do not matter.** Doubling rows at
+  fixed epochs also doubles optimizer steps. Holding steps at 625k: 8000 rows gives
+  2.03e-04, 16000 rows gives 2.33e-04 — indistinguishable, the smaller set
+  marginally ahead. What moves the knee is the step count (E5).
+
+### Consequence for planning
+
+**The 2026-09-15 regeneration to 20k samples/tracer bought no measurable accuracy at
+fixed optimizer budget.** It cost most of a day of CPU. It was still worth doing —
+it carries the #40 fit conventions and the z_eff fix, so the LABELS are better, and
+that is a correctness gain rather than an accuracy one — but "more training data"
+was not the mechanism behind this campaign's improvement, and a future campaign
+should not reach for more samples first. On this evidence the ordering of levers is:
+fix the harness (6x on fourier), then capacity (1.7-2.7x), then optimizer steps
+(~31% per doubling), then rows (nothing measurable).
+
+Caveat: measured on LRG2 only, 2 seeds, and at 8000 rows the training set may
+already be past the point where this 3-input function is data-limited. It does not
+follow that rows never matter — only that between 8k and 16k, for this function,
+they did not.
+
+Logs: `probe_e2_rows` MLflow experiment.
 
 ## E3 — Does the config/v6 winner transfer to Fourier? (2026-09-16)
 
