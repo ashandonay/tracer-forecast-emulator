@@ -15271,3 +15271,109 @@ Also corrected here: three comments still said z_eff depends on the sampled
 cosmology (`_worker_run_mean_targets`, `generate_mean_data.py`'s docstring, the
 z_eff block in `build_shapefit_likelihood`). §159 made it a fiducial-frame
 quantity that moves with N_tracers only; the code already did that.
+
+## §161 — the fixed-DESI-fiducial-template analysis, optional; labels keep the template at θ (2026-09-17)
+
+DESI analyses every universe with its own fiducial ShapeFit template. Our covar
+labels instead put the template at the sampled cosmology θ, so (qiso, qap) = 1
+and dm = 0 by construction and σ is the curvature there. bao/§127 built the BAO
+version of this comparison and kept template-at-θ for the labels; this is the
+full-shape counterpart, and it reaches a different conclusion about WHY.
+
+`fourier_space.fixed_template_fisher` (CLI: `generate_covar_data.py
+--fixed-template`, off by default, requires `--windowed`):
+
+1. **Truth.** θ's own build supplies θ's template, its REPT theory and its
+   covariance, both evaluated at the geometric AP remap q = D_θ/D_fid, i.e. in
+   DESI-fiducial coordinates. The data vector is θ's exact model, not a ShapeFit
+   compression of it. The covariance follows through `build_shapefit_likelihood`'s
+   new `cov_params` (bao/core.py has carried the same argument since bao/§127).
+2. **Analysis.** The FIDUCIAL-template likelihood, carrying the truth's
+   covariance, is fitted over (qiso, qap, df, dm, b1p, b2p, bsp) inside the
+   likelihood's own flat bounds — DESI's box, qiso/qap ∈ [0.8, 1.2] among them.
+3. **σ.** desilike's Fisher at the best fit, reduced to the physical 4×4.
+
+### Two things that had to be got right
+
+**The six linear nuisances are marginalized in closed form**, not fitted:
+alpha0p/alpha2p/alpha4p and sn0p/sn2p/sn4p are exactly linear in the model
+(three-point test: ≤5e-13), so a Gaussian prior N(0, s²) on direction B is
+exactly C → C + B diag(s²) Bᵀ. b2p and bsp are NOT linear (ratio ~2) and are
+fitted. This keeps the fit at 7 dimensions instead of 13.
+
+⚠ The first linearity test said every one of them was nonlinear. It was pinning
+only the parameter under test: **desilike leaves an unpassed parameter at
+whatever the previous call left it at**, so the "base" point drifted between
+evaluations. Pin every varied parameter on every call.
+
+**The Jacobian of the physical reduction now moves with (df, dm).**
+f_sigmar = f_sigmar_fid · df · e^{c·dm}, so ∂f_sigmar/∂df = f_sigmar_fid e^{c·dm}
+and ∂f_sigmar/∂dm = c·f_sigmar_fid·df·e^{c·dm}. At the label convention
+(df, dm) = (1, 0) these are §126d's constants, so **no label moves**; the
+fixed-template fit lands nowhere near that point and needs the general form.
+
+**m is desilike's `dm`, with no m_fid offset** (the mean labels' convention). The
+template's own `m_fid` is a different zero-point — −0.67 on LRG2 — and adding it
+put the first bias diagnostic off by exactly that.
+
+### Measured: fixed template / labels, three tracers
+
+σ ratios, max |Δρ|, the fit's χ²_min and its bias against the mean pipeline's
+extractor. Ω_m varied through omega_cdm at fixed h; N rows at the fiducial.
+
+```
+tracer row        s_qiso  s_qap  s_fsr   s_m  max|drho|   chi2  bias_fsr  bias_m
+BGS    Om 0.20     1.509  1.499  1.215  1.023    0.122    2.88    0.184    0.093
+BGS    Om 0.25     1.106  1.096  1.045  0.958    0.039    0.11    0.041    0.018
+BGS    Om 0.35     0.838  0.950  1.136  0.901    0.265    0.44   -0.104   -0.077
+BGS    Om 0.50     0.624  0.889  1.463  0.862    0.676    1.52   -0.225   -0.073
+LRG2   Om 0.20     1.474  1.475  1.112  1.102    0.170    7.64    0.146    0.101
+LRG2   Om 0.25     1.099  1.096  1.028  0.961    0.030    0.29    0.035    0.018
+LRG2   Om 0.35     0.860  0.912  1.228  0.934    0.288    1.01   -0.086   -0.076
+LRG2   Om 0.50     0.677  0.771  1.637  0.894    0.426    2.66   -0.189   -0.081
+ELG2   Om 0.20     1.516  1.684  1.118  1.363    0.041    8.88    0.182    0.079
+ELG2   Om 0.25     1.121  1.119  1.089  1.044    0.039    0.33    0.042    0.016
+ELG2   Om 0.35     0.785  0.830  1.157  0.741    0.432    1.28   -0.099   -0.064
+ELG2   Om 0.50     0.518  0.623  1.467  0.710    0.429    3.11   -0.198   -0.072
+```
+
+At the fiducial, and at both edges of the N box, the two conventions agree to
+1e-6 with χ²_min ~1e-18 and zero bias — the fixed template IS the sampled
+template there, and that closure is the test the whole construction rests on.
+
+### Why the labels keep the template at θ — and it is NOT bao/§127's reason
+
+**The BAO analysis breaks down far from the fiducial; this one does not.** In
+bao/§127 the fixed template could not fit at all below Ω_m ≈ 0.15 (χ²_min
+10²–10⁸) and stopped detecting the BAO above ≈ 0.5, where σ saturated at the α
+box. Here, across Ω_m ∈ [0.20, 0.50], **χ²_min never exceeds 8.9 and the fit
+never touches a bound**: `m` absorbs the shape difference, which is exactly what
+ShapeFit's extra parameter is for. The fixed template keeps describing the data.
+
+What it does not keep is the MEANING of the numbers:
+
+- **σ moves by up to 2×**, and not in one direction — σ(qiso) runs 1.52× at
+  Ω_m 0.20 down to 0.52× at 0.50, while σ(f_sigmar) goes the other way (1.46×
+  at 0.50). A single rescaling could not absorb this.
+- **ρ moves by up to 0.68**, which the emulator's tanh-bounded ρ targets feel
+  directly.
+- **The compressed parameters are biased** against the extractor the MEAN labels
+  use: f_sigmar by up to 22% and m by up to 0.10 at the box edges, growing
+  smoothly with |θ − θ_fid| and vanishing at the fiducial. That is ShapeFit
+  compression error, not a fit failure — the same reason DESI validate their
+  template only near the fiducial.
+
+So the reason is the second one alone: bedcosmo samples the whole prior, and
+over that box a fixed-template label would be a measurement of a biased
+compression whose σ and ρ swing by factors of two, while the template-at-θ
+labels stay smooth and agree with the mean labels' own definition. Near the
+fiducial (Ω_m 0.25–0.30, where DESI validated it) the two agree to 3–12% in σ.
+
+⚠ **Consequence for the label set as it stands.** The mean labels are measured
+against the FIXED fiducial (the extractor's q's and m are ratios to it) while
+the covar labels are curvatures at θ. The bias column above is the size of that
+split: ≤4% in f_sigmar within Ω_m ∈ [0.25, 0.35], up to 22% at the box edge.
+Nothing here closes it; it is now measured rather than assumed small.
+
+**Cost:** 3.3× a label sample (two builds plus ~150 model evaluations), 43–102 s
+against 15–51 s. Nothing changes for a default run.

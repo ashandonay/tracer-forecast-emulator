@@ -88,6 +88,16 @@ def _build_arg_parser() -> argparse.ArgumentParser:
                         "DEFAULT). Adds ~1 window build per worker process, "
                         "then nothing per sample. --no-windowed reverts to the "
                         "unwindowed Gaussian + SSC.")
+    # S161. The fixed-DESI-fiducial-template analysis: fit DESI's own template
+    # to θ's universe instead of letting the template sit at θ. OFF by default,
+    # and deliberately so -- bao/§127 measured the same swap in the BAO frame
+    # and kept template-at-θ for the labels, because a fixed template stops
+    # describing the data once θ is far from the fiducial. Writes the fit's
+    # chi2_min, per-parameter bias and bound flag beside x/y.
+    p.add_argument("--fixed-template", action="store_true",
+                   help="fit the DESI-fiducial ShapeFit template to each "
+                        "sample (S161) instead of the label convention "
+                        "(template at the sampled cosmology). Needs --windowed.")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)
@@ -190,6 +200,12 @@ def main() -> None:
         if all(p in model_params for p in spec["params"])
     }
 
+    if args.fixed_template and not args.windowed:
+        raise SystemExit(
+            "--fixed-template needs --windowed: the analysis fits DESI's "
+            "template to a windowed data vector with the windowed covariance, "
+            "the only cell these labels have been validated in (S149).")
+
     save_path = os.path.abspath(
         args.save_path if args.save_path else
         get_default_save_path(analysis="shapefit", quantity="covar",
@@ -213,7 +229,7 @@ def main() -> None:
     worker_fn = fourier_space._worker_run_fisher_targets
     make_task = lambda s: (  # noqa: E731
         s, args.tracer_bin, zrange, z_eff, param_defaults, area,
-        args.data_release, args.windowed,
+        args.data_release, args.windowed, args.fixed_template,
     )
 
     target_names = sf_core.emulator_target_names(args.tracer_bin, args.data_release)
@@ -233,10 +249,12 @@ def main() -> None:
     # Print the ARM, so a dataset's provenance is recoverable from its run log
     # -- there is no other record of which of S149's four cells a set is.
     print(f"Covariance: {'thecov WINDOWED + convolved theory (no SSC)' if args.windowed else 'unwindowed Gaussian + SSC'}")
+    print(f"Template: {'DESI FIDUCIAL, fitted per sample (S161)' if args.fixed_template else 'at the sampled cosmology (label convention)'}")
     print(f"Target: {target_names}")
     print("Writing dataset to:", save_path)
 
     try:
+        diagnostics = {}
         param_names, X, y = sf_core.generate_dataset(
             priors=priors,
             n_samples=args.n_samples,
@@ -253,6 +271,7 @@ def main() -> None:
             worker_fn=worker_fn,
             make_task=make_task,
             maxtasksperchild=args.maxtasksperchild or None,
+            diagnostics=diagnostics,
         )
         print(f"Generated dataset with shape X={X.shape}, y={y.shape}")
         save_dataset(
@@ -264,6 +283,7 @@ def main() -> None:
             target_names=target_names,
             name=args.name if args.name is not None else args.tracer_bin,
             version=args.version,
+            extras=diagnostics,
         )
     except Exception:
         traceback.print_exc()

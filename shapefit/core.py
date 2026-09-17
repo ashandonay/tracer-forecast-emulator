@@ -164,6 +164,18 @@ COSMO_MODELS = {
 # Fiducial values for fixed parameters.
 PARAM_DEFAULTS = {"w0": -1.0, "wa": 0.0}
 
+# The template fiducial (AbacusSummit c000 = cosmoprimo's "DESI"), as an
+# emulator prior sample in the omega basis. It is the cosmology the mean labels
+# are measured AGAINST and the one the fixed-template analysis fits WITH
+# (S161), so both paths read it from here rather than keeping a copy.
+FIDUCIAL_SAMPLE: Dict[str, float] = {
+    "omega_cdm": 0.1200,
+    "omega_b": 0.02237,
+    "h": 0.6736,
+    "ln10A_s": 3.036394,
+    "n_s": 0.9649,
+}
+
 # ===========================================================================
 # Emulator targets: 4x4 (qiso, qap, f_sigmar, m) marginalized covariance,
 # emitted as 4 marginal sigmas + 6 pairwise correlations. The sigma_/rho_
@@ -508,6 +520,7 @@ def build_shapefit_likelihood(
     theory_error: bool = False,
     theory_error_kwargs: Dict | None = None,
     nuisance_fid: Dict[str, float] | None = None,
+    cov_params: Dict[str, float] | None = None,
 ) -> Dict:
     """Build the pre-recon full-shape Gaussian likelihood for one tracer bin.
 
@@ -524,6 +537,12 @@ def build_shapefit_likelihood(
         f_sigmar_fid : float (template fiducial f·sigma_r; f_sigmar = df * this)
         m_fid        : float (template fiducial slope; m = m_fid + dm)
         cov_components : {"C_gauss", "C_SSC", "C_theory", "C_total"}
+
+    `cov_params` evaluates the covariance's theory (Gaussian and SSC) at extra
+    parameter values while the observable's data vector stays at `params` --
+    used to build a truth's covariance in DESI-fiducial coordinates for the
+    fixed-template analysis (S161). Default None leaves every existing label
+    path unchanged.
 
     `windowed_cov` replaces the unwindowed `ObservablesCovarianceMatrix`
     Gaussian with the windowed one built from thecov's cached survey kernels
@@ -980,7 +999,12 @@ def build_shapefit_likelihood(
         theories=[theory],
         resolution=resolution,
     )
-    C_gauss_arr = bao_core._cov_to_array(covariance(**params))
+    # `cov_params` (default none) evaluates the COVARIANCE's theory at extra
+    # parameter values -- the AP remap of a truth into DESI's fiducial frame
+    # (S161), matching bao/core.py's argument of the same name. It never
+    # touches the observable's data vector, which stays at `params`.
+    _cov_params = {**params, **(cov_params or {})}
+    C_gauss_arr = bao_core._cov_to_array(covariance(**_cov_params))
 
     # ------------------------------------------------------------------
     # Survey window. ObservablesCovarianceMatrix has none (see the note above),
@@ -1014,7 +1038,10 @@ def build_shapefit_likelihood(
             template=template, k=_k_ext, ells=(0, 2, 4),
             **(theory_kwargs if theory_kwargs is not None
                else default_theory_kwargs(theory_cls, tracer_bin)))
-        _theory_ext(**{k: v for k, v in params.items()
+        # `cov_params` folded in HERE, before the likelihood exists: evaluating
+        # any calculator of this pipeline afterwards re-roots it (S161, the
+        # trap bao/§127 hit).
+        _theory_ext(**{k: v for k, v in _cov_params.items()
                        if k in {str(p) for p in _theory_ext.all_params}})
         # n_factor is the design point's density relative to DR1. Hardcoding
         # 1.0 here -- as this did until §122 -- froze thecov's I integrals at
@@ -1062,7 +1089,7 @@ def build_shapefit_likelihood(
     k_centers = np.asarray(observable.k[0], dtype=np.float64)
     V_survey = float(footprint.volume)
 
-    observable(**params)
+    observable(**_cov_params)
     # Take the multipoles off the OBSERVABLE, not the theory calculator. With a
     # wmatrix the theory lives on the window's own k-grid (349 points per ell
     # for the DR1 bundles) while the observable is the 36-bin convolved vector,
