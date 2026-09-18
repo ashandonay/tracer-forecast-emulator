@@ -89,6 +89,42 @@ def _per_sample_error(ckpt_path, data_dir, tracer):
     return x, pn, 100.0 * err, tn, label
 
 
+def _wrap_title(head, context, width=78):
+    """Head line plus a wrapped context banner, so a long banner cannot run off
+    the canvas (matplotlib does not wrap titles)."""
+    import textwrap
+    if not context:
+        return head
+    return head + "\n" + "\n".join(textwrap.wrap(context, width=width))
+
+
+def _context_label(fields, max_list=3):
+    """One-line 'what data is this' banner for a figure title.
+
+    `fields` maps label -> set of values. One value is shown plainly; a few are
+    joined; MANY are collapsed to a shared prefix and a count, because a capacity
+    sweep legitimately spans one throwaway data dir per run and listing seventeen
+    of them overflows the figure while saying nothing. Mirrors the convention in
+    plotting/ (analysis, space, tracer, dataset on the title).
+
+    A collapsed field still signals that the figure POOLS several values, which is
+    the part a reader must not miss -- it is the difference between one dataset and
+    an average over several.
+    """
+    def _fmt(vals):
+        if len(vals) <= max_list:
+            return "/".join(vals)
+        pre = os.path.commonprefix(vals).rstrip("_")
+        return f"{pre}* ({len(vals)})" if len(pre) >= 2 else f"{len(vals)} values"
+
+    parts = []
+    for name in ("analysis", "space", "tracer", "dataset", "epochs"):
+        vals = sorted(v for v in fields.get(name, set()) if v not in (None, ""))
+        if vals:
+            parts.append(f"{name}={_fmt(vals)}")
+    return "  ".join(parts)
+
+
 def _numeric_key(k):
     """Sort key that orders numeric-looking labels numerically, others as text.
 
@@ -103,7 +139,7 @@ def _numeric_key(k):
         return (1, 0.0, str(k))
 
 
-def plot_ladder(groups, metric, group_by, series_by, out_path):
+def plot_ladder(groups, metric, group_by, series_by, out_path, context=""):
     """Metric vs a grouping parameter, one line per series, seed spread as error bars.
 
     This is the campaign's headline view: whether two schedules give PARALLEL lines
@@ -160,15 +196,17 @@ def plot_ladder(groups, metric, group_by, series_by, out_path):
     ax.grid(True, which="both", alpha=0.25, lw=0.5)
     if series_by:
         ax.legend(frameon=False)
-    ax.set_title(f"best {metric} vs {group_by}  (bars = half-range over seeds)",
-                 fontsize=10)
+    ax.set_title(_wrap_title(
+        f"best {metric} vs {group_by}  (bars = half-range over seeds)", context),
+        fontsize=10)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
     print(f"wrote {out_path}")
 
 
-def plot_bins(entries, bin_param, target, nbins, out_path, band=None):
+def plot_bins(entries, bin_param, target, nbins, out_path, band=None,
+              context=""):
     """Median error binned along one input, several checkpoints overlaid.
 
     The view that showed the config/fourier gap was present in EVERY Om bin and
@@ -206,7 +244,9 @@ def plot_bins(entries, bin_param, target, nbins, out_path, band=None):
     ax.set_ylabel(f"median error in {target} [%]")
     ax.grid(True, which="both", alpha=0.25, lw=0.5)
     ax.legend(frameon=False, fontsize=8)
-    ax.set_title(f"{target}: median error vs {bin_param} (equal-count bins)", fontsize=10)
+    ax.set_title(_wrap_title(
+        f"{target}: median error vs {bin_param} (equal-count bins)", context),
+        fontsize=10)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
@@ -422,9 +462,18 @@ def main():
                           if str(t).startswith("sigma"))
         entries = [(os.path.basename(c), os.path.join(c, f"{args.tracer}.pt"), d,
                     args.tracer) for c, d in zip(args.score, datas)]
+        import torch as _torch
+        ctx = {"analysis": set(), "space": set(), "tracer": {args.tracer},
+               "dataset": set()}
+        for cdir, ddir in zip(args.score, datas):
+            ck = _torch.load(os.path.join(cdir, f"{args.tracer}.pt"),
+                             map_location="cpu", weights_only=False)
+            ctx["analysis"].add(ck.get("analysis", "bao"))
+            ctx["space"].add(ck.get("quantity"))
+            ctx["dataset"].add(os.path.basename(os.path.normpath(ddir)))
         plot_bins(entries, args.bin_param, target, args.nbins,
                   _out(args.plot_bins, f"summarize_bins_{args.tracer}_{target}.png"),
-                  band=band)
+                  band=band, context=_context_label(ctx))
         return
 
     if args.plot_ladder:
@@ -443,9 +492,25 @@ def main():
         if not groups:
             raise SystemExit(f"no runs have both metric {metric!r} and "
                              f"param {args.group!r}")
+        # What data these runs are FROM, so the figure is self-describing when it
+        # leaves this terminal. Anything already on an axis (the --group param, and
+        # --series) is skipped: repeating it in the banner is noise.
+        ctx = {"analysis": set(), "space": set(), "tracer": set(),
+               "dataset": set(), "epochs": set()}
+        for r in runs:
+            pr = r.data.params
+            ctx["analysis"].add(pr.get("analysis"))
+            ctx["space"].add(pr.get("quantity"))
+            ctx["tracer"].add(pr.get("tracer_bin") or pr.get("tracer"))
+            ctx["dataset"].add(pr.get("data_dir"))
+            ctx["epochs"].add(pr.get("epochs"))
+        for on_axis in (args.group, args.series):
+            ctx.pop({"quantity": "space", "tracer_bin": "tracer",
+                     "data_dir": "dataset"}.get(on_axis, on_axis), None)
         plot_ladder(groups, metric, args.group, args.series,
                     _out(args.plot_ladder,
-                         f"summarize_ladder_{'_'.join(args.exp)}_{metric}.png"))
+                         f"summarize_ladder_{'_'.join(args.exp)}_{metric}.png"),
+                    context=_context_label(ctx))
         return
 
     if args.score:
