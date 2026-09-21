@@ -15509,3 +15509,13 @@ differ there), with three behaviours:
 - a dirty tree warns that the dump corresponds to no commit.
 
 A dump carrying no provenance is named as pre-§164, i.e. the unwindowed cell.
+
+⚠ `git_dirty` counts MODIFIED TRACKED FILES ONLY, changed here from "anything
+`git status --porcelain` prints". An untracked file changes nothing the checkout
+computes unless it is imported, and the first two baselines written under this
+entry were stamped unreproducible because a scratch note sat beside them -- a
+flag that fires on everything trains the reader to ignore it, and this one is
+load-bearing. `git_untracked` keeps the count, for the case where an untracked
+MODULE shadows something. `tests/test_provenance.py` pins both semantics against
+a throwaway repo. The change reaches MLflow's run tags too, which is the same
+question asked of a checkpoint.
