@@ -167,6 +167,38 @@ def test_closure_targets_equal_label_targets(tracer):
             from_labels[name], rel=1e-9, abs=1e-12), name
 
 
+def test_builder_refuses_a_half_set_window_pair():
+    """S163: `build_shapefit_likelihood` refuses a covariance and derivatives
+    describing different observables, as bao/core.py has since bao/§127g.
+
+    Cheap because it must raise BEFORE any forecast is built.
+    """
+    from desilike_emulator.shapefit import core as sf_core
+
+    theta = sf_core._to_shapefit_cosmo_params(
+        {**sf_core.PARAM_DEFAULTS, **sf_core.FIDUCIAL_SAMPLE})
+    with pytest.raises(ValueError, match="must be set together"):
+        sf_core.build_shapefit_likelihood(
+            N_tracers=1e6, theta_cosmo=theta, tracer_bin="LRG2",
+            windowed_cov=True)          # windowed covariance, bare derivatives
+    with pytest.raises(ValueError, match="must be set together"):
+        sf_core.build_shapefit_likelihood(
+            N_tracers=1e6, theta_cosmo=theta, tracer_bin="LRG2",
+            wmatrix=object())           # the mirror corner
+
+
+def test_theory_suffix_names_the_corner_it_builds():
+    """The CLI cannot spell the old `+windowed`, which read like the production
+    cell while building S149's worst corner."""
+    from desilike_emulator.shapefit import comparison_plots as cp
+
+    assert cp._split_theory("rept+windowedcov") == ("rept", True)
+    assert cp._split_theory("rept") == ("rept", False)
+    # the retired spelling is no longer a suffix, so it stays part of the name
+    # and reaches our_forecast's validator instead of silently switching cells
+    assert cp._split_theory("rept+windowed") == ("rept+windowed", False)
+
+
 @pytest.mark.slow
 def test_half_windowed_is_not_the_production_cell():
     """`--theory rept+windowed` builds the covariance-only cell (S149's worst
@@ -179,6 +211,7 @@ def test_half_windowed_is_not_the_production_cell():
     from desilike_emulator.shapefit import fourier_space
 
     labels = dr.prod_sigma_targets("LRG2")
-    half = ctd.our_forecast("LRG2", theory="rept", windowed=True)["targets"]
+    half = ctd.our_forecast("LRG2", theory="rept", windowed=True,
+                            allow_mixed_window=True)["targets"]
     assert any(half[n] != pytest.approx(labels[n], rel=1e-6)
                for n in fourier_space.TARGET_NAMES[:4])

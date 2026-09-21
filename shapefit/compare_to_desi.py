@@ -309,7 +309,7 @@ def rotated_window(path: Path):
 
 def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
                  theory: str = "kaiser", windowed: bool = False,
-                 wmatrix=None) -> Dict:
+                 wmatrix=None, allow_mixed_window: bool = False) -> Dict:
     """build_shapefit_likelihood at the DESI fiducial cosmology and the DR1
     passed count, plus the marginalized sigmas.
 
@@ -347,6 +347,10 @@ def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
         cov_override=cov_override,
         windowed_cov=bool(windowed) and cov_override is None,
         wmatrix=wmatrix,
+        # S163. The builder refuses a half-set window pair now. The S149
+        # corners are built through here on purpose, so the opt-in rides with
+        # the caller's request rather than being assumed.
+        allow_mixed_window=allow_mixed_window,
         **kw,
     )
     cov_phys = fourier_space._sf_fisher_reduction(info)

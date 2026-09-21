@@ -7172,3 +7172,16 @@ That also locates the run-to-run nondeterminism shapefit/§160 measured at
 processes in a 12-24-wide pool; the harness is single-process with BLAS pinned
 to one thread and reproduces exactly. §160's "lives on the windowed path" is too
 broad — read it as "lives in the parallel generator path".
+
+## §129 — regression dumps record what they are (2026-09-21)
+
+See shapefit/§164 for the full entry; the change is shared and lands in both
+harnesses. `util.regression_provenance(cell)` writes `provenance/*` into every
+dump -- cell, timestamp, git commit/branch/dirty, the desilike and cosmoprimo
+SHAs (read from `direct_url.json`, since both report `Version: 1.0.0` forever),
+and the numpy/scipy/python versions. `compare` reports it rather than diffing
+it, fails on a `cell` mismatch, and warns on a dirty tree.
+
+The bao baseline this supersedes is `regress_dumps/main_56cd920.npz`
+(2026-09-15), which is the unwindowed Fourier cell (§128) with nothing in the
+file recording that.

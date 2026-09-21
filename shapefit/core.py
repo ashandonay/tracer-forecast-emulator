@@ -521,6 +521,7 @@ def build_shapefit_likelihood(
     theory_error_kwargs: Dict | None = None,
     nuisance_fid: Dict[str, float] | None = None,
     cov_params: Dict[str, float] | None = None,
+    allow_mixed_window: bool = False,
 ) -> Dict:
     """Build the pre-recon full-shape Gaussian likelihood for one tracer bin.
 
@@ -543,6 +544,9 @@ def build_shapefit_likelihood(
     used to build a truth's covariance in DESI-fiducial coordinates for the
     fixed-template analysis (S161). Default None leaves every existing label
     path unchanged.
+
+    `wmatrix` and `windowed_cov` must be set together or not at all; a half-set
+    pair raises unless `allow_mixed_window=True` (S163).
 
     `windowed_cov` replaces the unwindowed `ObservablesCovarianceMatrix`
     Gaussian with the windowed one built from thecov's cached survey kernels
@@ -876,6 +880,35 @@ def build_shapefit_likelihood(
                 f"{sorted(_unknown)}; have {sorted(_tnames)}")
         params = {**params, **{k: float(v) for k, v in _nuisance_fid.items()}}
 
+    # `wmatrix` and `windowed_cov` must move TOGETHER, and this function now
+    # REFUSES the half-set combinations rather than building them silently
+    # (S163; bao/core.py has refused them since bao/§127g, and this is the two
+    # builders agreeing). The Fisher is F = D^T C^-1 D and needs D and C to
+    # describe the SAME observable; either half alone is a mismatched object,
+    # biased in a known direction, and S149 measured the covariance-only corner
+    # as the WORST of the four (D_J 1.572, against 1.448 with no window at all).
+    #
+    # `allow_mixed_window=True` is the deliberate opt-in, and exists for exactly
+    # one caller: the S149 crossing itself, whose `windowed` and `conv_only`
+    # series ARE those corners. They measure the size of the mistake; they are
+    # not forecasts anyone can quote.
+    # `cov_override` is exempt: the override IS the covariance, so our own
+    # windowed_cov says nothing about what it describes. DESI's bundle
+    # covariance paired with that bundle's rotated window (S127a) is exactly
+    # this case and is the RIGHT pairing; whether an external covariance matches
+    # the derivatives is the caller's assertion, and nothing here can check it.
+    if (not allow_mixed_window) and cov_override is None \
+            and bool(wmatrix is not None) != bool(windowed_cov):
+        raise ValueError(
+            "wmatrix and windowed_cov must be set together: "
+            f"wmatrix={'set' if wmatrix is not None else 'None'}, "
+            f"windowed_cov={windowed_cov}. Either alone pairs a covariance with "
+            "derivatives describing a DIFFERENT observable (S149's corners: the "
+            "covariance-only cell scores D_J 1.572 against 0.828 for the pair). "
+            "For the label cell use fourier_space.build_label_likelihood, which "
+            "resolves the window for you; to build a corner of the S149 crossing "
+            "on purpose, pass allow_mixed_window=True.")
+
     klim = {int(ell): [kmin_eff, float(klim_spec[1]), float(klim_spec[2])]
             for ell in ells}
     # wmatrix: DESI's survey window, as an lsstypes.WindowMatrix (a bundle path
@@ -944,13 +977,9 @@ def build_shapefit_likelihood(
     # it convolves onto the wrong k and silently rescales sigma. Check it here,
     # the one place that holds both. Same guard as bao/core.py's.
     #
-    # Not a guard on the ARM. `wmatrix` and `windowed_cov` are independent here
-    # on purpose: S149's crossing needs all four cells, and two of them are
-    # mixed (`windowed` = cov only, `conv_only` = window only). Both are wrong
-    # as physics -- F = D^T C^-1 D wants D and C describing the SAME observable,
-    # and `windowed` alone measured WORSE than no window at all (D_J 1.572
-    # against 1.448) -- so they are diagnostics, never labels. The refusal lives
-    # in `fourier_space.run_fisher`, which is the path that produces labels.
+    # The ARM is guarded above (S163), not here: a half-set pair raises unless
+    # the caller opts in, so by this point the two either agree or the caller
+    # has said it wants a corner of S149's crossing.
     if wmatrix is not None and not isinstance(wmatrix, (str, Path)):
         _xout, _kind = _wmatrix_out_grid(wmatrix)
         _kfit = np.arange(kmin_eff + float(klim_spec[2]) / 2.0,

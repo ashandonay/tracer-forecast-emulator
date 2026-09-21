@@ -179,16 +179,21 @@ _THEORY_STYLE = {
 _CACHE: dict = {}
 
 
-# A theory name may carry a "+windowed" suffix, which selects the thecov
+# A theory name may carry a "+windowedcov" suffix, which selects the thecov
 # windowed covariance (S108-S113) rather than a different theory. Done this way
 # so every plot keyed on `theories` -- targetcov, targetcorr, rho, forecast --
-# gets the windowed series for free, in the SAME layout as the unwindowed one,
-# instead of growing a parallel set of figures. `--theory rept rept+windowed`
-# then puts the two side by side.
+# gets that series in the SAME layout as the unwindowed one, instead of growing
+# a parallel set of figures.
+#
+# S163: the suffix was "+windowed", which reads like the production cell and is
+# NOT one -- it is the covariance-only corner of the S149 crossing, D_J 1.572
+# against 0.828, the worst of the four. It is a diagnostic: it measures the size
+# of the mismatch, not a forecast anyone can quote. The name now says so, and
+# `build_shapefit_likelihood` refuses the pairing unless a caller opts in.
 def _split_theory(theory: str):
-    """('rept+windowed') -> ('rept', True)."""
-    if theory.endswith("+windowed"):
-        return theory[: -len("+windowed")], True
+    """('rept+windowedcov') -> ('rept', True)."""
+    if theory.endswith("+windowedcov"):
+        return theory[: -len("+windowedcov")], True
     return theory, False
 
 
@@ -196,7 +201,11 @@ def _ours(tracer: str, theory: str) -> dict:
     key = (tracer, theory)
     if key not in _CACHE:
         base, windowed = _split_theory(theory)
-        _CACHE[key] = our_forecast(tracer, theory=base, windowed=windowed)
+        # S163. windowed=True with no wmatrix IS the covariance-only corner, and
+        # the builder refuses that pairing unless asked. Here it is asked for on
+        # purpose: this series exists to measure the corner.
+        _CACHE[key] = our_forecast(tracer, theory=base, windowed=windowed,
+                                   allow_mixed_window=windowed)
     return _CACHE[key]
 
 
@@ -232,7 +241,7 @@ def _ours_desi_cov(tracer: str, theory: str, source: str = "plain") -> dict | No
         if path is None:
             _DESICOV_CACHE[key] = None
         else:
-            # Split any "+windowed" suffix: the reference is DESI's covariance,
+            # Split any "+windowedcov" suffix: the reference is DESI's covariance,
             # so our own covariance choice is irrelevant here -- cov_override
             # wins either way. Passing the suffix through reaches our_forecast's
             # theory validator and raises.
@@ -975,7 +984,7 @@ def _cov_series_targets(name, tracer, theory):
             _CACHE[key] = tg
         return _CACHE[key]
     if name == "windowed":
-        o = _ours(tracer, f"{theory}+windowed")
+        o = _ours(tracer, f"{theory}+windowedcov")
         tg = dict(o["targets"])
         tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
         return tg
@@ -1002,17 +1011,21 @@ def _cov_series_targets(name, tracer, theory):
     if name == "conv_only":
         # Same window matrix and the same output k grid as `windowed_conv`, so
         # the two differ in the covariance ALONE. The grid has to come from the
-        # +windowed build because that is what the wmatrix maps onto.
+        # +windowedcov build because that is what the wmatrix maps onto.
         key = (tracer, theory, "conv_only")
         if key not in _CACHE:
             from desilike_emulator.shapefit import window_matrix as wmx
             base_th, _ = _split_theory(theory)
-            base = _ours(tracer, f"{base_th}+windowed")
+            base = _ours(tracer, f"{base_th}+windowedcov")
             kout = np.asarray(base["info"]["observable"].k[0])
             W = wmx.load_wmatrix(tracer, kout)
-            o0 = our_forecast(tracer, theory=base_th, windowed=False, wmatrix=W)
+            # The mirror corner: window on the derivatives, none on the
+            # covariance. Opted in for the same reason (S163).
+            o0 = our_forecast(tracer, theory=base_th, windowed=False, wmatrix=W,
+                              allow_mixed_window=True)
             o = our_forecast(tracer, theory=base_th, windowed=False, wmatrix=W,
-                             cov_override=o0["info"]["cov_components"]["C_gauss"])
+                             cov_override=o0["info"]["cov_components"]["C_gauss"],
+                             allow_mixed_window=True)
             tg = dict(o["targets"])
             tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
             _CACHE[key] = tg
@@ -1022,7 +1035,7 @@ def _cov_series_targets(name, tracer, theory):
         if key not in _CACHE:
             from desilike_emulator.shapefit import window_matrix as wmx
             base_th, _ = _split_theory(theory)
-            base = _ours(tracer, f"{base_th}+windowed")
+            base = _ours(tracer, f"{base_th}+windowedcov")
             kout = np.asarray(base["info"]["observable"].k[0])
             o = our_forecast(tracer, theory=base_th, windowed=True,
                              wmatrix=wmx.load_wmatrix(tracer, kout))
@@ -1360,10 +1373,13 @@ def _desi_config_targets(name, tracer, theory):
             # thecov series: build OUR covariance at the fiducial first.
             if name == "windowed_conv":
                 from desilike_emulator.shapefit import window_matrix as wmx
-                base = _ours(tracer, f"{base_th}+windowed")
+                base = _ours(tracer, f"{base_th}+windowedcov")
                 W = wmx.load_wmatrix(tracer, np.asarray(base["info"]["observable"].k[0]))
             i_fid = _mcmc.build(tracer, base_th, cosmo="fiducial", wmatrix=W,
-                                windowed_cov=name in ("windowed", "windowed_conv"))
+                                windowed_cov=name in ("windowed", "windowed_conv"),
+                                # 'windowed' is the covariance-only corner: no
+                                # wmatrix beside a windowed covariance (S163).
+                                allow_mixed_window=(name == "windowed"))
             C = np.array(i_fid["cov_components"]["C_total"], copy=True)
         info = _mcmc.build(tracer, base_th, cosmo="dr1_map", wmatrix=W,
                            cov_override=C)
@@ -1789,7 +1805,7 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
     if windowed:
         win = {}
         for t in tracers:
-            got = _ours(t, f"{theory}+windowed")
+            got = _ours(t, f"{theory}+windowedcov")
             tg = dict(got["targets"])
             tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(
                 got["info"]["f_sigmar_fid"])
@@ -1820,10 +1836,12 @@ def main() -> int:
                    help="which plot to draw (default: sigma)")
     p.add_argument("--tracers", nargs="+", default=_TRACERS, choices=_TRACERS)
     p.add_argument("--theory", nargs="+", default=["rept"],
-                   choices=["kaiser", "rept", "kaiser+windowed", "rept+windowed"],
-                   help="'+windowed' uses the thecov windowed covariance "
-                        "(S108-S113) with the same theory; pass both to put "
-                        "them side by side in one figure")
+                   choices=["kaiser", "rept", "kaiser+windowedcov", "rept+windowedcov"],
+                   help="'+windowedcov' is the COVARIANCE-ONLY corner of the "
+                        "S149 crossing: thecov's windowed covariance against "
+                        "UNCONVOLVED derivatives (D_J 1.572, the worst of the "
+                        "four cells). A diagnostic, never a forecast -- for the "
+                        "production cell use --cov-series labels.")
     # NOT --reference: that name is already taken by the `mean` plot, which
     # uses it for a different axis entirely (fiducial vs dr1 best-fit).
     p.add_argument("--matrix-reference",
@@ -1905,16 +1923,13 @@ def main() -> int:
                         "against DESI's measured compressed values.")
     args = p.parse_args()
 
-    # S161. `+windowed` on a THEORY is the covariance-only diagnostic: thecov's
-    # windowed covariance against UNCONVOLVED derivatives, which S149 measured
-    # as its worst corner (D_J 1.572, against 1.448 with no window at all and
-    # 0.828 for the production cell). It reads like the production cell and is
-    # not one -- the generator's own --windowed flag had the same defect until
-    # S151. Say so, rather than letting a figure carry it silently.
-    if any(t.endswith("+windowed") for t in args.theory) and not args.cov_series:
-        print("  ⚠ --theory *+windowed is the COVARIANCE-ONLY cell (S149's "
-              "worst corner, D_J 1.572), not the production cell. For what the "
-              "labels carry, use --cov-series labels (or windowed_conv).")
+    # S163. Backstop: argparse already rejects the old "+windowed" spelling, and
+    # "+windowedcov" says what it builds -- but a figure drawn from a corner of
+    # the S149 crossing should say so on the way past, not only in the registry.
+    if any(t.endswith("+windowedcov") for t in args.theory) and not args.cov_series:
+        print("  ⚠ --theory *+windowedcov is the COVARIANCE-ONLY corner of the "
+              "S149 crossing (D_J 1.572, the worst of the four), not a "
+              "forecast. For what the labels carry: --cov-series labels.")
 
     print(f"Gathering {len(args.tracers)} tracers x {len(args.theory)} theories "
           f"(REPT ~12 s/tracer) ...")
@@ -1959,10 +1974,10 @@ def main() -> int:
         plot_covar_matrix(data, tracers,
                           plots_dir() / f"shapefit_targetcov_matrix_vs_desi{_rtag}{tag}.png",
                           kind="cov", theory=th, reference=args.matrix_reference)
-        if "rept+windowed" in args.theory:
+        if "rept+windowedcov" in args.theory:
             plot_covar_matrix(data, tracers,
                               plots_dir() / f"shapefit_targetcov_matrix_vs_desi_windowed{_rtag}{tag}.png",
-                              kind="cov", theory="rept+windowed",
+                              kind="cov", theory="rept+windowedcov",
                               reference=args.matrix_reference)
     if args.plot in ("targetcorr", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
@@ -1971,10 +1986,10 @@ def main() -> int:
         plot_covar_matrix(data, tracers,
                           plots_dir() / f"shapefit_targetcov_corr_vs_desi{_rtag}{tag}.png",
                           kind="corr", theory=th, reference=args.matrix_reference)
-        if "rept+windowed" in args.theory:
+        if "rept+windowedcov" in args.theory:
             plot_covar_matrix(data, tracers,
                               plots_dir() / f"shapefit_targetcov_corr_vs_desi_windowed{_rtag}{tag}.png",
-                              kind="corr", theory="rept+windowed",
+                              kind="corr", theory="rept+windowedcov",
                               reference=args.matrix_reference)
     if args.plot in ("sigma", "all"):
         th = "rept" if "rept" in args.theory else args.theory[0]
