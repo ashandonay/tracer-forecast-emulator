@@ -43,7 +43,12 @@ def test_windowed_cov_flag_reaches_the_likelihood():
     import mcmc
 
     off = mcmc.build(TRACER, cosmo="dr1_map", windowed_cov=False)
-    on = mcmc.build(TRACER, cosmo="dr1_map", windowed_cov=True)
+    # windowed_cov with no wmatrix is S149's covariance-only corner, which
+    # build_shapefit_likelihood refuses unless asked (S163). Asked for here on
+    # purpose: this asserts the flag's WIRING, not that the forecast is one
+    # anybody should quote.
+    on = mcmc.build(TRACER, cosmo="dr1_map", windowed_cov=True,
+                    allow_mixed_window=True)
 
     assert off["cov_label"] == "desilike-unwindowed+ssc"
     assert on["cov_label"] == "thecov-windowed"
@@ -79,5 +84,6 @@ def test_sweep_stamps_the_covariance_into_its_result():
     import mcmc
 
     out = mcmc.sweep(TRACER, seeds=[42], nwalkers=None, niter=4, burn=0.5,
-                     theory="rept", cosmo="dr1_map", windowed_cov=True)
+                     theory="rept", cosmo="dr1_map", windowed_cov=True,
+                     allow_mixed_window=True)
     assert out["cov"] == "thecov-windowed"

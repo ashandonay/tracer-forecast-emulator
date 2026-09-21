@@ -1,4 +1,5 @@
 import warnings
+import datetime as _dt
 import os
 import sys
 from pathlib import Path
@@ -1075,6 +1076,63 @@ def git_provenance(repo_dir: Optional[str] = None) -> Dict[str, str]:
         "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown",
         "git_dirty": "true" if _git("status", "--porcelain") else "false",
     }
+
+
+def pinned_dependency_provenance() -> Dict[str, str]:
+    """The installed SHAs of the pinned, unversioned dependencies.
+
+    desilike and cosmoprimo are installed from git and both report
+    `Version: 1.0.0` forever, so `pip show` cannot tell two installs apart and a
+    recorded version number is worthless. The SHA lives in `direct_url.json`
+    inside the `.dist-info`, which is what AGENTS.md tells a human to read; this
+    reads it for them.
+
+    Never raises: anything unreadable degrades to "unknown", because this exists
+    to annotate an artefact and must not be able to fail the run that writes it.
+    """
+    import importlib.metadata as md
+
+    out: Dict[str, str] = {}
+    for pkg in ("desilike", "cosmoprimo"):
+        sha = "unknown"
+        try:
+            dist = md.distribution(pkg)
+            raw = dist.read_text("direct_url.json")
+            if raw:
+                info = json.loads(raw).get("vcs_info", {})
+                sha = info.get("commit_id") or "unknown"
+            if sha == "unknown":
+                sha = f"version:{dist.version}"
+        except Exception:
+            pass
+        out[f"{pkg}_sha"] = sha
+    for pkg in ("numpy", "scipy"):
+        try:
+            out[f"{pkg}_version"] = md.version(pkg)
+        except Exception:
+            out[f"{pkg}_version"] = "unknown"
+    out["python"] = sys.version.split()[0]
+    return out
+
+
+def regression_provenance(cell: str, repo_dir: Optional[str] = None) -> Dict[str, str]:
+    """Everything needed to say WHAT a regression dump is a baseline OF.
+
+    Before this, a dump recorded its configuration nowhere: the `.log` beside it
+    is captured stdout, and the only identification was whatever the person typed
+    into the filename (`main_56cd920` names a commit, `head_S98b` names a
+    changelog entry, `post_areafix` names neither). Two baselines on this box
+    turned out to be the unwindowed cell with nothing saying so — see
+    bao/CHANGELOG.md §128 and shapefit/CHANGELOG.md §162.
+
+    `cell` is the free-text description of WHICH forecast was dumped: the one
+    field no amount of git archaeology can recover, because it is a default the
+    harness inherited rather than anything written down.
+    """
+    prov = {"cell": str(cell), "created": _dt.datetime.now().isoformat(timespec="seconds")}
+    prov.update(git_provenance(repo_dir))
+    prov.update(pinned_dependency_provenance())
+    return prov
 
 
 def mlflow_tracking_uri(analysis: str) -> str:

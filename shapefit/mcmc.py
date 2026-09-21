@@ -114,7 +114,8 @@ def _np_k(fc):
 
 def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
           cov_override=None, marg_linear: bool = False, wmatrix=None,
-          windowed_cov: bool = False, nuisance_fid=None):
+          windowed_cov: bool = False, nuisance_fid=None,
+          allow_mixed_window: bool = False):
     """Likelihood at the chosen cosmology (see `cosmology`) and this tracer's
     DR1 N.
 
@@ -160,6 +161,9 @@ def build(tracer: str, theory: str = "rept", cosmo: str = "dr1_map",
         wmatrix=wmatrix,
         cov_override=cov_override,
         windowed_cov=bool(windowed_cov) and cov_override is None,
+        # S163: the builder refuses a half-set window pair. Chains for S149's
+        # covariance-only corner are one, and ask for it explicitly.
+        allow_mixed_window=allow_mixed_window,
         # S147: reaches the derivatives AND the covariance, unlike setting the
         # values on `all_params` after the build -- see core.py.
         nuisance_fid=nuisance_fid,
@@ -484,10 +488,12 @@ def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
          marg_linear=False,
           cov_override=None, pool_size=None,
           cosmo="dr1_map", moves=None, wmatrix=None, windowed_cov=False,
+          allow_mixed_window=False,
           nuisance_fid=None):
     info = build(tracer, theory, cosmo=cosmo, cov_override=cov_override,
                  marg_linear=marg_linear, wmatrix=wmatrix,
-                 windowed_cov=windowed_cov, nuisance_fid=nuisance_fid)
+                 windowed_cov=windowed_cov, nuisance_fid=nuisance_fid,
+                 allow_mixed_window=allow_mixed_window)
     fsr = float(info["f_sigmar_fid"])
 
     cov_f, F_full, f_names = fs._sf_fisher_reduction(info, return_full=True)

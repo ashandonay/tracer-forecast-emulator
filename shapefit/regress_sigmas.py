@@ -71,7 +71,7 @@ warnings.filterwarnings("ignore")
 
 from desilike_emulator.shapefit import fourier_space
 from desilike_emulator.shapefit.fourier_space import sf_core
-from util import ntracers, tracer_area
+from util import ntracers, regression_provenance, tracer_area
 
 
 # ---------------------------------------------------------------------------
@@ -225,6 +225,10 @@ def cmd_dump(args: argparse.Namespace) -> int:
         if not args.mean_only:
             print(f"[dump] {tracer} covar ...", flush=True)
             _dump_covar(out, tracer)
+    for _k, _v in regression_provenance(
+        "covar: windowed thecov covariance + convolved derivatives "
+        "(the label cell, S162); mean: ShapeFitPowerSpectrumExtractor").items():
+        out[f"provenance/{_k}"] = np.array(_v)
     np.savez(args.out, **out)
     print(f"[dump] wrote {len(out)} arrays -> {args.out}")
     return 0
@@ -233,12 +237,57 @@ def cmd_dump(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # Compare (verbatim logic from bao/regress_sigmas.py)
 # ---------------------------------------------------------------------------
+_PROV = "provenance/"
+
+
+def _report_provenance(a, b) -> bool:
+    """Print what the two dumps ARE, and say whether they are comparable.
+
+    Provenance is expected to differ -- a baseline and a check are taken at
+    different commits -- so it is reported, never diffed. `cell` is the
+    exception: two dumps of DIFFERENT forecasts are not a regression result at
+    all, and saying so beats printing a thousand differing arrays.
+    """
+    keys = sorted({k[len(_PROV):] for k in list(a.files) + list(b.files)
+                   if k.startswith(_PROV)})
+    if not keys:
+        print("PROVENANCE: neither dump records any -- written before the "
+              "harness recorded what it dumped (bao/S128, shapefit/S162). "
+              "Its cell is whatever the code did then, which for a pre-fix "
+              "dump is the UNWINDOWED forecast.\n")
+        return True
+
+    def _get(z, k):
+        key = _PROV + k
+        return str(z[key]) if key in z.files else "-"
+
+    print("PROVENANCE")
+    width = max(len(k) for k in keys)
+    for k in keys:
+        va, vb = _get(a, k), _get(b, k)
+        mark = "  " if va == vb else " *"
+        print(f" {mark} {k:{width}s}  A: {va}\n     {'':{width}s}  B: {vb}"
+              if va != vb else f" {mark} {k:{width}s}  {va}")
+    cell_a, cell_b = _get(a, "cell"), _get(b, "cell")
+    if cell_a != cell_b and "-" not in (cell_a, cell_b):
+        print("\n⚠ DIFFERENT CELLS. These dumps are forecasts of different "
+              "objects, so an array-by-array comparison measures the cell, not "
+              "a regression. Regenerate the baseline in the current cell.")
+        return False
+    if "true" in (_get(a, "git_dirty"), _get(b, "git_dirty")):
+        print("\n⚠ a dump was taken on a DIRTY tree: it corresponds to no "
+              "commit and cannot be reproduced from git.")
+    print()
+    return True
+
+
 def cmd_compare(args: argparse.Namespace) -> int:
     a = np.load(args.a)
     b = np.load(args.b)
-    keys_a, keys_b = set(a.files), set(b.files)
+    keys_a = {k for k in a.files if not k.startswith(_PROV)}
+    keys_b = {k for k in b.files if not k.startswith(_PROV)}
 
-    rc = 0
+    rc = 0 if _report_provenance(a, b) else 1
     only_a, only_b = sorted(keys_a - keys_b), sorted(keys_b - keys_a)
     for label, keys in (("only in A", only_a), ("only in B", only_b)):
         if keys:

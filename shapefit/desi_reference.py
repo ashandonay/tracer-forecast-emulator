@@ -270,7 +270,8 @@ _COV_SCALE = 1e-4
 # different object: Kaiser under-reports sigma by 1.6-2.1x and inverts two rho
 # signs (S15/S16). `comparison_plots --theory rept+windowed` reached S149's
 # WORST corner (windowed covariance, unconvolved derivatives, D_J 1.572) while
-# reading like the production cell. `tests/shapefit/test_closure_matches_labels.py`
+# reading like the production cell -- S163 renamed that token to
+# `+windowedcov` and made the builder refuse the pairing unless asked. `tests/shapefit/test_closure_matches_labels.py`
 # now asserts this path and the labels agree bit for bit.
 #
 # `cosmology` moves the THEORY. The survey frame (thecov kernels, the window,

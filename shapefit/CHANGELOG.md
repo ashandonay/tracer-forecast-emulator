@@ -15433,3 +15433,79 @@ alone, so `pytest tests/` died on an import mismatch while
 `pytest tests/shapefit` passed — which is why it was missed. `tests/bao/__init__.py`
 and `tests/shapefit/__init__.py` fix it; the trees mirror each other, so the
 names will keep colliding. `pytest tests/`: 153 passed.
+
+## §163 — the builder refuses mixed window cells; the suffix names the corner it builds (2026-09-21)
+
+§162 left the trap half-closed: `--theory rept+windowed` still BUILT S149's
+covariance-only corner, with a warning printed beside it. A flag that reads like
+the production cell and silently produces the worst of the four is not a
+documentation problem.
+
+**The pairing is not "worse", it is invalid.** F = Dᵀ C⁻¹ D needs D and C to
+describe the SAME observable. S149's corners exist to measure the size of that
+mistake -- they are what the 2x2 decomposition is made of -- but no corner is a
+forecast anyone can quote.
+
+### Changes
+
+- **`build_shapefit_likelihood` refuses a half-set window pair**, as
+  bao/core.py has since bao/§127g. `allow_mixed_window=True` is the deliberate
+  opt-in, and three callers take it: `_ours` when the theory carries the
+  suffix, `conv_only`'s mirror corner, and the `windowed` chains through
+  `mcmc.build`.
+- **`cov_override` is exempt.** The override IS the covariance, so our own
+  `windowed_cov` says nothing about what it describes -- DESI's bundle
+  covariance beside that bundle's rotated window (§127a) is the RIGHT pairing,
+  and whether an external covariance matches the derivatives is the caller's
+  assertion, uncheckable here.
+- **`+windowed` -> `+windowedcov`**, CLI and internals. argparse rejects the old
+  spelling; `_split_theory("rept+windowed")` no longer strips anything, so it
+  reaches `our_forecast`'s theory validator and raises instead of switching
+  cells. The help text now says what it builds and points at
+  `--cov-series labels`.
+
+⚠ **Guard order matters.** Placed beside the existing wmatrix out-grid check,
+the guard fired SECOND: a bogus matrix tripped the grid validator and raised a
+message about unreadable out-grids rather than about the pairing. It now runs
+before anything probes the objects, which is also the right order -- reject the
+mismatched pair before asking what it contains. The test caught this.
+
+Two MCMC wiring tests failed when the guard landed, correctly: they build the
+covariance-only corner to assert the flag's wiring. They now say
+`allow_mixed_window=True`, and `mcmc.sweep` threads it, so the intent is visible
+at the call site.
+
+## §164 — regression dumps record what they are (2026-09-21)
+
+A dump recorded its configuration NOWHERE. The `.log` beside it is captured
+stdout; the only identification was whatever was typed into the filename, and
+that names different things each time (`main_56cd920` a commit, `head_S98b` a
+changelog entry, `post_areafix` neither). The two baselines on the box at the
+time of writing -- bao `main_56cd920` (2026-09-15) and shapefit `head_S98b`
+(2026-08-07) -- are both the UNWINDOWED cell, with nothing in either file
+saying so.
+
+`util.regression_provenance(cell)` (shared, so the two pipelines cannot record
+different fields) goes into every dump under `provenance/*`:
+
+```
+cell / created / git_commit / git_branch / git_dirty
+desilike_sha / cosmoprimo_sha / numpy_version / scipy_version / python
+```
+
+The SHAs come from `direct_url.json` in the `.dist-info`, not `pip show`:
+desilike and cosmoprimo report `Version: 1.0.0` forever, which AGENTS.md tells a
+human to work around by hand. `cell` is the load-bearing field -- commit and
+SHAs are recoverable by archaeology, but WHICH forecast was dumped was a default
+the harness inherited and never wrote down.
+
+`compare` reports provenance instead of diffing it (two dumps are expected to
+differ there), with three behaviours:
+
+- differing fields print side by side;
+- **a `cell` mismatch fails the comparison** and says the comparison measures
+  the cell rather than a regression -- which is exactly what an old-vs-new
+  compare across §162 is;
+- a dirty tree warns that the dump corresponds to no commit.
+
+A dump carrying no provenance is named as pre-§164, i.e. the unwindowed cell.
