@@ -7121,3 +7121,54 @@ no measurable time (21.55 vs 21.53 s per sample, cold loads included); it remove
 work, not cost.
 `tests/bao/test_config_cleanup.py`: the DR1 guard, the CLI failing before the pool,
 and `_fkp_integrals(None)` using the table or raising.
+
+## §128 — the Fourier golden pinned the UNWINDOWED cell (2026-09-21)
+
+`regress_sigmas._dump_fourier` called `core.build_bao_likelihood` directly:
+
+```python
+info = core.build_bao_likelihood(N_tracers=..., theta_cosmo=..., hrdrag=...,
+                                 tracer_bin=..., zrange=..., area=..., apmode=...)
+```
+
+No `windowed_cov`, no `wmatrix`, no `kmax_cov` — so it inherited
+`windowed_cov=False` and pinned the unwindowed forecast, the arm §101 measured
+well short of DESI, while the labels have been windowed since §106 and windowed
+BY DEFAULT since the generator's flag flipped. The golden therefore could not
+have caught a change in the windowed covariance, which is most of what a Fourier
+label now is. The config arm was always fine: it goes through the generator's own
+path, and pinning z_eff there is production behaviour (§36).
+
+Same defect, same day, in `shapefit/regress_sigmas.py` (shapefit/§162) — both
+harnesses predate the closure being routed through the label generator (§123),
+and neither got the same treatment.
+
+### Changes
+
+- **`fourier_space.production_wmatrix(tracer, kmax_cov, data_release)`** — the
+  window matrix the label worker uses, as ONE definition. `fisher_sigma_task`
+  built it inline, which is what let the harness resolve a different one.
+- **`fourier_space.build_label_likelihood(sample, ...)`** — the build
+  `run_fisher` reaches through `get_bao_fisher_covariance`, with the window
+  resolved the worker's way and `kmax_cov` defaulting to the generator's own CLI
+  default rather than a copy of it.
+- **`regress_sigmas._dump_fourier`** uses it.
+
+### Consequence
+
+**Every dump written before this is the unwindowed cell and is NOT comparable
+with one written after.** Old against new: 700 arrays differ, at O(1) relative —
+`C_total` by 1.5x, `rho_qiso_qap` by 0.16. Regenerate the baselines; a `compare`
+across the change is meaningless, not a regression.
+
+### Exact equality still holds
+
+Two consecutive dumps in the production cell are **bit-identical** (176 arrays,
+LRG2; 1110 on the shapefit side). So the harness keeps its exact-equality
+compare — no tolerance.
+
+That also locates the run-to-run nondeterminism shapefit/§160 measured at
+~1e-10: it is NOT the windowed computation. §160 saw it across separate WORKER
+processes in a 12-24-wide pool; the harness is single-process with BLAS pinned
+to one thread and reproduces exactly. §160's "lives on the windowed path" is too
+broad — read it as "lives in the parallel generator path".

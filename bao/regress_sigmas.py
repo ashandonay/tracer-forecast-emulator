@@ -149,13 +149,11 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
     2-D-bin-edge refactor could perturb, then the marginalized Fisher on top.
     """
     cfg = core.get_tracer_config(tracer, data_release="dr1")
-    apmode = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
     N_fid = float(ntracers(tracer, "dr1"))
     for row in COSMO_GRID:
         label, N_factor = row[0], row[6]
         cosmo, _ = _sample_for(row)
         sample = {**core.PARAM_DEFAULTS, **config_space._FID, **cosmo}
-        theta_cosmo, hrdrag = core._to_bao_cosmo_params(sample)
         # z_eff is DERIVED here, not pinned from the yaml. Pinning it made the
         # golden blind to the entire z_eff code path: it never reached
         # _compute_z_eff_from_nz, so §36 and §37 both changed production
@@ -166,10 +164,19 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
         # NOTE the config dump above deliberately does the opposite -- config
         # space pins z_eff from the DESI bundle by design (§36), so pinning
         # there IS production behaviour.
-        info = core.build_bao_likelihood(
-            N_tracers=N_factor * N_fid, theta_cosmo=theta_cosmo,
-            hrdrag=hrdrag, tracer_bin=tracer, zrange=cfg["zrange"],
-            area=fourier_space._resolve_area(_AREA, tracer), apmode=apmode,
+        # The LABELS' cell: thecov's windowed covariance AND the pypower
+        # wmatrix on the derivatives, at the generator's own kmax. Until S128
+        # this called `build_bao_likelihood` directly and inherited
+        # `windowed_cov=False`, so the Fourier arm of the golden pinned the
+        # UNWINDOWED forecast -- the arm S101 measured well short of DESI --
+        # while the labels have been windowed since S106. It could not have
+        # caught a change in the windowed covariance, which is most of what a
+        # Fourier label now is. `build_label_likelihood` is the build
+        # `run_fisher` reaches through `get_bao_fisher_covariance`.
+        info = fourier_space.build_label_likelihood(
+            {**sample, "N_tracers": N_factor * N_fid},
+            tracer_bin=tracer, zrange=cfg["zrange"],
+            area=fourier_space._resolve_area(_AREA, tracer),
         )
         pfx = f"fourier/{tracer}/{label}"
         _record(out, f"{pfx}/z_eff", float(info["z_eff"]))

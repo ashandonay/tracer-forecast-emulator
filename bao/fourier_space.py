@@ -651,6 +651,61 @@ def _worker_run_fisher(args_tuple):
         return None, None, traceback.format_exc()
 
 
+def production_wmatrix(tracer_bin: str, kmax_cov: float, data_release: str = "dr1"):
+    """The window matrix the label worker uses, cached per process by
+    `bao_fit_wmatrix`.
+
+    It depends only on (tracer, grid, apmode) -- nothing about the design point
+    -- so a spawn worker pays for it once. One definition, so a caller that
+    wants "what the labels use" cannot end up with a different grid or apmode
+    (S128).
+    """
+    from desilike_emulator.bao import windowed_cov as _wc
+    apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
+              else "qparqper")
+    return _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov), apmode=apmode)
+
+
+def build_label_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
+                           area=None, data_release="dr1", windowed=True,
+                           kmax_cov=None, **kwargs):
+    """`build_bao_likelihood` for one SAMPLE, in the labels' own cell.
+
+    The same build `run_fisher` reaches through `get_bao_fisher_covariance`,
+    with the window resolved the way the worker resolves it. The regression
+    harness uses it so that it cannot pin a cell production has left behind:
+    until S128 `regress_sigmas._dump_fourier` called `build_bao_likelihood`
+    directly and inherited `windowed_cov=False`, so the Fourier arm of the
+    golden was the UNWINDOWED forecast -- the arm S101 measured well short of
+    DESI -- while the labels have been windowed since S106.
+
+    `kmax_cov` defaults to the generator's own CLI default rather than a copy
+    of it.
+    """
+    from desilike_emulator.bao import generate_covar_data as gcd
+    if kmax_cov is None:
+        kmax_cov = gcd._build_arg_parser().get_default("kmax_cov")
+    theta_cosmo, hrdrag = _to_bao_cosmo_params(sample)
+    apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
+              else "qparqper")
+    return build_bao_likelihood(
+        N_tracers=float(sample["N_tracers"]),
+        theta_cosmo=theta_cosmo,
+        hrdrag=hrdrag,
+        tracer_bin=tracer_bin,
+        zrange=zrange,
+        z_eff=z_eff,
+        area=_resolve_area(area, tracer_bin, data_release),
+        data_release=data_release,
+        kmax_cov=float(kmax_cov),
+        apmode=apmode,
+        wmatrix=(production_wmatrix(tracer_bin, kmax_cov, data_release)
+                 if windowed else None),
+        windowed_cov=bool(windowed),
+        **kwargs,
+    )
+
+
 def fisher_sigma_task(args_tuple) -> Dict[str, float]:
     """The label generator's Fisher for one `_worker_run_fisher_sigma` task tuple,
     returned as run_fisher's raw dict (2x2 covariance + fiducial D/rd) rather
@@ -673,13 +728,7 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
     # only on (tracer, grid, apmode) -- nothing about the design point --
     # and `bao_fit_wmatrix` caches it per process, so a spawn worker pays
     # for it once. Shipping one per sample would pay it every sample.
-    wmatrix = None
-    if windowed:
-        from desilike_emulator.bao import windowed_cov as _wc
-        apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
-                  else "qparqper")
-        wmatrix = _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov),
-                                      apmode=apmode)
+    wmatrix = production_wmatrix(tracer_bin, kmax_cov, data_release) if windowed else None
     if fixed_template:
         if not windowed or nz_slices_path is not None:
             raise NotImplementedError("fixed_template needs the windowed, unsliced path")
