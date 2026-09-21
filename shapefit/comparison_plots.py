@@ -911,6 +911,14 @@ _COV_SERIES = {
     # chain-sourced, so only the label and colour go wrong, but they go wrong
     # silently).
     "windowed_conv": ("thecov windowed cov + our window", "tab:blue"),
+    # S161. The LABEL path itself: `desi_reference.prod_sigma_targets` builds
+    # generate_covar_data's task from its own defaults and runs the body of the
+    # label worker, the way bao/desi_reference._prod_fisher_sigmas does. It
+    # should equal 'windowed_conv' exactly -- that is what
+    # tests/shapefit/test_closure_matches_labels.py asserts -- and it is the
+    # series to quote when the question is "what is the emulator trained on",
+    # because it cannot drift from the generator by construction.
+    "labels": ("label generator (production cell)", "tab:cyan"),
     # The faithful DESI series. 'bundle_rot' uses `_FS_BUNDLES` = syst-hod,
     # which keeps rotation/photo as 3 window TEMPLATE columns that our
     # spectrum-block selection then DROPS -- optimistic by that freedom. The
@@ -971,6 +979,23 @@ def _cov_series_targets(name, tracer, theory):
         tg = dict(o["targets"])
         tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
         return tg
+    if name == "labels":
+        key = (tracer, theory, "labels")
+        if key not in _CACHE:
+            from desilike_emulator.shapefit import desi_reference as _dr
+            base_th, _ = _split_theory(theory)
+            if base_th != "rept":
+                raise SystemExit(
+                    "--cov-series labels is the production label path, which is "
+                    f"REPT (S22); --theory {theory!r} would mislabel it.")
+            tg = dict(_dr.prod_sigma_targets(tracer))
+            # f_sigmar_fid is a property of the template fiducial and z_eff, so
+            # it is the same in every cell; take it off the cached build rather
+            # than running a second forecast for it.
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(
+                _ours(tracer, theory)["info"]["f_sigmar_fid"])
+            _CACHE[key] = tg
+        return _CACHE[key]
     if name == "windowed_conv_desicfg":
         # Same covariance; only the CHAINS differ. See _COV_SERIES.
         return _cov_series_targets("windowed_conv", tracer, theory)
@@ -1879,6 +1904,17 @@ def main() -> int:
                         "(default). dr1: generator at DR1's own best-fit LCDM "
                         "against DESI's measured compressed values.")
     args = p.parse_args()
+
+    # S161. `+windowed` on a THEORY is the covariance-only diagnostic: thecov's
+    # windowed covariance against UNCONVOLVED derivatives, which S149 measured
+    # as its worst corner (D_J 1.572, against 1.448 with no window at all and
+    # 0.828 for the production cell). It reads like the production cell and is
+    # not one -- the generator's own --windowed flag had the same defect until
+    # S151. Say so, rather than letting a figure carry it silently.
+    if any(t.endswith("+windowed") for t in args.theory) and not args.cov_series:
+        print("  ⚠ --theory *+windowed is the COVARIANCE-ONLY cell (S149's "
+              "worst corner, D_J 1.572), not the production cell. For what the "
+              "labels carry, use --cov-series labels (or windowed_conv).")
 
     print(f"Gathering {len(args.tracers)} tracers x {len(args.theory)} theories "
           f"(REPT ~12 s/tracer) ...")

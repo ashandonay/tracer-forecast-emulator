@@ -254,6 +254,72 @@ TRACER_MAP = {
 _COV_SCALE = 1e-4
 
 
+# ---------------------------------------------------------------------------
+# Production sigma -- THE LABEL GENERATOR, at DR1's N
+# ---------------------------------------------------------------------------
+# The closure test compares these against DESI. They run the exact per-sample
+# computation the emulator's training labels come from: the task tuple is built
+# by `generate_covar_data` from its own CLI defaults and handed to the body of
+# the label worker (`fourier_space._worker_run_fisher_targets`).
+#
+# This mirrors bao/desi_reference.py's `_prod_fisher_sigmas`, and exists for the
+# reason bao/§123 records. `compare_to_desi.our_forecast` re-specifies the cell
+# through its own `build_shapefit_likelihood` call, so the closure's answer
+# depended on three arguments the CALLER had to remember -- `theory="rept"`,
+# `windowed=True` and a `wmatrix`. Its defaults (Kaiser, unwindowed) are a
+# different object: Kaiser under-reports sigma by 1.6-2.1x and inverts two rho
+# signs (S15/S16). `comparison_plots --theory rept+windowed` reached S149's
+# WORST corner (windowed covariance, unconvolved derivatives, D_J 1.572) while
+# reading like the production cell. `tests/shapefit/test_closure_matches_labels.py`
+# now asserts this path and the labels agree bit for bit.
+#
+# `cosmology` moves the THEORY. The survey frame (thecov kernels, the window,
+# the n(z) slices) stays frame-fixed at the fiducial, as it does in the
+# generator -- that is S145a/S145c's known, measured, uncorrected bias.
+def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
+                data_release: str = "dr1"):
+    """The generator's task tuple for one sample at DR1's N and `cosmology`.
+
+    Built through `generate_covar_data`'s own argument resolution, so any
+    default the generator changes (windowing, z_eff, the area, the fixed
+    cosmology parameters) reaches the closure without anyone editing this.
+    `windowed=False` is for the diagnostic series only; it is not the label
+    computation.
+    """
+    from desilike_emulator.shapefit import generate_covar_data as gcd
+    from desilike_emulator.shapefit import mcmc as sf_mcmc
+    from util import ntracers
+
+    argv = ["--tracer-bin", tracer_bin, "--data-release", data_release,
+            "--windowed" if windowed else "--no-windowed"]
+    args = gcd._build_arg_parser().parse_args(argv)
+    zrange, z_eff, param_defaults, area = gcd._task_inputs(args)
+    _, make_task = gcd._backend(args, zrange, z_eff, param_defaults, area)
+    theta = (dict(cosmology) if isinstance(cosmology, dict)
+             else sf_mcmc.cosmology(cosmology or "fiducial"))
+    return make_task({**theta,
+                      "N_tracers": float(ntracers(tracer_bin, data_release))})
+
+
+def prod_sigma_targets(tracer_bin: str, cosmology=None, windowed: bool = True,
+                       data_release: str = "dr1") -> Dict[str, float]:
+    """The 10 emulator targets from the label generator at DR1's N.
+
+    Windowed by default, as the labels are: thecov kernels for the covariance
+    AND the matching window matrix on the derivatives. Anything else is a
+    diagnostic -- `run_fisher` refuses the half-windowed pairing outright
+    (S151), which is the guarantee this function inherits by going through it.
+    """
+    from desilike_emulator.shapefit import fourier_space
+
+    task = _label_task(tracer_bin, cosmology=cosmology, windowed=windowed,
+                       data_release=data_release)
+    sample, target_vals, tb = fourier_space._worker_run_fisher_targets(task)[:3]
+    if sample is None:
+        raise RuntimeError(f"label worker failed for {tracer_bin}:\n{tb}")
+    return dict(zip(fourier_space.TARGET_NAMES, map(float, target_vals)))
+
+
 def _sym(upper: List[List[float]]) -> np.ndarray:
     """Build a symmetric 4x4 from the upper triangle DESI prints."""
     C = np.array(upper, dtype=np.float64)

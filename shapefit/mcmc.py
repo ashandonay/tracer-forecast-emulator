@@ -63,8 +63,9 @@ _PARAMS = ("qiso", "qap", "f_sigmar", "m")
 _PAIRS = ("qiso_qap", "qiso_f_sigmar", "qiso_m",
           "qap_f_sigmar", "qap_m", "f_sigmar_m")
 
-FID = {"omega_cdm": 0.1200, "omega_b": 0.02237, "h": 0.6736,
-       "ln10A_s": 3.036394, "n_s": 0.9649}
+# One copy, in core (S161): mcmc, the mean generator, validate_forecast and the
+# fixed-template analysis all resolve the fiducial from the same dict.
+FID = sf_core.FIDUCIAL_SAMPLE
 
 
 def cosmology(which: str) -> Dict[str, float]:

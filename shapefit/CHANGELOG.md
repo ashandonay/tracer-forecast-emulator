@@ -15357,3 +15357,79 @@ stored v4 rows.
 
 **Cost:** 3.3x a label sample, 43-102 s against 15-51 s. A default run is
 unaffected.
+
+## §162 — the closure runs the label generator, as bao's does (2026-09-21)
+
+The closure compares our DR1 σ against DESI's published compressed constraints.
+Every arm of it went through `compare_to_desi.our_forecast`, which makes its OWN
+`build_shapefit_likelihood` call — so which forecast the closure scored depended
+on three arguments the CALLER had to remember:
+
+```
+our_forecast(tracer, theory="kaiser", windowed=False, wmatrix=None)   # defaults
+```
+
+- `theory="kaiser"` where the labels are REPT (S22): 1.6–2.1× on σ and two ρ
+  signs inverted (S15/S16).
+- `windowed=False` where the labels are windowed (S151).
+- `wmatrix=None` alongside `windowed=True` is the HALF-windowed cell — S149's
+  worst corner, D_J 1.572 against 0.828 — and `comparison_plots --theory
+  rept+windowed` builds exactly that while reading like the production cell.
+  Verified live: that flag produces the covariance-only cell.
+
+This is bao/§123's shape, which cost the BAO closure months of scoring a
+different quantity from the labels. Nothing was WRONG in the numbers quoted
+recently (the production callers do pass all three), but the agreement was the
+caller's discipline rather than a property of the code.
+
+### Changes, mirroring bao
+
+- **`generate_covar_data._task_inputs` / `._backend`** — the task construction
+  split out of `main`, same names and same split as `bao/generate_covar_data.py`.
+- **`desi_reference._label_task` / `.prod_sigma_targets`** — the counterparts of
+  bao's `_label_task` / `_prod_fisher_sigmas`. They build the generator's task
+  from its own CLI defaults and run the body of the label worker, so a default
+  the generator changes reaches the closure with nobody editing it.
+- **`comparison_plots`** — a `labels` cov-series drawing that path, and a warning
+  when `--theory *+windowed` is used without `--cov-series`, naming it as the
+  covariance-only cell. `+windowed` KEEPS that meaning inside the series
+  machinery: S149's four-cell crossing is built out of it.
+- **One fiducial cosmology.** It was copied in four places (`generate_mean_data`,
+  `validate_forecast`, `mcmc`, and S161's analysis); all now read
+  `core.FIDUCIAL_SAMPLE`, and `_label_task` resolves cosmologies through
+  `mcmc.cosmology`, so closure, chains and Fisher cannot sit at different points.
+
+### Measured
+
+`comparison_plots score --cov-series labels windowed_conv`, DR1, Fisher:
+
+```
+label generator (production cell)         0.110   0.1288   D_J 0.828
+thecov windowed cov + our window          0.110   0.1288   D_J 0.828
+```
+
+Identical, as they must be — that is the closure the new path claims. D_J 0.828
+is the production cell's value from S149/S133, so nothing moved; what changed is
+that it can no longer move without the test failing.
+
+### Test
+
+`tests/shapefit/test_closure_matches_labels.py`, bao's two halves: wiring (the
+closure's task equals the generator's, element by element, six tracers) and
+numbers (closure targets == label targets, bit for bit). Plus one asserting the
+half-windowed cell is NOT the production cell, so the diagnostic and the labels
+cannot silently converge.
+
+⚠ The wiring test failed first time, on the comparison itself: the generator's
+sample carries ONLY the varied parameters, while w0/wa ride in the task's
+`param_defaults` element and are merged inside `run_fisher`. A helper that
+merges them into the sample agrees with a closure that makes the same mistake.
+
+### Also: `pytest tests/` was broken by S161 and nobody noticed
+
+S161 added `tests/shapefit/test_fixed_fiducial_template.py`, whose basename
+matches bao's. Without a package marker pytest imports test modules by basename
+alone, so `pytest tests/` died on an import mismatch while
+`pytest tests/shapefit` passed — which is why it was missed. `tests/bao/__init__.py`
+and `tests/shapefit/__init__.py` fix it; the trees mirror each other, so the
+names will keep colliding. `pytest tests/`: 153 passed.

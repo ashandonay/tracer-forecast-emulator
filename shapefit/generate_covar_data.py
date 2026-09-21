@@ -167,14 +167,54 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _task_inputs(args):
+    """(zrange, z_eff, param_defaults, area) as the generator resolves them.
+
+    Split out of `main` together with `_backend` so the closure can build the
+    exact per-sample payload the labels come from instead of a copy of it --
+    the structure bao/generate_covar_data.py uses, for the reason bao/§123
+    records: two independent specifications of the same cell drift apart
+    silently, because each is individually valid.
+    """
+    cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
+    zrange = (tuple(args.zrange) if args.zrange is not None
+              else tuple(cfg["zrange"]))
+    # None -> derived per sample inside the likelihood build, per N (S159).
+    z_eff = args.z_eff
+    model_params = COSMO_MODELS[args.cosmo_model]
+    all_cosmo_keys = set(DEFAULT_PRIORS) - {"N_tracers"}
+    fixed_keys = all_cosmo_keys - set(model_params)
+    param_defaults = {k: PARAM_DEFAULTS[k] for k in fixed_keys if k in PARAM_DEFAULTS}
+    # Footprint for THIS tracer, not for the release (S54) -- see main's note.
+    area = (float(args.area) if args.area is not None
+            else tracer_area(args.tracer_bin, args.data_release))
+    return zrange, z_eff, param_defaults, area
+
+
+def _backend(args, zrange, z_eff, param_defaults, area):
+    """(worker_fn, make_task): the picklable worker and the per-sample task
+    payload. generate_dataset routes every sample through
+    worker_fn(make_task(sample)) in both the serial and parallel paths."""
+    if args.fixed_template and not args.windowed:
+        # Fail before any worker spawns: inside the pool every sample would
+        # raise and be counted as a failure while the loop keeps drawing.
+        raise SystemExit(
+            "--fixed-template needs --windowed: the analysis fits DESI's "
+            "template to a windowed data vector with the windowed covariance, "
+            "the only cell these labels have been validated in (S149).")
+    make_task = lambda s: (  # noqa: E731
+        s, args.tracer_bin, zrange, z_eff, param_defaults, area,
+        args.data_release, args.windowed, args.fixed_template,
+    )
+    return fourier_space._worker_run_fisher_targets, make_task
+
+
 def main() -> None:
     sys.argv = [a for a in sys.argv if a.strip()]
     args = _build_arg_parser().parse_args()
 
     tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
-    zrange = (tuple(args.zrange) if args.zrange is not None
-              else tuple(tracer_bin_cfg["zrange"]))
-    z_eff = args.z_eff  # None -> derived per sample inside the likelihood build
+    zrange, z_eff, param_defaults, area = _task_inputs(args)
 
     cosmo_model = args.cosmo_model
     model_params = COSMO_MODELS[cosmo_model]
@@ -191,20 +231,10 @@ def main() -> None:
         nt_low, nt_high = ntracers_range(args.tracer_bin, args.data_release)
     priors["N_tracers"] = {"dist": "uniform", "low": nt_low, "high": nt_high}
 
-    all_cosmo_keys = set(DEFAULT_PRIORS) - {"N_tracers"}
-    fixed_keys = all_cosmo_keys - set(model_params)
-    param_defaults = {k: PARAM_DEFAULTS[k] for k in fixed_keys if k in PARAM_DEFAULTS}
-
     constraints = {
         name: spec for name, spec in CONSTRAINTS.items()
         if all(p in model_params for p in spec["params"])
     }
-
-    if args.fixed_template and not args.windowed:
-        raise SystemExit(
-            "--fixed-template needs --windowed: the analysis fits DESI's "
-            "template to a windowed data vector with the windowed covariance, "
-            "the only cell these labels have been validated in (S149).")
 
     save_path = os.path.abspath(
         args.save_path if args.save_path else
@@ -223,14 +253,7 @@ def main() -> None:
     # fixed N: LRG -6..-10%, ELG2 -0.4..-4.5%, QSO/BGS <0.5%. The larger area
     # wins over the diluted nbar, so the emulator was being taught that DESI is
     # MORE constraining than it is, worst exactly on the LRG bins.
-    area = (float(args.area) if args.area is not None
-            else tracer_area(args.tracer_bin, args.data_release))
-
-    worker_fn = fourier_space._worker_run_fisher_targets
-    make_task = lambda s: (  # noqa: E731
-        s, args.tracer_bin, zrange, z_eff, param_defaults, area,
-        args.data_release, args.windowed, args.fixed_template,
-    )
+    worker_fn, make_task = _backend(args, zrange, z_eff, param_defaults, area)
 
     target_names = sf_core.emulator_target_names(args.tracer_bin, args.data_release)
 
