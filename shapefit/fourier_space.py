@@ -407,6 +407,50 @@ def fixed_template_fisher(
     return targets, diagnostics
 
 
+def production_wmatrix(tracer_bin: str):
+    """The window matrix the label worker uses, cached per process.
+
+    One definition, so a caller that wants "what the labels use" cannot end up
+    with a different grid or a different fit (S162).
+    """
+    from desilike_emulator.shapefit import window_matrix as _wmx
+    return _wmx.fit_wmatrix(tracer_bin)
+
+
+def build_label_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
+                           wmatrix=None, zrange=None, z_eff=None, area=None,
+                           data_release="dr1", resolution=3,
+                           float_sigma_damp=True, **kwargs):
+    """`build_shapefit_likelihood` for one SAMPLE, in the labels' own cell.
+
+    The single build behind every label: `run_fisher` calls it, and so does the
+    regression harness. `build_shapefit_likelihood` itself takes theta_cosmo and
+    allows the mixed window cells -- S149's crossing is built out of them -- so
+    every caller that re-specified the conversion and the cell was a place the
+    labels could drift away from (S162, and bao/§123 before it).
+
+    `windowed_cov=True` with `wmatrix=None` resolves the window here rather than
+    raising: that pairing is the ONLY one the labels have been validated in
+    (S151), so a caller asking for the label cell should get it.
+    """
+    if windowed_cov and wmatrix is None:
+        wmatrix = production_wmatrix(tracer_bin)
+    return sf_core.build_shapefit_likelihood(
+        N_tracers=float(sample["N_tracers"]),
+        theta_cosmo=sf_core._to_shapefit_cosmo_params(sample),
+        tracer_bin=tracer_bin,
+        windowed_cov=windowed_cov,
+        wmatrix=wmatrix,
+        zrange=zrange,
+        z_eff=z_eff,
+        area=area,
+        data_release=data_release,
+        resolution=resolution,
+        float_sigma_damp=float_sigma_damp,
+        **kwargs,
+    )
+
+
 # ===========================================================================
 # Sample -> targets
 # ===========================================================================
@@ -466,19 +510,11 @@ def run_fisher(
             f"1.448 with no window at all (S149). Build the window with "
             f"window_matrix.fit_wmatrix(tracer_bin).")
 
-    info = sf_core.build_shapefit_likelihood(
-        N_tracers=N_tracers,
-        theta_cosmo=theta_cosmo,
-        tracer_bin=tracer_bin,
-        windowed_cov=windowed_cov,
-        wmatrix=wmatrix,
-        zrange=zrange,
-        z_eff=z_eff,
-        area=area,
-        data_release=data_release,
-        resolution=resolution,
-        float_sigma_damp=float_sigma_damp,
-        **kwargs,
+    info = build_label_likelihood(
+        sample, tracer_bin=tracer_bin, windowed_cov=windowed_cov,
+        wmatrix=wmatrix, zrange=zrange, z_eff=z_eff, area=area,
+        data_release=data_release, resolution=resolution,
+        float_sigma_damp=float_sigma_damp, **kwargs,
     )
 
     cov_phys = _sf_fisher_reduction(info)

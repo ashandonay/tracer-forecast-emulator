@@ -19,6 +19,12 @@ Usage
 reports max absolute and relative deltas so a real regression is separable
 from last-bit noise, but deliberately auto-accepts neither.
 
+The covar arm runs the PRODUCTION cell (windowed covariance + convolved
+derivatives, S162), so it needs this tracer's thecov kernels and window matrix
+on disk. Dumps written before S162 are the unwindowed cell and are NOT
+comparable with ones written after it -- `compare` will report every covariance
+array as differing, correctly.
+
 Threading is pinned to one BLAS thread below, and that is load-bearing rather
 than a performance choice: multi-threaded reduction order is not fixed, so the
 Fisher step alone moves by ~1e-10 relative between thread counts. That is small
@@ -129,9 +135,15 @@ def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
         label, N_factor = row[0], row[8]
         sample = _sample_for(row)
         theta = sf_core._to_shapefit_cosmo_params(sample)
-        info = sf_core.build_shapefit_likelihood(
-            N_tracers=N_factor * N_fid,
-            theta_cosmo=theta,
+        # The LABELS' cell: thecov's windowed covariance AND the matching
+        # window on the derivatives. Until S162 this called
+        # `build_shapefit_likelihood` directly and inherited windowed_cov=False,
+        # so the harness pinned the unwindowed Gaussian + SSC -- a cell
+        # production left behind at S151. It therefore could not have caught a
+        # change in the windowed covariance, which is most of what the labels
+        # are. `build_label_likelihood` is the same build `run_fisher` uses.
+        info = fourier_space.build_label_likelihood(
+            {**sample, "N_tracers": N_factor * N_fid},
             tracer_bin=tracer,
             area=_area(tracer),
         )
