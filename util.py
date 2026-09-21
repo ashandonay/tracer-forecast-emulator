@@ -1057,6 +1057,13 @@ def git_provenance(repo_dir: Optional[str] = None) -> Dict[str, str]:
     corresponds to no commit at all and cannot be reproduced from anything in git
     -- exactly what you want to know when a result will not replicate.
 
+    It counts MODIFIED TRACKED FILES ONLY. An untracked file changes nothing the
+    checkout computes unless it is imported, and a scratch note sitting in the
+    tree is the common case: with untracked files counted, every artefact made
+    beside one was stamped unreproducible, which trains the reader to ignore the
+    flag. `git_untracked` keeps the information rather than discarding it -- read
+    it when an untracked *module* could be shadowing something.
+
     Never raises: a missing git, a detached HEAD or a tarball checkout all degrade
     to "unknown", so this can never fail a training run.
     """
@@ -1074,7 +1081,10 @@ def git_provenance(repo_dir: Optional[str] = None) -> Dict[str, str]:
     return {
         "git_commit": _git("rev-parse", "HEAD") or "unknown",
         "git_branch": _git("rev-parse", "--abbrev-ref", "HEAD") or "unknown",
-        "git_dirty": "true" if _git("status", "--porcelain") else "false",
+        "git_dirty": ("true" if _git("status", "--porcelain",
+                                     "--untracked-files=no") else "false"),
+        "git_untracked": str(len([ln for ln in _git(
+            "ls-files", "--others", "--exclude-standard").splitlines() if ln])),
     }
 
 
