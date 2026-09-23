@@ -7183,3 +7183,17 @@ it, fails on a `cell` mismatch, and warns on a dirty tree.
 The bao baseline this supersedes is `regress_dumps/main_56cd920.npz`
 (2026-09-15), which is the unwindowed Fourier cell (§128) with nothing in the
 file recording that.
+
+**`run_fisher` defaults to the production cell**, as shapefit's now does
+(shapefit/§162): `windowed_cov=True`, with the label worker's window and the
+generator's `kmax_cov` resolved when not passed. It defaulted to unwindowed,
+and two callers were unwindowed BY INHERITANCE rather than by request: the
+eval quantity `covar` (`util.get_pipeline`, whose own comment chose "a separate
+quantity rather than a changed default") and the legacy 2x2 worker. Both now
+pass `windowed_cov=False`, so neither moves; `tests/bao/test_fourier_eval_windowed.py`
+now requires that `False` explicitly, since a falsy check would have passed a
+`covar` that omitted the argument and silently computed the windowed forecast.
+The default is bit-identical to the label worker (LRG2, all six fields).
+
+`build_label_likelihood` takes `windowed_cov`, matching both builders and both
+`run_fisher`s; it took `windowed`, the CLI flag's name, one call below the CLI.

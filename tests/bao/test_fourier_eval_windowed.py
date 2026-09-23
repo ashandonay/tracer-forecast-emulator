@@ -6,7 +6,7 @@ ground truth the training labels were generated with.
 `get_default_save_path`. Eval resolves its ground-truth generator through
 `util.get_pipeline`, which knew only 'config' and 'covar' -- and 'covar' calls
 `fourier_space.run_fisher()` with no window arguments, where `windowed_cov`
-defaults to False. So a model trained on windowed labels was scored against an
+then defaulted to False (it defaults to the production cell since bao/§129). So a model trained on windowed labels was scored against an
 unwindowed truth: on LRG2 that is a ~18-22% error which is pure convention
 mismatch, invisible because nothing raises.
 
@@ -159,9 +159,12 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
             assert wm_kw.get("kmax") == pytest.approx(EXPECTED_KMAX_COV)
         else:
             assert not wm_calls, "'covar' must not build a window at all"
-            assert not seen.get("windowed_cov"), (
-                "'covar' is the UNWINDOWED forecast; changing it would move "
-                "every existing covar result")
+            # `is False`, not falsy: run_fisher now DEFAULTS to the windowed
+            # cell (bao/§129), so a 'covar' that omitted the argument would pass
+            # a falsy check while computing the windowed forecast.
+            assert seen.get("windowed_cov") is False, (
+                "'covar' is the UNWINDOWED forecast and must ask for it by name; "
+                "changing it would move every existing covar result")
             assert seen.get("wmatrix") is None
 
 

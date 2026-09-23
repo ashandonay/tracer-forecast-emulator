@@ -930,11 +930,10 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         #                `generate_covar_data.py --space fourier --windowed`
         #                writes (and the directory it writes them to, since the
         #                generator uses --space as the quantity segment).
-        # `run_fisher` defaults windowing OFF, so scoring a windowed-trained
-        # model under 'covar' silently compares it to a different observable --
-        # the same defaults-off trap that made the GENERATOR emit unwindowed
-        # labels (S106, fourier_space._worker_run_fisher_sigma). Hence a
-        # separate quantity rather than a changed default on 'covar'.
+        # Scoring a windowed-trained model under 'covar' compares it to a
+        # different observable -- hence a separate quantity. 'covar' used to BE
+        # unwindowed by inheriting run_fisher's default; that default is now the
+        # production cell (bao/§129), so it asks for the unwindowed arm by name.
         from desilike_emulator.bao import fourier_space
         kw = {"tracer_bin": tracer_bin}
         if tracer_bin_cfg:
@@ -952,6 +951,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         # run_fisher merges as {**param_defaults, **sample}, so whatever the
         # cosmo model actually varies still wins.
         kw["param_defaults"] = dict(bao_core.PARAM_DEFAULTS)
+        kw["windowed_cov"] = False          # 'covar' is the unwindowed quantity
         if quantity == "fourier":
             from desilike_emulator.bao import windowed_cov as _wc
             # Grid must match the cached BAO kernels (kmin0.01_kmax0.3) and the

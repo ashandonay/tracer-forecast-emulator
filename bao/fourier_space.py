@@ -394,16 +394,32 @@ def run_fisher(
     kmax_cov: float | None = None,
     data_release: str = "dr1",
     wmatrix=None,
-    windowed_cov: bool = False,
+    windowed_cov: bool = True,
     kernel_kmin: float = 0.01,
 ) -> Dict[str, float]:
-    """Convert a sample dict (with N_tracers + cosmo params) to Fisher covariance elements."""
+    """Convert a sample dict (with N_tracers + cosmo params) to Fisher covariance elements.
+
+    Defaults to the production cell, as shapefit's `run_fisher` does (S162 there,
+    §129 here): `windowed_cov=True`, with the label worker's window resolved when
+    none is passed, at the generator's own `kmax_cov` when that is None. It
+    defaulted to unwindowed; the labels were right only because the worker
+    passed both halves. Callers that WANT the unwindowed arm -- the eval
+    quantity `covar`, the legacy 2x2 worker, the sliced-n(z) path -- say so with
+    `windowed_cov=False`.
+    """
     if param_defaults:
         sample = {**param_defaults, **sample}
 
     N_tracers = sample["N_tracers"]
     theta_cosmo, hrdrag = _to_bao_cosmo_params(sample)
     area = _resolve_area(area, tracer_bin, data_release)
+
+    if windowed_cov and nz_slices_path is None:
+        if kmax_cov is None:
+            from desilike_emulator.bao import generate_covar_data as _gcd
+            kmax_cov = _gcd._build_arg_parser().get_default("kmax_cov")
+        if wmatrix is None:
+            wmatrix = production_wmatrix(tracer_bin, kmax_cov, data_release)
 
     if nz_slices_path is not None:
         if windowed_cov or wmatrix is not None:
@@ -642,6 +658,10 @@ def _worker_run_fisher(args_tuple):
             param_defaults=param_defaults,
             area=area,
             nz_slices_path=nz_slices_path,
+            # The legacy 2x2 contract is the UNWINDOWED forecast. It used to get
+            # that by inheriting run_fisher's default, which is now the
+            # production cell; it asks for it by name instead.
+            windowed_cov=False,
         )
         target_vals = [targets[t] for t in TARGET_NAMES]
         if not all(np.isfinite(v) for v in target_vals):
@@ -667,7 +687,7 @@ def production_wmatrix(tracer_bin: str, kmax_cov: float, data_release: str = "dr
 
 
 def build_label_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
-                           area=None, data_release="dr1", windowed=True,
+                           area=None, data_release="dr1", windowed_cov=True,
                            kmax_cov=None, **kwargs):
     """`build_bao_likelihood` for one SAMPLE, in the labels' own cell.
 
@@ -700,8 +720,8 @@ def build_label_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
         kmax_cov=float(kmax_cov),
         apmode=apmode,
         wmatrix=(production_wmatrix(tracer_bin, kmax_cov, data_release)
-                 if windowed else None),
-        windowed_cov=bool(windowed),
+                 if windowed_cov else None),
+        windowed_cov=bool(windowed_cov),
         **kwargs,
     )
     info = build_bao_likelihood(**call)
