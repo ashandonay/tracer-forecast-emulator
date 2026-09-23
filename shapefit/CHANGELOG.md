@@ -15457,3 +15457,12 @@ so this reaches MLflow's run tags too). Counting untracked files stamped every
 artefact beside a scratch note as unreproducible, and a flag that always fires
 is one nobody reads. `git_untracked` keeps the count, for the case where an
 untracked module shadows something.
+
+⚠ **Take baselines from main, not from a PR branch.** This repo updates PRs by
+rebase, which rewrites commit IDs, so a dump made on a PR branch records a
+`git_commit` that the merge orphans. The first baselines under this entry show
+it: they record `c4ad2bd` on `shapefit-closure-labels`, and after #56 was
+rebased twice that commit is on no branch, local or remote -- the identical
+change is `97ebe68` -- so a fresh clone cannot check out what the baseline
+claims to come from. Their labels are still correct; their provenance points at
+nothing. Regenerate after merging, where the commit is permanent.
