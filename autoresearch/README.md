@@ -62,8 +62,8 @@ export EMULATOR_TRACER=LRG2
 # whether that wins is a property of the DATA, so screen both arms.
 
 $PY prepare.py                                   # verify data loads
-CUDA_VISIBLE_DEVICES=0 $PY screen.py   --out dev/screen.tsv   16,4,4 24,6,4 48,6,4   # fast prune
-CUDA_VISIBLE_DEVICES=0 $PY validate.py --out dev/validate.tsv 24,6,4,42 24,6,4,123    # faithful, seed-swept
+CUDA_VISIBLE_DEVICES=0 $PY screen.py   --out dev/screen.tsv   width=16,n_blocks=4,expand=4 width=24,n_blocks=6,expand=4   # fast prune
+CUDA_VISIBLE_DEVICES=0 $PY validate.py --out dev/validate.tsv --seeds 42 123 width=24,n_blocks=6,expand=4   # faithful, seed-swept
 ```
 
 ## Data
