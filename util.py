@@ -2,7 +2,7 @@ import warnings
 import os
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple, Type
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import json
@@ -16,28 +16,11 @@ from scipy.stats import truncnorm
 import matplotlib.pyplot as plt
 
 try:
-    # Preferred when installed as the desilike_emulator package (pip install -e).
-    from desilike_emulator.bao import model as bao_model
-    from desilike_emulator.shapefit import model as shapefit_model
+    # Installed as the desilike_emulator package (pip install -e).
+    from desilike_emulator.architectures import ARCHITECTURE_REGISTRY
 except ModuleNotFoundError:
-    try:
-        # Legacy location when this code lived inside the bedcosmo package.
-        from bedcosmo.num_tracers.emulator.bao import model as bao_model
-        from bedcosmo.num_tracers.emulator.shapefit import model as shapefit_model
-    except ModuleNotFoundError:
-        # Backward-compatible fallback for running from emulator/ as a script.
-        from bao import model as bao_model  # type: ignore[reportMissingImports]
-        from shapefit import model as shapefit_model  # type: ignore[reportMissingImports]
-
-# analysis -> architecture name -> nn.Module subclass (hyperparameters passed at build time).
-ARCHITECTURE_REGISTRY: Dict[str, Dict[str, Type[nn.Module]]] = {
-    "bao": {
-        "resnet": bao_model.ResNetRegressor,
-    },
-    "shapefit": {
-        "resnet": shapefit_model.base_regressor,
-    },
-}
+    # Run as a script from the repo root.
+    from architectures import ARCHITECTURE_REGISTRY  # type: ignore[reportMissingImports]
 
 _THIS_DIR = Path(__file__).resolve().parent
 _TRACER_CONFIG_PATH = _THIS_DIR / "tracers.yaml"
@@ -522,7 +505,7 @@ def effective_redshift(tracer_bin: str, n_tracers=None, data_release: str = "dr1
 
 
 def build_model(analysis: str, architecture: str, **kwargs) -> nn.Module:
-    """Instantiate a model from ARCHITECTURE_REGISTRY using the YAML ``architecture`` field."""
+    """Instantiate a model from architectures.ARCHITECTURE_REGISTRY using the YAML ``architecture`` field."""
     if analysis not in ARCHITECTURE_REGISTRY:
         raise ValueError(
             f"Unknown analysis '{analysis}'. Choose from: {list(ARCHITECTURE_REGISTRY.keys())}"

@@ -1,15 +1,20 @@
 """
-Production BAO emulator architecture(s). This is the promotion target for the
-autoresearch search loop (see autoresearch/program.md): the winning architecture
-is copied here from autoresearch/model.py.
+Emulator network architectures, shared by every analysis, and the registry that
+names them.
 
-Per-config *hyperparameters* (width/n_blocks/expand/schedule) live in
-model_config.yaml, keyed by config — most configs reuse ResNetRegressor with
-different widths/depths, so this file does NOT change for them. Add a new class
-here ONLY when the architecture is structurally new (e.g. a new block type or
-normalization); then register it in util.py:ARCHITECTURE_REGISTRY["bao"] under a
-name and reference it from a model_config.yaml entry via `architecture: <name>`.
+bao and shapefit train the same network, so it is defined once, here. A YAML
+entry's `architecture: <name>` is looked up in ARCHITECTURE_REGISTRY below; its
+`model:` block is that class's constructor kwargs. So a new width or depth is a
+YAML edit only, never an edit here.
+
+Add a class only when the architecture is structurally new (a new block type, a
+normalization). The search sandbox, autoresearch/model.py, keeps its classes
+identical to these, so promotion is a copy: copy the class in, give it a name in
+ARCHITECTURE_REGISTRY for each analysis that may use it, and point the YAML
+entry's `architecture:` at that name.
 """
+from typing import Dict, Type
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -30,7 +35,8 @@ class _ResBlock(nn.Module):
 
 
 class ResNetRegressor(nn.Module):
-    """SiLU residual MLP; the shape comes from model_config.yaml.
+    """SiLU residual MLP. The shape comes from model_config.yaml, with no default:
+    the analyses need very different ones (bao 24,6; shapefit 32,13).
 
     width     size of the residual stream carried from block to block. NOT the width
               of the hidden layers: those are `width * expand`.
@@ -45,8 +51,8 @@ class ResNetRegressor(nn.Module):
         self,
         in_dim: int,
         out_dim: int,
-        width: int = 24,
-        n_blocks: int = 6,
+        width: int,
+        n_blocks: int,
         dropout: float = 0.0,
         expand: int = 4,
     ):
@@ -62,3 +68,12 @@ class ResNetRegressor(nn.Module):
         for block in self.blocks:
             x = block(x)
         return self.proj_out(x)
+
+
+# analysis -> architecture name -> class. The name is what a YAML entry's
+# `architecture:` and a checkpoint's ckpt["architecture"] hold; an analysis may
+# only build the architectures listed under it.
+ARCHITECTURE_REGISTRY: Dict[str, Dict[str, Type[nn.Module]]] = {
+    "bao": {"resnet": ResNetRegressor},
+    "shapefit": {"resnet": ResNetRegressor},
+}

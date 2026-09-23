@@ -3,6 +3,7 @@
 # (Keyed "default" so the train.py fallback actually fires for every
 # --cosmo-model; the old "base" key only matched --cosmo-model base.)
 default:
+  # Found by an autoresearch search on LRG2 (shapefit/covar/v3).
   architecture: resnet
   model:
     width: 32

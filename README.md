@@ -184,7 +184,7 @@ neither a `base` key nor a `default` one, so the fall-through
 `--nn-model dr1_base_config`. `shapefit/model_config.yaml` defines a single
 `default`, so any `--cosmo-model` resolves.
 
-A YAML block sets `architecture` (must be in `util.ARCHITECTURE_REGISTRY`;
+A YAML block sets `architecture` (a name in `architectures.ARCHITECTURE_REGISTRY`;
 currently `resnet` for both analyses — a SiLU residual MLP), the shape as a
 `model:` block of that architecture's own constructor arguments (for `resnet`:
 `width`, `n_blocks`, `expand`, `dropout`) and the optimizer (`lr`,

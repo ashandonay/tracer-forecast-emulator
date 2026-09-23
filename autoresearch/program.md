@@ -5,11 +5,11 @@ Have the LLM search for the best NN architecture for a given emulator **config**
 architecture into the production pipeline for that analysis** (`bao/` or
 `shapefit/`). Nothing in this sandbox is bao-specific -- `prepare.py` just loads
 `{TRACER}_{train,test}.npz` -- and shapefit's current production architecture
-was found here too (see the docstring on `shapefit/model.py`).
+was found here too.
 
 The sandbox in `autoresearch/` is yours to edit freely during a search. The
-durable output is the change to `<analysis>/model.py` / `<analysis>/model_config.yaml`
-(and `util.py` if a new architecture class is added). ONLY that promotion goes to
+durable output is the change to `<analysis>/model_config.yaml` (and to the shared
+`architectures.py` if a new architecture class is added). ONLY that promotion goes to
 `main`; the search branch and its `experiments.md` stay where they are, as the
 record of how the entry was arrived at.
 
@@ -31,7 +31,7 @@ $PY prepare.py    # verify the data loads + print stats
 
 - **`model.py`** — the architecture under search (`ResNetRegressor`). This is the
   single place to change model *structure*. Kept identical in class name/signature
-  to `bao/model.py` so promotion is a clean copy.
+  to `architectures.py` so promotion is a clean copy.
 - **`screen.py`** — fast pre-filter: trains each `width,n_blocks,expand` config on a
   short compressed schedule, ranks cheaply. **Caveat: it mis-ranks** when the
   metric has a late LR-restart deep minimum (see `experiments.md`) — use it only
@@ -90,8 +90,9 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
 
 ## Promotion (the point of the whole exercise)
 
-The architecture lives in **two** places, in the tree of the analysis you
-searched (`bao/` or `shapefit/`):
+A promotion lands in at most two places: the searched analysis's own
+`<analysis>/model_config.yaml` (always), and the shared `architectures.py` at the
+repo root (only for a structurally new class):
 
 - **Hyperparameters** (a `model:` block of `width`/`n_blocks`/`expand`/`dropout`, + LR schedule)
   → **always** add/update an `<analysis>/model_config.yaml` entry. bao keys these
@@ -104,16 +105,13 @@ searched (`bao/` or `shapefit/`):
   (so the symlog can't be forgotten); `eval.py` inverts it automatically from the
   checkpoint metadata.
 - **The architecture class** → **only if structurally new**: copy the winning
-  `model.py` definition into `<analysis>/model.py` as a new class, register it in
-  `util.py:ARCHITECTURE_REGISTRY["<analysis>"]` under a name, and point the YAML
-  entry's `architecture:` at it. For a plain width/depth/expand winner,
-  `<analysis>/model.py` does NOT change — only the YAML entry.
-  NB the sandbox class is `ResNetRegressor`, matching `bao/model.py` byte for
-  byte; shapefit's equivalent is named `base_regressor` and is otherwise the same
-  net, so a structural promotion to shapefit is a copy **plus that rename**.
+  `model.py` class into `architectures.py` (one file, shared by both analyses),
+  give it a name in that file's `ARCHITECTURE_REGISTRY["<analysis>"]`, and point
+  the YAML entry's `architecture:` at it. For a plain width/depth/expand winner,
+  `architectures.py` does NOT change — only the YAML entry.
 
 Promotion is a **deliberate, documented edit you make** — never have `validate.py`
-auto-overwrite `bao/` or `shapefit/` source.
+auto-edit a `model_config.yaml` or `architectures.py`.
 
 ## Train + eval the promoted model (production path)
 
@@ -123,7 +121,7 @@ PY="$HOME/miniconda3/envs/emulator/bin/python"
 export SCRATCH=$HOME/scratch
 export LD_LIBRARY_PATH=$HOME/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH
 
-# bao. Uses <analysis>/model.py + the model_config.yaml key; saves model_best.pt
+# bao. Uses architectures.py + the model_config.yaml key; saves model_best.pt
 # under the MLflow run artifacts, then auto-runs eval.
 # Add --parallel N to submit_train.sh --local to do all six tracers at once.
 # Nothing here writes to models/; run deploy.py when you have chosen a run.

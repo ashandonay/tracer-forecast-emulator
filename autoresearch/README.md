@@ -8,13 +8,12 @@ stays read-only.
 
 **Both analyses use this sandbox.** Nothing here is bao-specific: `prepare.py`
 just loads `{TRACER}_{train,test}.npz`, and shapefit's production architecture
-was itself found this way (see the docstring on `shapefit/model.py`). The two
-differ only in where the winner lands and what the class is called — `bao`'s is
-`ResNetRegressor`, shapefit's is `base_regressor`, and they are structurally the
-same net, so promoting to shapefit is a copy-and-rename rather than a pure copy.
+was itself found this way. Both analyses build their networks from the one
+`architectures.py`, so the two differ only in which `model_config.yaml` the
+winner's entry lands in.
 
-Only the PROMOTION reaches `main` — the `bao/model_config.yaml` entry (plus
-`bao/model.py` / `util.py` if the architecture is structurally new). The search
+Only the PROMOTION reaches `main` — the `<analysis>/model_config.yaml` entry
+(plus `architectures.py` if the architecture is structurally new). The search
 branch itself stays put as the record of how that entry was arrived at; both
 earlier campaigns (`autoresearch/dr1-base-config`,
 `autoresearch/dr1-base_omegak_w_wa-config`) are still unmerged, and their
@@ -25,8 +24,8 @@ See `program.md` for the full workflow (search → promote → train → eval).
 ## Files
 
 - `model.py` — the architecture under search (`ResNetRegressor`). Single place to
-  edit model *structure*; kept identical to `bao/model.py` so promotion there is
-  a copy (to `shapefit/model.py` it is a copy plus the `base_regressor` rename).
+  edit model *structure*; kept identical to `architectures.py` so promotion is a
+  copy.
 - `screen.py` — fast pre-filter (compressed schedule, cheap ranking). **Mis-ranks
   near the noise floor — prune only, never decide with it.**
 - `validate.py` — AUTHORITATIVE: faithful full production schedule, seed-swept.
