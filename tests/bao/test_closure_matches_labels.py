@@ -1,7 +1,7 @@
 """The BAO closure test must run the computation the training labels come from.
 
 The closure compares our DR1 sigma against DESI's bao-recon. Until 2026-09-14
-its analytic arms (`desi_reference._prod_fisher_sigmas`, and
+its analytic arms (`desi_reference._prod_fourier_targets`, and
 `comparison_plots._gather_config`) called `core.build_bao_likelihood` with their
 own arguments, not the label generators' -- so the closure scored a different
 quantity from the one the emulator is trained on:
@@ -80,7 +80,7 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer):
                         lambda *a, **k: Path(__file__))
 
     with pytest.raises(_Captured):
-        desi_reference._prod_fisher_sigmas(tracer)
+        desi_reference._prod_fourier_targets(tracer)
     worker, task = _generator_task("fourier", tracer)
     _, _, tb = worker(task)[:3]
     assert tb is not None and "_Captured" in tb, tb
@@ -111,7 +111,7 @@ def test_config_closure_calls_sigma_triplet_like_the_labels(monkeypatch, tracer)
                         lambda *a, **k: _FakeGen())
 
     with pytest.raises(_Captured):
-        desi_reference._prod_config_sigmas(tracer)
+        desi_reference._prod_config_targets(tracer)
     worker, task = _generator_task("config", tracer)
     _, _, tb = worker(task)[:3]
     assert tb is not None and "_Captured" in tb, tb
@@ -129,8 +129,8 @@ def test_closure_sigma_equals_label_sigma(space, tracer):
     """Semantics: the closure's numbers ARE the labels' at the fiducial."""
     from desilike_emulator.bao import core, desi_reference
     try:
-        closure = (desi_reference._prod_fisher_sigmas(tracer) if space == "fourier"
-                   else desi_reference._prod_config_sigmas(tracer))
+        closure = (desi_reference._prod_fourier_targets(tracer) if space == "fourier"
+                   else desi_reference._prod_config_targets(tracer))
     except FileNotFoundError as exc:
         pytest.skip(f"needs the cached thecov kernels / DESI bundles: {exc}")
     worker, task = _generator_task(space, tracer)

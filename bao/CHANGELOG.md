@@ -7197,3 +7197,12 @@ The default is bit-identical to the label worker (LRG2, all six fields).
 
 `build_label_likelihood` takes `windowed_cov`, matching both builders and both
 `run_fisher`s; it took `windowed`, the CLI flag's name, one call below the CLI.
+
+
+**Closure entry points renamed `_prod_<quantity>_targets`**, after the quantity
+each reproduces -- the training-data directory, `--space` and eval's quantity:
+`_prod_fisher_sigmas` -> `_prod_fourier_targets`, `_prod_config_sigmas` ->
+`_prod_config_targets`, and shapefit's `prod_sigma_targets` ->
+`_prod_covar_targets`. "fisher" named the method, which does not separate the
+frames (config is a Fisher too); and they return the parameters of a
+covariance, σ's and ρ, not σ's alone. Entries above this one use the old names.

@@ -14,8 +14,8 @@ remember:
 
 That is the shape of bao/§123, which cost the BAO closure months of scoring a
 different quantity from the labels; `tests/bao/test_closure_matches_labels.py`
-pins its fix. `desi_reference.prod_sigma_targets` is the ShapeFit equivalent of
-bao's `_prod_fisher_sigmas`: it builds `generate_covar_data`'s task from the
+pins its fix. `desi_reference._prod_covar_targets` is the ShapeFit equivalent of
+bao's `_prod_fourier_targets`: it builds `generate_covar_data`'s task from the
 generator's own defaults and runs the body of the label worker.
 
 Two tests hold that in place:
@@ -151,7 +151,7 @@ def test_closure_targets_equal_label_targets(tracer):
     from desilike_emulator.shapefit import desi_reference as dr
     from desilike_emulator.shapefit import fourier_space, window_matrix
 
-    from_closure = dr.prod_sigma_targets(tracer)
+    from_closure = dr._prod_covar_targets(tracer)
     sample, target_vals, tb = fourier_space._worker_run_fisher_targets(
         _generator_task(tracer))[:3]
     assert tb is None, tb
@@ -210,7 +210,7 @@ def test_half_windowed_is_not_the_production_cell():
     from desilike_emulator.shapefit import desi_reference as dr
     from desilike_emulator.shapefit import fourier_space
 
-    labels = dr.prod_sigma_targets("LRG2")
+    labels = dr._prod_covar_targets("LRG2")
     half = ctd.our_forecast("LRG2", theory="rept", windowed=True,
                             allow_mixed_window=True)["targets"]
     assert any(half[n] != pytest.approx(labels[n], rel=1e-6)

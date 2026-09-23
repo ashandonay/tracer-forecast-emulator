@@ -19,8 +19,8 @@ The closure and score figures are DRAWN by plotting.closure and plotting.score,
 which ShapeFit draws with too; what is BAO-specific is which series they are fed.
 
 The analytic Fisher series in forecast and score IS the closure test: it runs
-the emulator's label generators at DR1's N (desi_reference._prod_config_sigmas /
-_prod_fisher_sigmas -> config_space.xi_sigma_task / fourier_space.fisher_sigma_task,
+the emulator's label generators at DR1's N (desi_reference._prod_config_targets /
+_prod_fourier_targets -> config_space.xi_sigma_task / fourier_space.fisher_sigma_task,
 the bodies of the generate_covar_data workers). The DESI-covariance series
 (bundle, --m-projected, --desi-kcov) are DIAGNOSTICS: they substitute DESI's own
 covariance on purpose and are not what the emulator is trained on. cov and
@@ -415,7 +415,7 @@ def _gather_config(mcmc_dir=None, cosmology="fiducial"):
         # tracers.yaml z_eff and rebuild the Grieb covariance through
         # `gaussxi_cov_on_bundle_grid`, which is the same maths as the
         # generator's cached-Bessel path but nothing checked that it stayed so.
-        fisher_ana = desi_ref._prod_config_sigmas(t, cosmology=cosmology)
+        fisher_ana = desi_ref._prod_config_targets(t, cosmology=cosmology)
         # DIAGNOSTIC: DESI's own RascalC covariance, read straight from the
         # bundle. Deliberately not the label computation -- it is here to
         # separate covariance from theory. Same derived z_eff as the labels.
@@ -483,14 +483,14 @@ def _gather_fourier(desi_kcov=False, m_projected=False, windowed=True,
             # `cosmology` MUST reach the Fisher and the MCMC together. Moving
             # one alone pairs a Fisher at the fiducial with chains somewhere
             # else, which is the mismatch S102 is about.
-            fisher_ana = desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax,
+            fisher_ana = desi_ref._prod_fourier_targets(t, kmax_cov=_kmax,
                                                       windowed=windowed,
                                                       cosmology=cosmology)
         # `_recon_sigmas` reads DESI's own covariance and only borrows the
         # fiducial distances, so a dropped tracer still gets its DESI row.
         recon = desi_ref._recon_sigmas(
             t, fisher_ana if np.isfinite(fisher_ana.get("DH_over_rd_fid", np.nan))
-            else desi_ref._prod_fisher_sigmas(t, kmax_cov=_kmax, windowed=False,
+            else desi_ref._prod_fourier_targets(t, kmax_cov=_kmax, windowed=False,
                                               cosmology=cosmology))
         recon["rho_DH_DM"] = desi_ref._recon_rho(t)
         # The `bundle` series is DESI's covariance, but DESI measured BAO in

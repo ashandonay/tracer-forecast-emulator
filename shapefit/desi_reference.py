@@ -262,7 +262,7 @@ _COV_SCALE = 1e-4
 # by `generate_covar_data` from its own CLI defaults and handed to the body of
 # the label worker (`fourier_space._worker_run_fisher_targets`).
 #
-# This mirrors bao/desi_reference.py's `_prod_fisher_sigmas`, and exists for the
+# This mirrors bao/desi_reference.py's `_prod_fourier_targets`, and exists for the
 # reason bao/§123 records. `compare_to_desi.our_forecast` re-specifies the cell
 # through its own `build_shapefit_likelihood` call, so the closure's answer
 # depended on three arguments the CALLER had to remember -- `theory="rept"`,
@@ -302,7 +302,7 @@ def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
                       "N_tracers": float(ntracers(tracer_bin, data_release))})
 
 
-def prod_sigma_targets(tracer_bin: str, cosmology=None, windowed: bool = True,
+def _prod_covar_targets(tracer_bin: str, cosmology=None, windowed: bool = True,
                        data_release: str = "dr1") -> Dict[str, float]:
     """The 10 emulator targets from the label generator at DR1's N.
 

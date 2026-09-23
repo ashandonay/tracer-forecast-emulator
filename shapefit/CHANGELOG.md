@@ -15377,9 +15377,9 @@ label is. Same defect in bao's Fourier arm (bao/§128).
 
 **Fix.** One build behind the labels -- `fourier_space.build_label_likelihood`,
 which `run_fisher` itself uses -- and everything that claims to reproduce the
-labels goes through it: the closure (`desi_reference.prod_sigma_targets`, which
+labels goes through it: the closure (`desi_reference._prod_covar_targets`, which
 builds `generate_covar_data`'s task and runs the label worker, mirroring bao's
-`_prod_fisher_sigmas`), the regression harness, and both builds inside S161's
+`_prod_fourier_targets`), the regression harness, and both builds inside S161's
 `fixed_template_fisher`. The fiducial cosmology, previously copied in four
 modules, is `core.FIDUCIAL_SAMPLE`.
 
