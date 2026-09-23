@@ -32,7 +32,7 @@ $PY prepare.py    # verify the data loads + print stats
 - **`model.py`** — the architecture under search (`ResNetRegressor`). This is the
   single place to change model *structure*. Kept identical in class name/signature
   to `architectures.py` so promotion is a clean copy.
-- **`screen.py`** — fast pre-filter: trains each `width,n_blocks,expand` config on a
+- **`screen.py`** — fast pre-filter: trains each config (e.g. `width=24,n_blocks=6,expand=4`) on a
   short compressed schedule, ranks cheaply. **Caveat: it mis-ranks** when the
   metric has a late LR-restart deep minimum (see `experiments.md`) — use it only
   to prune obviously-bad capacity, never for the final call.
@@ -51,7 +51,10 @@ $PY prepare.py    # verify the data loads + print stats
   trains. Default OFF (raw-σ, base behavior). Otherwise do not modify.
 - **`dev/`** — gitignored scratch for `screen.py`/`validate.py` `.tsv`/`.log` outputs.
 
-Width/depth/expand sweeps need no code edits — pass `width,n_blocks,expand` tokens.
+Width/depth/expand sweeps need no code edits — pass `key=value` tokens such as
+`width=24,n_blocks=6,expand=4`, and seeds via `--seeds`. The tokens are the
+constructor kwargs of the class `--arch` names (default `ResNetRegressor`), so a
+new class, or a new kwarg on this one, needs no edit to either driver.
 For a *structural* change (new block type, normalization, etc.), edit `model.py`.
 
 ## Workflow
@@ -108,7 +111,9 @@ repo root (only for a structurally new class):
   `model.py` class into `architectures.py` (one file, shared by both analyses),
   give it a name in that file's `ARCHITECTURE_REGISTRY["<analysis>"]`, and point
   the YAML entry's `architecture:` at it. For a plain width/depth/expand winner,
-  `architectures.py` does NOT change — only the YAML entry.
+  `architectures.py` does NOT change — only the YAML entry. The sweep's config
+  tokens are the class's kwargs under their own names, so they go into the YAML
+  `model:` block verbatim.
 
 Promotion is a **deliberate, documented edit you make** — never have `validate.py`
 auto-edit a `model_config.yaml` or `architectures.py`.

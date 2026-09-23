@@ -1,7 +1,7 @@
 """
 Fast architecture-screening driver (NOT the faithful production run).
 
-Trains each given (width,n_blocks,expand) config on a short compressed schedule
+Trains each given config on a short compressed schedule
 and records the best test MSE, to rank architectures cheaply. Winners get
 re-run faithfully via validate.py (full 10000-epoch schedule + seed sweep).
 
@@ -10,16 +10,23 @@ LR-restart deep minimum, so its ranking is NOT trustworthy for final decisions
 on this problem (see experiments.md) -- use validate.py for those. Outputs go
 to the gitignored dev/ directory.
 
+Configs are named kwargs for a class in model.py, exactly as validate.py takes
+them (`--arch` picks the class), so a screen's tokens can be pasted into a
+validate.py run unchanged.
+
 Usage (run from autoresearch/):
     CUDA_VISIBLE_DEVICES=0 python screen.py --out dev/screen_g0.tsv \
-        16,4,4 24,6,4 32,6,4
+        width=16,n_blocks=4,expand=4 width=24,n_blocks=6,expand=4
 """
 import argparse, math, os, sys, time
 import torch, torch.nn as nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from prepare import IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_mse
-from model import ResNetRegressor
+# One token format for both drivers: validate.py owns the parser.
+from validate import complete_configs, parse_config, resolve_arch  # noqa: E402
+from util import model_label  # noqa: E402
 
 # --- compressed screening schedule (relative ranking only) ---
 SCHED_EPOCHS = 1200
@@ -54,9 +61,9 @@ def make_opt(model):
         return torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
 
 
-def screen(width, n_blocks, expand, seed=42):
+def screen(arch, kw, seed=42):
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
-    model = ResNetRegressor(IN_DIM, OUT_DIM, width=width, n_blocks=n_blocks, expand=expand).to(dev)
+    model = resolve_arch(arch)(IN_DIM, OUT_DIM, **kw).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
     opt = make_opt(model)
     loss_fn = nn.MSELoss()
@@ -84,16 +91,27 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("configs", nargs="+", help="width,n_blocks,expand tokens")
+    ap.add_argument("--arch", default="ResNetRegressor",
+                    help="Model class in model.py that the config tokens build.")
+    ap.add_argument("configs", nargs="+", metavar="KEY=VALUE[,KEY=VALUE...]",
+                    help="Constructor kwargs for --arch, e.g. width=24,n_blocks=6,expand=4.")
     args = ap.parse_args()
 
+    # Reject bad configs before any training; record defaults as trained.
+    configs = complete_configs(args.arch, [parse_config(tok) for tok in args.configs])
+    header = "model\tparams\tbest_mse\tseconds\tseed\n"
+    if os.path.exists(args.out):
+        with open(args.out) as fh:
+            if fh.readline() != header:
+                raise SystemExit(f"{args.out} has a different column layout; "
+                                 "write to a new file rather than mix the two")
     new = not os.path.exists(args.out)
     f = open(args.out, "a")
     if new:
-        f.write("width\tn_blocks\texpand\tparams\tbest_mse\tseconds\tseed\n"); f.flush()
-    for tok in args.configs:
-        width, n_blocks, expand = (int(v) for v in tok.split(","))
-        best, n_params, secs = screen(width, n_blocks, expand, args.seed)
-        f.write(f"{width}\t{n_blocks}\t{expand}\t{n_params}\t{best:.6e}\t{secs:.1f}\t{args.seed}\n"); f.flush()
-        print(f"[{tok}] params={n_params:6d}  best_mse={best:.3e}  {secs:.0f}s", flush=True)
+        f.write(header); f.flush()
+    for kw in configs:
+        label = model_label(args.arch, kw)
+        best, n_params, secs = screen(args.arch, kw, args.seed)
+        f.write(f"{label}\t{n_params}\t{best:.6e}\t{secs:.1f}\t{args.seed}\n"); f.flush()
+        print(f"[{label}] params={n_params:6d}  best_mse={best:.3e}  {secs:.0f}s", flush=True)
     f.close()
