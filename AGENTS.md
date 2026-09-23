@@ -153,7 +153,7 @@ silently. Do not reintroduce it.
   that is how the BAO closure pinned z_eff and scored unwindowed Fourier for
   months (bao/§123), and how ShapeFit's defaulted to Kaiser-unwindowed
   (shapefit/§162). The same holds for anything else that claims to reproduce
-  the labels: it builds through `fourier_space.build_label_likelihood`. The
+  the labels: it builds through `fourier_space.build_prod_likelihood`. The
   DESI-covariance series beside the closure are diagnostics.
   Generation windows by default now; `--no-windowed` still writes to
   `fourier/`, where eval will read it as windowed.

@@ -1159,16 +1159,16 @@ def describe_value(v) -> str:
 def resolved_call(func, kwargs: Dict, exclude=()) -> Dict[str, str]:
     """Every argument `func` will actually see for this call, defaults included.
 
-    The regression harness used to describe its cell in a hand-written
+    The regression harness used to describe its configuration in a hand-written
     sentence, which nothing checked against the build: a changed default would
-    have left the sentence -- and `compare`'s cell check, which compared two
+    have left the sentence -- and `compare`'s check, which compared two
     copies of it -- unchanged (shapefit/§164). Binding the call against the
     real signature and applying its defaults records what the code resolved,
     including every default the caller never wrote down, which is exactly how
     the harnesses came to pin the unwindowed cell.
 
     `exclude` drops the per-sample arguments (N_tracers, the cosmology), which
-    vary along the grid by design and do not define the cell.
+    vary along the grid by design and do not define the build.
     """
     import inspect as _inspect
 
@@ -1178,7 +1178,7 @@ def resolved_call(func, kwargs: Dict, exclude=()) -> Dict[str, str]:
             if k not in set(exclude)}
 
 
-def regression_provenance(cell: str, repo_dir: Optional[str] = None) -> Dict[str, str]:
+def regression_provenance(description: str, repo_dir: Optional[str] = None) -> Dict[str, str]:
     """Everything needed to say WHAT a regression dump is a baseline OF.
 
     Before this, a dump recorded its configuration nowhere: the `.log` beside it
@@ -1188,11 +1188,13 @@ def regression_provenance(cell: str, repo_dir: Optional[str] = None) -> Dict[str
     turned out to be the unwindowed cell with nothing saying so — see
     bao/CHANGELOG.md §128 and shapefit/CHANGELOG.md §162.
 
-    `cell` is the free-text description of WHICH forecast was dumped: the one
-    field no amount of git archaeology can recover, because it is a default the
-    harness inherited rather than anything written down.
+    `description` is a human-readable label for the dump. It is NOT the record
+    of what was built -- that is `build_args`, which the harness takes from the
+    builder itself (`resolved_call`); a sentence typed into the harness is a
+    second copy of the configuration that nothing checks.
     """
-    prov = {"cell": str(cell), "created": _dt.datetime.now().isoformat(timespec="seconds")}
+    prov = {"description": str(description),
+            "created": _dt.datetime.now().isoformat(timespec="seconds")}
     prov.update(git_provenance(repo_dir))
     prov.update(pinned_dependency_provenance())
     return prov

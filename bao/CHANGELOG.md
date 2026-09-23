@@ -7148,7 +7148,7 @@ and neither got the same treatment.
 - **`fourier_space.production_wmatrix(tracer, kmax_cov, data_release)`** — the
   window matrix the label worker uses, as ONE definition. `fisher_sigma_task`
   built it inline, which is what let the harness resolve a different one.
-- **`fourier_space.build_label_likelihood(sample, ...)`** — the build
+- **`fourier_space.build_prod_likelihood(sample, ...)`** — the build
   `run_fisher` reaches through `get_bao_fisher_covariance`, with the window
   resolved the worker's way and `kmax_cov` defaulting to the generator's own CLI
   default rather than a copy of it.
@@ -7174,11 +7174,11 @@ correction is recorded in shapefit/§162.
 ## §129 — regression dumps record what they are (2026-09-21)
 
 See shapefit/§164 for the full entry; the change is shared and lands in both
-harnesses. `util.regression_provenance(cell)` writes `provenance/*` into every
-dump -- cell, timestamp, git commit/branch/dirty, the desilike and cosmoprimo
+harnesses. `util.regression_provenance(description)` writes `provenance/*` into
+every dump -- a description, timestamp, git commit/branch/dirty, the desilike and cosmoprimo
 SHAs (read from `direct_url.json`, since both report `Version: 1.0.0` forever),
 and the numpy/scipy/python versions. `compare` reports it rather than diffing
-it, fails on a `cell` mismatch, and warns on a dirty tree.
+it, fails when the dumps' `build_args` differ, and warns on a dirty tree.
 
 The bao baseline this supersedes is `regress_dumps/main_56cd920.npz`
 (2026-09-15), which is the unwindowed Fourier cell (§128) with nothing in the
@@ -7195,7 +7195,7 @@ now requires that `False` explicitly, since a falsy check would have passed a
 `covar` that omitted the argument and silently computed the windowed forecast.
 The default is bit-identical to the label worker (LRG2, all six fields).
 
-`build_label_likelihood` takes `windowed_cov`, matching both builders and both
+`build_prod_likelihood` takes `windowed_cov`, matching both builders and both
 `run_fisher`s; it took `windowed`, the CLI flag's name, one call below the CLI.
 
 

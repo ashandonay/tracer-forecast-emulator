@@ -263,7 +263,7 @@ _COV_SCALE = 1e-4
 # the label worker (`fourier_space._worker_run_fisher_targets`).
 #
 # This mirrors bao/desi_reference.py's `_prod_fourier_targets`, and exists for the
-# reason bao/§123 records. `compare_to_desi.our_forecast` re-specifies the cell
+# reason bao/§123 records. `compare_to_desi.our_forecast` re-specifies the configuration
 # through its own `build_shapefit_likelihood` call, so the closure's answer
 # depended on three arguments the CALLER had to remember -- `theory="rept"`,
 # `windowed=True` and a `wmatrix`. Its defaults (Kaiser, unwindowed) are a

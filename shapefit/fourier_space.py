@@ -60,7 +60,7 @@ _PHYS_NAMES = sf_core._PHYS_NAMES
 _SF_INTERNAL = ["qiso", "qap", "df", "dm"]
 
 # Builder arguments that vary along the design grid by construction, so they
-# describe a SAMPLE, not the cell. Excluded from `label_cell`.
+# describe a SAMPLE, not the build. Excluded from `build_args`.
 _PER_SAMPLE_ARGS = ("N_tracers", "theta_cosmo")
 
 
@@ -309,8 +309,8 @@ def fixed_template_fisher(
     fid = _fid_cosmology()
     remap = _ap_remap(cosmo_t, fid["cosmo"], float(z_eff))
 
-    # Both builds go through `build_label_likelihood`, the one build behind the
-    # labels (S162), so the cell -- windowed covariance AND the window on the
+    # Both builds go through `build_prod_likelihood`, the one build behind the
+    # labels (S162), so the configuration -- windowed covariance AND the window on the
     # derivatives, the area, the conversion -- is specified once. A missing
     # `wmatrix` resolves to the production window rather than raising.
     build = dict(tracer_bin=tracer_bin, zrange=zrange, z_eff=float(z_eff),
@@ -321,7 +321,7 @@ def fixed_template_fisher(
         build["theory_kwargs"] = theory_kwargs
 
     # --- 1. the truth, in fiducial coordinates ----------------------------
-    info_t = build_label_likelihood(sample, cov_params=remap, **build)
+    info_t = build_prod_likelihood(sample, cov_params=remap, **build)
     cov_t = np.asarray(info_t["cov_components"]["C_total"], dtype=np.float64)
     # Evaluate through the LIKELIHOOD, the pipeline root. Calling the observable
     # or the theory directly re-roots the pipeline and drops what the build set
@@ -330,7 +330,7 @@ def fixed_template_fisher(
     data = np.array(info_t["observable"].flattheory, dtype=np.float64)
 
     # --- 2. the fiducial-template analysis --------------------------------
-    info_f = build_label_likelihood(
+    info_f = build_prod_likelihood(
         {**sf_core.PARAM_DEFAULTS, **sf_core.FIDUCIAL_SAMPLE, "N_tracers": N_tracers},
         cov_override=cov_t, **build)
     like, obs_f = info_f["likelihood"], info_f["observable"]
@@ -409,16 +409,16 @@ def fixed_template_fisher(
     return targets, diagnostics
 
 
-def build_label_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
+def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
                            wmatrix=None, zrange=None, z_eff=None, area=None,
                            data_release="dr1", resolution=3,
                            float_sigma_damp=True, **kwargs):
-    """`build_shapefit_likelihood` for one SAMPLE, in the labels' own cell.
+    """`build_shapefit_likelihood` for one SAMPLE, in the labels' own configuration.
 
     The single build behind every label: `run_fisher` calls it, and so does the
     regression harness. `build_shapefit_likelihood` itself takes theta_cosmo and
     allows the mixed window cells -- S149's crossing is built out of them -- so
-    every caller that re-specified the conversion and the cell was a place the
+    every caller that re-specified the conversion and the configuration was a place the
     labels could drift away from (S162, and bao/§123 before it).
 
     `windowed_cov=True` with `wmatrix=None` resolves the window here rather than
@@ -444,9 +444,9 @@ def build_label_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
     )
     info = sf_core.build_shapefit_likelihood(**call)
     # Everything the builder actually resolved, defaults included, minus the
-    # per-sample inputs: what DEFINES the cell. The regression harness records
-    # this instead of describing the cell in words (S164).
-    info["label_cell"] = resolved_call(sf_core.build_shapefit_likelihood, call,
+    # per-sample inputs: what DEFINES the build. The regression harness records
+    # this instead of describing the configuration in words (S164).
+    info["build_args"] = resolved_call(sf_core.build_shapefit_likelihood, call,
                                        exclude=_PER_SAMPLE_ARGS)
     return info
 
@@ -498,7 +498,7 @@ def run_fisher(
         kwargs["theory_kwargs"] = theory_kwargs
 
     # Defaults to the PRODUCTION cell (S162): `windowed_cov=True` with no
-    # `wmatrix` resolves this tracer's window inside `build_label_likelihood`.
+    # `wmatrix` resolves this tracer's window inside `build_prod_likelihood`.
     # It defaulted to unwindowed, and the labels were right only because the
     # worker passed both explicitly -- every other caller (validate_forecast's
     # checks, plot_ntracers_dependence) silently got the cell the labels left
@@ -507,11 +507,11 @@ def run_fisher(
     if wmatrix is not None and not windowed_cov:
         raise ValueError(
             "wmatrix without windowed_cov pairs convolved derivatives with an "
-            "UNWINDOWED covariance -- S149's conv_only corner, not a label cell. "
+            "UNWINDOWED covariance -- S149's conv_only corner, not the production cell. "
             "Pass windowed_cov=True (the default), or drop wmatrix for the "
             "unwindowed arm.")
 
-    info = build_label_likelihood(
+    info = build_prod_likelihood(
         sample, tracer_bin=tracer_bin, windowed_cov=windowed_cov,
         wmatrix=wmatrix, zrange=zrange, z_eff=z_eff, area=area,
         data_release=data_release, resolution=resolution,
