@@ -3,7 +3,7 @@
 The closure compares our DR1 sigma against DESI's published compressed
 constraints (`desi_reference`). Until S161 every arm of it went through
 `compare_to_desi.our_forecast`, which makes its OWN `build_shapefit_likelihood`
-call and re-specifies the cell through three arguments the caller has to
+call and re-specifies the configuration through three arguments the caller has to
 remember:
 
   * `theory="kaiser"` by default, where the labels are REPT (S22) -- Kaiser

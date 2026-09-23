@@ -686,10 +686,10 @@ def production_wmatrix(tracer_bin: str, kmax_cov: float, data_release: str = "dr
     return _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov), apmode=apmode)
 
 
-def build_label_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
+def build_prod_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
                            area=None, data_release="dr1", windowed_cov=True,
                            kmax_cov=None, **kwargs):
-    """`build_bao_likelihood` for one SAMPLE, in the labels' own cell.
+    """`build_bao_likelihood` for one SAMPLE, in the labels' own configuration.
 
     The same build `run_fisher` reaches through `get_bao_fisher_covariance`,
     with the window resolved the way the worker resolves it. The regression
@@ -726,10 +726,10 @@ def build_label_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
     )
     info = build_bao_likelihood(**call)
     # Everything the builder actually resolved, defaults included, minus the
-    # per-sample inputs: what DEFINES the cell. The regression harness records
-    # this instead of describing the cell in words (shapefit/§164, bao/§129).
+    # per-sample inputs: what DEFINES the build. The regression harness records
+    # this instead of describing the configuration in words (shapefit/§164, bao/§129).
     from util import resolved_call
-    info["label_cell"] = resolved_call(build_bao_likelihood, call,
+    info["build_args"] = resolved_call(build_bao_likelihood, call,
                                        exclude=("N_tracers", "theta_cosmo", "hrdrag"))
     return info
 

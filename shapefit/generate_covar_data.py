@@ -173,7 +173,7 @@ def _task_inputs(args):
     Split out of `main` together with `_backend` so the closure can build the
     exact per-sample payload the labels come from instead of a copy of it --
     the structure bao/generate_covar_data.py uses, for the reason bao/§123
-    records: two independent specifications of the same cell drift apart
+    records: two independent specifications of the same configuration drift apart
     silently, because each is individually valid.
     """
     cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)

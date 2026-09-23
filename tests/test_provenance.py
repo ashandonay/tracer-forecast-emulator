@@ -77,9 +77,9 @@ def test_never_raises_outside_a_repo(tmp_path):
 
 
 def test_regression_provenance_carries_the_cell_and_the_pins():
-    prov = util.regression_provenance("covar: test cell")
-    assert prov["cell"] == "covar: test cell"
-    assert set(prov) >= {"cell", "created", "git_commit", "git_branch",
+    prov = util.regression_provenance("covar: test build")
+    assert prov["description"] == "covar: test build"
+    assert set(prov) >= {"description", "created", "git_commit", "git_branch",
                          "git_dirty", "git_untracked", "desilike_sha",
                          "cosmoprimo_sha", "numpy_version", "scipy_version",
                          "python"}
@@ -94,7 +94,7 @@ def test_regression_provenance_carries_the_cell_and_the_pins():
 
 
 # ---------------------------------------------------------------------------
-# The resolved cell (shapefit/§164): what the builder saw, not a description.
+# build_args (shapefit/§164): what the builder saw, not a description of it.
 # ---------------------------------------------------------------------------
 def _builder(N_tracers, theta, windowed_cov=False, klim=(0.02, 0.2), wmatrix=None):
     return None
@@ -134,14 +134,14 @@ def test_describe_value_hashes_window_matrices_by_content():
     assert "array(3, 3)" in util.describe_value(_Window(w1))
 
 
-def _dump(path, cell):
-    np.savez(path, **{f"provenance/cell/LRG2/covar/{k}": np.array(v)
-                      for k, v in cell.items()},
-             **{"provenance/cell": np.array("prose"), "x": np.zeros(2)})
+def _dump(path, args):
+    np.savez(path, **{f"provenance/build_args/LRG2/covar/{k}": np.array(v)
+                      for k, v in args.items()},
+             **{"provenance/description": np.array("prose"), "x": np.zeros(2)})
 
 
 @pytest.mark.parametrize("tree", ["bao", "shapefit"])
-def test_compare_fails_when_the_resolved_cells_differ(tree, tmp_path, capsys):
+def test_compare_fails_when_the_build_args_differ(tree, tmp_path, capsys):
     pytest.importorskip("desilike")
     import importlib
     rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
@@ -155,11 +155,11 @@ def test_compare_fails_when_the_resolved_cells_differ(tree, tmp_path, capsys):
 
 
 @pytest.mark.parametrize("tree", ["bao", "shapefit"])
-def test_compare_refuses_a_dump_that_only_describes_its_cell(tree, tmp_path):
+def test_compare_refuses_a_dump_without_build_args(tree, tmp_path):
     pytest.importorskip("desilike")
     import importlib
     rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
     _dump(tmp_path / "new.npz", {"windowed_cov": "True"})
-    np.savez(tmp_path / "old.npz", **{"provenance/cell": np.array("prose"), "x": np.zeros(2)})
+    np.savez(tmp_path / "old.npz", **{"provenance/cell": np.array("prose"), "x": np.zeros(2)})  # a pre-build_args dump
     new, old = np.load(tmp_path / "new.npz"), np.load(tmp_path / "old.npz")
     assert rs._report_provenance(old, new) is False

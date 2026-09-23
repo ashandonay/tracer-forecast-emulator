@@ -15375,7 +15375,7 @@ ShapeFit baseline has been the unwindowed Gaussian + SSC since S151. It could
 not have caught a change in the windowed covariance, which is most of what a
 label is. Same defect in bao's Fourier arm (bao/§128).
 
-**Fix.** One build behind the labels -- `fourier_space.build_label_likelihood`,
+**Fix.** One build behind the labels -- `fourier_space.build_prod_likelihood`,
 which `run_fisher` itself uses -- and everything that claims to reproduce the
 labels goes through it: the closure (`desi_reference._prod_covar_targets`, which
 builds `generate_covar_data`'s task and runs the label worker, mirroring bao's
@@ -15464,23 +15464,29 @@ were the unwindowed cell with nothing in either file saying so.
 
 Every dump now carries `util.regression_provenance` under `provenance/*`
 (commit, branch, dirty flag, dependency SHAs), and -- the part that matters --
-**the cell as the builder actually resolved it**. `build_label_likelihood`
+**`build_args`, every argument as the builder actually resolved it**.
+`build_prod_likelihood`
 binds its call against the real builder signature and applies the defaults
 (`util.resolved_call`), so the dump records every argument the builder saw,
 including the ones no caller wrote: `klim_spec`, `ells`, the theory class,
 `kernel_kmin`, `windowed_cov`, and the window matrix by content hash. Stored per
-tracer under `provenance/cell/<tracer>/<arm>/<arg>`, and required to be identical
-across the grid's cosmology rows.
+tracer under `provenance/build_args/<tracer>/<arm>/<arg>`, and required to be
+identical across the grid's cosmology rows.
 
-That replaced a first version whose `cell` was a sentence typed into the
-harness. Nothing checked it against the build, so a changed default would have
-left it -- and `compare`'s cell check, comparing two copies of it -- unchanged:
-the same second copy of the configuration this whole run of entries removes.
-The sentence survives as a label only.
+That replaced a first version that recorded a sentence typed into the harness
+(then called `cell`). Nothing checked it against the build, so a changed default
+would have left it -- and `compare`'s check, comparing two copies of it --
+unchanged: the same second copy of the configuration this whole run of entries
+removes. The sentence survives as the `description` field, a label only.
 
-`compare` reports provenance rather than diffing it, except the resolved cell:
+"Cell" is reserved for its S149 meaning -- one of the four window combinations,
+"production cell" the both-windowed one. The first version stretched it to mean
+the whole build configuration, a third sense for a word already used for mesh
+cells in the FKP normalisation (S46).
+
+`compare` reports provenance rather than diffing it, except `build_args`:
 **any differing build argument fails the comparison**, listed by name, and a dump
-that records its cell only as prose is refused outright. Limit: arguments left
+without `build_args` is refused outright. Limit: arguments left
 `None` for the builder to resolve from `tracers.yaml` record as `None`, so this
 catches changes to CODE, not to that data file; the harness passes `area`
 explicitly for that reason.

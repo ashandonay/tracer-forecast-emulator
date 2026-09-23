@@ -905,7 +905,7 @@ def build_shapefit_likelihood(
             f"windowed_cov={windowed_cov}. Either alone pairs a covariance with "
             "derivatives describing a DIFFERENT observable (S149's corners: the "
             "covariance-only cell scores D_J 1.572 against 0.828 for the pair). "
-            "For the label cell use fourier_space.build_label_likelihood, which "
+            "For the production cell use fourier_space.build_prod_likelihood, which "
             "resolves the window for you; to build a corner of the S149 crossing "
             "on purpose, pass allow_mixed_window=True.")
 
