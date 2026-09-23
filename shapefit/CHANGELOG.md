@@ -15358,174 +15358,102 @@ stored v4 rows.
 **Cost:** 3.3x a label sample, 43-102 s against 15-51 s. A default run is
 unaffected.
 
-## §162 — the closure runs the label generator, as bao's does (2026-09-21)
+## §162 — the closure, the regression harness and the fixed-template analysis all run the label build (2026-09-21)
 
-The closure compares our DR1 σ against DESI's published compressed constraints.
-Every arm of it went through `compare_to_desi.our_forecast`, which makes its OWN
-`build_shapefit_likelihood` call — so which forecast the closure scored depended
-on three arguments the CALLER had to remember:
+**The closure scored whichever cell its caller asked for.** Every arm went
+through `compare_to_desi.our_forecast`, which makes its own
+`build_shapefit_likelihood` call with defaults of Kaiser and unwindowed -- 1.6-2.1x
+on σ with two ρ signs inverted (S15/S16), in a cell the labels left at S151. And
+`comparison_plots --theory rept+windowed` built S149's covariance-only corner
+(D_J 1.572) while reading like the production cell. This is bao/§123's shape.
+No number quoted recently was wrong -- the production callers pass the right
+arguments -- but that was the callers' discipline, not the code's.
 
-```
-our_forecast(tracer, theory="kaiser", windowed=False, wmatrix=None)   # defaults
-```
+**The regression harness pinned the wrong cell entirely.** `regress_sigmas`
+called the builder directly and inherited `windowed_cov=False`, so every
+ShapeFit baseline has been the unwindowed Gaussian + SSC since S151. It could
+not have caught a change in the windowed covariance, which is most of what a
+label is. Same defect in bao's Fourier arm (bao/§128).
 
-- `theory="kaiser"` where the labels are REPT (S22): 1.6–2.1× on σ and two ρ
-  signs inverted (S15/S16).
-- `windowed=False` where the labels are windowed (S151).
-- `wmatrix=None` alongside `windowed=True` is the HALF-windowed cell — S149's
-  worst corner, D_J 1.572 against 0.828 — and `comparison_plots --theory
-  rept+windowed` builds exactly that while reading like the production cell.
-  Verified live: that flag produces the covariance-only cell.
-
-This is bao/§123's shape, which cost the BAO closure months of scoring a
-different quantity from the labels. Nothing was WRONG in the numbers quoted
-recently (the production callers do pass all three), but the agreement was the
-caller's discipline rather than a property of the code.
-
-### Changes, mirroring bao
-
-- **`generate_covar_data._task_inputs` / `._backend`** — the task construction
-  split out of `main`, same names and same split as `bao/generate_covar_data.py`.
-- **`desi_reference._label_task` / `.prod_sigma_targets`** — the counterparts of
-  bao's `_label_task` / `_prod_fisher_sigmas`. They build the generator's task
-  from its own CLI defaults and run the body of the label worker, so a default
-  the generator changes reaches the closure with nobody editing it.
-- **`comparison_plots`** — a `labels` cov-series drawing that path, and a warning
-  when `--theory *+windowed` is used without `--cov-series`, naming it as the
-  covariance-only cell. `+windowed` KEEPS that meaning inside the series
-  machinery: S149's four-cell crossing is built out of it.
-- **One fiducial cosmology.** It was copied in four places (`generate_mean_data`,
-  `validate_forecast`, `mcmc`, and S161's analysis); all now read
-  `core.FIDUCIAL_SAMPLE`, and `_label_task` resolves cosmologies through
-  `mcmc.cosmology`, so closure, chains and Fisher cannot sit at different points.
+**Fix.** One build behind the labels -- `fourier_space.build_label_likelihood`,
+which `run_fisher` itself uses -- and everything that claims to reproduce the
+labels goes through it: the closure (`desi_reference.prod_sigma_targets`, which
+builds `generate_covar_data`'s task and runs the label worker, mirroring bao's
+`_prod_fisher_sigmas`), the regression harness, and both builds inside S161's
+`fixed_template_fisher`. The fiducial cosmology, previously copied in four
+modules, is `core.FIDUCIAL_SAMPLE`.
 
 ### Measured
 
-`comparison_plots score --cov-series labels windowed_conv`, DR1, Fisher:
+```bash
+python comparison_plots.py score --cov-series labels windowed_conv
+```
 
 ```
 label generator (production cell)         0.110   0.1288   D_J 0.828
 thecov windowed cov + our window          0.110   0.1288   D_J 0.828
 ```
 
-Identical, as they must be — that is the closure the new path claims. D_J 0.828
-is the production cell's value from S149/S133, so nothing moved; what changed is
-that it can no longer move without the test failing.
+Identical, and D_J 0.828 is the production cell's value from S149/S133: nothing
+moved. The fixed-template refactor is bit-identical too -- LRG2 at Ω_m 0.246 and
+0.545 reproduce the previous targets and fit diagnostics to 0.0.
 
-### Test
+**Baselines are incomparable across this entry.** Old dump against new: 700
+arrays differ at O(1) relative (`C_total` 1.5x, `rho_qiso_qap` by 0.16) -- that
+is the cell, not a regression. The new baseline is
+`regress_dumps/baseline_S164_c4ad2bd.npz`. Exact equality still holds in the
+production cell: two consecutive dumps are bit-identical (1110 arrays).
 
-`tests/shapefit/test_closure_matches_labels.py`, bao's two halves: wiring (the
-closure's task equals the generator's, element by element, six tracers) and
-numbers (closure targets == label targets, bit for bit). Plus one asserting the
-half-windowed cell is NOT the production cell, so the diagnostic and the labels
-cannot silently converge.
+**CORRECTION to S160.** Its "the nondeterminism lives on the windowed path" is
+too broad. The single-process harness reproduces the windowed computation
+exactly; the ~1e-10 run-to-run differences S160 saw came from separate worker
+processes in a 12-24-wide pool. Read it as the parallel generator path.
 
-⚠ The wiring test failed first time, on the comparison itself: the generator's
-sample carries ONLY the varied parameters, while w0/wa ride in the task's
-`param_defaults` element and are merged inside `run_fisher`. A helper that
-merges them into the sample agrees with a closure that makes the same mistake.
+### Traps
 
-### Also: `pytest tests/` was broken by S161 and nobody noticed
+**The generator's sample carries only the VARIED parameters**; w0/wa ride in the
+task's `param_defaults` element and are merged inside `run_fisher`. A test
+helper that merges them into the sample agrees with a closure making the same
+mistake -- `tests/shapefit/test_closure_matches_labels.py` failed on exactly
+this before it passed.
 
-S161 added `tests/shapefit/test_fixed_fiducial_template.py`, whose basename
-matches bao's. Without a package marker pytest imports test modules by basename
-alone, so `pytest tests/` died on an import mismatch while
-`pytest tests/shapefit` passed — which is why it was missed. `tests/bao/__init__.py`
-and `tests/shapefit/__init__.py` fix it; the trees mirror each other, so the
-names will keep colliding. `pytest tests/`: 153 passed.
+**Mirrored trees mean mirrored test basenames.** Without a package marker pytest
+imports test modules by basename, so S161's `test_fixed_fiducial_template.py`
+(also in `tests/bao/`) broke `pytest tests/` while `pytest tests/shapefit`
+passed. `tests/{bao,shapefit}/__init__.py` fix it.
 
-The fixed-template analysis (§161) had the same shape one level down:
-`fixed_template_fisher` called `build_shapefit_likelihood` twice with its own
-argument dict, re-deriving the area and re-stating the window pairing by hand.
-Both builds now go through `build_label_likelihood` -- the truth with
-`cov_params=remap`, the analysis as the fiducial SAMPLE with `cov_override` --
-so the cell is specified once. z_eff and θ's cosmology are still derived up
-front, because the AP remap is evaluated at z_eff before either build exists.
-Outputs are bit-identical: two off-fiducial points (Ω_m 0.246, 0.545, LRG2)
-reproduce the previous targets and fit diagnostics to 0.0.
+## §163 — the builder refuses mixed window cells (2026-09-21)
 
-## §163 — the builder refuses mixed window cells; the suffix names the corner it builds (2026-09-21)
+S149's corners -- windowed covariance with bare derivatives, and the mirror --
+are not worse forecasts but invalid ones: F = Dᵀ C⁻¹ D needs D and C to describe
+the same observable. They exist to measure the size of that mistake, and no
+corner is a number anyone can quote.
 
-§162 left the trap half-closed: `--theory rept+windowed` still BUILT S149's
-covariance-only corner, with a warning printed beside it. A flag that reads like
-the production cell and silently produces the worst of the four is not a
-documentation problem.
+`build_shapefit_likelihood` now refuses a half-set window pair, as bao/core.py
+has since bao/§127g, unless the caller passes `allow_mixed_window=True`. Only the
+series that build the S149 crossing on purpose do. **`cov_override` is exempt**:
+the override is the covariance, so our `windowed_cov` says nothing about what it
+describes -- DESI's bundle covariance beside that bundle's rotated window
+(§127a) is the right pairing, and nothing here can check an external covariance.
 
-**The pairing is not "worse", it is invalid.** F = Dᵀ C⁻¹ D needs D and C to
-describe the SAME observable. S149's corners exist to measure the size of that
-mistake -- they are what the 2x2 decomposition is made of -- but no corner is a
-forecast anyone can quote.
-
-### Changes
-
-- **`build_shapefit_likelihood` refuses a half-set window pair**, as
-  bao/core.py has since bao/§127g. `allow_mixed_window=True` is the deliberate
-  opt-in, and three callers take it: `_ours` when the theory carries the
-  suffix, `conv_only`'s mirror corner, and the `windowed` chains through
-  `mcmc.build`.
-- **`cov_override` is exempt.** The override IS the covariance, so our own
-  `windowed_cov` says nothing about what it describes -- DESI's bundle
-  covariance beside that bundle's rotated window (§127a) is the RIGHT pairing,
-  and whether an external covariance matches the derivatives is the caller's
-  assertion, uncheckable here.
-- **`+windowed` -> `+windowedcov`**, CLI and internals. argparse rejects the old
-  spelling; `_split_theory("rept+windowed")` no longer strips anything, so it
-  reaches `our_forecast`'s theory validator and raises instead of switching
-  cells. The help text now says what it builds and points at
-  `--cov-series labels`.
-
-⚠ **Guard order matters.** Placed beside the existing wmatrix out-grid check,
-the guard fired SECOND: a bogus matrix tripped the grid validator and raised a
-message about unreadable out-grids rather than about the pairing. It now runs
-before anything probes the objects, which is also the right order -- reject the
-mismatched pair before asking what it contains. The test caught this.
-
-Two MCMC wiring tests failed when the guard landed, correctly: they build the
-covariance-only corner to assert the flag's wiring. They now say
-`allow_mixed_window=True`, and `mcmc.sweep` threads it, so the intent is visible
-at the call site.
+The theory suffix `+windowed` is renamed `+windowedcov`: the old name read like
+the production cell. argparse rejects it, so it cannot silently switch cells.
 
 ## §164 — regression dumps record what they are (2026-09-21)
 
-A dump recorded its configuration NOWHERE. The `.log` beside it is captured
-stdout; the only identification was whatever was typed into the filename, and
-that names different things each time (`main_56cd920` a commit, `head_S98b` a
-changelog entry, `post_areafix` neither). The two baselines on the box at the
-time of writing -- bao `main_56cd920` (2026-09-15) and shapefit `head_S98b`
-(2026-08-07) -- are both the UNWINDOWED cell, with nothing in either file
-saying so.
+A dump recorded its configuration nowhere -- the `.log` beside it is stdout, and
+the filename was whatever someone typed. Both baselines on the box before S162
+were the unwindowed cell with nothing in either file saying so.
 
-`util.regression_provenance(cell)` (shared, so the two pipelines cannot record
-different fields) goes into every dump under `provenance/*`:
+Every dump now carries `util.regression_provenance(cell)` under `provenance/*`.
+**`cell` is the field that matters**: commit and dependency SHAs are recoverable
+by archaeology, but which forecast was dumped was a default the harness
+inherited. `compare` reports provenance rather than diffing it, and **fails when
+the two dumps are of different cells** -- which is what an old-vs-new compare
+across S162 is.
 
-```
-cell / created / git_commit / git_branch / git_dirty
-desilike_sha / cosmoprimo_sha / numpy_version / scipy_version / python
-```
-
-The SHAs come from `direct_url.json` in the `.dist-info`, not `pip show`:
-desilike and cosmoprimo report `Version: 1.0.0` forever, which AGENTS.md tells a
-human to work around by hand. `cell` is the load-bearing field -- commit and
-SHAs are recoverable by archaeology, but WHICH forecast was dumped was a default
-the harness inherited and never wrote down.
-
-`compare` reports provenance instead of diffing it (two dumps are expected to
-differ there), with three behaviours:
-
-- differing fields print side by side;
-- **a `cell` mismatch fails the comparison** and says the comparison measures
-  the cell rather than a regression -- which is exactly what an old-vs-new
-  compare across §162 is;
-- a dirty tree warns that the dump corresponds to no commit.
-
-A dump carrying no provenance is named as pre-§164, i.e. the unwindowed cell.
-
-⚠ `git_dirty` counts MODIFIED TRACKED FILES ONLY, changed here from "anything
-`git status --porcelain` prints". An untracked file changes nothing the checkout
-computes unless it is imported, and the first two baselines written under this
-entry were stamped unreproducible because a scratch note sat beside them -- a
-flag that fires on everything trains the reader to ignore it, and this one is
-load-bearing. `git_untracked` keeps the count, for the case where an untracked
-MODULE shadows something. `tests/test_provenance.py` pins both semantics against
-a throwaway repo. The change reaches MLflow's run tags too, which is the same
-question asked of a checkpoint.
+**`git_dirty` now counts modified TRACKED files only** (`util.git_provenance`,
+so this reaches MLflow's run tags too). Counting untracked files stamped every
+artefact beside a scratch note as unreproducible, and a flag that always fires
+is one nobody reads. `git_untracked` keeps the count, for the case where an
+untracked module shadows something.
