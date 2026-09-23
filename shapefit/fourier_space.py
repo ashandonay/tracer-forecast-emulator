@@ -404,16 +404,6 @@ def fixed_template_fisher(
     return targets, diagnostics
 
 
-def production_wmatrix(tracer_bin: str):
-    """The window matrix the label worker uses, cached per process.
-
-    One definition, so a caller that wants "what the labels use" cannot end up
-    with a different grid or a different fit (S162).
-    """
-    from desilike_emulator.shapefit import window_matrix as _wmx
-    return _wmx.fit_wmatrix(tracer_bin)
-
-
 def build_label_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
                            wmatrix=None, zrange=None, z_eff=None, area=None,
                            data_release="dr1", resolution=3,
@@ -431,7 +421,8 @@ def build_label_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
     (S151), so a caller asking for the label cell should get it.
     """
     if windowed_cov and wmatrix is None:
-        wmatrix = production_wmatrix(tracer_bin)
+        from desilike_emulator.shapefit import window_matrix as _wmx
+        wmatrix = _wmx.fit_wmatrix(tracer_bin)
     return sf_core.build_shapefit_likelihood(
         N_tracers=float(sample["N_tracers"]),
         theta_cosmo=sf_core._to_shapefit_cosmo_params(sample),
