@@ -3,9 +3,9 @@ Sandbox model definition for the autoresearch search loop.
 
 This is the SINGLE place to edit architecture while searching (screen.py and
 validate.py both import from here). It is kept identical in class name and
-signature to ``bao/model.py`` so that, once a search settles on the best
+signature to ``architectures.py`` so that, once a search settles on the best
 architecture, promoting it is a clean copy of this definition into
-``bao/model.py`` (+ a registry entry in ``util.py`` if the structure is new).
+``architectures.py`` (+ a registry entry there if the structure is new).
 See program.md for the promotion workflow.
 """
 import torch
@@ -28,7 +28,8 @@ class _ResBlock(nn.Module):
 
 
 class ResNetRegressor(nn.Module):
-    """SiLU residual MLP; the shape comes from model_config.yaml.
+    """SiLU residual MLP. The shape comes from model_config.yaml, with no default:
+    the analyses need very different ones (bao 24,6; shapefit 32,13).
 
     width     size of the residual stream carried from block to block. NOT the width
               of the hidden layers: those are `width * expand`.
@@ -43,8 +44,8 @@ class ResNetRegressor(nn.Module):
         self,
         in_dim: int,
         out_dim: int,
-        width: int = 24,
-        n_blocks: int = 6,
+        width: int,
+        n_blocks: int,
         dropout: float = 0.0,
         expand: int = 4,
     ):
