@@ -14,10 +14,10 @@ import torch.nn.functional as F
 
 
 class _ResBlock(nn.Module):
-    def __init__(self, dim: int, dropout: float = 0.0, expand: int = 4):
+    def __init__(self, width: int, dropout: float = 0.0, expand: int = 4):
         super().__init__()
-        self.fc1 = nn.Linear(dim, dim * expand)
-        self.fc2 = nn.Linear(dim * expand, dim)
+        self.fc1 = nn.Linear(width, width * expand)
+        self.fc2 = nn.Linear(width * expand, width)
         self.drop = nn.Dropout(dropout) if dropout > 0 else nn.Identity()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -28,23 +28,32 @@ class _ResBlock(nn.Module):
 
 
 class ResNetRegressor(nn.Module):
-    """SiLU + residual MLP; width/depth/dropout/expand come from model_config.yaml."""
+    """SiLU residual MLP; the shape comes from model_config.yaml.
+
+    width     size of the residual stream carried from block to block. NOT the width
+              of the hidden layers: those are `width * expand`.
+    n_blocks  number of residual blocks. Each is two Linear layers around one
+              nonlinearity, so 6 blocks is 14 Linear layers once proj_in/proj_out
+              are counted -- "depth" would be ambiguous, hence the name.
+    expand    each block widens the stream by this factor for its nonlinearity
+              (an inverted residual: 24 -> 96 -> 24 at width 24, expand 4).
+    """
 
     def __init__(
         self,
         in_dim: int,
         out_dim: int,
-        hidden_dim: int = 24,
-        n_hidden: int = 6,
+        width: int = 24,
+        n_blocks: int = 6,
         dropout: float = 0.0,
         expand: int = 4,
     ):
         super().__init__()
-        self.proj_in = nn.Linear(in_dim, hidden_dim)
+        self.proj_in = nn.Linear(in_dim, width)
         self.blocks = nn.ModuleList(
-            [_ResBlock(hidden_dim, dropout, expand) for _ in range(n_hidden)]
+            [_ResBlock(width, dropout, expand) for _ in range(n_blocks)]
         )
-        self.proj_out = nn.Linear(hidden_dim, out_dim)
+        self.proj_out = nn.Linear(width, out_dim)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = F.silu(self.proj_in(x))

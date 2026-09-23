@@ -16,7 +16,7 @@ try:
         get_default_save_path,
         get_pipeline,
         TRACER_TYPE_CHOICES,
-        build_model,
+        load_model,
         decode_emulator_outputs,
         decode_and_unscale,
         unscale_targets,
@@ -31,7 +31,7 @@ except ImportError:
         get_default_save_path,
         get_pipeline,
         TRACER_TYPE_CHOICES,
-        build_model,
+        load_model,
         decode_emulator_outputs,
         decode_and_unscale,
         unscale_targets,
@@ -369,18 +369,7 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
         device = torch.device("cpu")
     print(f"Using device: {device}")
     ckpt = torch.load(model_path, map_location=device, weights_only=False)
-    model = build_model(
-        analysis=ckpt.get("analysis", "bao"),
-        architecture=ckpt.get("architecture", "resnet"),
-        in_dim=len(ckpt["param_names"]),
-        out_dim=len(ckpt["target_names"]),
-        hidden_dim=ckpt["hidden_dim"],
-        n_hidden=ckpt["n_hidden"],
-        dropout=ckpt.get("dropout", 0.0),
-        expand=ckpt.get("expand", 4),
-    ).to(device)
-    model.load_state_dict(ckpt["state_dict"])
-    model.eval()
+    model = load_model(ckpt).to(device)
 
     x_mu = ckpt["x_mu"].cpu().numpy()
     x_sigma = ckpt["x_sigma"].cpu().numpy()

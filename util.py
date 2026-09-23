@@ -535,6 +535,41 @@ def build_model(analysis: str, architecture: str, **kwargs) -> nn.Module:
         )
     return registry[architecture](**kwargs)
 
+
+def load_model(ckpt: dict) -> nn.Module:
+    """The trained network a checkpoint holds, weights loaded, in eval mode.
+
+    The one place a consumer (eval, plotting, summarize, bedcosmo) turns a checkpoint
+    back into a model. `model_kwargs` is passed through untouched, so the stored
+    names are whatever the architecture's constructor takes: a caller never names
+    them, and registering a new architecture changes no call site. Loading the
+    weights here, strictly, means no caller can get a randomly initialised network
+    by forgetting to.
+    """
+    if "model_kwargs" not in ckpt:
+        raise ValueError(
+            "checkpoint has no 'model_kwargs': it predates the architecture-owned "
+            "layout. Its top-level hidden_dim, n_hidden, expand, dropout belong in "
+            "ckpt['model_kwargs'] as width, n_blocks, expand, dropout.")
+    model = build_model(
+        analysis=ckpt.get("analysis", "bao"),
+        architecture=ckpt.get("architecture", "resnet"),
+        in_dim=len(ckpt["param_names"]),
+        out_dim=len(ckpt["target_names"]),
+        **ckpt["model_kwargs"],
+    )
+    model.load_state_dict(ckpt["state_dict"])
+    model.eval()
+    return model
+
+
+def model_label(architecture: str, model_kwargs: dict) -> str:
+    """`resnet(width=24, n_blocks=6, expand=4, dropout=0.0)`: a model, named by its
+    own kwargs, for logs and figure legends. Built from whatever kwargs exist, so
+    it needs no change for a new architecture -- and, unlike a bare `24,6,4`, it
+    cannot be read in the wrong order."""
+    return f"{architecture}(" + ", ".join(f"{k}={v}" for k, v in model_kwargs.items()) + ")"
+
 # ---------------------------------------------------------------------------
 # Plotting conventions, shared by both analyses.
 #

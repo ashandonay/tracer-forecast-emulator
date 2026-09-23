@@ -54,7 +54,7 @@ warnings.filterwarnings("ignore")
 
 from desilike_emulator.bao import config_space as cc
 from desilike_emulator.bao import desi_reference as rs
-from util import build_model, decode_emulator_outputs, plots_dir
+from util import decode_emulator_outputs, load_model, plots_dir
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _DISPLAY = {"LRG3_ELG1": "LRG3+ELG1"}
@@ -92,18 +92,7 @@ def _emulator_predict(model_path, tracer):
     standardize -> predict -> unstandardize (+ optional symlog inverse) path in
     eval.run_eval. Returns {DH_over_rs, DM_over_rs, DV_over_rs}."""
     ckpt = torch.load(model_path, map_location="cpu", weights_only=False)
-    model = build_model(
-        analysis=ckpt.get("analysis", "bao"),
-        architecture=ckpt.get("architecture", "resnet"),
-        in_dim=len(ckpt["param_names"]),
-        out_dim=len(ckpt["target_names"]),
-        hidden_dim=ckpt["hidden_dim"],
-        n_hidden=ckpt["n_hidden"],
-        dropout=ckpt.get("dropout", 0.0),
-        expand=ckpt.get("expand", 4),
-    )
-    model.load_state_dict(ckpt["state_dict"])
-    model.eval()
+    model = load_model(ckpt)
 
     # Build the input row in the checkpoint's param order from the nominal input:
     # N_tracers from the DR1 box, everything else at the fiducial (_FID/defaults).

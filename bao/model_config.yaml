@@ -3,10 +3,11 @@
 
 base_unscaled:
   architecture: resnet
-  hidden_dim: 24
-  n_hidden: 6
-  expand: 4
-  dropout: 0.0
+  model:
+    width: 24
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
   lr: 1.0e-3
   final_lr_frac: 0.01
   weight_decay: 1.0e-5
@@ -19,10 +20,11 @@ base_unscaled:
 
 base_scaled:
   architecture: resnet
-  hidden_dim: 24
-  n_hidden: 6
-  expand: 4
-  dropout: 0.0
+  model:
+    width: 24
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
   lr: 1.0e-3
   final_lr_frac: 0.01
   weight_decay: 1.0e-5
@@ -35,10 +37,11 @@ base_scaled:
 
 base_omegak_w_wa:
   architecture: resnet
-  hidden_dim: 48
-  n_hidden: 6
-  expand: 4
-  dropout: 0.0
+  model:
+    width: 48
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
   lr: 1.0e-3
   final_lr_frac: 0.01
   weight_decay: 1.0e-5
@@ -80,10 +83,11 @@ base_omegak_w_wa:
 #   8988-9970 of 10000, i.e. nothing has converged at this schedule length.
 dr1_base_config:
   architecture: resnet
-  hidden_dim: 24
-  n_hidden: 6
-  expand: 4
-  dropout: 0.0
+  model:
+    width: 24
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
   log_normalize: true
   lr: 1.0e-3
   final_lr_frac: 0.01
@@ -109,10 +113,11 @@ dr1_base_config:
 #     --nn-model dr1_base_omegak_w_wa_config
 dr1_base_omegak_w_wa_config:
   architecture: resnet
-  hidden_dim: 32
-  n_hidden: 6
-  expand: 4
-  dropout: 0.0
+  model:
+    width: 32
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
   log_normalize: true
   lr: 1.0e-3
   final_lr_frac: 0.01
@@ -173,10 +178,11 @@ dr1_base_omegak_w_wa_config:
 #   the post-training eval, not by their own sweep.
 dr1_base_fourier:
   architecture: resnet
-  hidden_dim: 64
-  n_hidden: 6
-  expand: 4
-  dropout: 0.0
+  model:
+    width: 64
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
   log_normalize: true
   lr: 1.0e-3
   final_lr_frac: 0.01
