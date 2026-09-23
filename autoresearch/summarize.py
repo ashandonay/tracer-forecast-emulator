@@ -416,10 +416,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--analysis", default="bao")
-    ap.add_argument("--exp", nargs="+", default=None,
-                    help="MLflow experiment(s) to summarise. Several are pooled, so a "
-                         "comparison spanning campaigns (e.g. one experiment per "
-                         "schedule) can be plotted as one figure.")
+    # extend, not the default store: with plain nargs="+", `--exp A --exp B` keeps
+    # only B, and a figure then quietly plots half the runs it claims to. Both
+    # spellings now accumulate.
+    ap.add_argument("--exp", action="extend", nargs="+", default=[],
+                    help="MLflow experiment(s) to summarise, as `--exp A B` or "
+                         "`--exp A --exp B`. Several are pooled, so a comparison "
+                         "spanning campaigns (e.g. one experiment per schedule) can "
+                         "be plotted as one figure.")
     ap.add_argument("--where", action="append", default=[], metavar="PARAM=VALUE",
                     help="Keep only runs whose logged PARAM equals VALUE (repeatable). "
                          "Needed when an experiment pools quantities or datasets.")
