@@ -688,7 +688,7 @@ def build_label_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
     theta_cosmo, hrdrag = _to_bao_cosmo_params(sample)
     apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
               else "qparqper")
-    return build_bao_likelihood(
+    call = dict(
         N_tracers=float(sample["N_tracers"]),
         theta_cosmo=theta_cosmo,
         hrdrag=hrdrag,
@@ -704,6 +704,14 @@ def build_label_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
         windowed_cov=bool(windowed),
         **kwargs,
     )
+    info = build_bao_likelihood(**call)
+    # Everything the builder actually resolved, defaults included, minus the
+    # per-sample inputs: what DEFINES the cell. The regression harness records
+    # this instead of describing the cell in words (shapefit/§164, bao/§129).
+    from util import resolved_call
+    info["label_cell"] = resolved_call(build_bao_likelihood, call,
+                                       exclude=("N_tracers", "theta_cosmo", "hrdrag"))
+    return info
 
 
 def fisher_sigma_task(args_tuple) -> Dict[str, float]:

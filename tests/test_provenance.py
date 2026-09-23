@@ -15,6 +15,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -90,3 +91,75 @@ def test_regression_provenance_carries_the_cell_and_the_pins():
         if sha not in ("unknown",) and not sha.startswith("version:"):
             assert len(sha) == 40 and all(c in "0123456789abcdef" for c in sha), (
                 f"{pkg}_sha is not a git SHA: {sha!r}")
+
+
+# ---------------------------------------------------------------------------
+# The resolved cell (shapefit/§164): what the builder saw, not a description.
+# ---------------------------------------------------------------------------
+def _builder(N_tracers, theta, windowed_cov=False, klim=(0.02, 0.2), wmatrix=None):
+    return None
+
+
+def test_resolved_call_records_the_defaults_the_caller_never_wrote():
+    got = util.resolved_call(_builder, {"N_tracers": 1e6, "theta": {}},
+                             exclude=("N_tracers", "theta"))
+    assert got == {"windowed_cov": "False", "klim": "(0.02, 0.2)",
+                   "wmatrix": "None"}, (
+        "an inherited default is exactly how the harness pinned the wrong cell")
+
+
+def test_resolved_call_binds_against_the_real_shapefit_builder():
+    """Against the real signature, without calling it: a default added or
+    changed in `build_shapefit_likelihood` must show up here."""
+    pytest.importorskip("desilike")
+    from desilike_emulator.shapefit import core as sf_core
+    got = util.resolved_call(sf_core.build_shapefit_likelihood,
+                             {"N_tracers": 1e6, "theta_cosmo": {}, "tracer_bin": "LRG2",
+                              "windowed_cov": True},
+                             exclude=("N_tracers", "theta_cosmo"))
+    assert got["windowed_cov"] == "True"
+    assert got["theory_cls"].endswith("REPTVelocileptorsTracerPowerSpectrumMultipoles")
+    assert "N_tracers" not in got and "theta_cosmo" not in got
+
+
+def test_describe_value_hashes_window_matrices_by_content():
+    class _Window:                     # pypower/lsstypes expose the matrix as .value
+        def __init__(self, a):
+            self.value = a
+    w1, w2 = np.eye(3), np.eye(3)
+    w3 = np.eye(3); w3[0, 1] = 1e-12
+    assert util.describe_value(_Window(w1)) == util.describe_value(_Window(w2))
+    assert util.describe_value(_Window(w1)) != util.describe_value(_Window(w3)), (
+        "a changed window must be caught even when its grid is not")
+    assert "array(3, 3)" in util.describe_value(_Window(w1))
+
+
+def _dump(path, cell):
+    np.savez(path, **{f"provenance/cell/LRG2/covar/{k}": np.array(v)
+                      for k, v in cell.items()},
+             **{"provenance/cell": np.array("prose"), "x": np.zeros(2)})
+
+
+@pytest.mark.parametrize("tree", ["bao", "shapefit"])
+def test_compare_fails_when_the_resolved_cells_differ(tree, tmp_path, capsys):
+    pytest.importorskip("desilike")
+    import importlib
+    rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
+    _dump(tmp_path / "a.npz", {"windowed_cov": "True", "klim_spec": "(0.02, 0.2, 0.005)"})
+    _dump(tmp_path / "b.npz", {"windowed_cov": "True", "klim_spec": "(0.02, 0.2, 0.005)"})
+    _dump(tmp_path / "c.npz", {"windowed_cov": "False", "klim_spec": "(0.02, 0.2, 0.005)"})
+    a, b, c = (np.load(tmp_path / f"{n}.npz") for n in "abc")
+    assert rs._report_provenance(a, b) is True
+    assert rs._report_provenance(a, c) is False
+    assert "windowed_cov" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("tree", ["bao", "shapefit"])
+def test_compare_refuses_a_dump_that_only_describes_its_cell(tree, tmp_path):
+    pytest.importorskip("desilike")
+    import importlib
+    rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
+    _dump(tmp_path / "new.npz", {"windowed_cov": "True"})
+    np.savez(tmp_path / "old.npz", **{"provenance/cell": np.array("prose"), "x": np.zeros(2)})
+    new, old = np.load(tmp_path / "new.npz"), np.load(tmp_path / "old.npz")
+    assert rs._report_provenance(old, new) is False
