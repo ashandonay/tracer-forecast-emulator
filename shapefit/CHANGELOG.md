@@ -15388,10 +15388,17 @@ tracer when none is passed. It defaulted to unwindowed: the labels were right
 only because the worker passed both halves explicitly, and every other caller
 silently got the cell the labels left at S151 -- `validate_forecast`'s fiducial
 σ table, N-scaling and nuisance checks, and `plot_ntracers_dependence`. Those
-now report the production cell, so their printed numbers change. The one
-exception is `validate_forecast`'s kmax scan: windowed kernels exist only at
-kmax 0.20, so it stays unwindowed, now by explicit request rather than by
-inheritance.
+now report the production cell, so their printed numbers change.
+
+**`validate_forecast --check kmax` is deleted.** It existed to measure how much
+information came from the "broken high-k region" where the Kaiser quadrupole
+went negative (§4/§5). Run once more under the current REPT model before
+removal: P2 stays positive to k = 0.198 on all six tracers, so the region it
+diagnosed no longer exists. Its σ-vs-kmax table was the last thing it offered
+(truncating to 0.15 costs 11-16% in σ, unwindowed), and nothing in the
+pipeline asks that question -- the fit kmax is fixed at DESI's 0.20. It also
+could not have been moved to the label cell: windowed kernels exist only at
+kmax 0.20.
 
 ### Measured
 
