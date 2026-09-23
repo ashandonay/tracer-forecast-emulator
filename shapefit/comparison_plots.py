@@ -920,9 +920,9 @@ _COV_SERIES = {
     # chain-sourced, so only the label and colour go wrong, but they go wrong
     # silently).
     "windowed_conv": ("thecov windowed cov + our window", "tab:blue"),
-    # S161. The LABEL path itself: `desi_reference.prod_sigma_targets` builds
+    # S161. The LABEL path itself: `desi_reference._prod_covar_targets` builds
     # generate_covar_data's task from its own defaults and runs the body of the
-    # label worker, the way bao/desi_reference._prod_fisher_sigmas does. It
+    # label worker, the way bao/desi_reference._prod_fourier_targets does. It
     # should equal 'windowed_conv' exactly -- that is what
     # tests/shapefit/test_closure_matches_labels.py asserts -- and it is the
     # series to quote when the question is "what is the emulator trained on",
@@ -997,7 +997,7 @@ def _cov_series_targets(name, tracer, theory):
                 raise SystemExit(
                     "--cov-series labels is the production label path, which is "
                     f"REPT (S22); --theory {theory!r} would mislabel it.")
-            tg = dict(_dr.prod_sigma_targets(tracer))
+            tg = dict(_dr._prod_covar_targets(tracer))
             # f_sigmar_fid is a property of the template fiducial and z_eff, so
             # it is the same in every cell; take it off the cached build rather
             # than running a second forecast for it.

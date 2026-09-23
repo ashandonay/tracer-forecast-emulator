@@ -265,8 +265,8 @@ python comparison_plots.py theory                # → theory_comparison_dr1.png
   → `bao_forecast_comparison_{space}_dr1[_windowed|_unwindowed].png`.
 
   **The analytic Fisher series is the closure test.** It runs the label
-  generators themselves at DR1's N — `desi_reference._prod_config_sigmas` /
-  `_prod_fisher_sigmas`, which build `generate_covar_data`'s own task and call
+  generators themselves at DR1's N — `desi_reference._prod_config_targets` /
+  `_prod_fourier_targets`, which build `generate_covar_data`'s own task and call
   the worker body (`config_space.xi_sigma_task`, `fourier_space.fisher_sigma_task`)
   — so z_eff is derived per sample and Fourier is windowed at kmax 0.30, exactly
   as in the labels. `tests/bao/test_closure_matches_labels.py` holds it

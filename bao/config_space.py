@@ -1170,7 +1170,7 @@ def xi_sigma_task(args_tuple):
     tuple, as sigma_triplet's full dict (triplet, ρ, fiducial D/rd) rather than
     projected onto emulator targets. The worker is this plus
     `core.fisher_sigmas_to_emulator_targets`; the closure test calls it
-    directly (`desi_reference._prod_config_sigmas`) so the two cannot drift."""
+    directly (`desi_reference._prod_config_targets`) so the two cannot drift."""
     sample, tracer, data_release = args_tuple[:3]
     z_eff = args_tuple[3] if len(args_tuple) > 3 else None
     fixed_template = bool(args_tuple[4]) if len(args_tuple) > 4 else False

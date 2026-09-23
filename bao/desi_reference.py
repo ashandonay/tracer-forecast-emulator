@@ -2,8 +2,8 @@
 pipeline (config_space.py) and the Fourier pipeline (core.py) are each
 compared against; they belong to neither frame.
 
-  _prod_fisher_sigmas(tracer)   — Fourier label generator at DR1's N (windowed).
-  _prod_config_sigmas(tracer)   — config label generator at DR1's N.
+  _prod_fourier_targets(tracer)   — Fourier label generator at DR1's N (windowed).
+  _prod_config_targets(tracer)   — config label generator at DR1's N.
                                   Both run the generator's own task; see below.
   _recon_sigmas(tracer, fid)    — DESI DR1 σ_q from bao-recon stat-only .h5,
                                   converted to σ(D/rd) using OUR fiducial (D/rd).
@@ -139,7 +139,7 @@ def _label_task(tracer, space, cosmology=None, windowed=True,
     return make_task(sample)
 
 
-def _prod_fisher_sigmas(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
+def _prod_fourier_targets(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
                         cosmology=None):
     """σ(DH/rd), σ(DM/rd), σ(DV/rd), ρ and the fiducial D/rd from the Fourier
     label generator (`generate_covar_data --space fourier`) at DR1's N.
@@ -179,7 +179,7 @@ def _prod_fisher_sigmas(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
             "DV_over_rd_fid": float(res["DV_over_rd_fid"])}
 
 
-def _prod_config_sigmas(tracer, cosmology=None):
+def _prod_config_targets(tracer, cosmology=None):
     """The same quantities from the config-space label generator
     (`generate_covar_data --space config`, `XiSigmaGenerator.sigma_triplet`:
     Grieb windowed Gaussian ξ-cov on the cached Bessel basis) at DR1's N."""

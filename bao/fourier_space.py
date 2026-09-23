@@ -740,7 +740,7 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
     than projected onto emulator targets.
 
     The worker is this plus `_fisher_targets_to_emulator_targets`. The closure
-    test (`desi_reference._prod_fisher_sigmas`) calls it directly because it
+    test (`desi_reference._prod_fourier_targets`) calls it directly because it
     needs the full triplet and the fiducial distances, which the targets drop --
     and calling the worker's own body is what keeps the two from drifting.
     """

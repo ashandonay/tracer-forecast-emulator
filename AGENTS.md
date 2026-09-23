@@ -147,11 +147,14 @@ silently. Do not reintroduce it.
   at DR1, bao/§123), and nothing raises on a mismatch — it just reports a fake
   error (~12% once, ~18–22% again in #16).
 - **The closure test runs the label generators; keep it that way.**
-  `desi_reference._prod_{fisher,config}_sigmas` build `generate_covar_data`'s
-  task and call the worker body. Do not give them their own
-  `build_bao_likelihood` call — that is how the closure pinned z_eff and scored
-  unwindowed Fourier for months (bao/§123). The DESI-covariance series beside
-  it are diagnostics.
+  `desi_reference._prod_<quantity>_targets` — `_prod_{fourier,config}_targets`
+  in bao, `_prod_covar_targets` in shapefit — build `generate_covar_data`'s
+  task and call the worker body. Do not give them their own builder call —
+  that is how the BAO closure pinned z_eff and scored unwindowed Fourier for
+  months (bao/§123), and how ShapeFit's defaulted to Kaiser-unwindowed
+  (shapefit/§162). The same holds for anything else that claims to reproduce
+  the labels: it builds through `fourier_space.build_label_likelihood`. The
+  DESI-covariance series beside the closure are diagnostics.
   Generation windows by default now; `--no-windowed` still writes to
   `fourier/`, where eval will read it as windowed.
 - **`covar` is not a third frame.** As a bao path segment it is the legacy
