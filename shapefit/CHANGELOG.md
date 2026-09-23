@@ -15383,6 +15383,16 @@ builds `generate_covar_data`'s task and runs the label worker, mirroring bao's
 `fixed_template_fisher`. The fiducial cosmology, previously copied in four
 modules, is `core.FIDUCIAL_SAMPLE`.
 
+**`run_fisher` now defaults to the production cell**, resolving the window per
+tracer when none is passed. It defaulted to unwindowed: the labels were right
+only because the worker passed both halves explicitly, and every other caller
+silently got the cell the labels left at S151 -- `validate_forecast`'s fiducial
+σ table, N-scaling and nuisance checks, and `plot_ntracers_dependence`. Those
+now report the production cell, so their printed numbers change. The one
+exception is `validate_forecast`'s kmax scan: windowed kernels exist only at
+kmax 0.20, so it stays unwindowed, now by explicit request rather than by
+inheritance.
+
 ### Measured
 
 ```bash
