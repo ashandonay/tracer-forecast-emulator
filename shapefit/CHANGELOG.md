@@ -15434,6 +15434,16 @@ alone, so `pytest tests/` died on an import mismatch while
 and `tests/shapefit/__init__.py` fix it; the trees mirror each other, so the
 names will keep colliding. `pytest tests/`: 153 passed.
 
+The fixed-template analysis (§161) had the same shape one level down:
+`fixed_template_fisher` called `build_shapefit_likelihood` twice with its own
+argument dict, re-deriving the area and re-stating the window pairing by hand.
+Both builds now go through `build_label_likelihood` -- the truth with
+`cov_params=remap`, the analysis as the fiducial SAMPLE with `cov_override` --
+so the cell is specified once. z_eff and θ's cosmology are still derived up
+front, because the AP remap is evaluated at z_eff before either build exists.
+Outputs are bit-identical: two off-fiducial points (Ω_m 0.246, 0.545, LRG2)
+reproduce the previous targets and fit diagnostics to 0.0.
+
 ## §163 — the builder refuses mixed window cells; the suffix names the corner it builds (2026-09-21)
 
 §162 left the trap half-closed: `--theory rept+windowed` still BUILT S149's

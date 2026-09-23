@@ -290,37 +290,33 @@ def fixed_template_fisher(
     from scipy.optimize import least_squares
     import util
 
-    if wmatrix is None:
-        raise ValueError(
-            "fixed_template_fisher needs the windowed production cell: pass "
-            "wmatrix=window_matrix.fit_wmatrix(tracer_bin). The unwindowed arm "
-            "is not a cell the labels have ever been validated in (S149).")
-
     if param_defaults:
         sample = {**param_defaults, **sample}
     N_tracers = float(sample["N_tracers"])
-    theta = sf_core._to_shapefit_cosmo_params(sample)
-    if area is None:
-        area = sf_core.tracer_area(tracer_bin, data_release)
+    # z_eff and θ's cosmology are needed BEFORE either build: the AP remap is
+    # evaluated at z_eff between θ and the fiducial, and it is the truth build's
+    # `cov_params`. z_eff is then passed to both builds so all three agree.
     if z_eff is None:
         z_eff = float(util.effective_redshift(
             tracer_bin, n_tracers=N_tracers, data_release=data_release))
-    build = dict(N_tracers=N_tracers, tracer_bin=tracer_bin, zrange=zrange,
-                 z_eff=float(z_eff), area=float(area), data_release=data_release,
-                 windowed_cov=True, wmatrix=wmatrix)
+    from desilike.theories.primordial_cosmology import get_cosmo
+    cosmo_t = get_cosmo(("DESI", dict(sf_core._to_shapefit_cosmo_params(sample))))
+    fid = _fid_cosmology()
+    remap = _ap_remap(cosmo_t, fid["cosmo"], float(z_eff))
+
+    # Both builds go through `build_label_likelihood`, the one build behind the
+    # labels (S162), so the cell -- windowed covariance AND the window on the
+    # derivatives, the area, the conversion -- is specified once. A missing
+    # `wmatrix` resolves to the production window rather than raising.
+    build = dict(tracer_bin=tracer_bin, zrange=zrange, z_eff=float(z_eff),
+                 area=area, data_release=data_release, wmatrix=wmatrix)
     if theory_cls is not None:
         build["theory_cls"] = theory_cls
     if theory_kwargs is not None:
         build["theory_kwargs"] = theory_kwargs
 
-    from desilike.theories.primordial_cosmology import get_cosmo
-    cosmo_t = get_cosmo(("DESI", dict(theta)))
-    fid = _fid_cosmology()
-    remap = _ap_remap(cosmo_t, fid["cosmo"], float(z_eff))
-
     # --- 1. the truth, in fiducial coordinates ----------------------------
-    info_t = sf_core.build_shapefit_likelihood(theta_cosmo=theta, cov_params=remap,
-                                               **build)
+    info_t = build_label_likelihood(sample, cov_params=remap, **build)
     cov_t = np.asarray(info_t["cov_components"]["C_total"], dtype=np.float64)
     # Evaluate through the LIKELIHOOD, the pipeline root. Calling the observable
     # or the theory directly re-roots the pipeline and drops what the build set
@@ -329,8 +325,9 @@ def fixed_template_fisher(
     data = np.array(info_t["observable"].flattheory, dtype=np.float64)
 
     # --- 2. the fiducial-template analysis --------------------------------
-    info_f = sf_core.build_shapefit_likelihood(theta_cosmo=fid["theta"],
-                                               cov_override=cov_t, **build)
+    info_f = build_label_likelihood(
+        {**sf_core.PARAM_DEFAULTS, **sf_core.FIDUCIAL_SAMPLE, "N_tracers": N_tracers},
+        cov_override=cov_t, **build)
     like, obs_f = info_f["likelihood"], info_f["observable"]
     varied = {str(p): p for p in like.varied_params}
     fitted = [n for n in varied if n not in _LINEAR_NUISANCES]
