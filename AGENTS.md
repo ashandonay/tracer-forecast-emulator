@@ -5,8 +5,6 @@ document the pipelines — the per-directory READMEs do, and they are
 authoritative. This file says where to look, how to run things, what the repo's
 standing rules are, and which traps have already cost real time.
 
-`CLAUDE.md` is a symlink to this file, so Claude Code loads it automatically.
-
 ## What this repo is
 
 Two DESI forecast pipelines (`bao/`, `shapefit/`) that compute Fisher/MCMC
