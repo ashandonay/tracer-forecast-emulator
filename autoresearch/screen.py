@@ -1,7 +1,7 @@
 """
 Fast architecture-screening driver (NOT the faithful production run).
 
-Trains each given (dim,blocks,expand) config on a short compressed schedule
+Trains each given (width,n_blocks,expand) config on a short compressed schedule
 and records the best test MSE, to rank architectures cheaply. Winners get
 re-run faithfully via validate.py (full 10000-epoch schedule + seed sweep).
 
@@ -54,9 +54,9 @@ def make_opt(model):
         return torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
 
 
-def screen(dim, blocks, expand, seed=42):
+def screen(width, n_blocks, expand, seed=42):
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
-    model = ResNetRegressor(IN_DIM, OUT_DIM, hidden_dim=dim, n_hidden=blocks, expand=expand).to(dev)
+    model = ResNetRegressor(IN_DIM, OUT_DIM, width=width, n_blocks=n_blocks, expand=expand).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
     opt = make_opt(model)
     loss_fn = nn.MSELoss()
@@ -84,16 +84,16 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("configs", nargs="+", help="dim,blocks,expand tokens")
+    ap.add_argument("configs", nargs="+", help="width,n_blocks,expand tokens")
     args = ap.parse_args()
 
     new = not os.path.exists(args.out)
     f = open(args.out, "a")
     if new:
-        f.write("dim\tblocks\texpand\tparams\tbest_mse\tseconds\tseed\n"); f.flush()
+        f.write("width\tn_blocks\texpand\tparams\tbest_mse\tseconds\tseed\n"); f.flush()
     for tok in args.configs:
-        dim, blocks, expand = (int(v) for v in tok.split(","))
-        best, n_params, secs = screen(dim, blocks, expand, args.seed)
-        f.write(f"{dim}\t{blocks}\t{expand}\t{n_params}\t{best:.6e}\t{secs:.1f}\t{args.seed}\n"); f.flush()
+        width, n_blocks, expand = (int(v) for v in tok.split(","))
+        best, n_params, secs = screen(width, n_blocks, expand, args.seed)
+        f.write(f"{width}\t{n_blocks}\t{expand}\t{n_params}\t{best:.6e}\t{secs:.1f}\t{args.seed}\n"); f.flush()
         print(f"[{tok}] params={n_params:6d}  best_mse={best:.3e}  {secs:.0f}s", flush=True)
     f.close()

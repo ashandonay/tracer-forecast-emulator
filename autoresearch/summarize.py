@@ -23,7 +23,7 @@ on -- and is comparable across drivers, unlike MAE/RMSE.
 
 Usage:
     python summarize.py --mlflow-exp probe_config_seeds
-    python summarize.py --mlflow-exp probe_config_seeds --group dim --band Om:0.25,0.45
+    python summarize.py --mlflow-exp probe_config_seeds --group width --band Om:0.25,0.45
     python summarize.py --score models/dr1/base/config/v6_cprobe32 \
         --data training_data/dr1/base/config/v6_sigma_hrdrag_scaled --tracer LRG2
 
@@ -44,9 +44,10 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from util import (  # noqa: E402
-    build_model,
     emulator_error_summary,
+    load_model,
     mlflow_tracking_uri,
+    model_label,
     plots_dir,
     transform_emulator_targets_inverse,
     unscale_targets,
@@ -66,12 +67,7 @@ def _per_sample_error(ckpt_path, data_dir, tracer):
     x, y = d["x"].astype(float), d["y"].astype(float)
     pn = [str(s_) for s_ in d["param_names"]]
     tn = [str(s_) for s_ in d["target_names"]]
-    model = build_model(
-        analysis=ck.get("analysis", "bao"), architecture=ck.get("architecture", "resnet"),
-        in_dim=len(pn), out_dim=len(tn), hidden_dim=ck["hidden_dim"],
-        n_hidden=ck["n_hidden"], dropout=ck.get("dropout", 0.0), expand=ck.get("expand", 4))
-    model.load_state_dict(ck["state_dict"])
-    model.eval()
+    model = load_model(ck)
     xs = (x - ck["x_mu"].cpu().numpy()) / ck["x_sigma"].cpu().numpy()
     with torch.no_grad():
         out = model(torch.tensor(xs, dtype=torch.float32)).numpy()
@@ -85,7 +81,7 @@ def _per_sample_error(ckpt_path, data_dir, tracer):
     for j, t in enumerate(tn):
         if t.startswith("sigma"):
             err[:, j] /= np.abs(y[:, j])
-    label = f"{ck['hidden_dim']},{ck['n_hidden']},{ck.get('expand', 4)}"
+    label = model_label(ck.get("architecture", "resnet"), ck["model_kwargs"])
     return x, pn, 100.0 * err, tn, label
 
 
@@ -131,7 +127,7 @@ def _context_label(fields, max_list=3):
 def _numeric_key(k):
     """Sort key that orders numeric-looking labels numerically, others as text.
 
-    MLflow params are strings, so a plain sort puts hidden_dim in the order
+    MLflow params are strings, so a plain sort puts width in the order
     12, 24, 32, 48, 6, 64, 96 -- which silently draws a ladder plot as a zigzag
     doubling back on itself, and ranks a table's rows wrongly. Both looked
     plausible enough to miss on a first read.
@@ -155,7 +151,7 @@ def plot_ladder(groups, metric, group_by, series_by, out_path, context="",
     import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(6.4, 4.2))
-    # The grouping param may be numeric (hidden_dim, epochs) or categorical
+    # The grouping param may be numeric (width, epochs) or categorical
     # (nn_model, data_dir). Numeric gets a log x-axis so a capacity ladder reads
     # as a curve; categorical gets evenly spaced ticks, since the labels have no
     # magnitude and pretending otherwise would invent one.
@@ -285,12 +281,7 @@ def score_checkpoint(ckpt_path, data_dir, tracer, band=None):
     x, y = d["x"].astype(float), d["y"].astype(float)
     pn = [str(s) for s in d["param_names"]]
     tn = [str(s) for s in d["target_names"]]
-    model = build_model(
-        analysis=ck.get("analysis", "bao"), architecture=ck.get("architecture", "resnet"),
-        in_dim=len(pn), out_dim=len(tn), hidden_dim=ck["hidden_dim"],
-        n_hidden=ck["n_hidden"], dropout=ck.get("dropout", 0.0), expand=ck.get("expand", 4))
-    model.load_state_dict(ck["state_dict"])
-    model.eval()
+    model = load_model(ck)
     xs = (x - ck["x_mu"].cpu().numpy()) / ck["x_sigma"].cpu().numpy()
     with torch.no_grad():
         out = model(torch.tensor(xs, dtype=torch.float32)).numpy()
@@ -312,10 +303,8 @@ def score_checkpoint(ckpt_path, data_dir, tracer, band=None):
             m = (col >= lo) & (col < hi)
             if m.any():
                 bsum = emulator_error_summary(pred[m], y[m], tn)
-    meta = {"dim": ck["hidden_dim"], "blocks": ck["n_hidden"],
-            "expand": ck.get("expand", 4),
-            "params": sum(p.numel() for p in model.parameters()),
-            "architecture": ck.get("architecture", "resnet")}
+    meta = {"model": model_label(ck.get("architecture", "resnet"), ck["model_kwargs"]),
+            "params": sum(p.numel() for p in model.parameters())}
     return full, bsum, meta
 
 
@@ -427,7 +416,7 @@ def main():
     ap.add_argument("--where", action="append", default=[], metavar="PARAM=VALUE",
                     help="Keep only runs whose logged PARAM equals VALUE (repeatable). "
                          "Needed when an experiment pools quantities or datasets.")
-    ap.add_argument("--group", default="dim", help="Logged param to group runs by.")
+    ap.add_argument("--group", default="width", help="Logged param to group runs by.")
     ap.add_argument("--metric", action="append", default=[],
                     help="Metric to report (repeatable). Default: the band/phys ones.")
     ap.add_argument("--score", nargs="+", default=[],
@@ -550,15 +539,17 @@ def main():
             datas = datas * len(args.score)
         if len(datas) != len(args.score):
             raise SystemExit("--data must be given once, or once per --score entry")
-        print(f"{'checkpoint':<28}{'arch':>10}{'params':>9}  {'target':<20}"
+        # One header line per checkpoint: the model label has no fixed width,
+        # so it cannot be a table column.
+        print(f"{'checkpoint / target':<28}"
               f"{'p50':>10}{'p90':>10}{'band p50':>10}{'band p90':>10}")
         for cdir, ddir in zip(args.score, datas):
             full, bsum, meta = score_checkpoint(
                 os.path.join(cdir, f"{args.tracer}.pt"), ddir, args.tracer, band)
-            arch = f"{meta['dim']},{meta['blocks']},{meta['expand']}"
+            print(f"{os.path.basename(cdir)}  {meta['model']}  ({meta['params']:,} params)")
             for t, st in full.items():
                 b = (bsum or {}).get(t, {})
-                print(f"{os.path.basename(cdir):<28}{arch:>10}{meta['params']:>9}  {t:<20}"
+                print(f"  {t:<26}"
                       f"{100 * st['p50']:>9.4f}%{100 * st['p90']:>9.4f}%"
                       + (f"{100 * b['p50']:>9.4f}%{100 * b['p90']:>9.4f}%" if b
                          else f"{'-':>10}{'-':>10}"))

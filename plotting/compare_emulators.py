@@ -32,10 +32,10 @@ import torch
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from util import (  # noqa: E402
     _scratch_root,
-    build_model,
     decode_and_unscale,
     emulator_per_target_error,
     get_default_save_path,
+    load_model,
     plots_dir,
 )
 
@@ -105,18 +105,7 @@ def predict(model_path: Path, x_raw: np.ndarray, param_names, device):
         raise ValueError(
             f"{model_path}: param_names {ckpt['param_names']} != split {param_names}"
         )
-    model = build_model(
-        analysis=ckpt.get("analysis", "bao"),
-        architecture=ckpt.get("architecture", "resnet"),
-        in_dim=len(ckpt["param_names"]),
-        out_dim=len(ckpt["target_names"]),
-        hidden_dim=ckpt["hidden_dim"],
-        n_hidden=ckpt["n_hidden"],
-        dropout=ckpt.get("dropout", 0.0),
-        expand=ckpt.get("expand", 4),
-    ).to(device)
-    model.load_state_dict(ckpt["state_dict"])
-    model.eval()
+    model = load_model(ckpt).to(device)
 
     x_mu = ckpt["x_mu"].cpu().numpy()
     x_sigma = ckpt["x_sigma"].cpu().numpy()

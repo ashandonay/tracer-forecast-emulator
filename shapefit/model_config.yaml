@@ -4,10 +4,11 @@
 # --cosmo-model; the old "base" key only matched --cosmo-model base.)
 default:
   architecture: resnet
-  hidden_dim: 32
-  n_hidden: 13
-  expand: 4
-  dropout: 0.0
+  model:
+    width: 32
+    n_blocks: 13
+    expand: 4
+    dropout: 0.0
   lr: 1.0e-3
   final_lr_frac: 0.01
   weight_decay: 1.0e-5

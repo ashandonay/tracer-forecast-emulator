@@ -32,7 +32,7 @@ $PY prepare.py    # verify the data loads + print stats
 - **`model.py`** — the architecture under search (`ResNetRegressor`). This is the
   single place to change model *structure*. Kept identical in class name/signature
   to `bao/model.py` so promotion is a clean copy.
-- **`screen.py`** — fast pre-filter: trains each `dim,blocks,expand` config on a
+- **`screen.py`** — fast pre-filter: trains each `width,n_blocks,expand` config on a
   short compressed schedule, ranks cheaply. **Caveat: it mis-ranks** when the
   metric has a late LR-restart deep minimum (see `experiments.md`) — use it only
   to prune obviously-bad capacity, never for the final call.
@@ -51,7 +51,7 @@ $PY prepare.py    # verify the data loads + print stats
   trains. Default OFF (raw-σ, base behavior). Otherwise do not modify.
 - **`dev/`** — gitignored scratch for `screen.py`/`validate.py` `.tsv`/`.log` outputs.
 
-Width/depth/expand sweeps need no code edits — pass `dim,blocks,expand` tokens.
+Width/depth/expand sweeps need no code edits — pass `width,n_blocks,expand` tokens.
 For a *structural* change (new block type, normalization, etc.), edit `model.py`.
 
 ## Workflow
@@ -93,7 +93,7 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
 The architecture lives in **two** places, in the tree of the analysis you
 searched (`bao/` or `shapefit/`):
 
-- **Hyperparameters** (`hidden_dim`/`n_hidden`/`expand`/`dropout` + LR schedule)
+- **Hyperparameters** (a `model:` block of `width`/`n_blocks`/`expand`/`dropout`, + LR schedule)
   → **always** add/update an `<analysis>/model_config.yaml` entry. bao keys these
   `<release>_<cosmo_model>_<space>` (e.g. `dr1_base_config`, `dr1_base_fourier`);
   shapefit has no such split and uses a single `default` block that `train.py`

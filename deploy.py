@@ -75,7 +75,7 @@ def _resolve(runs, allow_multi):
             for r in sorted(rs, key=lambda r: r.info.start_time):
                 p = r.data.params
                 print(f"    {r.info.run_id}  seed={p.get('seed')} "
-                      f"dim={p.get('hidden_dim')} epochs={p.get('epochs')}",
+                      f"{p.get('model')} epochs={p.get('epochs')}",
                       file=sys.stderr)
         raise SystemExit(
             "Refusing to guess. Deploy the runs you mean with --run-id, or pass "
@@ -155,7 +155,7 @@ def main():
     for tb, r, src, dst in plan:
         p = r.data.params
         print(f"  {tb:<{w}}  run {r.info.run_id[:8]}  "
-              f"{p.get('hidden_dim')},{p.get('n_hidden')},{p.get('expand')} "
+              f"{p.get('model')} "
               f"seed={p.get('seed')} epochs={p.get('epochs')}")
         print(f"  {'':<{w}}  -> {dst}"
               + ("   (OVERWRITES)" if os.path.exists(dst) else "   (new)"))

@@ -185,8 +185,9 @@ neither a `base` key nor a `default` one, so the fall-through
 `default`, so any `--cosmo-model` resolves.
 
 A YAML block sets `architecture` (must be in `util.ARCHITECTURE_REGISTRY`;
-currently `resnet` for both analyses — a SiLU residual MLP), the shape
-(`hidden_dim`, `n_hidden`, `expand`, `dropout`) and the optimizer (`lr`,
+currently `resnet` for both analyses — a SiLU residual MLP), the shape as a
+`model:` block of that architecture's own constructor arguments (for `resnet`:
+`width`, `n_blocks`, `expand`, `dropout`) and the optimizer (`lr`,
 `final_lr_frac`, `weight_decay`, `batch_size`, `warmup_fraction`,
 `scheduler_type`, `lr_restarts`, `lr_gamma`, `grad_clip`).
 

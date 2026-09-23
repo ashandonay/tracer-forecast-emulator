@@ -205,7 +205,7 @@ def make_opt(model):
         return torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
 
 
-def run(dim, blocks, expand, seed, keep_best=False, ctx=None):
+def run(width, n_blocks, expand, seed, keep_best=False, ctx=None):
     """Train one config on the faithful schedule; return its best checkpoint.
 
     Selection follows SELECT_METRIC ('phys' by default, matching train.py). The
@@ -215,7 +215,7 @@ def run(dim, blocks, expand, seed, keep_best=False, ctx=None):
     metrics can pick different epochs and different winners.
     """
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
-    model = ResNetRegressor(IN_DIM, OUT_DIM, hidden_dim=dim, n_hidden=blocks, expand=expand).to(dev)
+    model = ResNetRegressor(IN_DIM, OUT_DIM, width=width, n_blocks=n_blocks, expand=expand).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
     opt = make_opt(model); loss_fn = nn.MSELoss()
     best = float("inf"); best_mse = float("nan"); best_epoch = 0
@@ -243,7 +243,7 @@ def run(dim, blocks, expand, seed, keep_best=False, ctx=None):
                 best, best_mse, best_epoch = cur, mse, epoch
                 if keep_best:
                     best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
-            print(f"  [{dim}/{blocks}/{expand} s{seed}] epoch {epoch}: {cur:.3e} "
+            print(f"  [{width}/{n_blocks}/{expand} s{seed}] epoch {epoch}: {cur:.3e} "
                   f"(best {best:.3e}, mse {mse:.3e}) | {time.time()-t0:.0f}s", flush=True)
     if keep_best and best_state is not None:
         model.load_state_dict(best_state)
@@ -295,7 +295,7 @@ if __name__ == "__main__":
                          "production train.py runs. Off by default so ad-hoc probing "
                          "does not litter the tracking store; set it for any sweep "
                          "whose numbers might be quoted later.")
-    ap.add_argument("configs", nargs="+", help="dim,blocks,expand,seed tokens")
+    ap.add_argument("configs", nargs="+", help="width,n_blocks,expand,seed tokens")
     args = ap.parse_args()
     # Allow schedule search for new configs (base_omegak_w_wa): override the
     # default base-cosmo schedule. lr_mult()/run() read these module globals.
@@ -328,7 +328,7 @@ if __name__ == "__main__":
     new = not os.path.exists(args.out)
     f = open(args.out, "a")
     if new:
-        f.write("dim\tblocks\texpand\tseed\tparams\tbest_score\tmetric\ttest_mse\t"
+        f.write("width\tn_blocks\texpand\tseed\tparams\tbest_score\tmetric\ttest_mse\t"
                 "best_epoch\tseconds\n"); f.flush()
     _prov = _git_provenance()
     _mlf = None
@@ -339,10 +339,10 @@ if __name__ == "__main__":
         print(f"[mlflow] {args.mlflow_exp} @ {mlflow_tracking_uri(args.analysis)}", flush=True)
 
     for tok in args.configs:
-        dim, blocks, expand, seed = (int(v) for v in tok.split(","))
+        width, n_blocks, expand, seed = (int(v) for v in tok.split(","))
         best, best_mse, be, n_params, secs, model = run(
-            dim, blocks, expand, seed, keep_best=args.physical, ctx=_ctx)
-        f.write(f"{dim}\t{blocks}\t{expand}\t{seed}\t{n_params}\t{best:.6e}\t"
+            width, n_blocks, expand, seed, keep_best=args.physical, ctx=_ctx)
+        f.write(f"{width}\t{n_blocks}\t{expand}\t{seed}\t{n_params}\t{best:.6e}\t"
                 f"{SELECT_METRIC}\t{best_mse:.6e}\t{be}\t{secs:.1f}\n"); f.flush()
         print(f"DONE [{tok}] params={n_params} best={best:.3e}@{be} "
               f"({SELECT_METRIC}; mse {best_mse:.3e}) {secs:.0f}s", flush=True)
@@ -359,10 +359,10 @@ if __name__ == "__main__":
                 print(line, flush=True)
 
         if _mlf is not None:
-            with _mlf.start_run(run_name=f"{dim},{blocks},{expand} s{seed}") as r:
+            with _mlf.start_run(run_name=f"{width},{n_blocks},{expand} s{seed}") as r:
                 _mlf.set_tags({**_prov, "driver": "autoresearch/validate.py"})
                 _mlf.log_params({
-                    "analysis": args.analysis, "dim": dim, "blocks": blocks,
+                    "analysis": args.analysis, "width": width, "n_blocks": n_blocks,
                     "expand": expand, "params": n_params, "seed": seed,
                     "epochs": SCHED_EPOCHS, "select_metric": SELECT_METRIC,
                     "detect_cap": DETECT_CAP, "tracer": prepare.TRACER or "",

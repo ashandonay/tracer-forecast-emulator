@@ -19,6 +19,7 @@ try:
         _next_version,
         TRACER_TYPE_CHOICES,
         build_model,
+        model_label,
         decode_emulator_outputs,
         decode_and_unscale,
         load_scale_expressions,
@@ -36,6 +37,7 @@ except ImportError:
         _next_version,
         TRACER_TYPE_CHOICES,
         build_model,
+        model_label,
         decode_emulator_outputs,
         decode_and_unscale,
         load_scale_expressions,
@@ -440,6 +442,14 @@ def main() -> None:
         )
     model_cfg = all_model_configs[config_key]
     architecture = model_cfg.get("architecture", "resnet")
+    # The network's shape, under whatever names the architecture's constructor
+    # takes. train.py passes it through without reading it, so a new architecture
+    # needs a registry entry and a YAML block, never an edit here.
+    if "model" not in model_cfg:
+        raise ValueError(
+            f"{config_path}:{config_key} has no 'model:' block. The shape keys moved "
+            "under it (e.g. model: {width: 24, n_blocks: 6, expand: 4, dropout: 0.0}).")
+    model_kwargs = dict(model_cfg["model"])
     print(f"Loaded training config for {args.analysis}/{config_key} (architecture={architecture}): {model_cfg}")
 
     root_data_dir = get_default_save_path(analysis=args.analysis, quantity=args.quantity, cosmo_model=args.cosmo_model, data_release=args.data_release)
@@ -507,9 +517,15 @@ def main() -> None:
     for key, value in vars(args).items():
         mlflow.log_param(key, value)
     for key, value in model_cfg.items():
-        if key in vars(args):
+        if key in vars(args) or key == "model":
             continue
         mlflow.log_param(key, value)
+    # Flat, under the architecture's own names, so a sweep can group by them;
+    # plus the whole thing as one label, since a flat param does not say which
+    # of a run's params are the model's.
+    for key, value in model_kwargs.items():
+        mlflow.log_param(key, value)
+    mlflow.log_param("model", model_label(architecture, model_kwargs))
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
@@ -590,10 +606,7 @@ def main() -> None:
         architecture=architecture,
         in_dim=in_dim,
         out_dim=out_dim,
-        hidden_dim=model_cfg["hidden_dim"],
-        n_hidden=model_cfg["n_hidden"],
-        dropout=model_cfg.get("dropout", 0.0),
-        expand=model_cfg.get("expand", 4),
+        **model_kwargs,
     ).to(device)
 
     lr = model_cfg["lr"]
@@ -680,9 +693,9 @@ def main() -> None:
             "y_linthresh": torch.from_numpy(stats["y_linthresh"]) if stats["y_linthresh"] is not None else None,
             "param_names": data["param_names"].tolist(),
             "target_names": data["target_names"].tolist(),
-            "hidden_dim": model_cfg["hidden_dim"],
-            "n_hidden": model_cfg["n_hidden"],
-            "dropout": model_cfg.get("dropout", 0.0),
+            # Constructor kwargs for `architecture`; util.load_model
+            # passes them straight back, so consumers never name them.
+            "model_kwargs": model_kwargs,
             "cosmo_model": args.cosmo_model,
             "nn_model": config_key,
             "architecture": architecture,
@@ -700,7 +713,6 @@ def main() -> None:
             "data_release": getattr(args, "data_release", None),
             "data_path": data_path,
             "data_dir": os.path.basename(os.path.normpath(data_path)),
-            "expand": model_cfg.get("expand", 4),
         }
         if epoch is not None:
             payload["epoch"] = epoch
