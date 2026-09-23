@@ -7167,11 +7167,9 @@ Two consecutive dumps in the production cell are **bit-identical** (176 arrays,
 LRG2; 1110 on the shapefit side). So the harness keeps its exact-equality
 compare — no tolerance.
 
-That also locates the run-to-run nondeterminism shapefit/§160 measured at
-~1e-10: it is NOT the windowed computation. §160 saw it across separate WORKER
-processes in a 12-24-wide pool; the harness is single-process with BLAS pinned
-to one thread and reproduces exactly. §160's "lives on the windowed path" is too
-broad — read it as "lives in the parallel generator path".
+The same pair of dumps locates the ~1e-10 run-to-run nondeterminism shapefit/§160
+recorded: not the windowed computation but the parallel generator path. The
+correction is recorded in shapefit/§162.
 
 ## §129 — regression dumps record what they are (2026-09-21)
 
