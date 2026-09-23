@@ -101,21 +101,24 @@ def _wrap_title(head, context, width=78):
 def _context_label(fields, max_list=3):
     """One-line 'what data is this' banner for a figure title.
 
-    `fields` maps label -> set of values. One value is shown plainly; a few are
-    joined; MANY are collapsed to a shared prefix and a count, because a capacity
-    sweep legitimately spans one throwaway data dir per run and listing seventeen
-    of them overflows the figure while saying nothing. Mirrors the convention in
-    plotting/ (analysis, space, tracer, dataset on the title).
+    `fields` maps label -> set of values. One value is shown plainly, a few are
+    joined, more than that becomes "mixed". Mirrors the convention in plotting/
+    (analysis, space, tracer, dataset on the title).
 
-    A collapsed field still signals that the figure POOLS several values, which is
-    the part a reader must not miss -- it is the difference between one dataset and
-    an average over several.
+    A pooled field must still READ as pooled: the difference between one dataset
+    and an average over several is the thing this banner exists to catch.
     """
     def _fmt(vals):
         if len(vals) <= max_list:
             return "/".join(vals)
-        pre = os.path.commonprefix(vals).rstrip("_")
-        return f"{pre}* ({len(vals)})" if len(pre) >= 2 else f"{len(vals)} values"
+        # Not a shared prefix: commonprefix maps {v3, v3_sigma_hrdrag_scaled} to
+        # "v3", which is itself a real dataset -- the unscaled one, whose targets
+        # differ by 10-1000x -- so a pooled figure would be labelled with one of
+        # the two things it pooled and read as unpooled. A count is no better: a
+        # number says nothing about what is in the mix. "mixed" says the field is
+        # not summarisable and stops; the small-N branch above names values
+        # outright, which is what catches a figure that pools by mistake.
+        return "mixed"
 
     parts = []
     for name in ("analysis", "space", "tracer", "dataset", "epochs"):
