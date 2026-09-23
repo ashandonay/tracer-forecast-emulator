@@ -142,7 +142,8 @@ def _numeric_key(k):
         return (1, 0.0, str(k))
 
 
-def plot_ladder(groups, metric, group_by, series_by, out_path, context=""):
+def plot_ladder(groups, metric, group_by, series_by, out_path, context="",
+                marks=None):
     """Metric vs a grouping parameter, one line per series, seed spread as error bars.
 
     This is the campaign's headline view: whether two schedules give PARALLEL lines
@@ -187,6 +188,19 @@ def plot_ladder(groups, metric, group_by, series_by, out_path, context=""):
             if nn == 1:
                 ax.annotate("1 seed", (pos[xv], yv), textcoords="offset points",
                             xytext=(0, 8), fontsize=7, ha="center", color=f"C{si}")
+        # Mark the point that was actually DEPLOYED. A ladder shows what was tried;
+        # without this it does not show what shipped, which is the one thing a
+        # reader coming back to the figure later most needs to know.
+        want = (marks or {}).get(sname if series_by else "")
+        if want is not None and want in pts:
+            yv = float(np.mean(pts[want]))
+            ax.plot([pos[want]], [yv], marker="*", ms=17, mfc="none", mew=1.8,
+                    color=f"C{si}", zorder=5, linestyle="none")
+            # Below the star and centred: a label beside the point collides with
+            # the line, and one to the right runs off the canvas at the last point.
+            ax.annotate(f"deployed {want} ({yv:.3g})", (pos[want], yv),
+                        textcoords="offset points", xytext=(0, -20), fontsize=8,
+                        color=f"C{si}", ha="center", fontweight="bold")
     if numeric:
         ax.set_xscale("log")
     else:
@@ -194,6 +208,7 @@ def plot_ladder(groups, metric, group_by, series_by, out_path, context=""):
         ax.set_xticklabels(all_keys, rotation=20, ha="right", fontsize=8)
         ax.set_xlim(-0.5, len(all_keys) - 0.5)
     ax.set_yscale("log")
+    ax.margins(x=0.10, y=0.14)   # room for the deployed labels
     ax.set_xlabel(group_by)
     ax.set_ylabel(metric)
     ax.grid(True, which="both", alpha=0.25, lw=0.5)
@@ -439,6 +454,10 @@ def main():
                     help="How to reduce a metric logged once per epoch. Default 'min' "
                          "= the best epoch, matching the DEPLOYED checkpoint; 'last' "
                          "is MLflow's raw final-epoch value, which is not what ships.")
+    ap.add_argument("--mark", action="append", default=[], metavar="[SERIES=]VALUE",
+                    help="Star the point that was deployed, e.g. --mark config=24 "
+                         "--mark fourier=64 (or just --mark 24 with no --series). A "
+                         "ladder shows what was TRIED; this shows what shipped.")
     ap.add_argument("--band", default="Om:0.25,0.45",
                     help="NAME:LO,HI region of interest, chosen at report time; "
                          "'none' for full box only. There is no universal choice -- "
@@ -513,7 +532,10 @@ def main():
         plot_ladder(groups, metric, args.group, args.series,
                     _out(args.plot_ladder,
                          f"summarize_ladder_{'_'.join(args.exp)}_{metric}.png"),
-                    context=_context_label(ctx))
+                    context=_context_label(ctx),
+                    marks={(m.split("=", 1)[0] if "=" in m else ""):
+                           (m.split("=", 1)[1] if "=" in m else m)
+                           for m in args.mark})
         return
 
     if args.score:
