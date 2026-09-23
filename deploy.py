@@ -18,13 +18,13 @@ Separating them also buys things the coupled version could not do:
 
 Usage:
     # everything in an experiment (one run per tracer bin)
-    python deploy.py --exp bao_base_config_v6_hrdrag_scaled
+    python deploy.py --mlflow-exp bao_base_config_v6_hrdrag_scaled
 
     # a single run
     python deploy.py --run-id 1095463eb6dd4c2b8c103822f248d35f
 
     # see what would happen
-    python deploy.py --exp bao_base_config_v6_hrdrag_scaled --dry-run
+    python deploy.py --mlflow-exp bao_base_config_v6_hrdrag_scaled --dry-run
 """
 import argparse
 import os
@@ -88,7 +88,7 @@ def _resolve(runs, allow_multi):
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--exp", help="Deploy every run in this MLflow experiment.")
+    ap.add_argument("--mlflow-exp", help="Deploy every run in this MLflow experiment.")
     ap.add_argument("--run-id", nargs="+", default=[], help="Deploy these runs.")
     ap.add_argument("--analysis", default="bao",
                     help="Tracking URI to search (bao|shapefit). Runs also record "
@@ -100,17 +100,17 @@ def main():
     ap.add_argument("--dry-run", action="store_true",
                     help="Print what would be written and exit.")
     args = ap.parse_args()
-    if not args.exp and not args.run_id:
-        raise SystemExit("give --exp or --run-id")
+    if not args.mlflow_exp and not args.run_id:
+        raise SystemExit("give --mlflow-exp or --run-id")
 
     import mlflow
 
     mlflow.set_tracking_uri(mlflow_tracking_uri(args.analysis))
     runs, exp_of = [], {}
-    if args.exp:
-        exps = [e for e in mlflow.search_experiments() if e.name == args.exp]
+    if args.mlflow_exp:
+        exps = [e for e in mlflow.search_experiments() if e.name == args.mlflow_exp]
         if not exps:
-            raise SystemExit(f"no MLflow experiment named {args.exp!r}")
+            raise SystemExit(f"no MLflow experiment named {args.mlflow_exp!r}")
         for e in exps:
             for r in mlflow.search_runs(experiment_ids=[e.experiment_id],
                                         output_format="list"):

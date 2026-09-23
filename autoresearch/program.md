@@ -73,7 +73,7 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
    `artifacts/checkpoints/model_best.pt`, which is what `summarize.py` and
    `deploy.py` read. So confirmation runs (rule 3 below) cost nothing but GPU time
    and cannot disturb a deployed model.
-6. **Deploy**, separately and deliberately: `python deploy.py --exp <experiment>`
+6. **Deploy**, separately and deliberately: `python deploy.py --mlflow-exp <experiment>`
    resolves one run per tracer and writes `models/`, stamping the source run id and
    experiment into each file. Until 2026-09-17 `train.py` deployed on EVERY run, with
    the path derived from `--data-dir` alone -- so experiments overwrote each other,
@@ -131,8 +131,8 @@ $PY train.py --analysis bao --data-release dr1 --cosmo-model base --quantity con
     --data-dir v2 --tracer-bin LRG2 --nn-model dr1_base_config --epochs 10000
 
 # Deploy the runs you chose (one per tracer) to models/, where bedcosmo looks.
-$PY deploy.py --exp bao_base_config_v6_hrdrag_scaled --dry-run   # inspect first
-$PY deploy.py --exp bao_base_config_v6_hrdrag_scaled
+$PY deploy.py --mlflow-exp bao_base_config_v6_hrdrag_scaled --dry-run   # inspect first
+$PY deploy.py --mlflow-exp bao_base_config_v6_hrdrag_scaled
 
 # shapefit. No --data-release / --cosmo-model split, and --nn-model falls back
 # to the `default` block, so the same loop is a shorter command line.
