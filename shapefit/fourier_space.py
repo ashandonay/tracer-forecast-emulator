@@ -466,7 +466,7 @@ def run_fisher(
     float_sigma_damp: bool = True,
     theory_cls=None,
     theory_kwargs: Dict | None = None,
-    windowed_cov: bool = False,
+    windowed_cov: bool = True,
     wmatrix=None,
 ) -> Dict[str, float]:
     """Convert a sample dict (N_tracers + cosmo params) to the 10 emulator
@@ -478,13 +478,13 @@ def run_fisher(
     only the P contraction is redone per sample. S107 measured the frame-fixing
     approximation at 2.96% at the design-box edge in N_tracers.
 
-    `wmatrix` convolves the THEORY with the same survey window, and must move
-    WITH `windowed_cov` -- this raises otherwise (S151). Until then the flag
-    below reached the covariance alone, which is not "windowing half-applied"
-    but a fourth, worse object: S149's crossing puts the covariance-only cell at
-    D_J 1.572, against 1.448 for no window at all and 0.828 for both. Every
-    validation number since S128a is the both-on cell, so this is also the only
-    combination the labels have ever been checked in."""
+    Defaults to the production cell: `windowed_cov=True`, with the matching
+    `wmatrix` resolved per tracer when none is passed, so the theory is
+    convolved by the same survey window the covariance describes. Both halves
+    or neither -- S149's crossing puts the covariance-only cell at D_J 1.572,
+    against 1.448 for no window at all and 0.828 for both, and the labels have
+    only ever been checked in the both-on cell. `windowed_cov=False` (and no
+    `wmatrix`) gives the unwindowed Gaussian + SSC arm."""
     if param_defaults:
         sample = {**param_defaults, **sample}
 
@@ -497,18 +497,19 @@ def run_fisher(
     if theory_kwargs is not None:
         kwargs["theory_kwargs"] = theory_kwargs
 
-    # `build_shapefit_likelihood` deliberately allows the mixed cells -- S149's
-    # crossing is built out of them. This path is not diagnostics, it is the one
-    # that emits emulator LABELS, so it refuses them here instead.
-    if bool(windowed_cov) != (wmatrix is not None):
+    # Defaults to the PRODUCTION cell (S162): `windowed_cov=True` with no
+    # `wmatrix` resolves this tracer's window inside `build_label_likelihood`.
+    # It defaulted to unwindowed, and the labels were right only because the
+    # worker passed both explicitly -- every other caller (validate_forecast's
+    # checks, plot_ntracers_dependence) silently got the cell the labels left
+    # at S151. The one mixed pairing still reachable is a window beside an
+    # UNWINDOWED covariance, and this path emits labels, so it refuses it.
+    if wmatrix is not None and not windowed_cov:
         raise ValueError(
-            f"windowed_cov and wmatrix must be set together: "
-            f"windowed_cov={windowed_cov}, "
-            f"wmatrix={'set' if wmatrix is not None else 'None'}. Either alone "
-            f"pairs a covariance with derivatives describing a DIFFERENT "
-            f"observable; the covariance-only cell measured D_J 1.572 against "
-            f"1.448 with no window at all (S149). Build the window with "
-            f"window_matrix.fit_wmatrix(tracer_bin).")
+            "wmatrix without windowed_cov pairs convolved derivatives with an "
+            "UNWINDOWED covariance -- S149's conv_only corner, not a label cell. "
+            "Pass windowed_cov=True (the default), or drop wmatrix for the "
+            "unwindowed arm.")
 
     info = build_label_likelihood(
         sample, tracer_bin=tracer_bin, windowed_cov=windowed_cov,

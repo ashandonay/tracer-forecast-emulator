@@ -156,15 +156,18 @@ _KMAX_GRID = (0.10, 0.125, 0.15, 0.175, 0.20)
 def _forecast_at_kmax(tracer: str, kmax: float) -> dict:
     """Marginalized sigmas at a given fit kmax, plus the fiducial multipoles.
 
-    run_fisher does not expose klim_spec (the generators never vary it), so this
-    drives core.build_shapefit_likelihood directly.
+    ⚠ UNWINDOWED, deliberately -- the one path here that is NOT the label cell.
+    The windowed covariance needs thecov kernels built at each fit kmax, and
+    only kmax 0.20 exists (a multi-hour NERSC job per tracer, S145). So this
+    scan answers "how does sigma move with kmax" in the unwindowed Gaussian +
+    SSC cell, which is fine for the question it asks and wrong for any absolute
+    number. It used to get that cell by inheriting a default; it now asks for it
+    by name, through the label build, so the choice is visible and recorded in
+    `label_cell` (S162).
     """
     sample = _fid_sample_for(tracer)
-    theta = sf_core._to_shapefit_cosmo_params(sample)
-    info = sf_core.build_shapefit_likelihood(
-        N_tracers=float(sample["N_tracers"]),
-        theta_cosmo=theta,
-        tracer_bin=tracer,
+    info = fourier_space.build_label_likelihood(
+        sample, tracer_bin=tracer, windowed_cov=False,
         klim_spec=(0.02, float(kmax), 0.005),
     )
     cov_phys = fourier_space._sf_fisher_reduction(info)
