@@ -22,8 +22,8 @@ model and its own test split, which is what architecture decisions actually rest
 on -- and is comparable across drivers, unlike MAE/RMSE.
 
 Usage:
-    python summarize.py --exp probe_config_seeds
-    python summarize.py --exp probe_config_seeds --group dim --band Om:0.25,0.45
+    python summarize.py --mlflow-exp probe_config_seeds
+    python summarize.py --mlflow-exp probe_config_seeds --group dim --band Om:0.25,0.45
     python summarize.py --score models/dr1/base/config/v6_cprobe32 \
         --data training_data/dr1/base/config/v6_sigma_hrdrag_scaled --tracer LRG2
 
@@ -416,14 +416,14 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--analysis", default="bao")
-    # extend, not the default store: with plain nargs="+", `--exp A --exp B` keeps
-    # only B, and a figure then quietly plots half the runs it claims to. Both
-    # spellings now accumulate.
-    ap.add_argument("--exp", action="extend", nargs="+", default=[],
-                    help="MLflow experiment(s) to summarise, as `--exp A B` or "
-                         "`--exp A --exp B`. Several are pooled, so a comparison "
-                         "spanning campaigns (e.g. one experiment per schedule) can "
-                         "be plotted as one figure.")
+    # extend, not the default store: with plain nargs="+", repeating the flag
+    # keeps only the last value, and a figure then quietly plots half the runs it
+    # claims to. Both spellings now accumulate.
+    ap.add_argument("--mlflow-exp", action="extend", nargs="+", default=[],
+                    help="MLflow experiment(s) to summarise, as `--mlflow-exp A B` "
+                         "or `--mlflow-exp A --mlflow-exp B`. Several are pooled, "
+                         "so a comparison spanning campaigns (e.g. one experiment "
+                         "per schedule) can be plotted as one figure.")
     ap.add_argument("--where", action="append", default=[], metavar="PARAM=VALUE",
                     help="Keep only runs whose logged PARAM equals VALUE (repeatable). "
                          "Needed when an experiment pools quantities or datasets.")
@@ -503,9 +503,11 @@ def main():
         return
 
     if args.plot_ladder:
-        if not args.exp:
-            raise SystemExit("--plot-ladder reads an MLflow experiment; give --exp")
-        runs = _load_runs(args.exp, args.analysis, args.where, args.include_running)
+        if not args.mlflow_exp:
+            raise SystemExit("--plot-ladder reads an MLflow experiment; "
+                             "give --mlflow-exp")
+        runs = _load_runs(args.mlflow_exp, args.analysis, args.where,
+                          args.include_running)
         metric = (args.metric or ["epoch_phys_score"])[0]
         groups = defaultdict(lambda: defaultdict(list))
         for r in runs:
@@ -535,7 +537,7 @@ def main():
                      "data_dir": "dataset"}.get(on_axis, on_axis), None)
         plot_ladder(groups, metric, args.group, args.series,
                     _out(args.plot_ladder,
-                         f"summarize_ladder_{'_'.join(args.exp)}_{metric}.png"),
+                         f"summarize_ladder_{'_'.join(args.mlflow_exp)}_{metric}.png"),
                     context=_context_label(ctx),
                     marks={(m.split("=", 1)[0] if "=" in m else ""):
                            (m.split("=", 1)[1] if "=" in m else m)
@@ -562,9 +564,9 @@ def main():
                          else f"{'-':>10}{'-':>10}"))
         return
 
-    if not args.exp:
-        raise SystemExit("give --exp (MLflow) or --score (checkpoints)")
-    from_mlflow(args.exp, args.analysis, args.group, args.metric, args.where,
+    if not args.mlflow_exp:
+        raise SystemExit("give --mlflow-exp (MLflow) or --score (checkpoints)")
+    from_mlflow(args.mlflow_exp, args.analysis, args.group, args.metric, args.where,
                 args.metric_agg, args.include_running)
 
 
