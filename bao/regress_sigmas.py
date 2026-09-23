@@ -148,6 +148,7 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
     observable's k-grid, since those are exactly what the lsstypes /
     2-D-bin-edge refactor could perturb, then the marginalized Fisher on top.
     """
+    _cells = []
     cfg = core.get_tracer_config(tracer, data_release="dr1")
     N_fid = float(ntracers(tracer, "dr1"))
     for row in COSMO_GRID:
@@ -178,6 +179,7 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
             tracer_bin=tracer, zrange=cfg["zrange"],
             area=fourier_space._resolve_area(_AREA, tracer),
         )
+        _cells.append(info["label_cell"])
         pfx = f"fourier/{tracer}/{label}"
         _record(out, f"{pfx}/z_eff", float(info["z_eff"]))
 
@@ -196,6 +198,17 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
         template = info["template"]
         for name in ("DH_over_rd_fid", "DM_over_rd_fid", "DV_over_rd_fid"):
             _record(out, f"{pfx}/{name}", float(getattr(template, name)))
+
+    # The cell is what the BUILDER resolved, defaults included (shapefit/§164):
+    # identical on every row, because the grid varies only the sample. A row
+    # that differed would mean the harness is not dumping one cell at all.
+    for _c in _cells[1:]:
+        if _c != _cells[0]:
+            _diff = sorted(k for k in _cells[0] if _c.get(k) != _cells[0][k])
+            raise RuntimeError(f"{tracer}: the build cell varies across the "
+                               f"grid ({_diff}); refusing to record one cell")
+    for _k, _v in _cells[0].items():
+        out[f"provenance/cell/{tracer}/fourier/{_k}"] = np.array(_v)
 
 
 def cmd_dump(args: argparse.Namespace) -> int:
@@ -232,6 +245,11 @@ def _report_provenance(a, b) -> bool:
     """
     keys = sorted({k[len(_PROV):] for k in list(a.files) + list(b.files)
                    if k.startswith(_PROV)})
+    # The resolved build arguments (`cell/<tracer>/<arm>/<arg>`): too many to
+    # print, and the ones that DEFINE what was dumped. Reported by difference
+    # and decisive -- any mismatch means different cells.
+    cell_keys = [k for k in keys if k.startswith("cell/")]
+    keys = [k for k in keys if not k.startswith("cell/")]
     if not keys:
         print("PROVENANCE: neither dump records any -- written before the "
               "harness recorded what it dumped (bao/S128, shapefit/S162). "
@@ -250,6 +268,25 @@ def _report_provenance(a, b) -> bool:
         mark = "  " if va == vb else " *"
         print(f" {mark} {k:{width}s}  A: {va}\n     {'':{width}s}  B: {vb}"
               if va != vb else f" {mark} {k:{width}s}  {va}")
+    if cell_keys:
+        has_a = any(_PROV + k in a.files for k in cell_keys)
+        has_b = any(_PROV + k in b.files for k in cell_keys)
+        if not (has_a and has_b):
+            side = "A" if not has_a else "B"
+            print(f"\n⚠ dump {side} records its cell only as prose, so there is "
+                  "nothing to check it against. Regenerate it; a baseline that "
+                  "cannot say which cell it is cannot anchor a regression.")
+            return False
+        diff = [k for k in cell_keys if _get(a, k) != _get(b, k)]
+        print(f"\nRESOLVED CELL: {len(cell_keys) - len(diff)} of "
+              f"{len(cell_keys)} build arguments identical")
+        for k in diff:
+            print(f"  * {k}\n      A: {_get(a, k)}\n      B: {_get(b, k)}")
+        if diff:
+            print("\n⚠ DIFFERENT CELLS: the builder resolved different arguments, "
+                  "so an array-by-array comparison measures the cell, not a "
+                  "regression.")
+            return False
     cell_a, cell_b = _get(a, "cell"), _get(b, "cell")
     if cell_a != cell_b and "-" not in (cell_a, cell_b):
         print("\n⚠ DIFFERENT CELLS. These dumps are forecasts of different "

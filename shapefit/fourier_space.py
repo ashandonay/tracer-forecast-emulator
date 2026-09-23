@@ -37,6 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from desilike import Fisher
 
 from desilike_emulator.shapefit import desi_reference
+from util import resolved_call
 
 # Robust import of the sibling core module (never a bare `import core`, which
 # is ambiguous once both bao/ and shapefit/ have been put on sys.path).
@@ -57,6 +58,10 @@ _PHYS_NAMES = sf_core._PHYS_NAMES
 
 # Internal desilike parameter names of the ShapeFit block (template basis).
 _SF_INTERNAL = ["qiso", "qap", "df", "dm"]
+
+# Builder arguments that vary along the design grid by construction, so they
+# describe a SAMPLE, not the cell. Excluded from `label_cell`.
+_PER_SAMPLE_ARGS = ("N_tracers", "theta_cosmo")
 
 
 # ===========================================================================
@@ -423,7 +428,7 @@ def build_label_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
     if windowed_cov and wmatrix is None:
         from desilike_emulator.shapefit import window_matrix as _wmx
         wmatrix = _wmx.fit_wmatrix(tracer_bin)
-    return sf_core.build_shapefit_likelihood(
+    call = dict(
         N_tracers=float(sample["N_tracers"]),
         theta_cosmo=sf_core._to_shapefit_cosmo_params(sample),
         tracer_bin=tracer_bin,
@@ -437,6 +442,13 @@ def build_label_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
         float_sigma_damp=float_sigma_damp,
         **kwargs,
     )
+    info = sf_core.build_shapefit_likelihood(**call)
+    # Everything the builder actually resolved, defaults included, minus the
+    # per-sample inputs: what DEFINES the cell. The regression harness records
+    # this instead of describing the cell in words (S164).
+    info["label_cell"] = resolved_call(sf_core.build_shapefit_likelihood, call,
+                                       exclude=_PER_SAMPLE_ARGS)
+    return info
 
 
 # ===========================================================================

@@ -1125,6 +1125,59 @@ def pinned_dependency_provenance() -> Dict[str, str]:
     return out
 
 
+def describe_value(v) -> str:
+    """A stable, comparable string for one argument value.
+
+    Classes and functions by qualified name; arrays, and objects that carry one
+    as `.value` (pypower/lsstypes window matrices), by shape plus a SHA-1 of
+    their bytes -- so a changed window is caught even when its grid is not.
+    """
+    import hashlib
+    import inspect as _inspect
+
+    if v is None or isinstance(v, (bool, int, float, str)):
+        return repr(v)
+    if _inspect.isclass(v) or _inspect.isfunction(v):
+        return f"{v.__module__}.{v.__qualname__}"
+    if isinstance(v, (tuple, list)):
+        return "(" + ", ".join(describe_value(x) for x in v) + ")"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{k!r}: {describe_value(v[k])}"
+                               for k in sorted(v, key=str)) + "}"
+    arr = v if isinstance(v, np.ndarray) else getattr(v, "value", None)
+    if arr is not None:
+        try:
+            a = np.ascontiguousarray(np.asarray(arr, dtype=np.float64))
+            digest = hashlib.sha1(a.tobytes()).hexdigest()[:16]
+            kind = "" if isinstance(v, np.ndarray) else f"{type(v).__name__} "
+            return f"{kind}array{a.shape} sha1:{digest}"
+        except Exception:
+            pass
+    return f"<{type(v).__module__}.{type(v).__name__}>"
+
+
+def resolved_call(func, kwargs: Dict, exclude=()) -> Dict[str, str]:
+    """Every argument `func` will actually see for this call, defaults included.
+
+    The regression harness used to describe its cell in a hand-written
+    sentence, which nothing checked against the build: a changed default would
+    have left the sentence -- and `compare`'s cell check, which compared two
+    copies of it -- unchanged (shapefit/§164). Binding the call against the
+    real signature and applying its defaults records what the code resolved,
+    including every default the caller never wrote down, which is exactly how
+    the harnesses came to pin the unwindowed cell.
+
+    `exclude` drops the per-sample arguments (N_tracers, the cosmology), which
+    vary along the grid by design and do not define the cell.
+    """
+    import inspect as _inspect
+
+    bound = _inspect.signature(func).bind_partial(**kwargs)
+    bound.apply_defaults()
+    return {k: describe_value(v) for k, v in bound.arguments.items()
+            if k not in set(exclude)}
+
+
 def regression_provenance(cell: str, repo_dir: Optional[str] = None) -> Dict[str, str]:
     """Everything needed to say WHAT a regression dump is a baseline OF.
 
