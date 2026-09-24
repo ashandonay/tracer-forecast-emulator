@@ -99,6 +99,23 @@ def _decode_context(band_param="Om"):
     meta = np.load(os.path.join(prepare.DATA_DIR, f"{prefix}test.npz"), allow_pickle=True)
     param_names = [str(v) for v in meta["param_names"]]
     om_col = param_names.index(band_param) if band_param in param_names else None
+    band_values = x_te[:, om_col] if om_col is not None else None
+    # ShapeFit samples the omega basis (omega_cdm, omega_b, h) and has no Om
+    # column, so --om-band used to find nothing and the band statistics were
+    # SILENTLY absent. Derive Om = (omega_cdm + omega_b) / h^2 instead. This omits
+    # the massive-neutrino density (omega_nu ~ 6e-4 for one 0.06 eV species, i.e.
+    # ~0.004 in Om at h=0.68) -- fine for a band cut, not a physical Om.
+    band_note = band_param
+    if (band_values is None and band_param == "Om"
+            and {"omega_cdm", "omega_b", "h"} <= set(param_names)):
+        ic, ib, ih = (param_names.index(k) for k in ("omega_cdm", "omega_b", "h"))
+        band_values = (x_te[:, ic] + x_te[:, ib]) / x_te[:, ih] ** 2
+        band_note = "Om (derived: (omega_cdm+omega_b)/h^2, no neutrinos)"
+    if band_values is None:
+        print(f"[physical] WARNING: no {band_param!r} column and none derivable; "
+              "band statistics will be ABSENT", flush=True)
+    else:
+        print(f"[physical] band parameter: {band_note}", flush=True)
     # scale_data.py's factor, if this dataset is a scaled copy. Needed because
     # --select-detect-cap is an ABSOLUTE threshold on true sigma: applied to scaled
     # targets it selects a completely different subset (on config/v6 the scaled
@@ -108,7 +125,7 @@ def _decode_context(band_param="Om"):
     scale_expressions = load_scale_expressions(prepare.DATA_DIR)
     return dict(target_names=target_names, log_normalize=ln, linthresh=linthresh,
                 y_mu=y_mu, y_sigma=y_sigma, y_test_true=y_te, x_test_raw=x_te,
-                om_col=om_col, param_names=param_names,
+                om_col=om_col, band_values=band_values, param_names=param_names,
                 scale_expressions=scale_expressions)
 
 
@@ -173,9 +190,9 @@ def physical_report(model, ctx, om_band):
     y_true = ctx["y_test_true"]
     full = emulator_error_summary(y_pred, y_true, ctx["target_names"])
     band = None
-    if ctx["om_col"] is not None and om_band is not None:
+    if ctx["band_values"] is not None and om_band is not None:
         lo, hi = om_band
-        m = (ctx["x_test_raw"][:, ctx["om_col"]] >= lo) & (ctx["x_test_raw"][:, ctx["om_col"]] < hi)
+        m = (ctx["band_values"] >= lo) & (ctx["band_values"] < hi)
         if m.any():
             band = emulator_error_summary(y_pred[m], y_true[m], ctx["target_names"])
     return full, band
@@ -204,7 +221,15 @@ def lr_mult(epoch):
     pw = (p - WARMUP_FRAC) / (1 - WARMUP_FRAC)
     c = min(int(pw * N_RESTARTS), N_RESTARTS - 1)
     cp = (pw * N_RESTARTS) % 1.0
-    return GAMMA ** c * (FINAL_LR_FRAC + 0.5 * (1 - FINAL_LR_FRAC) * (1 + math.cos(math.pi * cp)))
+    # train.py (create_scheduler, 'lambda'): lr = final + (peak - final) * cos, with
+    # peak = LR * gamma**c and final = LR * final_lr_frac an ABSOLUTE floor that does
+    # NOT decay with gamma. This used to be gamma**c * (final + (1-final)*cos), which
+    # decays the floor too -- harmless at bao's gamma 0.85 early on, but at
+    # ShapeFit's gamma 0.5 it put validate's late cycles 10-100x below production's
+    # LR (cycle 5 floor 3e-4 vs 1e-2 of LR), so the sandbox trained on a different
+    # schedule from the one it claims to mirror.
+    peak = GAMMA ** c
+    return FINAL_LR_FRAC + (peak - FINAL_LR_FRAC) * 0.5 * (1 + math.cos(math.pi * cp))
 
 
 def make_opt(model):
