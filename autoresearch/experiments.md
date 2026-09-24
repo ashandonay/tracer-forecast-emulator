@@ -88,3 +88,114 @@ eval.py prints no per-target error table for mean (plots only), so production
 runs are scored with `dev/score_ckpt.py` using the same decode and
 `util.emulator_error_summary` as validate.py.
 
+## Context: how small is "small"?
+
+For scale, the ShapeFit statistical errors these means feed into (covar/v4,
+LRG2 test split, median σ in the DESI Om band): σ_qiso 0.037, σ_qap 0.066,
+σ_f_sigmar 0.067, σ_m 0.080 (QSO: 0.066 / 0.114 / 0.066 / 0.091). Every
+architecture below has p50 absolute error 2–3 orders of magnitude under σ, so
+the search is about the noise floor of the fit, not about whether the emulator
+is usable.
+
+## Phase 1 — capacity ladder, 10k epochs (production schedule), LRG2
+
+`validate.py --physical --gamma 0.5 --eval-every 50`, one process per (config,
+seed), 12 concurrent on GPU 1. Selection = test_mse (fallback, see gap 1).
+Absolute error at the selected epoch; mean ± half-range over seeds 0,1,2.
+`best@` = selected epoch / schedule length. On every row the test_mse-selected
+epoch's mean-over-targets p50 is within 3% of the minimum over all evals (what a
+physical selection would pick), so on this data the test_mse fallback does NOT
+mis-select.
+
+Full box:
+
+| model (w/b/e) | params | qiso p50 | qap p50 | f_sigmar p50 | m p50 | mean p50 | test_mse | best@ |
+|---|---|---|---|---|---|---|---|---|
+| 8/2/4   |   1196 | 8.15e-05±1.1e-05 | 5.35e-05±1.3e-05 | 8.13e-04±9.2e-05 | 4.16e-04±1.3e-04 | 3.41e-04±3.9e-05 | 1.79e-06 | 0.98 |
+| 16/2/4  |   4436 | 3.31e-05±6.0e-06 | 1.91e-05±1.6e-06 | 2.79e-04±3.0e-05 | 1.55e-04±2.5e-05 | 1.21e-04±1.3e-05 | 3.13e-07 | 0.99 |
+| 16/4/4  |   8692 | 2.13e-05±3.9e-07 | 1.36e-05±9.2e-07 | 1.64e-04±9.2e-06 | 9.51e-05±7.6e-06 | 7.35e-05±4.4e-06 | 1.53e-07 | 0.97 |
+| 24/4/4  |  19180 | 1.80e-05±6.3e-07 | 1.10e-05±1.2e-07 | 1.25e-04±1.6e-05 | 8.92e-05±8.8e-06 | 6.09e-05±6.1e-06 | 1.02e-07 | 0.99 |
+| 32/4/4  |  33764 | 1.30e-05±8.6e-07 | 8.94e-06±7.8e-07 | 1.03e-04±1.2e-05 | 6.92e-05±6.3e-06 | 4.84e-05±4.4e-06 | 7.05e-08 | 0.99 |
+| 32/8/4  |  67172 | 1.07e-05±1.2e-06 | 6.59e-06±8.8e-07 | 8.07e-05±6.3e-06 | 4.96e-05±1.0e-05 | 3.69e-05±3.9e-06 | 5.21e-08 | 0.99 |
+| **32/13/4 (baseline)** | 108932 | 9.45e-06±5.4e-07 | 5.43e-06±1.5e-07 | 7.25e-05±3.4e-06 | 4.09e-05±4.8e-06 | 3.21e-05±2.0e-06 | 3.66e-08 | 0.98 |
+| 48/6/4  | 112564 | 9.34e-06±6.6e-07 | 5.46e-06±3.0e-07 | 7.01e-05±1.3e-06 | 4.68e-05±2.5e-06 | 3.29e-05±1.1e-06 | 4.70e-08 | 0.99 |
+| 64/4/4  | 133060 | 1.02e-05±2.7e-07 | 6.06e-06±6.0e-07 | 7.02e-05±4.7e-06 | 4.64e-05±9.4e-07 | 3.32e-05±1.4e-06 | 6.71e-08 | 0.97 |
+| 64/8/4  | 265412 | 8.58e-06±6.0e-07 | 5.36e-06±1.2e-07 | 5.98e-05±5.5e-06 | 3.78e-05±1.2e-06 | 2.79e-05±1.8e-06 | 6.11e-08 | 0.98 |
+| 96/6/4  | 446308 | 8.42e-06±3.0e-07 | 4.63e-06±1.5e-07 | 5.81e-05±4.5e-06 | 3.65e-05±3.4e-06 | 2.69e-05±2.0e-06 | 9.50e-08 | 0.98 |
+
+DESI band (derived Om 0.25–0.45, n=879), mean-over-targets p50: 8/2 3.31e-04,
+16/2 1.13e-04, 16/4 6.91e-05, 24/4 5.56e-05, 32/4 4.24e-05, 32/8 3.43e-05,
+32/13 2.89e-05, 48/6 3.02e-05, 64/4 3.00e-05, 64/8 2.51e-05, 96/6 2.44e-05 —
+same ordering as the full box, ~10% lower. The band is not a different regime
+for mean targets; f_sigmar dominates the mean in both.
+
+Per-restart-cycle minimum of the mean-over-targets p50 (full box, seed mean),
+cycles 1..10:
+
+```
+8/2    7.60e-04 5.19e-04 4.19e-04 3.83e-04 3.63e-04 3.52e-04 3.44e-04 3.39e-04 3.37e-04 3.36e-04
+16/4   1.94e-04 1.37e-04 1.10e-04 9.18e-05 8.36e-05 7.92e-05 7.61e-05 7.45e-05 7.34e-05 7.31e-05
+32/4   1.53e-04 1.06e-04 8.01e-05 6.73e-05 5.90e-05 5.45e-05 5.13e-05 4.99e-05 4.90e-05 4.84e-05
+32/8   1.12e-04 8.23e-05 6.38e-05 5.25e-05 4.65e-05 4.19e-05 3.93e-05 3.81e-05 3.72e-05 3.68e-05
+32/13  1.06e-04 7.62e-05 5.68e-05 4.62e-05 4.00e-05 3.62e-05 3.40e-05 3.25e-05 3.18e-05 3.13e-05
+48/6   1.12e-04 7.52e-05 6.07e-05 4.74e-05 4.09e-05 3.70e-05 3.50e-05 3.39e-05 3.31e-05 3.27e-05
+64/8   9.12e-05 6.70e-05 5.11e-05 4.06e-05 3.52e-05 3.19e-05 2.97e-05 2.87e-05 2.80e-05 2.77e-05
+96/6   8.60e-05 6.67e-05 4.87e-05 3.85e-05 3.38e-05 3.06e-05 2.84e-05 2.75e-05 2.68e-05 2.65e-05
+```
+
+Reading:
+- **Nothing is converged at 10k.** Every best epoch is in the last 3% of the
+  schedule and every curve still falls across the last cycles. With gamma 0.5
+  the peak LR of cycle 10 is 0.5^9 ≈ 2e-3 of the first, so late cycles are
+  small refinements and the best epoch will sit at the end of ANY gamma-0.5
+  schedule. The "best epoch in the last 10%" test cannot tell converged from
+  not converged here, so the doubling test decides.
+- Error falls monotonically with capacity with no knee inside the ladder: 8/2 →
+  32/13 is 10x; 32/13 → 96/6 (4x params) another ~16%, just outside the seed
+  spread. At 10k, capacity and convergence rate are confounded (the
+  program.md warning), so no architecture decision is made here.
+- 48/6 and 64/4 match 32/13 at similar or greater params but with 6 and 4
+  blocks instead of 13, which is much cheaper per step on a launch-bound net.
+- Phase 2 carries a spread from 16/4 up to 96/6 into doubled schedules.
+
+## Tooling: seedbatch.py (S seeds in one process)
+
+Phase 1 took ~3 h of GPU 1. Doubling to 40k–80k would take days with one process
+per seed, because the nets are launch-bound. `autoresearch/seedbatch.py`
+trains the S seeds of one config as stacked parameters (batched matmuls via
+`baddbmm`):
+
+- per-seed init, with the same `torch.manual_seed(s)` construction;
+- per-seed data order, from its own CUDA generator seeded with s (the same Philox
+  stream `torch.cuda.manual_seed(s)` gives validate.py);
+- per-seed loss mean;
+- per-seed grad clipping;
+- fused AdamW.
+
+`--graph` additionally captures the full-batch step as a CUDA graph.
+Evaluation, selection and records reuse validate.py's functions, and its records
+aggregate with validate.py's.
+
+Equivalence (LRG2, 32/13/4, 1000 epochs, gamma 0.5):
+
+| driver | s0 best test_mse | s1 | s2 |
+|---|---|---|---|
+| validate.py (one seed/process) | 3.735e-06 @900 | – | – |
+| seedbatch.py eager | 3.848e-06 @900 | 3.193e-06 | 4.473e-06 |
+| seedbatch.py --graph | 3.707e-06 @900 | 3.160e-06 | 4.472e-06 |
+
+At 200 epochs (16/4/4), seedbatch reproduces validate.py's s0 test_mse to all
+printed digits (3.029e-04). By 1000 epochs, float-rounding differences between
+batched and single matmuls have grown to ~3%, well inside the seed spread
+(3.2–4.5e-06). So seedbatch is statistically equivalent, not bitwise. Speed,
+solo on GPU 1, 3 seeds, 32/13/4: eager 25 s/100 epochs, graph 17 s/100 epochs,
+vs ~22 s/100 epochs for ONE seed in validate.py. That is ~4x the throughput;
+6 seeds in graph mode take 22 s/100 epochs.
+
+## Phase 2 — schedule doubling (plateau test), LRG2
+
+seedbatch.py `--graph --physical --gamma 0.5 --eval-every 50`, seeds 0,1,2,
+configs 16/4, 32/4, 32/8, 32/13 (baseline), 48/6, 64/8, 96/6 at 10k, 20k, 40k,
+plus 80k for 32/13 and 64/8. The 10k seedbatch rows re-measure phase 1 with the
+new driver as a cross-check. 8 processes concurrent on GPU 1.
+
