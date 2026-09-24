@@ -14,6 +14,12 @@ Usage
     python regress_sigmas.py dump    --out before.npz     # then change the dep
     python regress_sigmas.py dump    --out after.npz
     python regress_sigmas.py compare before.npz after.npz
+    python regress_sigmas.py compare baseline after.npz   # against the current baseline
+
+`baseline` means the newest `regress_dumps/baseline_*.npz` taken on main from a
+clean tree, read from each dump's own provenance (util.resolve_regress_dump);
+`compare` prints which file that was. Name a new baseline
+`regress_dumps/baseline_main_<commit>.npz`.
 
 `compare` tests exact equality and exits non-zero on any inequality; it
 reports max absolute and relative deltas so a real regression is separable
@@ -71,7 +77,10 @@ warnings.filterwarnings("ignore")
 
 from desilike_emulator.shapefit import fourier_space
 from desilike_emulator.shapefit.fourier_space import sf_core
-from util import ntracers, record_build_args, regression_provenance, report_provenance, tracer_area
+from util import ntracers, record_build_args, regression_provenance, report_provenance, tracer_area, resolve_regress_dump
+
+# Where `compare baseline` looks (util.resolve_regress_dump). Gitignored.
+DUMPS_DIR = Path(__file__).resolve().parent / "regress_dumps"
 
 
 # ---------------------------------------------------------------------------
@@ -245,8 +254,8 @@ def cmd_dump(args: argparse.Namespace) -> int:
 # Compare (verbatim logic from bao/regress_sigmas.py)
 # ---------------------------------------------------------------------------
 def cmd_compare(args: argparse.Namespace) -> int:
-    a = np.load(args.a)
-    b = np.load(args.b)
+    a = np.load(resolve_regress_dump(args.a, DUMPS_DIR))
+    b = np.load(resolve_regress_dump(args.b, DUMPS_DIR))
     keys_a = {k for k in a.files if not k.startswith("provenance/")}
     keys_b = {k for k in b.files if not k.startswith("provenance/")}
 
@@ -304,8 +313,9 @@ def main() -> int:
     d.set_defaults(func=cmd_dump)
 
     c = sub.add_parser("compare", help="exact-equality compare of two dumps")
-    c.add_argument("a")
-    c.add_argument("b")
+    c.add_argument("a", help="a dump, or 'baseline' for the newest "
+                               "regress_dumps/baseline_*.npz taken on clean main")
+    c.add_argument("b", help="a dump, or 'baseline'")
     c.add_argument("--max-report", type=int, default=25)
     c.set_defaults(func=cmd_compare)
 

@@ -1281,6 +1281,47 @@ def report_provenance(a, b) -> bool:
     return True
 
 
+BASELINE = "baseline"
+
+
+def resolve_regress_dump(arg: str, dumps_dir) -> str:
+    """The dump `compare` should load for `arg`: a path, or the word `baseline`.
+
+    Nothing else records which baseline is current: dumps are gitignored, and a
+    changelog entry naming a file goes stale the next time the baseline is
+    regenerated (shapefit/§162 still names one two generations old). So the
+    current baseline is derived from what each dump says about itself -- the
+    `baseline_*.npz` in `dumps_dir` with the newest `provenance/created`, among
+    those taken on main from a clean tree, the only ones whose commit is
+    permanent and reproducible (shapefit/§164). Dumps too old to record
+    provenance cannot anchor a comparison anyway. The choice is printed, so a
+    run always says which file it compared against. To retire a baseline, rename
+    it out of `baseline_*`.
+    """
+    if arg != BASELINE:
+        return arg
+    found, skipped = [], []
+    for p in sorted(Path(dumps_dir).glob("baseline_*.npz")):
+        with np.load(p) as z:
+            prov = {k[len(_REGRESS_PROV):]: str(z[k]) for k in z.files
+                    if k.startswith(_REGRESS_PROV) and "/" not in k[len(_REGRESS_PROV):]}
+        if "created" not in prov:
+            skipped.append(f"{p.name} (no provenance)")
+        elif prov.get("git_branch") != "main" or prov.get("git_dirty") != "false":
+            skipped.append(f"{p.name} (branch {prov.get('git_branch')}, "
+                           f"dirty {prov.get('git_dirty')})")
+        else:
+            found.append((prov["created"], p, prov.get("git_commit", "?")))
+    if not found:
+        raise SystemExit(f"no baseline in {dumps_dir}: no baseline_*.npz there was "
+                         f"taken on main from a clean tree"
+                         + (f"; skipped {', '.join(skipped)}" if skipped else ""))
+    created, path, commit = max(found)
+    print(f"baseline = {path.name}  (created {created}, main @ {commit[:7]}; "
+          f"newest of {len(found)})")
+    return str(path)
+
+
 def mlflow_tracking_uri(analysis: str) -> str:
     """``file:`` URI of the per-analysis MLflow store."""
     return f"file:{mlflow_tracking_dir(analysis)}"
