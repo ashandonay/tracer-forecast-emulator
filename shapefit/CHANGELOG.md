@@ -15615,3 +15615,11 @@ newest `provenance/created` among dumps taken on main from a clean tree, and
 prints which file it picked. A baseline is retired by renaming it out of
 `baseline_*`. The loaded-machine outlier above is now
 `anomalous-under-load_main_673b3d2.npz`, kept as the record of the failure.
+
+## §166 — which code generated v4 (2026-09-24)
+
+`covar/v4` and `mean/v4` (dr1/base, 20000 per tracer, launched 2026-09-17) were
+generated from main `e1c3f17`, #51 as merged. The run used the PR commit
+`8ac3336`, whose code differs from `e1c3f17` only in `bao/model_config.yaml`.
+The datasets record no provenance of their own; the generation logs are
+`logs/shapefit_{covar,mean}_v4.log`.
