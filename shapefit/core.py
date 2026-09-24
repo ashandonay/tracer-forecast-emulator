@@ -73,6 +73,44 @@ from scipy.optimize import brentq
 if not hasattr(np, "trapezoid"):
     np.trapezoid = np.trapz
 
+
+# FFTW plans must not be chosen by timing (S165). velocileptors -- REPT's
+# engine -- builds its spherical-Bessel FFTs with `pyfftw.FFTW(...)` and no
+# `flags`, i.e. FFTW's default FFTW_MEASURE, which TIMES candidate algorithms
+# and keeps the fastest. Under CPU load the timings change, a different
+# algorithm wins, and it rounds differently: 12 concurrent builds of one
+# LRG2 forecast gave 6 distinct answers (up to 3.7e-11 in the 4x4, 1.5e-8 in
+# a full dump). With FFTW_ESTIMATE, which plans without measuring, the same 12
+# agree bit for bit, and a build is marginally FASTER (30.3 s vs 31.1 s,
+# measurement not being free). velocileptors is pinned and third-party, so the
+# plan flags are rewritten here: any timing-based planner (MEASURE, PATIENT,
+# EXHAUSTIVE) becomes ESTIMATE, every other flag is kept, and a call with no
+# flags gets ESTIMATE. Idempotent.
+_TIMED_PLANNERS = {"FFTW_MEASURE", "FFTW_PATIENT", "FFTW_EXHAUSTIVE"}
+
+
+def _deterministic_fftw_plans() -> None:
+    try:
+        import pyfftw
+    except ImportError:          # velocileptors then cannot run either
+        return
+    if getattr(pyfftw.FFTW, "_deterministic_plans", False):
+        return
+    _FFTW = pyfftw.FFTW
+
+    def FFTW(*args, **kwargs):
+        flags = tuple(kwargs.pop("flags", ()) or ())
+        flags = tuple(f for f in flags if f not in _TIMED_PLANNERS)
+        kwargs["flags"] = ("FFTW_ESTIMATE",) + flags
+        return _FFTW(*args, **kwargs)
+
+    FFTW._deterministic_plans = True
+    FFTW.__wrapped__ = _FFTW
+    pyfftw.FFTW = FFTW
+
+
+_deterministic_fftw_plans()
+
 # Suppress desilike import-time warnings (e.g. missing interpax/jax) before importing
 warnings.filterwarnings("ignore")
 
