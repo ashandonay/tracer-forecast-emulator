@@ -79,3 +79,31 @@ metric train.py deploys on). 1e-3 in phys ~ 0.23% median relative error.
   O(1e3)), so the bulk (sigma ~ 0.06) lives in a ~1e-5-wide sliver of
   standardized space. See E1.
 
+## E1 — target-space arm (raw vs symlog), production 32/13/4 @ 10k epochs
+
+Why: program.md requires screening both arms and deciding on physical-unit error.
+Production `default` is the raw arm, chosen on v3 (no degenerate rows).
+
+phys (selection metric, lower better) and sigma_* relative error averaged over the
+4 sigma targets (p50/p90 full box; band = derived Om 0.25-0.45):
+
+| tracer | arm | seeds | phys best (mean, range) | sig p50 | sig p90 | band p50 | band p90 |
+|---|---|---|---|---|---|---|---|
+| LRG2 | raw | 1 | 2.86 (x700 off) | 7250% | 6e4% | 8830% | 4e4% |
+| LRG2 | symlog | 3 | 1.49e-3 (1.40-1.57) | 0.35% | 1.62% | 0.33% | 0.97% |
+| QSO | raw | 3 | 3.19e-4 (3.13-3.27) | 0.073% | 1.22% | 0.108% | 0.81% |
+| QSO | symlog | 1 (+2 pending) | 3.55e-4 | 0.082% | 0.34% | 0.085% | 0.32% |
+
+- **LRG2 raw arm is dead**: the 1.3% degenerate rows set the raw z-score (std
+  O(1e3)), so the bulk sigma (~0.06) is ~1e-5 standardized units wide and the net
+  never resolves it -- best phys 2.86 (a factor ~700), the curve never settles.
+  The production `default` (raw) cannot train LRG2 on v4 at all.
+- **QSO** (no degenerate rows): raw wins p50 by ~10% but loses the tail 3.5x at
+  full-box p90 and 2.5x at band p90 (raw max errors 40-100x; symlog 20-45%).
+- Decision: **symlog (`log_normalize: true`)** -- one `default` block serves all
+  six tracers and the raw arm fails on the four with degenerate rows.
+- **Nothing converged at 10k**: every run's best is the last evaluation (epoch
+  10000) and every restart cycle still improves on the previous one (LRG2 cycle
+  minima 4.9e-3 -> 1.6e-3, still -5% per cycle at the end). The production
+  schedule is truncated on v4; the doubling series is required.
+
