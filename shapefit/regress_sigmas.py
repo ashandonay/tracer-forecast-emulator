@@ -21,9 +21,9 @@ from last-bit noise, but deliberately auto-accepts neither.
 
 The covar arm runs the PRODUCTION cell (windowed covariance + convolved
 derivatives, S162), so it needs this tracer's thecov kernels and window matrix
-on disk. Dumps written before S162 are the unwindowed cell and are NOT
-comparable with ones written after it -- `compare` will report every covariance
-array as differing, correctly.
+on disk. Dumps written before S162 are the unwindowed cell, and ones written
+before S164 record no `build_args`; `compare` refuses either kind as a
+baseline rather than reporting a thousand differing arrays.
 
 Threading is pinned to one BLAS thread below, and that is load-bearing rather
 than a performance choice: multi-threaded reduction order is not fixed, so the
@@ -71,7 +71,7 @@ warnings.filterwarnings("ignore")
 
 from desilike_emulator.shapefit import fourier_space
 from desilike_emulator.shapefit.fourier_space import sf_core
-from util import ntracers, regression_provenance, tracer_area
+from util import ntracers, record_build_args, regression_provenance, report_provenance, tracer_area
 
 
 # ---------------------------------------------------------------------------
@@ -172,17 +172,7 @@ def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
         for name, val in zip(fourier_space.TARGET_NAMES, targets):
             _record(out, f"{pfx}/{name}", val)
 
-    # The build arguments as the BUILDER resolved them, defaults included
-    # (shapefit/§164): identical on every row, because the grid varies only the
-    # sample. A row that differed would mean the harness is not dumping one
-    # configuration at all.
-    for _c in _cells[1:]:
-        if _c != _cells[0]:
-            _diff = sorted(k for k in _cells[0] if _c.get(k) != _cells[0][k])
-            raise RuntimeError(f"{tracer}: the build arguments vary across the "
-                               f"grid ({_diff}); refusing to record them")
-    for _k, _v in _cells[0].items():
-        out[f"provenance/build_args/{tracer}/covar/{_k}"] = np.array(_v)
+    record_build_args(out, tracer, "covar", _cells)
 
 
 def _dump_mean(out: Dict[str, np.ndarray], tracer: str) -> None:
@@ -228,6 +218,9 @@ def _dump_mean(out: Dict[str, np.ndarray], tracer: str) -> None:
             raise RuntimeError(f"mean extractor failed for {tracer}/{label}:\n{tb}")
         for name, val in zip(sf_core.MEAN_TARGET_NAMES, vals):
             _record(out, f"mean/{tracer}/{label}/{name}", val)
+    # The extractor's resolved configuration (S164); one per tracer, the same
+    # on every row by construction.
+    record_build_args(out, tracer, "mean", [fourier_space.mean_build_args()])
 
 
 def cmd_dump(args: argparse.Namespace) -> int:
@@ -251,76 +244,13 @@ def cmd_dump(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # Compare (verbatim logic from bao/regress_sigmas.py)
 # ---------------------------------------------------------------------------
-_PROV = "provenance/"
-
-
-def _report_provenance(a, b) -> bool:
-    """Print what the two dumps ARE, and say whether they are comparable.
-
-    Provenance is expected to differ -- a baseline and a check are taken at
-    different commits -- so it is reported, never diffed. `build_args` is the
-    exception: two dumps built with different arguments are forecasts of
-    different objects, not a regression result, and saying so beats printing a
-    thousand differing arrays.
-    """
-    keys = sorted({k[len(_PROV):] for k in list(a.files) + list(b.files)
-                   if k.startswith(_PROV)})
-    # Every argument the builder resolved (`build_args/<tracer>/<arm>/<arg>`):
-    # too many to print, and the fields that DEFINE what was dumped. Reported by
-    # difference, and decisive.
-    arg_keys = [k for k in keys if k.startswith("build_args/")]
-    keys = [k for k in keys if not k.startswith("build_args/")]
-    if not keys and not arg_keys:
-        print("PROVENANCE: neither dump records any -- written before the "
-              "harness recorded what it dumped (bao/S128, shapefit/S162). "
-              "Its configuration is whatever the code did then, which for a "
-              "pre-fix dump is the UNWINDOWED forecast.\n")
-        return True
-
-    def _get(z, k):
-        key = _PROV + k
-        return str(z[key]) if key in z.files else "-"
-
-    print("PROVENANCE")
-    width = max((len(k) for k in keys), default=0)
-    for k in keys:
-        va, vb = _get(a, k), _get(b, k)
-        mark = "  " if va == vb else " *"
-        print(f" {mark} {k:{width}s}  A: {va}\n     {'':{width}s}  B: {vb}"
-              if va != vb else f" {mark} {k:{width}s}  {va}")
-    if arg_keys:
-        has_a = any(_PROV + k in a.files for k in arg_keys)
-        has_b = any(_PROV + k in b.files for k in arg_keys)
-        if not (has_a and has_b):
-            side = "A" if not has_a else "B"
-            print(f"\n⚠ dump {side} records no build_args, so there is nothing "
-                  "to check its configuration against. Regenerate it; a "
-                  "baseline that cannot say what it was built with cannot "
-                  "anchor a regression.")
-            return False
-        diff = [k for k in arg_keys if _get(a, k) != _get(b, k)]
-        print(f"\nBUILD ARGS: {len(arg_keys) - len(diff)} of {len(arg_keys)} "
-              "identical")
-        for k in diff:
-            print(f"  * {k}\n      A: {_get(a, k)}\n      B: {_get(b, k)}")
-        if diff:
-            print("\n⚠ DIFFERENT BUILD ARGUMENTS: an array-by-array comparison "
-                  "would measure the configuration change, not a regression.")
-            return False
-    if "true" in (_get(a, "git_dirty"), _get(b, "git_dirty")):
-        print("\n⚠ a dump was taken on a DIRTY tree: it corresponds to no "
-              "commit and cannot be reproduced from git.")
-    print()
-    return True
-
-
 def cmd_compare(args: argparse.Namespace) -> int:
     a = np.load(args.a)
     b = np.load(args.b)
-    keys_a = {k for k in a.files if not k.startswith(_PROV)}
-    keys_b = {k for k in b.files if not k.startswith(_PROV)}
+    keys_a = {k for k in a.files if not k.startswith("provenance/")}
+    keys_b = {k for k in b.files if not k.startswith("provenance/")}
 
-    rc = 0 if _report_provenance(a, b) else 1
+    rc = 0 if report_provenance(a, b) else 1
     only_a, only_b = sorted(keys_a - keys_b), sorted(keys_b - keys_a)
     for label, keys in (("only in A", only_a), ("only in B", only_b)):
         if keys:

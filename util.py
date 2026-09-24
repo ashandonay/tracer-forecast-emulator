@@ -953,18 +953,14 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         kw["param_defaults"] = dict(bao_core.PARAM_DEFAULTS)
         kw["windowed_cov"] = False          # 'covar' is the unwindowed quantity
         if quantity == "fourier":
-            from desilike_emulator.bao import windowed_cov as _wc
-            # Grid must match the cached BAO kernels (kmin0.01_kmax0.3) and the
-            # generator's --kmax-cov default; projsout follows the fit, so the
-            # apmode split is the isotropic/anisotropic one core.py uses.
-            _kmax_cov = 0.30
-            _apmode = ("qiso" if bao_core.is_iso_tracer_bin(tracer_bin, "dr1")
-                       else "qparqper")
+            # The production cell: the label worker's window at the labels'
+            # kmax, from their single definitions (bao/§129) rather than a
+            # re-derived apmode and a literal 0.30.
             kw.update(
                 windowed_cov=True,
-                wmatrix=_wc.bao_fit_wmatrix(tracer_bin, kmax=_kmax_cov,
-                                            apmode=_apmode),
-                kmax_cov=_kmax_cov,
+                wmatrix=fourier_space.production_wmatrix(
+                    tracer_bin, bao_core.LABEL_KMAX_COV, "dr1"),
+                kmax_cov=bao_core.LABEL_KMAX_COV,
             )
         def ground_truth_fn(_setup, sample, _kw=kw):
             targets = fourier_space.run_fisher(sample, **_kw)
@@ -1198,6 +1194,91 @@ def regression_provenance(description: str, repo_dir: Optional[str] = None) -> D
     prov.update(git_provenance(repo_dir))
     prov.update(pinned_dependency_provenance())
     return prov
+
+
+
+# ---------------------------------------------------------------------------
+# Regression-dump provenance, shared by bao/ and shapefit/ regress_sigmas.py
+# ---------------------------------------------------------------------------
+_REGRESS_PROV = "provenance/"
+
+
+def record_build_args(out: Dict, tracer: str, arm: str, rows) -> None:
+    """Store one tracer's `build_args` in a regression dump.
+
+    `rows` holds the `build_args` of every grid row. They must be identical --
+    the grid varies only the sample -- and a row that differed would mean the
+    harness is not dumping one configuration at all, so this refuses rather
+    than recording the first.
+    """
+    rows = list(rows)
+    for r in rows[1:]:
+        if r != rows[0]:
+            diff = sorted(k for k in rows[0] if r.get(k) != rows[0][k])
+            raise RuntimeError(f"{tracer}: the build arguments vary across the "
+                               f"grid ({diff}); refusing to record them")
+    for k, v in rows[0].items():
+        out[f"{_REGRESS_PROV}build_args/{tracer}/{arm}/{k}"] = np.array(v)
+
+
+def report_provenance(a, b) -> bool:
+    """Print what the two dumps ARE, and say whether they are comparable.
+
+    Provenance is expected to differ -- a baseline and a check are taken at
+    different commits -- so it is reported, never diffed. `build_args` is the
+    exception: two dumps built with different arguments are forecasts of
+    different objects, not a regression result, and saying so beats printing a
+    thousand differing arrays.
+    """
+    keys = sorted({k[len(_REGRESS_PROV):] for k in list(a.files) + list(b.files)
+                   if k.startswith(_REGRESS_PROV)})
+    # Every argument the builder resolved (`build_args/<tracer>/<arm>/<arg>`):
+    # too many to print, and the fields that DEFINE what was dumped. Reported by
+    # difference, and decisive.
+    arg_keys = [k for k in keys if k.startswith("build_args/")]
+    keys = [k for k in keys if not k.startswith("build_args/")]
+    if not keys and not arg_keys:
+        print("PROVENANCE: neither dump records any -- written before the "
+              "harness recorded what it dumped (bao/S128, shapefit/S162). "
+              "Its configuration is whatever the code did then, which for a "
+              "pre-fix dump is the UNWINDOWED forecast.\n")
+        return True
+
+    def _get(z, k):
+        key = _REGRESS_PROV + k
+        return str(z[key]) if key in z.files else "-"
+
+    print("PROVENANCE")
+    width = max((len(k) for k in keys), default=0)
+    for k in keys:
+        va, vb = _get(a, k), _get(b, k)
+        mark = "  " if va == vb else " *"
+        print(f" {mark} {k:{width}s}  A: {va}\n     {'':{width}s}  B: {vb}"
+              if va != vb else f" {mark} {k:{width}s}  {va}")
+    if arg_keys:
+        has_a = any(_REGRESS_PROV + k in a.files for k in arg_keys)
+        has_b = any(_REGRESS_PROV + k in b.files for k in arg_keys)
+        if not (has_a and has_b):
+            side = "A" if not has_a else "B"
+            print(f"\n⚠ dump {side} records no build_args, so there is nothing "
+                  "to check its configuration against. Regenerate it; a "
+                  "baseline that cannot say what it was built with cannot "
+                  "anchor a regression.")
+            return False
+        diff = [k for k in arg_keys if _get(a, k) != _get(b, k)]
+        print(f"\nBUILD ARGS: {len(arg_keys) - len(diff)} of {len(arg_keys)} "
+              "identical")
+        for k in diff:
+            print(f"  * {k}\n      A: {_get(a, k)}\n      B: {_get(b, k)}")
+        if diff:
+            print("\n⚠ DIFFERENT BUILD ARGUMENTS: an array-by-array comparison "
+                  "would measure the configuration change, not a regression.")
+            return False
+    if "true" in (_get(a, "git_dirty"), _get(b, "git_dirty")):
+        print("\n⚠ a dump was taken on a DIRTY tree: it corresponds to no "
+              "commit and cannot be reproduced from git.")
+    print()
+    return True
 
 
 def mlflow_tracking_uri(analysis: str) -> str:

@@ -207,33 +207,24 @@ def get_bao_fisher_covariance(
     """
     area = _resolve_area(area, tracer_bin, data_release)
     apmode = "qiso" if core.is_iso_tracer_bin(tracer_bin, data_release) else "qparqper"
-    info = build_bao_likelihood(
-        N_tracers=N_tracers,
-        theta_cosmo=theta_cosmo,
-        hrdrag=hrdrag,
-        tracer_bin=tracer_bin,
-        zrange=zrange,
-        z_eff=z_eff,
-        area=area,
-        resolution=resolution,
-        tracer_config=tracer_config,
+    # Through the production build: the same assembly of the builder call --
+    # window, kmax, apmode, recorded build_args -- that `build_prod_likelihood`
+    # and so the regression harness use (bao/§129). Until then this made its own
+    # `build_bao_likelihood` call and the harness a parallel one, identical only
+    # while the defaults they each left out happened to agree.
+    info = _build_prod_info(
+        N_tracers=N_tracers, theta_cosmo=theta_cosmo, hrdrag=hrdrag,
+        tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff, area=area,
         # Forward the data_release: it is the reference count z_eff's N-scaling is
         # measured against (core._nz_scale_factor), so a dr2 caller resolving
-        # against dr1 would silently mis-scale n(z). Previously build_bao_
-        # likelihood had no data_release argument and this was unreachable.
+        # against dr1 would silently mis-scale n(z).
         data_release=data_release,
-        override_sigmas=override_sigmas,
-        n_iter=n_iter,
-        include_fog=include_fog,
-        float_sigma_bao=float_sigma_bao,
-        kmax_cov=kmax_cov,
-        apmode=apmode,
         # The window travels with the forecast or not at all. core.py refuses
-        # the half-set combinations (S127g), so passing both through as one
-        # unit is the only way a caller can ask for a windowed sigma.
-        wmatrix=wmatrix,
-        windowed_cov=windowed_cov,
-        kernel_kmin=kernel_kmin,
+        # the half-set combinations (S127g).
+        windowed_cov=windowed_cov, wmatrix=wmatrix, kmax_cov=kmax_cov,
+        resolution=resolution, tracer_config=tracer_config,
+        override_sigmas=override_sigmas, n_iter=n_iter, include_fog=include_fog,
+        float_sigma_bao=float_sigma_bao, kernel_kmin=kernel_kmin,
     )
 
     F_q = _q_fisher_from_bao_likelihood_info(info)
@@ -401,7 +392,7 @@ def run_fisher(
 
     Defaults to the production cell, as shapefit's `run_fisher` does (S162 there,
     §129 here): `windowed_cov=True`, with the label worker's window resolved when
-    none is passed, at the generator's own `kmax_cov` when that is None. It
+    none is passed, at `core.LABEL_KMAX_COV` when `kmax_cov` is None. It
     defaulted to unwindowed; the labels were right only because the worker
     passed both halves. Callers that WANT the unwindowed arm -- the eval
     quantity `covar`, the legacy 2x2 worker, the sliced-n(z) path -- say so with
@@ -413,13 +404,6 @@ def run_fisher(
     N_tracers = sample["N_tracers"]
     theta_cosmo, hrdrag = _to_bao_cosmo_params(sample)
     area = _resolve_area(area, tracer_bin, data_release)
-
-    if windowed_cov and nz_slices_path is None:
-        if kmax_cov is None:
-            from desilike_emulator.bao import generate_covar_data as _gcd
-            kmax_cov = _gcd._build_arg_parser().get_default("kmax_cov")
-        if wmatrix is None:
-            wmatrix = production_wmatrix(tracer_bin, kmax_cov, data_release)
 
     if nz_slices_path is not None:
         if windowed_cov or wmatrix is not None:
@@ -506,8 +490,11 @@ def fixed_template_fisher(sample, tracer_bin="LRG2", zrange=None, z_eff=None, ar
     apmode = "qiso" if core.is_iso_tracer_bin(tracer_bin, data_release) else "qparqper"
     if z_eff is None:
         z_eff = float(util.effective_redshift(tracer_bin, n_tracers=N, data_release=data_release))
-    build = dict(N_tracers=N, tracer_bin=tracer_bin, zrange=zrange, z_eff=float(z_eff),
-                 area=area, data_release=data_release, kmax_cov=kmax_cov, apmode=apmode,
+    # Both builds go through `_build_prod_info`, the production build (§129),
+    # so the window, kmax and apmode are specified once; `cosmo`, `cov_params`
+    # and `cov_override` are this analysis's deliberate additions.
+    build = dict(tracer_bin=tracer_bin, zrange=zrange, z_eff=float(z_eff),
+                 area=area, data_release=data_release, kmax_cov=kmax_cov,
                  wmatrix=wmatrix, windowed_cov=True)
     fid = _fid_cosmology()
 
@@ -524,8 +511,8 @@ def fixed_template_fisher(sample, tracer_bin="LRG2", zrange=None, z_eff=None, ar
     remap = cs._q_params(apmode, DH_ratio, DM_ratio)
     a_par, a_per = DH_ratio / rd_ratio, DM_ratio / rd_ratio
 
-    info_t = build_bao_likelihood(theta_cosmo=theta, hrdrag=hrdrag, cosmo=cosmo_t,
-                                  cov_params=remap, **build)
+    info_t = _build_prod_info(N, theta, hrdrag, cosmo=cosmo_t, cov_params=remap,
+                              **build)
     cov_t = np.asarray(info_t["cov_components"]["C_total"])
     like_t, obs_t = info_t["likelihood"], info_t["observable"]
     # Evaluate through the LIKELIHOOD (the pipeline root), never the observable.
@@ -534,8 +521,8 @@ def fixed_template_fisher(sample, tracer_bin="LRG2", zrange=None, z_eff=None, ar
     tt = info_t["template"]
 
     # The analysis likelihood: fiducial template, truth covariance.
-    info_f = build_bao_likelihood(theta_cosmo=fid["theta"], hrdrag=fid["hrdrag"],
-                                  cosmo=fid["cosmo"], cov_override=cov_t, **build)
+    info_f = _build_prod_info(N, fid["theta"], fid["hrdrag"], cosmo=fid["cosmo"],
+                              cov_override=cov_t, **build)
     like, obs_f, P_f = info_f["likelihood"], info_f["observable"], dict(info_f["params"])
     like(**P_f)
     tf = info_f["template"]
@@ -686,30 +673,24 @@ def production_wmatrix(tracer_bin: str, kmax_cov: float, data_release: str = "dr
     return _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov), apmode=apmode)
 
 
-def build_prod_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
-                           area=None, data_release="dr1", windowed_cov=True,
-                           kmax_cov=None, **kwargs):
-    """`build_bao_likelihood` for one SAMPLE, in the labels' own configuration.
+def _build_prod_info(N_tracers, theta_cosmo, hrdrag, tracer_bin="LRG2",
+                     zrange=None, z_eff=None, area=None, data_release="dr1",
+                     windowed_cov=True, wmatrix=None, kmax_cov=None, **kwargs):
+    """The production `build_bao_likelihood` call, assembled in ONE place.
 
-    The same build `run_fisher` reaches through `get_bao_fisher_covariance`,
-    with the window resolved the way the worker resolves it. The regression
-    harness uses it so that it cannot pin a cell production has left behind:
-    until S128 `regress_sigmas._dump_fourier` called `build_bao_likelihood`
-    directly and inherited `windowed_cov=False`, so the Fourier arm of the
-    golden was the UNWINDOWED forecast -- the arm S101 measured well short of
-    DESI -- while the labels have been windowed since S106.
-
-    `kmax_cov` defaults to the generator's own CLI default rather than a copy
-    of it.
+    Everything that claims to reproduce the labels reaches the builder through
+    here -- `run_fisher` (via `get_bao_fisher_covariance`) and, through
+    `build_prod_likelihood`, the regression harness -- so the window, the kmax
+    and the apmode cannot be specified two ways. `windowed_cov=True` with no
+    `wmatrix` resolves the label worker's window; `kmax_cov=None` is
+    `core.LABEL_KMAX_COV`.
     """
-    from desilike_emulator.bao import generate_covar_data as gcd
     if kmax_cov is None:
-        kmax_cov = gcd._build_arg_parser().get_default("kmax_cov")
-    theta_cosmo, hrdrag = _to_bao_cosmo_params(sample)
-    apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
-              else "qparqper")
+        kmax_cov = core.LABEL_KMAX_COV
+    if windowed_cov and wmatrix is None:
+        wmatrix = production_wmatrix(tracer_bin, kmax_cov, data_release)
     call = dict(
-        N_tracers=float(sample["N_tracers"]),
+        N_tracers=float(N_tracers),
         theta_cosmo=theta_cosmo,
         hrdrag=hrdrag,
         tracer_bin=tracer_bin,
@@ -718,20 +699,35 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", zrange=None, z_eff=None,
         area=_resolve_area(area, tracer_bin, data_release),
         data_release=data_release,
         kmax_cov=float(kmax_cov),
-        apmode=apmode,
-        wmatrix=(production_wmatrix(tracer_bin, kmax_cov, data_release)
-                 if windowed_cov else None),
+        apmode=("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
+                else "qparqper"),
+        wmatrix=wmatrix,
         windowed_cov=bool(windowed_cov),
         **kwargs,
     )
     info = build_bao_likelihood(**call)
     # Everything the builder actually resolved, defaults included, minus the
     # per-sample inputs: what DEFINES the build. The regression harness records
-    # this instead of describing the configuration in words (shapefit/§164, bao/§129).
+    # this instead of describing the configuration in words (shapefit/§164).
     from util import resolved_call
     info["build_args"] = resolved_call(build_bao_likelihood, call,
                                        exclude=("N_tracers", "theta_cosmo", "hrdrag"))
     return info
+
+
+def build_prod_likelihood(sample, tracer_bin="LRG2", **kwargs):
+    """`build_bao_likelihood` for one SAMPLE, in the labels' own configuration.
+
+    The same build `run_fisher` makes -- both go through `_build_prod_info` --
+    taking the emulator's sample (N_tracers + cosmology) rather than desilike's
+    parameters. The regression harness uses it: until bao/§128 it called
+    `build_bao_likelihood` directly and inherited `windowed_cov=False`, so the
+    Fourier arm of the golden was the UNWINDOWED forecast while the labels have
+    been windowed since §106.
+    """
+    theta_cosmo, hrdrag = _to_bao_cosmo_params(sample)
+    return _build_prod_info(sample["N_tracers"], theta_cosmo, hrdrag,
+                            tracer_bin=tracer_bin, **kwargs)
 
 
 def fisher_sigma_task(args_tuple) -> Dict[str, float]:

@@ -998,27 +998,20 @@ def _cov_series_targets(name, tracer, theory):
                     "--cov-series labels is the production label path, which is "
                     f"REPT (S22); --theory {theory!r} would mislabel it.")
             tg = dict(_dr._prod_covar_targets(tracer))
-            # f_sigmar_fid is a property of the template fiducial and z_eff, so
-            # it is the same in every cell; take it off the cached build rather
-            # than running a second forecast for it.
-            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(
-                _ours(tracer, theory)["info"]["f_sigmar_fid"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / tg["f_sigmar_fid"]
             _CACHE[key] = tg
         return _CACHE[key]
     if name == "windowed_conv_desicfg":
         # Same covariance; only the CHAINS differ. See _COV_SERIES.
         return _cov_series_targets("windowed_conv", tracer, theory)
     if name == "conv_only":
-        # Same window matrix and the same output k grid as `windowed_conv`, so
-        # the two differ in the covariance ALONE. The grid has to come from the
-        # +windowedcov build because that is what the wmatrix maps onto.
+        # Same window matrix as `windowed_conv` -- the labels' own, on the fit
+        # grid -- so the two differ in the covariance ALONE.
         key = (tracer, theory, "conv_only")
         if key not in _CACHE:
             from desilike_emulator.shapefit import window_matrix as wmx
             base_th, _ = _split_theory(theory)
-            base = _ours(tracer, f"{base_th}+windowedcov")
-            kout = np.asarray(base["info"]["observable"].k[0])
-            W = wmx.load_wmatrix(tracer, kout)
+            W = wmx.fit_wmatrix(tracer)
             # The mirror corner: window on the derivatives, none on the
             # covariance. Opted in for the same reason (S163).
             o0 = our_forecast(tracer, theory=base_th, windowed=False, wmatrix=W,
@@ -1035,10 +1028,12 @@ def _cov_series_targets(name, tracer, theory):
         if key not in _CACHE:
             from desilike_emulator.shapefit import window_matrix as wmx
             base_th, _ = _split_theory(theory)
-            base = _ours(tracer, f"{base_th}+windowedcov")
-            kout = np.asarray(base["info"]["observable"].k[0])
+            # The labels' own window on the fit grid (S162). It used to build
+            # the covariance-only corner just to read its k-grid; that grid
+            # differs from the fit grid by float rounding (2.8e-17), which moved
+            # this series by ~1e-14 against `labels`.
             o = our_forecast(tracer, theory=base_th, windowed=True,
-                             wmatrix=wmx.load_wmatrix(tracer, kout))
+                             wmatrix=wmx.fit_wmatrix(tracer))
             tg = dict(o["targets"])
             tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
             _CACHE[key] = tg
@@ -1373,8 +1368,7 @@ def _desi_config_targets(name, tracer, theory):
             # thecov series: build OUR covariance at the fiducial first.
             if name == "windowed_conv":
                 from desilike_emulator.shapefit import window_matrix as wmx
-                base = _ours(tracer, f"{base_th}+windowedcov")
-                W = wmx.load_wmatrix(tracer, np.asarray(base["info"]["observable"].k[0]))
+                W = wmx.fit_wmatrix(tracer)
             i_fid = _mcmc.build(tracer, base_th, cosmo="fiducial", wmatrix=W,
                                 windowed_cov=name in ("windowed", "windowed_conv"),
                                 # 'windowed' is the covariance-only corner: no

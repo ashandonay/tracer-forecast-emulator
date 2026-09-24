@@ -54,6 +54,7 @@ from desilike_emulator.bao.core import (
     PARAM_DEFAULTS,
     emulator_target_names,
     generate_dataset,
+    LABEL_KMAX_COV,
 )
 from util import (
     TRACER_TYPE_CHOICES,
@@ -93,7 +94,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "window. Defaulting off meant the common call produced labels the "
              "matching eval misread, with nothing raising (#16).")
     p.add_argument(
-        "--kmax-cov", type=float, default=0.30,
+        "--kmax-cov", type=float, default=LABEL_KMAX_COV,
         help="Fourier covariance kmax. MUST match the cached kernels' grid "
              "(BAO kernels are kmin0.01_kmax0.3): the staleness guard responds "
              "to a mismatch by RECOMPUTING, which silently burns hours.")

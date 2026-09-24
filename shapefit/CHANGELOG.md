@@ -15439,6 +15439,19 @@ imports test modules by basename, so S161's `test_fixed_fiducial_template.py`
 (also in `tests/bao/`) broke `pytest tests/` while `pytest tests/shapefit`
 passed. `tests/{bao,shapefit}/__init__.py` fix it.
 
+**The worker body is `fourier_space.covar_task`** -- `run_fisher`'s full dict
+for one task -- and the worker is it plus the projection onto the targets, the
+shape of bao's `fisher_sigma_task`. The closure calls it, so
+`_prod_covar_targets` returns z_eff, f_sigmar_fid and m_fid beside the targets,
+and the `labels` series no longer runs a second, unwindowed build just to read
+f_sigmar_fid. `windowed_conv`, `conv_only` and the chain series take the
+labels' window (`window_matrix.fit_wmatrix`) instead of building the
+covariance-only corner to read its k-grid; that grid differed from the fit grid
+by float rounding (2.8e-17), which had moved `windowed_conv` by ~1e-14 against
+`labels`. The cosmology resolver is `core.resolve_cosmology`, as in bao;
+`mcmc.cosmology` delegates to it, and the closure no longer imports the MCMC
+module to name a cosmology.
+
 ## §163 — the builder refuses mixed window cells (2026-09-21)
 
 S149's corners -- windowed covariance with bare derivatives, and the mirror --
@@ -15483,6 +15496,13 @@ removes. The sentence survives as the `description` field, a label only.
 "production cell" the both-windowed one. The first version stretched it to mean
 the whole build configuration, a third sense for a word already used for mesh
 cells in the FKP normalisation (S46).
+
+Every arm records `build_args`: the covar arm from the likelihood build, the
+mean arm from the extractor (`fourier_space.mean_build_args` -- its
+`initialize` defaults plus the cache's z quantisation, from the one
+`_MEAN_EXTRACTOR_KWARGS` the extractor is also built from). The recording and
+the reporting are shared, `util.record_build_args` and
+`util.report_provenance`, rather than copied into each harness.
 
 `compare` reports provenance rather than diffing it, except `build_args`:
 **any differing build argument fails the comparison**, listed by name, and a dump

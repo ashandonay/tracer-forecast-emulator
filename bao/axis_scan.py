@@ -211,7 +211,8 @@ def main() -> int:
                          "tracer's own training box")
     ap.add_argument("--hi", type=float, default=None)
     ap.add_argument("--num", type=int, default=None)
-    ap.add_argument("--kmax", type=float, default=0.30)
+    from desilike_emulator.bao import core
+    ap.add_argument("--kmax", type=float, default=core.LABEL_KMAX_COV)
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--plot-only", action="store_true")
     a = ap.parse_args()

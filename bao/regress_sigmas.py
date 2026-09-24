@@ -66,7 +66,7 @@ warnings.filterwarnings("ignore")
 from desilike_emulator.bao import core
 from desilike_emulator.bao import config_space
 from desilike_emulator.bao import fourier_space
-from util import ntracers, regression_provenance
+from util import ntracers, record_build_args, resolved_call, regression_provenance, report_provenance
 
 
 # ---------------------------------------------------------------------------
@@ -125,12 +125,25 @@ def _dump_config(out: Dict[str, np.ndarray], tracer: str) -> None:
     get_cosmo, none of which changed numerically, so this is the path that
     should migrate for free.
     """
-    gen = config_space.XiSigmaGenerator(tracer)
+    init = {"tracer": tracer}
+    gen = config_space.XiSigmaGenerator(**init)
     N_fid = float(ntracers(tracer, "dr1"))
+    # The config arm's build_args (shapefit/§164): the generator's construction
+    # and its sigma_triplet call, bound against their real signatures with the
+    # defaults applied, minus the per-sample N and cosmology.
+    G = config_space.XiSigmaGenerator
+    _cells = []
     for row in COSMO_GRID:
         label, N_factor = row[0], row[6]
         cosmo, _ = _sample_for(row)
-        res = gen.sigma_triplet(N_tracers=N_factor * N_fid, **cosmo)
+        call = {"N_tracers": N_factor * N_fid, **cosmo}
+        res = gen.sigma_triplet(**call)
+        _cells.append({
+            **{f"init.{k}": v for k, v in resolved_call(G.__init__, init).items()},
+            **{f"call.{k}": v for k, v in resolved_call(
+                G.sigma_triplet, call,
+                exclude=("N_tracers", "cosmo_overrides")).items()},
+        })
         pfx = f"config/{tracer}/{label}"
         for name in ("DH_over_rs", "DM_over_rs", "DV_over_rs",
                      "DH_over_rd_fid", "DM_over_rd_fid", "DV_over_rd_fid"):
@@ -139,6 +152,7 @@ def _dump_config(out: Dict[str, np.ndarray], tracer: str) -> None:
         if "rho_DH_DM" in res:
             _record(out, f"{pfx}/rho_DH_DM", res["rho_DH_DM"])
             _record(out, f"{pfx}/cov_DH_DM", res["cov_DH_DM"])
+    record_build_args(out, tracer, "config", _cells)
 
 
 def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
@@ -199,17 +213,7 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
         for name in ("DH_over_rd_fid", "DM_over_rd_fid", "DV_over_rd_fid"):
             _record(out, f"{pfx}/{name}", float(getattr(template, name)))
 
-    # The build arguments as the BUILDER resolved them, defaults included
-    # (shapefit/§164): identical on every row, because the grid varies only the
-    # sample. A row that differed would mean the harness is not dumping one
-    # configuration at all.
-    for _c in _cells[1:]:
-        if _c != _cells[0]:
-            _diff = sorted(k for k in _cells[0] if _c.get(k) != _cells[0][k])
-            raise RuntimeError(f"{tracer}: the build arguments vary across the "
-                               f"grid ({_diff}); refusing to record them")
-    for _k, _v in _cells[0].items():
-        out[f"provenance/build_args/{tracer}/fourier/{_k}"] = np.array(_v)
+    record_build_args(out, tracer, "fourier", _cells)
 
 
 def cmd_dump(args: argparse.Namespace) -> int:
@@ -233,76 +237,13 @@ def cmd_dump(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 # Compare
 # ---------------------------------------------------------------------------
-_PROV = "provenance/"
-
-
-def _report_provenance(a, b) -> bool:
-    """Print what the two dumps ARE, and say whether they are comparable.
-
-    Provenance is expected to differ -- a baseline and a check are taken at
-    different commits -- so it is reported, never diffed. `build_args` is the
-    exception: two dumps built with different arguments are forecasts of
-    different objects, not a regression result, and saying so beats printing a
-    thousand differing arrays.
-    """
-    keys = sorted({k[len(_PROV):] for k in list(a.files) + list(b.files)
-                   if k.startswith(_PROV)})
-    # Every argument the builder resolved (`build_args/<tracer>/<arm>/<arg>`):
-    # too many to print, and the fields that DEFINE what was dumped. Reported by
-    # difference, and decisive.
-    arg_keys = [k for k in keys if k.startswith("build_args/")]
-    keys = [k for k in keys if not k.startswith("build_args/")]
-    if not keys and not arg_keys:
-        print("PROVENANCE: neither dump records any -- written before the "
-              "harness recorded what it dumped (bao/S128, shapefit/S162). "
-              "Its configuration is whatever the code did then, which for a "
-              "pre-fix dump is the UNWINDOWED forecast.\n")
-        return True
-
-    def _get(z, k):
-        key = _PROV + k
-        return str(z[key]) if key in z.files else "-"
-
-    print("PROVENANCE")
-    width = max((len(k) for k in keys), default=0)
-    for k in keys:
-        va, vb = _get(a, k), _get(b, k)
-        mark = "  " if va == vb else " *"
-        print(f" {mark} {k:{width}s}  A: {va}\n     {'':{width}s}  B: {vb}"
-              if va != vb else f" {mark} {k:{width}s}  {va}")
-    if arg_keys:
-        has_a = any(_PROV + k in a.files for k in arg_keys)
-        has_b = any(_PROV + k in b.files for k in arg_keys)
-        if not (has_a and has_b):
-            side = "A" if not has_a else "B"
-            print(f"\n⚠ dump {side} records no build_args, so there is nothing "
-                  "to check its configuration against. Regenerate it; a "
-                  "baseline that cannot say what it was built with cannot "
-                  "anchor a regression.")
-            return False
-        diff = [k for k in arg_keys if _get(a, k) != _get(b, k)]
-        print(f"\nBUILD ARGS: {len(arg_keys) - len(diff)} of {len(arg_keys)} "
-              "identical")
-        for k in diff:
-            print(f"  * {k}\n      A: {_get(a, k)}\n      B: {_get(b, k)}")
-        if diff:
-            print("\n⚠ DIFFERENT BUILD ARGUMENTS: an array-by-array comparison "
-                  "would measure the configuration change, not a regression.")
-            return False
-    if "true" in (_get(a, "git_dirty"), _get(b, "git_dirty")):
-        print("\n⚠ a dump was taken on a DIRTY tree: it corresponds to no "
-              "commit and cannot be reproduced from git.")
-    print()
-    return True
-
-
 def cmd_compare(args: argparse.Namespace) -> int:
     a = np.load(args.a)
     b = np.load(args.b)
-    keys_a = {k for k in a.files if not k.startswith(_PROV)}
-    keys_b = {k for k in b.files if not k.startswith(_PROV)}
+    keys_a = {k for k in a.files if not k.startswith("provenance/")}
+    keys_b = {k for k in b.files if not k.startswith("provenance/")}
 
-    rc = 0 if _report_provenance(a, b) else 1
+    rc = 0 if report_provenance(a, b) else 1
     only_a, only_b = sorted(keys_a - keys_b), sorted(keys_b - keys_a)
     for label, keys in (("only in A", only_a), ("only in B", only_b)):
         if keys:

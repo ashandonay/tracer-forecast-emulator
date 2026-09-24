@@ -1749,6 +1749,12 @@ def _cov_to_array(obj) -> np.ndarray:
         f"cannot extract a covariance array from {type(obj).__name__}")
 
 
+# The Fourier fit and covariance kmax of the LABELS: the generator's
+# `--kmax-cov` default, the thecov kernels' grid (kmin0.01_kmax0.3) and the
+# closure all read this one value. It was a literal 0.30 in four places.
+LABEL_KMAX_COV = 0.30
+
+
 def build_bao_likelihood(
     N_tracers: float,
     theta_cosmo: Dict[str, float],
@@ -2363,7 +2369,7 @@ def build_bao_likelihood(
     # 0.8492 / 0.7278 / 0.6637 at kmax 0.20 / 0.25 / 0.30), so a different value
     # would silently rescale every forecast. It is also baked into the thecov
     # kernels, whose filenames carry kmax for that reason (util.thecov_kernel_path).
-    _kmax = kmax_cov if kmax_cov is not None else 0.30
+    _kmax = kmax_cov if kmax_cov is not None else LABEL_KMAX_COV
     klim = {0: [kmin_eff, _kmax, 0.005]}
     if apmode != "qiso":
         klim[2] = [kmin_eff, _kmax, 0.005]

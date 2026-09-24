@@ -37,7 +37,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from desilike import Fisher
 
 from desilike_emulator.shapefit import desi_reference
-from util import resolved_call
+from util import describe_value, resolved_call
 
 # Robust import of the sibling core module (never a bare `import core`, which
 # is ambiguous once both bao/ and shapefit/ have been put on sys.path).
@@ -533,68 +533,67 @@ def run_fisher(
 # Contract (core.generate_dataset): worker(task) -> (sample, target_vals,
 # tb_str); sample None signals failure.
 # ===========================================================================
-def _worker_run_fisher_targets(args_tuple):
-    """Covar worker. The task tuple carries `data_release` (as the mean worker's
-    always has): without it this fell back to run_fisher's data_release="dr1"
-    default, so a dr2 run would have been saved under dr2/ by
-    get_default_save_path while being generated from dr1 n(z) slices and the
-    dr1 z_eff. Harmless today only because --data-release is choices=["dr1"]."""
-    # 8th element is `windowed_cov` (S108-S115). Unpacked with a default so a
-    # 7-element tuple from an older caller still works rather than raising in a
-    # spawn worker, where the traceback is easy to lose.
+def covar_task(args_tuple) -> Dict[str, float]:
+    """The label generator's forecast for one task tuple, as `run_fisher`'s
+    full dict -- the ten targets plus z_eff, f_sigmar_fid and m_fid -- rather
+    than projected onto the target list.
+
+    The worker is this plus the projection. The closure
+    (`desi_reference._prod_covar_targets`) calls it directly because it needs
+    the bookkeeping the targets drop, and calling the worker's own body is what
+    keeps the two from drifting. Mirrors bao's `fisher_sigma_task`.
+
+    The window is resolved inside `run_fisher` (per tracer, cached per process
+    by `window_matrix.fit_wmatrix`), not shipped in the tuple: it depends only
+    on the tracer and the fit grid, nothing about the design point.
+    """
     (sample, tracer_bin, zrange, z_eff, param_defaults, area,
      data_release) = args_tuple[:7]
+    # 8th element is `windowed_cov` (S108-S115), unpacked with a default so a
+    # 7-element tuple from an older caller still works rather than raising in a
+    # spawn worker, where the traceback is easy to lose.
     windowed_cov = bool(args_tuple[7]) if len(args_tuple) > 7 else False
-    # 9th element is `fixed_template` (S161): the fixed-DESI-fiducial-template
-    # analysis instead of the label convention (template at θ). Off by default,
-    # and it needs the windowed cell, which `fixed_template_fisher` enforces.
+    # N_tracers reaches the frozen kernels through this call: `core` passes
+    # `n_factor=bao_core._nz_scale_factor(...)` into `windowed_gaussian_cov`,
+    # which applies the S122 block rescale (terms 9-13 x r, 14 x r^2). The
+    # density axis comes with the windowing, not separately. The COSMOLOGY axis
+    # does not: the kernels stay frozen at the fiducial (S145a/S145c, both
+    # tiers gated off), which is a known and measured bias in the labels.
+    return run_fisher(
+        sample, tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff,
+        param_defaults=param_defaults, area=area, data_release=data_release,
+        windowed_cov=windowed_cov,
+    )
+
+
+def _worker_run_fisher_targets(args_tuple):
+    """Covar worker: `covar_task` projected onto the emulator targets, or the
+    fixed-template analysis when the 9th element asks for it (S161).
+
+    The task tuple carries `data_release` (as the mean worker's always has):
+    without it this fell back to run_fisher's data_release="dr1" default, so a
+    dr2 run would have been saved under dr2/ while being generated from dr1
+    n(z) slices and the dr1 z_eff."""
     fixed_template = bool(args_tuple[8]) if len(args_tuple) > 8 else False
     try:
-        # S151. The window matrix is built HERE rather than shipped in the task
-        # tuple: it depends only on (tracer, fit grid) -- nothing about the
-        # design point -- and `fit_wmatrix` caches it per process, so a spawn
-        # worker pays for it once. One per task would pay for it every sample,
-        # and pickling a Hankel matrix per sample on top of that.
-        #
-        # Without this the generator's `--windowed` produced the covariance-only
-        # cell, which is not a partial improvement but S149's WORST corner
-        # (D_J 1.572 against 1.448 unwindowed). `run_fisher` now refuses that
-        # pairing outright.
-        wmatrix = None
-        if windowed_cov:
-            from desilike_emulator.shapefit import window_matrix as _wmx
-            wmatrix = _wmx.fit_wmatrix(tracer_bin)
         if fixed_template:
+            (sample, tracer_bin, zrange, z_eff, param_defaults, area,
+             data_release) = args_tuple[:7]
+            # The window resolves inside the production build, as it does for
+            # the labels; `--fixed-template` requires `--windowed` (_backend).
             targets, diagnostics = fixed_template_fisher(
                 sample, tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff,
                 param_defaults=param_defaults, area=area,
-                data_release=data_release, wmatrix=wmatrix)
+                data_release=data_release)
             target_vals = [targets[t] for t in TARGET_NAMES]
             if not all(np.isfinite(v) for v in target_vals):
                 return None, None, "non-finite target values"
-            return sample, target_vals, None, diagnostics
-        targets = run_fisher(
-            sample,
-            tracer_bin=tracer_bin,
-            zrange=zrange,
-            z_eff=z_eff,
-            param_defaults=param_defaults,
-            area=area,
-            data_release=data_release,
-            # N_tracers reaches the frozen kernels through this call:
-            # `core` passes `n_factor=bao_core._nz_scale_factor(...)` into
-            # `windowed_gaussian_cov`, which applies the S122 block rescale
-            # (terms 9-13 x r, 14 x r^2). The density axis comes with the
-            # windowing, not separately. The COSMOLOGY axis does not: the
-            # kernels stay frozen at the fiducial (S145a/S145c, both tiers
-            # gated off), which is a known and measured bias in the labels.
-            windowed_cov=windowed_cov,
-            wmatrix=wmatrix,
-        )
+            return args_tuple[0], target_vals, None, diagnostics
+        targets = covar_task(args_tuple)
         target_vals = [targets[t] for t in TARGET_NAMES]
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"
-        return sample, target_vals, None
+        return args_tuple[0], target_vals, None
     except Exception:
         return None, None, traceback.format_exc()
 
@@ -682,6 +681,25 @@ _MEAN_EXTRACTOR_MAXSIZE = 16
 _MEAN_EXTRACTOR_CACHE: "OrderedDict[Tuple[str, float], object]" = OrderedDict()
 
 
+# The mean extractor's configuration, in ONE place: `_get_mean_extractor`
+# constructs from it and `mean_build_args` records it, so the regression dump
+# cannot describe an extractor the labels were not made with (S164). Why each
+# value is what it is -- `with_now` pinned, `fiducial` explicit -- is in
+# `_get_mean_extractor`.
+_MEAN_EXTRACTOR_KWARGS = {"fiducial": "DESI", "with_now": "peakaverage"}
+
+
+def mean_build_args() -> Dict[str, str]:
+    """The mean arm's `build_args`: every argument the extractor resolves,
+    defaults included, plus the z quantisation of its cache (z itself varies
+    per sample, so it is not part of the configuration)."""
+    from desilike.theories.galaxy_clustering import ShapeFitPowerSpectrumExtractor
+    args = resolved_call(ShapeFitPowerSpectrumExtractor.initialize,
+                         dict(_MEAN_EXTRACTOR_KWARGS))
+    args["z_quantum_decimals"] = describe_value(_MEAN_Z_QUANTUM)
+    return args
+
+
 def _get_mean_extractor(tracer_bin: str, z_eff: float):
     key = (str(tracer_bin), round(float(z_eff), _MEAN_Z_QUANTUM))
     if key in _MEAN_EXTRACTOR_CACHE:
@@ -717,10 +735,7 @@ def _get_mean_extractor(tracer_bin: str, z_eff: float):
         # so q == 1 identically and only the Fisher curvature is meaningful;
         # here the fiducial is fixed and q carries the AP signal.
         extractor = ShapeFitPowerSpectrumExtractor(
-            z=float(key[1]),
-            fiducial="DESI",
-            with_now="peakaverage",
-        )
+            z=float(key[1]), **_MEAN_EXTRACTOR_KWARGS)
         _MEAN_EXTRACTOR_CACHE[key] = extractor
         while len(_MEAN_EXTRACTOR_CACHE) > _MEAN_EXTRACTOR_MAXSIZE:
             _MEAN_EXTRACTOR_CACHE.popitem(last=False)

@@ -69,24 +69,10 @@ FID = sf_core.FIDUCIAL_SAMPLE
 
 
 def cosmology(which: str) -> Dict[str, float]:
-    """Input cosmology for the likelihood build.
-
-    "fiducial"  DESI's AbacusSummit c000, what S57/S63 ran at.
-    "dr1_map"   DESI's published ShapeFit-alone MAP (S70). Better motivated --
-                the data was taken in the real universe, not the fiducial one --
-                and worth +1.4 to +3.4% on sigma, uniformly toward DESI (S71).
-
-    ⚠ Neither is exactly DESI's configuration. Their sigma come from an EZmock
-    covariance built at the FIDUCIAL, with only the theory at the best fit;
-    `build_shapefit_likelihood` uses one cosmology for both. See S71's table --
-    the covariance-at-fiducial / derivatives-at-MAP case is unmeasured and its
-    sign is not predictable from the other two.
-    """
-    if which == "fiducial":
-        return dict(FID)
-    if which == "dr1_map":
-        return dr.dr1_bestfit_cosmology()
-    raise ValueError(f"cosmology must be 'fiducial' or 'dr1_map', got {which!r}")
+    """Input cosmology for the likelihood build: `core.resolve_cosmology`, where
+    the options and their caveats are documented (moved there in S162 so the
+    closure need not import this module to name a cosmology)."""
+    return sf_core.resolve_cosmology(which)
 
 
 # ---------------------------------------------------------------------------

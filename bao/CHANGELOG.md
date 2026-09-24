@@ -7206,3 +7206,19 @@ each reproduces -- the training-data directory, `--space` and eval's quantity:
 `_prod_covar_targets`. "fisher" named the method, which does not separate the
 frames (config is a Fisher too); and they return the parameters of a
 covariance, σ's and ρ, not σ's alone. Entries above this one use the old names.
+
+**One production build, one kmax.** `run_fisher` had not actually gone through
+`build_prod_likelihood`: it reached `build_bao_likelihood` via
+`get_bao_fisher_covariance`, and the harness's build matched it only because
+the arguments each left out had equal defaults. Both now go through
+`fourier_space._build_prod_info` -- one assembly of the builder call, window,
+kmax and apmode -- and so does `fixed_template_fisher`, which had its own
+hand-built dict. The kmax lives once, `core.LABEL_KMAX_COV`: it was a literal
+0.30 in the generator's CLI default, `desi_reference`, `util.get_pipeline`,
+the builder's fallback, and five diagnostic scripts (`mcmc`, `comparison_plots`,
+`axis_scan`, `frozen_kernel_check`, `dump_fiducial_cov`); `util.get_pipeline`'s
+`fourier` quantity now takes the window from `production_wmatrix` instead of
+re-deriving the apmode. The config arm records `build_args` too (the
+generator's construction and its `sigma_triplet` call). A fresh LRG2 dump is
+bit-identical to the baseline on all 176 arrays, both arms.
+

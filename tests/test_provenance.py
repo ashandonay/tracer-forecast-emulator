@@ -140,26 +140,37 @@ def _dump(path, args):
              **{"provenance/description": np.array("prose"), "x": np.zeros(2)})
 
 
-@pytest.mark.parametrize("tree", ["bao", "shapefit"])
-def test_compare_fails_when_the_build_args_differ(tree, tmp_path, capsys):
-    pytest.importorskip("desilike")
-    import importlib
-    rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
+def test_compare_fails_when_the_build_args_differ(tmp_path, capsys):
+    """`util.report_provenance` -- shared by both harnesses' compare."""
     _dump(tmp_path / "a.npz", {"windowed_cov": "True", "klim_spec": "(0.02, 0.2, 0.005)"})
     _dump(tmp_path / "b.npz", {"windowed_cov": "True", "klim_spec": "(0.02, 0.2, 0.005)"})
     _dump(tmp_path / "c.npz", {"windowed_cov": "False", "klim_spec": "(0.02, 0.2, 0.005)"})
     a, b, c = (np.load(tmp_path / f"{n}.npz") for n in "abc")
-    assert rs._report_provenance(a, b) is True
-    assert rs._report_provenance(a, c) is False
+    assert util.report_provenance(a, b) is True
+    assert util.report_provenance(a, c) is False
     assert "windowed_cov" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("tree", ["bao", "shapefit"])
-def test_compare_refuses_a_dump_without_build_args(tree, tmp_path):
-    pytest.importorskip("desilike")
-    import importlib
-    rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
+def test_compare_refuses_a_dump_without_build_args(tmp_path):
     _dump(tmp_path / "new.npz", {"windowed_cov": "True"})
     np.savez(tmp_path / "old.npz", **{"provenance/cell": np.array("prose"), "x": np.zeros(2)})  # a pre-build_args dump
     new, old = np.load(tmp_path / "new.npz"), np.load(tmp_path / "old.npz")
-    assert rs._report_provenance(old, new) is False
+    assert util.report_provenance(old, new) is False
+
+
+def test_record_build_args_refuses_a_configuration_that_varies_across_rows():
+    out = {}
+    util.record_build_args(out, "LRG2", "covar", [{"k": "1"}, {"k": "1"}])
+    assert out == {"provenance/build_args/LRG2/covar/k": np.array("1")}
+    with pytest.raises(RuntimeError, match="vary across the grid"):
+        util.record_build_args({}, "LRG2", "covar", [{"k": "1"}, {"k": "2"}])
+
+
+@pytest.mark.parametrize("tree", ["bao", "shapefit"])
+def test_both_harnesses_use_the_shared_reporter(tree):
+    """No private copy left to drift from the shared one."""
+    pytest.importorskip("desilike")
+    import importlib
+    rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
+    assert rs.report_provenance is util.report_provenance
+    assert not hasattr(rs, "_report_provenance")
