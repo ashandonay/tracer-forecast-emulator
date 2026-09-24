@@ -173,4 +173,33 @@ def test_both_harnesses_use_the_shared_reporter(tree):
     import importlib
     rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
     assert rs.report_provenance is util.report_provenance
+    assert rs.resolve_regress_dump is util.resolve_regress_dump
     assert not hasattr(rs, "_report_provenance")
+
+
+def _baseline(path, created, branch="main", dirty="false", commit="abc1234def"):
+    np.savez(path, **{"provenance/created": np.array(created),
+                      "provenance/git_branch": np.array(branch),
+                      "provenance/git_dirty": np.array(dirty),
+                      "provenance/git_commit": np.array(commit),
+                      "x": np.zeros(2)})
+
+
+def test_compare_baseline_is_the_newest_clean_main_dump(tmp_path, capsys):
+    """`compare baseline`: nothing else records which dump is current."""
+    _baseline(tmp_path / "baseline_main_old.npz", "2026-09-20T10:00:00")
+    _baseline(tmp_path / "baseline_main_new.npz", "2026-09-23T10:00:00")
+    _baseline(tmp_path / "baseline_pr.npz", "2026-09-24T10:00:00", branch="some-pr")
+    _baseline(tmp_path / "baseline_dirty.npz", "2026-09-25T10:00:00", dirty="true")
+    np.savez(tmp_path / "baseline_ancient.npz", x=np.zeros(2))          # no provenance
+    _baseline(tmp_path / "retired_main.npz", "2026-09-26T10:00:00")     # not baseline_*
+    got = util.resolve_regress_dump("baseline", tmp_path)
+    assert Path(got).name == "baseline_main_new.npz"
+    assert "baseline_main_new.npz" in capsys.readouterr().out      # says which
+    assert util.resolve_regress_dump("some/dump.npz", tmp_path) == "some/dump.npz"
+
+
+def test_compare_baseline_refuses_when_none_qualifies(tmp_path):
+    _baseline(tmp_path / "baseline_pr.npz", "2026-09-24T10:00:00", branch="some-pr")
+    with pytest.raises(SystemExit, match="baseline_pr.npz"):
+        util.resolve_regress_dump("baseline", tmp_path)
