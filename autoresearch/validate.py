@@ -98,7 +98,22 @@ def _decode_context(band_param="Om"):
     prefix = f"{prepare.TRACER}_" if prepare.TRACER else ""
     meta = np.load(os.path.join(prepare.DATA_DIR, f"{prefix}test.npz"), allow_pickle=True)
     param_names = [str(v) for v in meta["param_names"]]
-    om_col = param_names.index(band_param) if band_param in param_names else None
+    # Values of the band parameter on the test rows. shapefit samples the omega
+    # basis (omega_cdm, omega_b, h) and has no Om column, so --om-band used to find
+    # nothing and the band columns were silently absent. Derive Om there instead
+    # (cold dark matter + baryons only; omits massive neutrinos).
+    band_vals = None
+    if band_param in param_names:
+        band_vals = x_te[:, param_names.index(band_param)]
+    elif band_param == "Om" and {"omega_cdm", "omega_b", "h"} <= set(param_names):
+        _i = param_names.index
+        band_vals = (x_te[:, _i("omega_cdm")] + x_te[:, _i("omega_b")]) / x_te[:, _i("h")] ** 2
+        print("[band] no Om column: derived Om = (omega_cdm + omega_b)/h^2 "
+              "(no neutrinos)", flush=True)
+    else:
+        print(f"[band] WARNING: no {band_param!r} column and none derivable; "
+              "band statistics will be absent", flush=True)
+    om_col = band_vals
     # scale_data.py's factor, if this dataset is a scaled copy. Needed because
     # --select-detect-cap is an ABSOLUTE threshold on true sigma: applied to scaled
     # targets it selects a completely different subset (on config/v6 the scaled
@@ -175,7 +190,7 @@ def physical_report(model, ctx, om_band):
     band = None
     if ctx["om_col"] is not None and om_band is not None:
         lo, hi = om_band
-        m = (ctx["x_test_raw"][:, ctx["om_col"]] >= lo) & (ctx["x_test_raw"][:, ctx["om_col"]] < hi)
+        m = (ctx["om_col"] >= lo) & (ctx["om_col"] < hi)
         if m.any():
             band = emulator_error_summary(y_pred[m], y_true[m], ctx["target_names"])
     return full, band
@@ -277,12 +292,17 @@ def run_params(args, label, n_params, seed, band):
     return {
         "analysis": args.analysis, "architecture": args.arch,
         "model": label, "params": n_params, "seed": seed,
-        "epochs": SCHED_EPOCHS, "select_metric": SELECT_METRIC,
+        "epochs": SCHED_EPOCHS, "gamma": GAMMA, "restarts": N_RESTARTS,
+        "select_metric": SELECT_METRIC,
         "detect_cap": DETECT_CAP, "tracer": prepare.TRACER or "",
         "log_normalize": bool(prepare.LOG_NORMALIZE),
         "data_dir": os.path.basename(os.path.normpath(prepare.DATA_DIR)),
         "band_param": args.band_param, "band": str(band or ""),
     }
+
+
+CURVE = False       # --physical: per-target physical p50 at every eval (plateau curve)
+CURVE_BAND = None   # the --om-band used for the curve's band columns
 
 
 def run(arch, kw, seed, keep_best=False, ctx=None):
@@ -293,6 +313,11 @@ def run(arch, kw, seed, keep_best=False, ctx=None):
     comparable with the historical tables that were selected on it -- those
     tables are NOT directly comparable to a 'phys'-selected best, since the two
     metrics can pick different epochs and different winners.
+
+    With CURVE set, every eval also records the per-target physical p50 (full box
+    and band), so the plateau of the PHYSICAL error can be read off the schedule
+    even when selection itself runs on something else (e.g. test_mse, which is what
+    'phys' falls back to for targets with no sigma_ column).
     """
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
     model = resolve_arch(arch)(IN_DIM, OUT_DIM, **kw).to(dev)
@@ -301,6 +326,7 @@ def run(arch, kw, seed, keep_best=False, ctx=None):
     opt = make_opt(model); loss_fn = nn.MSELoss()
     best = float("inf"); best_mse = float("nan"); best_epoch = 0
     best_state = None; t0 = time.time()
+    run.curve = []
     for epoch in range(1, SCHED_EPOCHS + 1):
         model.train()
         m = LR * lr_mult(epoch)
@@ -326,6 +352,19 @@ def run(arch, kw, seed, keep_best=False, ctx=None):
                     best_state = {k: v.detach().clone() for k, v in model.state_dict().items()}
             print(f"  [{label} s{seed}] epoch {epoch}: {cur:.3e} "
                   f"(best {best:.3e}, mse {mse:.3e}) | {time.time()-t0:.0f}s", flush=True)
+            if CURVE and ctx is not None:
+                full, band = physical_report(model, ctx, CURVE_BAND)
+                names = ctx["target_names"]
+                rec = {"epoch": epoch, "mse": mse, "lr": m,
+                       "p50": [full[n]["p50"] for n in names],
+                       "p90": [full[n]["p90"] for n in names]}
+                if band is not None:
+                    rec["band_p50"] = [band[n]["p50"] for n in names]
+                    rec["band_p90"] = [band[n]["p90"] for n in names]
+                run.curve.append(rec)
+                print(f"    phys p50 " + " ".join(f"{n}={v:.2e}" for n, v in zip(names, rec["p50"]))
+                      + ("" if band is None else " | band " + " ".join(
+                          f"{v:.2e}" for v in rec["band_p50"])), flush=True)
     if keep_best and best_state is not None:
         model.load_state_dict(best_state)
     return best, best_mse, best_epoch, n_params, time.time() - t0, model
@@ -376,6 +415,10 @@ if __name__ == "__main__":
                          "production train.py runs. Off by default so ad-hoc probing "
                          "does not litter the tracking store; set it for any sweep "
                          "whose numbers might be quoted later.")
+    ap.add_argument("--jsonl", default=None,
+                    help="Append one JSON record per (config, seed): the selected epoch's "
+                         "physical summary, the final epoch's, and (with --physical) the "
+                         "per-eval physical-p50 curve, for plateau analysis.")
     ap.add_argument("--arch", default="ResNetRegressor",
                     help="Model class in model.py that the config tokens build.")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0],
@@ -407,6 +450,13 @@ if __name__ == "__main__":
     _om_band = None
     if args.physical and args.om_band.lower() != "none":
         _om_band = tuple(float(v) for v in args.om_band.split(","))
+    if SELECT_METRIC == "phys" and not any(
+            t.startswith("sigma") for t in prepare.TARGET_NAMES):
+        print("[select] WARNING: no sigma_ targets -- 'phys' is undefined here and "
+              "selection FALLS BACK to test_mse (as train.py does). Judge on the "
+              "--physical columns, not on best_score.", flush=True)
+    CURVE = bool(args.physical)
+    CURVE_BAND = _om_band
     if args.physical:
         print(f"[physical] target space: sigma_ "
               f"{'symlog' if _ctx['log_normalize'] else 'raw'}; Om band {_om_band}", flush=True)
@@ -460,6 +510,20 @@ if __name__ == "__main__":
                     b = band[name]
                     line += f"  | Om band: p50 {b['p50']:8.3%}  p90 {b['p90']:8.3%}  (n={b['n']})"
                 print(line, flush=True)
+
+        if args.jsonl:
+            import json
+            names = list(_ctx["target_names"]) if _ctx is not None else []
+            rec = {"model": label, "kw": kw, "seed": seed, "params": n_params,
+                   "epochs": SCHED_EPOCHS, "gamma": GAMMA, "restarts": N_RESTARTS,
+                   "lr": LR, "batch": BATCH, "eval_every": EVAL_EVERY,
+                   "tracer": prepare.TRACER, "log_normalize": bool(prepare.LOG_NORMALIZE),
+                   "data_dir": prepare.DATA_DIR, "select_metric": SELECT_METRIC,
+                   "best_score": best, "best_mse": best_mse, "best_epoch": be,
+                   "seconds": secs, "targets": names,
+                   "sel_full": full, "sel_band": band, "curve": getattr(run, "curve", [])}
+            with open(args.jsonl, "a") as jf:
+                jf.write(json.dumps(rec) + "\n")
 
         if _mlf is not None:
             with _mlf.start_run(run_name=f"{label} s{seed}") as r:
