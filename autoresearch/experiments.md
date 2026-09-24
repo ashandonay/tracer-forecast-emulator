@@ -92,7 +92,7 @@ phys (selection metric, lower better) and sigma_* relative error averaged over t
 | LRG2 | raw | 1 | 2.86 (x700 off) | 7250% | 6e4% | 8830% | 4e4% |
 | LRG2 | symlog | 3 | 1.49e-3 (1.40-1.57) | 0.35% | 1.62% | 0.33% | 0.97% |
 | QSO | raw | 3 | 3.19e-4 (3.13-3.27) | 0.073% | 1.22% | 0.108% | 0.81% |
-| QSO | symlog | 1 (+2 pending) | 3.55e-4 | 0.082% | 0.34% | 0.085% | 0.32% |
+| QSO | symlog | 3 | 3.50e-4 (3.42-3.55) | 0.081% | 0.34% | 0.084% | 0.30% |
 
 - **LRG2 raw arm is dead**: the 1.3% degenerate rows set the raw z-score (std
   O(1e3)), so the bulk sigma (~0.06) is ~1e-5 standardized units wide and the net
@@ -107,3 +107,30 @@ phys (selection metric, lower better) and sigma_* relative error averaged over t
   minima 4.9e-3 -> 1.6e-3, still -5% per cycle at the end). The production
   schedule is truncated on v4; the doubling series is required.
 
+
+## E2 — capacity ladder, LRG2, symlog, 10k epochs (production schedule), 2 seeds
+
+Why: bracket the knee on both sides at the production schedule, before the
+doubling series. All at expand 4. `frac` = best epoch / schedule; 1.00 means the
+best was the final evaluation. sig = mean over the 4 sigma targets.
+
+| width x n_blocks | params | phys mean (min-max) | spread | frac | sig p50 | band p50 | band p90 |
+|---|---|---|---|---|---|---|---|
+| 16 x 8  | 17k  | 1.0e-2 (0.92-1.08e-2) | 16% | 0.96 | -- | -- | -- |
+| 16 x 13 | 28k  | 4.92e-3 (4.91-4.93) | 0.4% | 0.98 | 1.15% | 1.04% | 2.93% |
+| 24 x 8  | 38k  | 5.14e-3 (4.66-5.62) | 19% | 0.99 | 1.20% | 1.00% | 2.96% |
+| 24 x 13 | 62k  | 2.48e-3 (2.22-2.74) | 21% | 1.00 | 0.58% | 0.51% | 1.55% |
+| 32 x 8  | 67k  | 2.49e-3 (2.41-2.57) | 6.5% | 1.00 | 0.58% | 0.52% | 1.52% |
+| 32 x 13 (prod shape) | 109k | 1.49e-3 (1.40-1.57), 3 seeds | 11% | 1.00 | 0.35% | 0.33% | 0.97% |
+| 32 x 20 | 168k | 1.11e-3 (1.09-1.14) | 4% | 1.00 | 0.26% | 0.25% | 0.72% |
+| 48 x 13 | 244k | 1.02e-3 (0.86-1.17) | 31% | 1.00 | 0.24% | 0.21% | 0.65% |
+| 64 x 4  | 133k | 2.25e-3 (2.19-2.31) | 5.5% | 1.00 | 0.53% | 0.46% | 1.30% |
+| 64 x 8  | 266k | 1.29e-3 (1.09-1.50) | 32% | 1.00 | 0.30% | 0.27% | 0.84% |
+
+- Low side is bracketed: everything below ~100k params is 1.7-7x worse than
+  32/13. (w16/24 x 4 and 32 x 2 were dropped from the queue as dominated.)
+- High side is NOT bracketed at 10k: error still falls with capacity (32/13 ->
+  32/20 -> 48/13), depth matters more than width at fixed params (64x4 133k is
+  worse than 32x13 109k; 64x8 266k is worse than 48x13 244k).
+- **Every run's best is its last evaluation** -- all are schedule-truncated.
+  Upper ladder (48/20, 64/13, 96/13) and the doubling series queued.
