@@ -15525,3 +15525,93 @@ rebased twice that commit is on no branch, local or remote -- the identical
 change is `97ebe68` -- so a fresh clone cannot check out what the baseline
 claims to come from. Their labels are still correct; their provenance points at
 nothing. Regenerate after merging, where the commit is permanent.
+
+## §165 — FFTW plans are chosen by timing: the run-to-run nondeterminism, found and removed (2026-09-23)
+
+**CORRECTION to S162** (and so to S160 as S162 read it). S162 said the ~1e-10
+run-to-run differences come from "separate worker processes in a 12-24-wide
+pool", and that the single-process harness is exact. Neither holds. The cause is
+**CPU load**, and a wide pool is simply the usual way to create it. The
+single-process harness is exact only on an idle machine. The first ShapeFit
+baseline from main (`673b3d2`), dumped beside three other dumps, disagreed with
+its own repeat on 672 of 1110 arrays (up to 1.5e-8, all covar). Every mean
+array matched.
+
+**Cause.** velocileptors, REPT's engine, builds its spherical-Bessel FFTs as
+`pyfftw.FFTW(...)` with no `flags`. That means FFTW_MEASURE: FFTW times the
+candidate algorithms and keeps the fastest. Under load the timings change, a
+different algorithm wins, and it rounds differently.
+
+**Measured.** 12 concurrent builds of the LRG2 fiducial production likelihood,
+with 48 busy-loop processes saturating the 64-core box, under four setups:
+
+| arm | JAX/XLA | FFTW planner | distinct results | spread in `cov_phys` |
+|---|---|---|---|---|
+| as shipped | unpinned | MEASURE | 6 of 12 | 3.7e-11 |
+| JAX pinned to 1 thread | pinned | MEASURE | 2 of 12 | 2.2e-11 |
+| planner fixed | unpinned | ESTIMATE | 1 | 0 |
+| planner fixed | pinned | ESTIMATE | 1 | 0 |
+
+(Spread is the largest deviation relative to the largest element.) Pinning JAX
+narrowed the scatter but did not remove it. FFTW_ESTIMATE, which plans without
+timing anything, removed it with or without JAX pinning. The production fix
+(below) reproduced this: 12 loaded copies identical to each other and to an idle
+run, bit for bit, in `obs_flatdata`, `C_gauss` and `cov_phys`. Over the whole
+harness too: a full dump with the fix, taken beside 60 busy-loop processes, is
+bit-identical to one taken on an idle machine (all 1110 arrays).
+
+**Fix.** `core._deterministic_fftw_plans`, run when `shapefit.core` is imported,
+wraps `pyfftw.FFTW`. Any timing planner (MEASURE, PATIENT, EXHAUSTIVE) becomes
+ESTIMATE, every other flag is kept, and a call with no flags gets ESTIMATE.
+velocileptors is pinned and third-party, so the flag is set here rather than
+patched there. A build is also slightly faster (30.3 s vs 31.1 s for LRG2),
+because timing the candidates is not free. Tests:
+`tests/shapefit/test_deterministic_fftw.py`.
+
+**Labels move, at float-noise level.** Changing the planner changes the
+rounding once and for all. Against `baseline_main_673b3d2.npz`, a full dump with
+the fix differs on the same 672 arrays, all in the covar arm (all 48 design
+points × 14 quantities), and nowhere else. The mean labels, z_eff, f_sigmar_fid,
+m_fid and the k-grids are bit-identical.
+
+```
+sigma_qiso 7.6e-11  sigma_qap 2.2e-11  sigma_f_sigmar 5.1e-10  sigma_m 6.0e-10   (max rel)
+rho_*      <= 7.4e-10 absolute (rho_f_sigmar_m)
+cov_phys   1.2e-8 rel   C_gauss / C_total 1.7e-9 rel   obs_flatdata 9.5e-11 rel
+```
+
+That is five to six orders of magnitude below the emulator's error. **v4 is not
+regenerated.** Its labels carry MEASURE jitter of the same size, which is noise,
+not bias. It matters only to an exact-equality compare, and that is what this
+entry restores.
+
+**The baseline is regenerated after merge**, from main. The old one fails
+`compare` against the new code by exactly the table above. That is the fix, not
+a regression.
+
+**Still not portable across machines.** With the planner fixed, JAX/XLA is
+deterministic for a given thread configuration but not across configurations.
+The pinned and unpinned ESTIMATE runs differ in `C_gauss` (1e-17) and
+`cov_phys` (1.6e-12, relative to the largest element) while agreeing exactly in
+`obs_flatdata`. XLA's CPU reductions split work by thread count, so a baseline
+taken here is not bit-comparable with a dump from a node with a different core
+count (NERSC's are 128). Compare dumps from the same machine. Not addressed
+here.
+
+**bao is unaffected.** Its production build also creates velocileptors FFTW
+plans: `core._sigma_v_sq_1loop_rsd` constructs `VelocityMoments` for the
+one-loop BAO damping. But the three numbers it reads (`sigmaloop`,
+`sigmaloopdot`, `sigmaloopddot`) come from `QFuncFFT`, which uses numpy's FFT.
+The timed plans are built and never used for any value that reaches a label,
+which matches bao's baselines having reproduced exactly throughout.
+
+**`compare baseline`.** Neither harness recorded which dump is current. Dumps
+are gitignored, and a changelog entry naming the file goes stale the next time
+the baseline is regenerated: S162 names `baseline_S164_c4ad2bd.npz`, since
+replaced by `baseline_main_673b3d2.npz`, which this entry replaces in turn. Both
+harnesses now accept `baseline` for either argument of `compare`. It resolves,
+via `util.resolve_regress_dump`, to the `regress_dumps/baseline_*.npz` with the
+newest `provenance/created` among dumps taken on main from a clean tree, and
+prints which file it picked. A baseline is retired by renaming it out of
+`baseline_*`. The loaded-machine outlier above is now
+`anomalous-under-load_main_673b3d2.npz`, kept as the record of the failure.

@@ -112,7 +112,10 @@ silently. Do not reintroduce it.
 - **Run the regression harness across any dependency change.**
   `{bao,shapefit}/regress_sigmas.py dump` before and after, then `compare`. These
   outputs are emulator training labels; the compare is exact-equality. Verify a
-  new baseline is reproducible by dumping twice.
+  new baseline is reproducible by dumping twice. `compare baseline <dump>`
+  picks the current baseline for you (newest `regress_dumps/baseline_*.npz`
+  taken on clean main). Compare dumps from the same machine: XLA's reductions
+  depend on the thread count (shapefit/§165).
 - **Run output does not live in the working tree.** Figures →
   `util.plots_dir()` (gitignored; names must carry their analysis as a prefix
   where the concept is shared). Logs → `util.logs_dir(analysis)`. Chains →
