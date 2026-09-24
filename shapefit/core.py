@@ -176,6 +176,35 @@ FIDUCIAL_SAMPLE: Dict[str, float] = {
     "n_s": 0.9649,
 }
 
+
+def resolve_cosmology(spec=None) -> Dict[str, float]:
+    """'fiducial' | 'dr1_map' | a dict -> the cosmology as an omega-basis sample.
+
+    One resolver, so the Fisher, the chains and the closure cannot sit at
+    different points -- mirroring bao's `core.resolve_cosmology`. It lived in
+    `mcmc.cosmology`, which made the closure import the MCMC module to name a
+    cosmology (S162); that function now delegates here.
+
+    "fiducial"  DESI's AbacusSummit c000, what S57/S63 ran at.
+    "dr1_map"   DESI's published ShapeFit-alone MAP (S70). Better motivated --
+                the data was taken in the real universe, not the fiducial one --
+                and worth +1.4 to +3.4% on sigma, uniformly toward DESI (S71).
+
+    ⚠ Neither is exactly DESI's configuration. Their sigma come from an EZmock
+    covariance built at the FIDUCIAL, with only the theory at the best fit;
+    `build_shapefit_likelihood` uses one cosmology for both. See S71's table --
+    the covariance-at-fiducial / derivatives-at-MAP case is unmeasured and its
+    sign is not predictable from the other two.
+    """
+    if spec is None or spec == "fiducial":
+        return dict(FIDUCIAL_SAMPLE)
+    if isinstance(spec, dict):
+        return dict(spec)
+    if spec == "dr1_map":
+        from desilike_emulator.shapefit import desi_reference
+        return desi_reference.dr1_bestfit_cosmology()
+    raise ValueError(f"cosmology must be 'fiducial', 'dr1_map' or a dict, got {spec!r}")
+
 # ===========================================================================
 # Emulator targets: 4x4 (qiso, qap, f_sigmar, m) marginalized covariance,
 # emitted as 4 marginal sigmas + 6 pairwise correlations. The sigma_/rho_

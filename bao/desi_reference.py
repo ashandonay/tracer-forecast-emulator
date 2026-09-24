@@ -113,7 +113,7 @@ def _read_bao_recon(tracer):
 # `cosmology` moves the THEORY. The survey frame (thecov kernels, the window,
 # the FKP n(z) slices) stays at the fiducial, as it does in the generator --
 # S102 measured that residual at 0.4-0.6%, against a ~16% derivative effect.
-_LABEL_KMAX_COV = 0.30   # generate_covar_data --kmax-cov default; the kernels' grid
+_LABEL_KMAX_COV = core.LABEL_KMAX_COV   # the labels' kmax; one definition, in core
 
 
 def _label_task(tracer, space, cosmology=None, windowed=True,

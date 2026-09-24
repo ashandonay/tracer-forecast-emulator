@@ -58,7 +58,7 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tracers", nargs="+", default=list(TRACERS))
     p.add_argument("--out-dir", required=True)
-    p.add_argument("--kmax", type=float, default=0.30,
+    p.add_argument("--kmax", type=float, default=pc.LABEL_KMAX_COV,
                    help="must match the consuming run (default 0.30, the BAO "
                         "Fourier fit range)")
     p.add_argument("--data-release", default="dr1")

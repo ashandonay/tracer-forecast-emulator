@@ -439,7 +439,7 @@ def _has_bao_kernel(tracer, kmax_cov=None):
     from util import thecov_kernel_path
     return thecov_kernel_path(
         tracer, 1.0, 0.01, "bao",
-        0.30 if kmax_cov is None else float(kmax_cov)).exists()
+        core.LABEL_KMAX_COV if kmax_cov is None else float(kmax_cov)).exists()
 
 
 def _gather_fourier(desi_kcov=False, m_projected=False, windowed=True,

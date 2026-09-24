@@ -69,7 +69,7 @@ from util import (get_tracer_config, tracer_area, ntracers,  # noqa: E402
                   thecov_kernel_path)
 
 TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
-KMAX_COV = 0.30
+KMAX_COV = core.LABEL_KMAX_COV
 KERNEL_KMIN = 0.01
 
 

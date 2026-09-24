@@ -449,7 +449,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                     f"no thecov kernel for {tracer} at kmax=0.3: {_kp}. Build it "
                     f"before running a windowed chain; this refuses to fall back "
                     f"to an unwindowed likelihood.")
-            _wm = _wc.bao_fit_wmatrix(tracer, kmax=0.30, apmode=apmode)
+            _wm = _wc.bao_fit_wmatrix(tracer, kmax=core.LABEL_KMAX_COV, apmode=apmode)
         # Load ONCE per tracer, not inside `_fresh()`, which runs
         # per seed. Refuses `--cov bundle`, which substitutes its own precision
         # further down and would silently discard this.

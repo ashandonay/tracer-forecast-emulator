@@ -287,8 +287,8 @@ def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
     `windowed=False` is for the diagnostic series only; it is not the label
     computation.
     """
+    from desilike_emulator.shapefit import core as sf_core
     from desilike_emulator.shapefit import generate_covar_data as gcd
-    from desilike_emulator.shapefit import mcmc as sf_mcmc
     from util import ntracers
 
     argv = ["--tracer-bin", tracer_bin, "--data-release", data_release,
@@ -296,29 +296,30 @@ def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
     args = gcd._build_arg_parser().parse_args(argv)
     zrange, z_eff, param_defaults, area = gcd._task_inputs(args)
     _, make_task = gcd._backend(args, zrange, z_eff, param_defaults, area)
-    theta = (dict(cosmology) if isinstance(cosmology, dict)
-             else sf_mcmc.cosmology(cosmology or "fiducial"))
+    theta = sf_core.resolve_cosmology(cosmology)
     return make_task({**theta,
                       "N_tracers": float(ntracers(tracer_bin, data_release))})
 
 
 def _prod_covar_targets(tracer_bin: str, cosmology=None, windowed: bool = True,
-                       data_release: str = "dr1") -> Dict[str, float]:
-    """The 10 emulator targets from the label generator at DR1's N.
+                        data_release: str = "dr1") -> Dict[str, float]:
+    """The 10 emulator targets from the label generator at DR1's N, plus the
+    bookkeeping they are relative to (z_eff, f_sigmar_fid, m_fid).
 
-    Windowed by default, as the labels are: thecov kernels for the covariance
-    AND the matching window matrix on the derivatives. Anything else is a
-    diagnostic -- `run_fisher` refuses the half-windowed pairing outright
-    (S151), which is the guarantee this function inherits by going through it.
+    Runs `fourier_space.covar_task` -- the label worker's own body -- on the
+    task `generate_covar_data` builds, so it inherits whatever cell the
+    generator uses: the production cell by default (windowed covariance AND the
+    matching window on the derivatives). `windowed=False` is a diagnostic.
+    Mirrors bao's `_prod_fourier_targets`, which likewise returns its fiducial
+    distances beside the sigmas.
     """
     from desilike_emulator.shapefit import fourier_space
 
-    task = _label_task(tracer_bin, cosmology=cosmology, windowed=windowed,
-                       data_release=data_release)
-    sample, target_vals, tb = fourier_space._worker_run_fisher_targets(task)[:3]
-    if sample is None:
-        raise RuntimeError(f"label worker failed for {tracer_bin}:\n{tb}")
-    return dict(zip(fourier_space.TARGET_NAMES, map(float, target_vals)))
+    res = fourier_space.covar_task(_label_task(
+        tracer_bin, cosmology=cosmology, windowed=windowed,
+        data_release=data_release))
+    keep = list(fourier_space.TARGET_NAMES) + ["z_eff", "f_sigmar_fid", "m_fid"]
+    return {k: float(res[k]) for k in keep}
 
 
 def _sym(upper: List[List[float]]) -> np.ndarray:
