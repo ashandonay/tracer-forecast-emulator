@@ -221,3 +221,8 @@ of this phase were stopped and restarted: the first to reorder the queue, the
 second to try the multi-stream mode above. Neither produced results, so none are
 quoted.
 
+64/8 at 80k was stopped after ~600 epochs to give the rest of the phase GPU time.
+It runs only if 64/8 is still improving between 20k and 40k. Rate with 12
+processes sharing GPU 1: 32/13 manages ~0.5 epochs/s per process, so the 20k
+set needs ~11 h of wall time. The 40k and 80k runs speed up as the others finish.
+
