@@ -15624,7 +15624,7 @@ generated from main `e1c3f17`, #51 as merged. The run used the PR commit
 The datasets record no provenance of their own; the generation logs are
 `logs/shapefit_{covar,mean}_v4.log`.
 
-## §167 — a Fisher matrix that is not positive definite is rejected, not patched (2026-09-24)
+## §167 — a Fisher matrix that is not positive definite is rejected, not patched; why they occur (2026-09-24)
 
 **Found by the v4 covar architecture search.** 1.3% of LRG2's v4 labels (213 of
 16000 train, 50 of 4000 test) have every sigma at 1e4-4e5 and every |rho| at the
@@ -15635,41 +15635,172 @@ are scattered there, 2-3% of the rows at any Omega_m above 0.42, not a
 contiguous region. They broke raw-target training outright: they set the
 z-score, and the bulk of sigma was left in a 1e-5-wide sliver.
 
-**Cause.** `_regularize_fisher_matrix` added a diagonal jitter of |min
-eigenvalue| whenever the Fisher had an eigenvalue <= 0, and carried on.
-Rebuilt, degenerate rows 89 (Omega_m 0.85) and 282 (0.90) have smallest
-eigenvalues -6.1e-2 and -1.2e-2, along nuisance directions (sn2p/sn4p, b2p,
-bsp). Healthy rows at the same Omega_m bottom out at exactly +6.4e-3, the floor
-the nuisance priors set. So the likelihood's own curvature went negative. The
-jitter left that direction unconstrained, and the label is what came out. It
-is not even reproducible: row 282 rebuilds to sigma_qiso 4778 against the
-stored 10770.
+### What the code did with them
 
-**Fix.** `_positive_definite_fisher` raises `NonPositiveFisher` when the
-smallest eigenvalue is not above 1e-12 of the largest; the pinv fallback after
-the Cholesky solve goes too. It is relative rather than a bare `> 0` because a
-zero eigenvalue comes back from `eigvalsh` as +-1e-17, which the Cholesky solve
-would turn into the same enormous sigma. Healthy label matrices sit at
-condition numbers of 4e8-2e9, a 500x margin. The covar worker already turns an
-exception into a failed sample, and `generate_dataset` draws until it has the
-requested number accepted, so rejected samples are replaced, as for the Omega_m
-cut. They are counted in the generator's single "failed" tally. Tests:
+`_regularize_fisher_matrix` added a diagonal jitter of |min eigenvalue|
+whenever the Fisher had an eigenvalue <= 0, and carried on. Rebuilt, degenerate
+rows 89 (Omega_m 0.85) and 282 (0.90) have smallest eigenvalues -6.1e-2 and
+-1.2e-2. Healthy rows at the same Omega_m bottom out at exactly +6.4e-3, the
+floor the nuisance priors set. The jitter left the negative direction
+unconstrained, and the label is what came out. It is not even reproducible: row
+282 rebuilds to sigma_qiso 4778 against the stored 10770.
+
+### Why the Fisher goes negative: the chain, measured
+
+**1. Only the data covariance can make it negative.** For a Gaussian likelihood
+desilike's `Fisher` does not take a numerical second derivative. It builds
+F = J^T P J from the model's Jacobian J and the data precision P (fisher.py,
+the `is_gaussian` branch), plus the diagonal prior precision. J^T P J is
+positive semi-definite whenever P is, so a negative eigenvalue needs a precision
+matrix, and so a covariance, that is not positive definite.
+
+**2. At the degenerate rows the covariance is not positive definite.** Row 89's
+72 x 72 covariance (l = 0, 2, 36 k-bins each, k 0.0225-0.1975) has two negative
+eigenvalues, the worst -48.6 against a largest of 2.1e6. Inverted, they become
+precision eigenvalues of -4.4e-2, larger in magnitude than the largest positive
+one (1.2e-2). Along the Fisher's worst direction those two modes contribute
+-0.375, every other mode +0.275 and the priors +0.039. Without them the Fisher is
+positive definite, at the +6.4e-3 floor. Healthy row 37's covariance is positive
+definite (smallest eigenvalue +84.8). thecov's "Covariance matrix is not
+positive definite" warning, printed by every dump, is the same thing on its
+full grid.
+
+**3. The cosmology breaks it, not the density.** Smallest covariance eigenvalue:
+
+| row | as generated | its cosmology, DR1 N | fiducial cosmology, its N |
+|---|---|---|---|
+| 89 (Omega_m 0.85) | -48.6 (2 negative) | -36.1 (2 negative) | +161.5 |
+| 282 (Omega_m 0.90, ln10As 3.90) | -1.7e4 (4 negative) | -1.7e4 (4 negative) | +222.4 |
+
+The broken modes sit at k ~ 0.13-0.18, the top of the fit range. Every
+covariance is positive definite truncated to k <= 0.10. In row 89 each
+multipole block is positive definite on its own and only the l=0 x l=2 cross
+terms are too large; in row 282 the quadrupole block itself is broken.
+
+**4. The covariance is built from a model that has gone negative.** The windowed
+Gaussian covariance takes the REPT multipoles (P0, P2, P4 on the extended k
+grid) at the sample's cosmology. At these cosmologies the model's P(k,mu) is
+negative along the line of sight (mu = 1) inside the fit range, which no power
+spectrum can be:
+
+| row | Omega_m | Fisher | P(k,mu) < 0 from | worst min_mu P / P0 | P2/P0 there |
+|---|---|---|---|---|---|
+| 89 | 0.85 | not positive definite | k = 0.088 | -20.9 | -15.0 |
+| 282 | 0.90 | not positive definite | k = 0.053 | -18.6 | -12.8 |
+| 338 | 0.96 | not positive definite | k = 0.093 | -25.8 | -18.6 |
+| 37 | 0.86 | fine | k = 0.143 | -7.8 | -6.5 |
+| 52 | 0.86 | fine | k = 0.113 | -69.2 | -51.4 |
+
+A negative P(k,mu) does not by itself break the covariance: it is built from
+products of multipoles through the window, and stays positive definite unless
+the cross terms outgrow the autos. So the degenerate labels are the minority of
+invalid-model samples where the breakdown also reached the covariance. The rest
+(rows 37, 52) produce a finite, ordinary-looking label from J and C that both
+come from an unphysical model.
+
+**5. It is not the nuisance convention.** The labels set only `b1p` (= b1_E x
+sigma8(z), 1.28 at row 27); b2p, bsp, every counterterm and every stochastic term
+are at their desilike prior centres, which are 0. Zeroing each group in turn at
+row 27 (Omega_m 0.59, min P/P0 = -75, P0 itself negative) changes nothing to the
+last digit. With linear bias alone the one-loop model goes negative: this is
+perturbation theory failing, not a fiducial-value choice.
+
+### How much of the prior, and where
+
+64 random LRG2 train rows rebuilt: 15 (23%) have P(k,mu) < 0 somewhere in
+k 0.02-0.2, and 6 of those have P0 itself negative.
+
+| Omega_m | rows | invalid model |
+|---|---|---|
+| < 0.4 | 23 | 0 |
+| 0.4-0.5 | 9 | 1 |
+| 0.5-0.6 | 6 | 4 |
+| 0.6-0.8 | 16 | 4 |
+| 0.8-1.0 | 10 | 6 |
+
+Every invalid row has growth rate f >= 0.9 at LRG2's z_eff, i.e. Omega_m(z) near
+1. That is necessary but not sufficient: valid rows reach f = 0.99. No single
+quantity separates them. Rows misclassified by the best single cut on:
+
+| quantity | misclassified |
+|---|---|
+| f sigma8(z) | 5 / 64 |
+| f sigma_v | 6 / 64 |
+| sigma8(z) | 7 / 64 |
+| sigma_v | 8 / 64 |
+| f | 10 / 64 |
+| Omega_m | 10 / 64 |
+
+Invalid and valid samples are interleaved throughout f >= 0.9 (above
+Omega_m 0.8, 6 of 10 invalid and 4 fine); below f = 0.9 none failed. The
+failures are all at mu = 1, where the one-loop redshift-space terms scale
+roughly as (f k mu sigma_v)^2. With f ~ 1, sigma_v ~ 5 Mpc/h and k = 0.2 that
+is ~1, where a one-loop expansion of the line-of-sight damping stops being a
+small correction. REPT's IR resummation damps the BAO wiggles only, not this.
+
+**What the guard below catches: about 1 in 15 of the invalid samples.**
+Directly, 1 of the 15 invalid rows has a degenerate label (7%, one hit, very
+uncertain). Combined, 1.33% degenerate over all rows against 23% (14-36%)
+invalid gives ~6% (4-10%). The other ~94% are ordinary-looking labels that no
+check on the label can find.
+
+### Decision (2026-09-24): the Fisher guard only, for now
+
+- **No prior cut.** There is no region of the prior that is invalid as a whole.
+  Cutting the high-f part drops its valid half; the prior stays as it is.
+- **No per-sample validity rejection.** Rejecting on P(k,mu) < 0 would catch
+  them all (the multipoles are already computed), but it leaves holes scattered
+  through the high-f region rather than a boundary.
+- **The invalid-model labels that pass are kept.** In that region the emulator
+  reproduces what DESI's configuration (REPT to k = 0.2, DESI's nuisance priors)
+  outputs, which is not a valid forecast there.
+- **Not pursued:** fitting each sample only to the largest k where its model
+  stays positive. That is principled, but the labels would jump between
+  neighbouring cosmologies.
+- **Not surveyed:** the other five tracers. They have fewer degenerate rows
+  (BGS 0.18%, LRG1 0.32%, LRG3 0.05%, ELG2 and QSO none), which says nothing
+  directly about their invalid-model fraction.
+
+### Fix
+
+`_positive_definite_fisher` raises `NonPositiveFisher` when the smallest
+eigenvalue is not above 1e-12 of the largest; the pinv fallback after the
+Cholesky solve goes too. It is relative rather than a bare `> 0` because a zero
+eigenvalue comes back from `eigvalsh` as +-1e-17, which the Cholesky solve would
+turn into the same enormous sigma. Healthy label matrices sit at condition
+numbers of 4e8-2e9, a 500x margin. The covar worker already turns an exception
+into a failed sample, and `generate_dataset` draws until it has the requested
+number accepted, so rejected samples are replaced, as for the Omega_m cut. They
+are counted in the generator's single "failed" tally. Tests:
 `tests/shapefit/test_nonpd_fisher.py`.
 
 Every caller of the reduction now refuses such a matrix, not only the
 generator: the closure, the MCMC walker ball, `fixed_template_fisher`,
-`compare_to_desi`. None of them runs where it fires, and a loud failure is
-the right outcome if one ever does.
+`compare_to_desi`. None of them runs where it fires, and a loud failure is the
+right outcome if one ever does.
 
 **Healthy labels are unchanged.** Rebuilt row 37 is accepted, with its stored
-label to 9.6e-12, the §165 FFTW shift. The regression harness is
-bit-identical to `baseline_main_bb8ec91` (1110 arrays): no row of its grid
-had hit the jitter, so the current baseline stands.
+label to 9.6e-12, the §165 FFTW shift. The regression harness is bit-identical
+to `baseline_main_bb8ec91` (1110 arrays): no row of its grid had hit the jitter,
+so the current baseline stands.
 
 **v4 still contains the degenerate rows.** It was generated before this entry.
 Its replacement is a separate step.
 
-**bao keeps its own copy of the jitter** (`bao/fourier_space.py`,
-`_regularize_fisher_matrix`). Its σ > 100 rows are the known low-Omega_m
-non-detection tail, and only 2-7 rows per dataset have every rho saturated, so
-whether the jitter fires there has not been checked.
+### bao
+
+bao keeps its own copy of the jitter (`bao/fourier_space.py`,
+`_regularize_fisher_matrix`), and there it never fired on the rows checked. Ten
+LRG2 rows of fourier/v3 rebuilt with current code (the three largest-sigma rows,
+up to Omega_m 0.99, three more above 0.8, four random) all have positive-definite
+Fishers, and at Omega_m 0.82-0.99 the data covariance stays positive definite
+(smallest eigenvalue +20 to +90). Its sigma > 100 rows are the known low-Omega_m
+non-detection tail and genuine forecasts; only 2-7 rows per dataset have every
+rho saturated. bao's Fourier model is a damped linear template plus a smooth
+broadband, with no loop or counterterm terms; its P(k,mu) was not checked
+directly.
+
+**Do not port the 1e-12 cut to bao as is.** bao's healthy Fishers carry a very
+weakly constrained nuisance direction (smallest eigenvalue ~1e-8 against a
+largest ~1e5, condition numbers 1e11-1e13 on every row, ordinary ones included).
+A bao guard would have to reject only eigenvalues <= 0.

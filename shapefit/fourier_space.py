@@ -85,11 +85,14 @@ def _positive_definite_fisher(F_matrix: np.ndarray) -> np.ndarray:
     positive definite.
 
     This used to add a diagonal jitter of |min eigenvalue| and carry on. On the
-    v4 labels that jitter fired on 1.3% of LRG2 (0.05-0.32% of BGS, LRG1, LRG3):
-    at high Omega_m the Hessian goes negative along a nuisance direction (shot
-    noise sn2p/sn4p, b2p, bsp), the jitter leaves that direction unconstrained,
-    and the label comes out as sigma ~ 1e4 with every rho at +-1 -- numerical
-    noise, not a forecast, and not even reproducible (S167).
+    v4 labels that jitter fired on 1.3% of LRG2 (0.05-0.32% of BGS, LRG1, LRG3),
+    and the label came out as sigma ~ 1e4 with every rho at +-1 -- numerical
+    noise, not a forecast, and not even reproducible. The Fisher is J^T P J, so
+    it goes negative only through the data covariance: at high growth rate the
+    REPT model's P(k,mu) turns negative along the line of sight inside the fit
+    range, and the Gaussian covariance built from it sometimes stops being
+    positive definite (S167). This catches only those samples; most samples
+    with a negative model still pass, as ordinary-looking labels (S167).
 
     "Positive" means above `_MIN_EIG_RATIO` of the largest eigenvalue, not
     merely above zero: an eigenvalue that is zero in exact arithmetic comes back
