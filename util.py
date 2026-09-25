@@ -1667,6 +1667,62 @@ def emulator_severity(
     return emulator_per_target_error(y_pred, y_true, target_names).max(axis=1)
 
 
+# Region of interest for emulator error, per analysis, in each analysis's OWN
+# sampled inputs. bao samples Om directly; shapefit samples the full-shape basis
+# (omega_cdm, omega_b, h, ...) and is judged there rather than on a derived Om --
+# the box is bedcosmo's plot ranges for its two wide parameters
+# (experiments/num_tracers/prior_args_fs.yaml). ~250-275 of ~4000 v4 test rows.
+DEFAULT_BANDS = {
+    "bao": ["Om:0.25,0.45"],
+    "shapefit": ["omega_cdm:0.1,0.2", "h:0.6,0.8"],
+}
+
+
+def parse_band(specs) -> list:
+    """`["Om:0.25,0.45"]` -> `[("Om", 0.25, 0.45)]`. A row is in the band when it
+    is inside EVERY range. `None`, `[]` or `["none"]` mean no band."""
+    if specs is None:
+        return []
+    if isinstance(specs, str):
+        specs = [specs]
+    out = []
+    for spec in specs:
+        if spec.lower() == "none":
+            return []
+        name, sep, rng = spec.partition(":")
+        try:
+            lo, hi = (float(v) for v in rng.split(","))
+        except ValueError:
+            sep = ""
+        if not sep or not name:
+            raise ValueError(f"band {spec!r}: expected PARAM:LO,HI, e.g. Om:0.25,0.45")
+        out.append((name, lo, hi))
+    return out
+
+
+def band_mask(x: np.ndarray, param_names, band) -> Optional[np.ndarray]:
+    """Rows of `x` inside every range of `band` (from `parse_band`); None for no
+    band. A band naming an input that is not there RAISES: the previous
+    behaviour, reporting the full box as if it were the band, silently dropped
+    shapefit's band statistics for its whole v4 campaign."""
+    if not band:
+        return None
+    names = [str(p) for p in param_names]
+    missing = [b[0] for b in band if b[0] not in names]
+    if missing:
+        raise ValueError(f"band parameter(s) {missing} are not inputs here; have {names}")
+    m = np.ones(len(x), dtype=bool)
+    for name, lo, hi in band:
+        col = np.asarray(x)[:, names.index(name)]
+        m &= (col >= lo) & (col < hi)
+    return m
+
+
+def band_label(band) -> str:
+    """`omega_cdm 0.1-0.2, h 0.6-0.8`, for printing and MLflow params."""
+    return ", ".join(f"{n} {lo:g}-{hi:g}" for n, lo, hi in band) if band else "none"
+
+
 def emulator_error_summary(
     y_pred: np.ndarray, y_true: np.ndarray, target_names: List[str]
 ) -> Dict[str, Dict[str, float]]:

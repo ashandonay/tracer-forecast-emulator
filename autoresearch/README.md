@@ -30,7 +30,8 @@ See `program.md` for the full workflow (search → promote → train → eval).
   near the noise floor — prune only, never decide with it.**
 - `validate.py` — AUTHORITATIVE: faithful full production schedule, seed-swept.
   `--physical` additionally reports per-target error in physical units (relative
-  for `sigma_*`, absolute for `rho_*`), full-box and within `--om-band` — the
+  for `sigma_*`, absolute for `rho_*`), full-box and within `--band` (default
+  per analysis, in its own inputs: bao Om, shapefit omega_cdm and h) — the
   metric program.md requires for any raw-vs-symlog comparison, since the
   standardized `test_mse` is not comparable across target spaces.
 - `prepare.py` — fixed data loading, z-score standardization, `evaluate_test_mse`
@@ -71,10 +72,10 @@ CUDA_VISIBLE_DEVICES=0 $PY validate.py --out dev/validate.tsv --seeds 42 123 wid
 Consumes the same `{TRACER}_train.npz` / `{TRACER}_test.npz` arrays
 (`x`, `y`, `param_names`, `target_names`) produced for the production
 `train.py`, so any existing emulator training set works unchanged — either
-analysis, any quantity. The layouts differ only in whether a release segment is
-present:
+analysis, any quantity. Both analyses use the same layout, differing only in
+their quantities (e.g. `shapefit/training_data/dr1/base/covar/v4`):
 
 ```
 bao:      {SCRATCH}/.../emulator/bao/training_data/{release}/{cosmo_model}/{config|fourier|covar}/{vN}
-shapefit: {SCRATCH}/.../emulator/shapefit/training_data/{covar|mean}/{vN}
+shapefit: {SCRATCH}/.../emulator/shapefit/training_data/{release}/{cosmo_model}/{covar|mean}/{vN}
 ```

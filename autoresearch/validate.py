@@ -1,7 +1,12 @@
 """
-Faithful validation driver: full production schedule (10000 epochs, 10 cosine
-warm restarts, gamma=0.85, warmup 0.05, batch 256, AdamW wd 1e-5, grad clip 1.0)
-mirroring the production train.py schedule. Fast index-perm loop + fused AdamW are
+Faithful validation driver: the production train.py schedule (10 cosine warm
+restarts, warmup, AdamW, grad clip), with its values -- lr, restarts, gamma,
+weight decay, batch, warmup, final LR -- read from the same
+`<analysis>/model_config.yaml` block train.py uses (`--nn-model`, default the
+`default` block where one exists; bao has none, so it keeps the constants below,
+which equal its blocks). Until 2026-09-25 they were hardcoded to bao's values, so
+a shapefit search silently ran gamma 0.85 against production's 0.5. `--analysis`
+defaults to the analysis the data directory belongs to. Fast index-perm loop + fused AdamW are
 math-neutral. Runs the FULL schedule (no early stop) and records each config's best
 checkpoint per (config, seed) for a clean seed-sweep comparison.
 
@@ -25,10 +30,13 @@ best-epoch model. program.md requires the target-transform ("arm") decision to
 be made in physical units -- the standardized test_mse is measured in whichever
 target space is active, so the raw and symlog arms are NOT comparable on it --
 and until now the sandbox offered no way to compute that, so the decision had to
-be outsourced to full production A/B runs. `--om-band LO,HI` restricts the
-secondary columns to a cosmology band (default the DESI-relevant 0.25-0.45),
-because these emulators train over priors far wider than anyone forecasts in and
-the wide-box tail dominates any unmasked statistic.
+be outsourced to full production A/B runs. `--band PARAM:LO,HI` (repeatable; a
+row must be inside every range) restricts the secondary columns to a region of
+interest in the analysis's OWN inputs -- default `util.DEFAULT_BANDS`: bao
+Om 0.25-0.45, shapefit omega_cdm 0.1-0.2 and h 0.6-0.8 -- because these
+emulators train over priors far wider than anyone forecasts in and the wide-box
+tail dominates any unmasked statistic. A band naming an input that is not there
+raises rather than quietly reporting the full box.
 
 A config is a set of NAMED kwargs for a class in model.py -- `--arch` picks the
 class (default ResNetRegressor), each token sets its constructor kwargs. The
@@ -52,7 +60,11 @@ import prepare
 from prepare import TOTAL_EPOCHS, IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_mse
 import model as arch_module
 from util import (
+    DEFAULT_BANDS,
+    band_label,
+    band_mask,
     emulator_error_summary,
+    parse_band,
     git_provenance as _git_provenance,
     load_scale_expressions,
     mlflow_tracking_uri,
@@ -63,7 +75,7 @@ from util import (
 )
 
 
-def _decode_context(band_param="Om"):
+def _decode_context():
     """Rebuild what is needed to map model output back to physical units.
 
     prepare.py is read-only and does not export its z-score statistics, so they
@@ -93,12 +105,11 @@ def _decode_context(band_param="Om"):
             "trusting any --physical number."
         )
 
-    # Om column, for the band mask. prepare.load_data() does not return param
-    # names, so read them from the same npz it loaded.
+    # Input names, for the band mask. prepare.load_data() does not return them,
+    # so read them from the same npz it loaded.
     prefix = f"{prepare.TRACER}_" if prepare.TRACER else ""
     meta = np.load(os.path.join(prepare.DATA_DIR, f"{prefix}test.npz"), allow_pickle=True)
     param_names = [str(v) for v in meta["param_names"]]
-    om_col = param_names.index(band_param) if band_param in param_names else None
     # scale_data.py's factor, if this dataset is a scaled copy. Needed because
     # --select-detect-cap is an ABSOLUTE threshold on true sigma: applied to scaled
     # targets it selects a completely different subset (on config/v6 the scaled
@@ -108,7 +119,7 @@ def _decode_context(band_param="Om"):
     scale_expressions = load_scale_expressions(prepare.DATA_DIR)
     return dict(target_names=target_names, log_normalize=ln, linthresh=linthresh,
                 y_mu=y_mu, y_sigma=y_sigma, y_test_true=y_te, x_test_raw=x_te,
-                om_col=om_col, param_names=param_names,
+                param_names=param_names,
                 scale_expressions=scale_expressions)
 
 
@@ -160,8 +171,8 @@ def phys_score(model, ctx, detect_cap):
     return float(np.mean(per_target)) if per_target else None
 
 
-def physical_report(model, ctx, om_band):
-    """Per-target physical-unit error for `model`, full box and Om-band."""
+def physical_report(model, ctx, band):
+    """Per-target physical-unit error for `model`, full box and within `band`."""
     from prepare import x_test as prepared_x_test  # already standardized, on device
     model.eval()
     with torch.no_grad():
@@ -172,15 +183,15 @@ def physical_report(model, ctx, om_band):
         sigma_floor=None)
     y_true = ctx["y_test_true"]
     full = emulator_error_summary(y_pred, y_true, ctx["target_names"])
-    band = None
-    if ctx["om_col"] is not None and om_band is not None:
-        lo, hi = om_band
-        m = (ctx["x_test_raw"][:, ctx["om_col"]] >= lo) & (ctx["x_test_raw"][:, ctx["om_col"]] < hi)
-        if m.any():
-            band = emulator_error_summary(y_pred[m], y_true[m], ctx["target_names"])
-    return full, band
+    in_band = None
+    m = band_mask(ctx["x_test_raw"], ctx["param_names"], band)
+    if m is not None and m.any():
+        in_band = emulator_error_summary(y_pred[m], y_true[m], ctx["target_names"])
+    return full, in_band
 
 # --- faithful production schedule (matches train.py: scheduler_type=lambda) ---
+# Fallbacks only: `main` overrides them from the analysis's model_config.yaml
+# block, then from any explicit flag. These equal bao's blocks.
 SCHED_EPOCHS  = TOTAL_EPOCHS   # 10000
 N_RESTARTS    = 10
 GAMMA         = 0.85
@@ -190,7 +201,7 @@ WARMUP_FRAC   = 0.05
 FINAL_LR_FRAC = 0.01
 GRAD_CLIP     = 1.0
 BATCH         = 256
-EVAL_EVERY    = 500
+EVAL_EVERY    = None       # None = every 1% of the schedule (see main)
 SELECT_METRIC = "phys"     # matches train.py's --select-metric default
 DETECT_CAP    = 100.0      # matches train.py's --select-detect-cap default
 
@@ -281,7 +292,7 @@ def run_params(args, label, n_params, seed, band):
         "detect_cap": DETECT_CAP, "tracer": prepare.TRACER or "",
         "log_normalize": bool(prepare.LOG_NORMALIZE),
         "data_dir": os.path.basename(os.path.normpath(prepare.DATA_DIR)),
-        "band_param": args.band_param, "band": str(band or ""),
+        "nn_model": args.nn_model or "", "band": band_label(band),
     }
 
 
@@ -334,14 +345,25 @@ def run(arch, kw, seed, keep_best=False, ctx=None):
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", required=True)
-    ap.add_argument("--lr", type=float, default=LR)
-    ap.add_argument("--restarts", type=int, default=N_RESTARTS)
-    ap.add_argument("--gamma", type=float, default=GAMMA)
-    ap.add_argument("--weight-decay", type=float, default=WEIGHT_DECAY)
-    ap.add_argument("--batch", type=int, default=BATCH)
-    ap.add_argument("--eval-every", type=int, default=EVAL_EVERY)
+    ap.add_argument("--lr", type=float, default=None)
+    ap.add_argument("--restarts", type=int, default=None)
+    ap.add_argument("--gamma", type=float, default=None)
+    ap.add_argument("--weight-decay", type=float, default=None)
+    ap.add_argument("--batch", type=int, default=None)
+    ap.add_argument("--eval-every", type=int, default=None,
+                    help="Evaluate every N epochs. Default: 1%% of --epochs. The old "
+                         "fixed 500 sampled each 1000-epoch restart cycle twice and "
+                         "missed its end, where the minimum is.")
+    ap.add_argument("--nn-model", default=None,
+                    help="Block of <analysis>/model_config.yaml whose schedule (lr, "
+                         "lr_restarts, lr_gamma, weight_decay, batch_size, "
+                         "warmup_fraction, final_lr_frac, grad_clip) this mirrors. "
+                         "Default 'default' where it exists (shapefit); otherwise the "
+                         "built-in constants (bao). Explicit flags override it.")
     ap.add_argument("--epochs", type=int, default=SCHED_EPOCHS,
-                    help="total epochs; the warmup and restart cycles stretch with it. "
+                    help="total epochs; the warmup and restart cycles STRETCH with it, "
+                         "so doubling it is a slower schedule, not the same run "
+                         "continued. "
                          "Default is prepare.TOTAL_EPOCHS (production). Scale it to hold "
                          "optimizer STEPS fixed across train-set sizes, e.g. 8k rows x "
                          "50000 epochs = 40k rows x 10000 epochs at the same batch.")
@@ -350,14 +372,12 @@ if __name__ == "__main__":
                          "sigma_*, absolute for rho_*). Required by program.md for any "
                          "cross-arm (raw vs symlog) comparison, since the standardized "
                          "test_mse is not comparable between target spaces.")
-    ap.add_argument("--om-band", default="0.25,0.45",
-                    help="LO,HI range of --band-param for the secondary --physical "
-                         "columns (default the DESI-relevant Om range); 'none' to "
-                         "disable.")
-    ap.add_argument("--band-param", default="Om",
-                    help="Which INPUT the band restricts. 'Om' suits bao; shapefit "
-                         "samples omega_cdm/omega_b/h and has no Om column, so pass "
-                         "one of its own inputs there.")
+    ap.add_argument("--band", action="append", default=None, metavar="PARAM:LO,HI",
+                    help="Region of interest for the secondary --physical columns, in "
+                         "the analysis's own inputs; repeatable, a row must be inside "
+                         "every range. Default util.DEFAULT_BANDS for the analysis "
+                         "(bao Om:0.25,0.45; shapefit omega_cdm:0.1,0.2 and "
+                         "h:0.6,0.8). 'none' disables.")
     ap.add_argument("--select-metric", choices=("phys", "test_mse"), default="phys",
                     help="Metric used to pick each run's best checkpoint. Default "
                          "'phys' MATCHES train.py, so the ladder ranks architectures "
@@ -369,8 +389,10 @@ if __name__ == "__main__":
                     help="Upper cap on true sigma for the 'phys' metric; rows above "
                          "it are the unlearnable non-detection tail. Matches "
                          "train.py --select-detect-cap.")
-    ap.add_argument("--analysis", default="bao",
-                    help="Analysis subtree, for the MLflow tracking URI (bao|shapefit).")
+    ap.add_argument("--analysis", default=None, choices=("bao", "shapefit"),
+                    help="Analysis: picks the model_config.yaml, the default band and "
+                         "the MLflow store. Default: inferred from EMULATOR_DATA_DIR "
+                         "(.../emulator/<analysis>/...), else bao.")
     ap.add_argument("--mlflow-exp", default=None,
                     help="Log each run to this MLflow experiment, alongside the "
                          "production train.py runs. Off by default so ad-hoc probing "
@@ -383,33 +405,73 @@ if __name__ == "__main__":
     ap.add_argument("configs", nargs="+", metavar="KEY=VALUE[,KEY=VALUE...]",
                     help="Constructor kwargs for --arch, e.g. width=24,n_blocks=6,expand=4.")
     args = ap.parse_args()
-    # Allow schedule search for new configs (base_omegak_w_wa): override the
-    # default base-cosmo schedule. lr_mult()/run() read these module globals.
-    LR = args.lr
-    N_RESTARTS = args.restarts
-    GAMMA = args.gamma
-    WEIGHT_DECAY = args.weight_decay
-    BATCH = args.batch
-    EVAL_EVERY = args.eval_every
+    if args.analysis is None:
+        _parts = os.path.normpath(os.path.abspath(prepare.DATA_DIR)).split(os.sep)
+        args.analysis = next((a for a in ("shapefit", "bao") if a in _parts), "bao")
+    # The schedule production trains with: the analysis's model_config.yaml block,
+    # then any explicit flag. lr_mult()/run() read these module globals.
+    import yaml
+    _cfg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             args.analysis, "model_config.yaml")
+    with open(_cfg_path) as _fh:
+        _blocks = yaml.safe_load(_fh) or {}
+    if args.nn_model is None and "default" in _blocks:
+        args.nn_model = "default"
+    if args.nn_model is not None and args.nn_model not in _blocks:
+        raise SystemExit(f"--nn-model {args.nn_model!r} not in {_cfg_path}; "
+                         f"have {sorted(_blocks)}")
+    _blk = _blocks.get(args.nn_model, {}) if args.nn_model else {}
+    if _blk.get("scheduler_type", "lambda") != "lambda":
+        raise SystemExit(f"{args.nn_model}: scheduler_type {_blk['scheduler_type']!r}; "
+                         "this driver only mirrors 'lambda'")
+
+    def _pick(flag, key, fallback):
+        return flag if flag is not None else _blk.get(key, fallback)
+    LR = float(_pick(args.lr, "lr", LR))
+    N_RESTARTS = int(_pick(args.restarts, "lr_restarts", N_RESTARTS))
+    GAMMA = float(_pick(args.gamma, "lr_gamma", GAMMA))
+    WEIGHT_DECAY = float(_pick(args.weight_decay, "weight_decay", WEIGHT_DECAY))
+    BATCH = int(_pick(args.batch, "batch_size", BATCH))
+    WARMUP_FRAC = float(_blk.get("warmup_fraction", WARMUP_FRAC))
+    FINAL_LR_FRAC = float(_blk.get("final_lr_frac", FINAL_LR_FRAC))
+    GRAD_CLIP = float(_blk.get("grad_clip", GRAD_CLIP))
     SCHED_EPOCHS = args.epochs
+    EVAL_EVERY = args.eval_every or max(1, SCHED_EPOCHS // 100)
+    print(f"[config] analysis={args.analysis} schedule from "
+          + (f"{args.analysis}/model_config.yaml:{args.nn_model}" if _blk
+             else "built-in constants"), flush=True)
+    if "log_normalize" in _blk and bool(_blk["log_normalize"]) != bool(prepare.LOG_NORMALIZE):
+        print(f"[config] NOTE: {args.nn_model} sets log_normalize={_blk['log_normalize']} "
+              f"but EMULATOR_LOG_NORMALIZE={int(prepare.LOG_NORMALIZE)}; this run is "
+              "the OTHER target-space arm from production's.", flush=True)
     SELECT_METRIC = args.select_metric
     DETECT_CAP = args.select_detect_cap
     print(f"[schedule] epochs={SCHED_EPOCHS} lr={LR} restarts={N_RESTARTS} gamma={GAMMA} "
-          f"wd={WEIGHT_DECAY} batch={BATCH} eval_every={EVAL_EVERY}", flush=True)
+          f"wd={WEIGHT_DECAY} batch={BATCH} warmup={WARMUP_FRAC} final_lr={FINAL_LR_FRAC} "
+          f"clip={GRAD_CLIP} eval_every={EVAL_EVERY}", flush=True)
     print(f"[select] metric={SELECT_METRIC}"
           + (f" detect_cap={DETECT_CAP}" if SELECT_METRIC == "phys" else "")
           + ("  (matches train.py)" if SELECT_METRIC == "phys"
              else "  (LEGACY -- mis-ranks on tail-heavy data; historical tables only)"),
           flush=True)
     # 'phys' selection needs the decode context even without --physical reporting.
-    _ctx = (_decode_context(args.band_param)
+    _ctx = (_decode_context()
             if (args.physical or SELECT_METRIC == "phys") else None)
-    _om_band = None
-    if args.physical and args.om_band.lower() != "none":
-        _om_band = tuple(float(v) for v in args.om_band.split(","))
+    _band = []
     if args.physical:
+        _band = parse_band(args.band if args.band is not None
+                           else DEFAULT_BANDS.get(args.analysis))
+        band_mask(_ctx["x_test_raw"], _ctx["param_names"], _band)   # fail now, not after training
         print(f"[physical] target space: sigma_ "
-              f"{'symlog' if _ctx['log_normalize'] else 'raw'}; Om band {_om_band}", flush=True)
+              f"{'symlog' if _ctx['log_normalize'] else 'raw'}; band {band_label(_band)}",
+              flush=True)
+    if SELECT_METRIC == "phys" and _ctx is not None and not any(
+            t.startswith("sigma") for t in _ctx["target_names"]):
+        # train.py falls back the same way but still logs the result as a "phys
+        # score"; name it for what it is, so the tsv and MLflow do not mislabel it.
+        SELECT_METRIC = "test_mse"
+        print("[select] NOTE: no sigma_ targets, so 'phys' is undefined here; "
+              "selecting on test_mse, as train.py silently does.", flush=True)
 
     # Everything that can reject a config does so before any training.
     configs = [parse_config(tok) for tok in args.configs]
@@ -452,19 +514,22 @@ if __name__ == "__main__":
 
         full = band = None
         if args.physical:
-            full, band = physical_report(model, _ctx, _om_band)
+            full, band = physical_report(model, _ctx, _band)
             for name, st in full.items():
-                line = (f"    {name:20s} p50 {st['p50']:8.3%}  p90 {st['p90']:8.3%}"
-                        f"  max {st['max']:10.2%}")
+                # Relative error for sigma_*, absolute for everything else.
+                fmt = ((lambda v: f"{v:8.3%}") if name.startswith("sigma")
+                       else (lambda v: f"{v:8.2e}"))
+                line = (f"    {name:20s} p50 {fmt(st['p50'])}  p90 {fmt(st['p90'])}"
+                        f"  max {fmt(st['max'])}")
                 if band is not None:
                     b = band[name]
-                    line += f"  | Om band: p50 {b['p50']:8.3%}  p90 {b['p90']:8.3%}  (n={b['n']})"
+                    line += f"  | band: p50 {fmt(b['p50'])}  p90 {fmt(b['p90'])}  (n={b['n']})"
                 print(line, flush=True)
 
         if _mlf is not None:
             with _mlf.start_run(run_name=f"{label} s{seed}") as r:
                 _mlf.set_tags({**_prov, "driver": "autoresearch/validate.py"})
-                _mlf.log_params({**run_params(args, label, n_params, seed, _om_band), **kw})
+                _mlf.log_params({**run_params(args, label, n_params, seed, _band), **kw})
                 _mlf.log_metrics({"best_score": float(best), "best_mse": float(best_mse),
                                   "best_epoch": int(be), "seconds": float(secs)})
                 for name, st in (full or {}).items():

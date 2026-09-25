@@ -2,7 +2,10 @@
 Fast architecture-screening driver (NOT the faithful production run).
 
 Trains each given config on a short compressed schedule
-and records the best test MSE, to rank architectures cheaply. Winners get
+and records its best score, to rank architectures cheaply. The score is the one
+production selects on -- 'phys' (validate.phys_score), or test_mse where there are
+no sigma_ targets -- not the standardized test MSE it used before 2026-09-25,
+which program.md's rule 1 had already retired from validate.py. Winners get
 re-run faithfully via validate.py (full 10000-epoch schedule + seed sweep).
 
 NOTE: a fast pre-filter only. Its compressed schedule cannot reach the late
@@ -25,13 +28,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from prepare import IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_mse
 # One token format for both drivers: validate.py owns the parser.
-from validate import complete_configs, parse_config, resolve_arch  # noqa: E402
+from validate import (  # noqa: E402
+    DETECT_CAP, _decode_context, complete_configs, parse_config, phys_score, resolve_arch)
 from util import model_label  # noqa: E402
 
 # --- compressed screening schedule (relative ranking only) ---
 SCHED_EPOCHS = 1200
 N_RESTARTS   = 1          # single cosine decay over the screen
-GAMMA        = 0.85
+GAMMA        = 0.85       # unused: gamma only scales restarts after the first
 LR           = 1e-3
 WEIGHT_DECAY = 1e-5
 WARMUP_FRAC  = 0.05
@@ -61,7 +65,7 @@ def make_opt(model):
         return torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
 
 
-def screen(arch, kw, seed=42):
+def screen(arch, kw, seed=42, ctx=None):
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
     model = resolve_arch(arch)(IN_DIM, OUT_DIM, **kw).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
@@ -82,7 +86,9 @@ def screen(arch, kw, seed=42):
             torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP)
             opt.step()
         if epoch % EVAL_EVERY == 0:
-            cur = evaluate_test_mse(model)
+            cur = phys_score(model, ctx, DETECT_CAP) if ctx is not None else None
+            if cur is None:
+                cur = evaluate_test_mse(model)
             if cur < best: best = cur
     return best, n_params, time.time() - t0
 
@@ -99,7 +105,11 @@ if __name__ == "__main__":
 
     # Reject bad configs before any training; record defaults as trained.
     configs = complete_configs(args.arch, [parse_config(tok) for tok in args.configs])
-    header = "model\tparams\tbest_mse\tseconds\tseed\n"
+    ctx = _decode_context()
+    metric = ("phys" if any(t.startswith("sigma") for t in ctx["target_names"])
+              else "test_mse")
+    print(f"[select] metric={metric}", flush=True)
+    header = "model\tparams\tbest_score\tmetric\tseconds\tseed\n"
     if os.path.exists(args.out):
         with open(args.out) as fh:
             if fh.readline() != header:
@@ -111,7 +121,7 @@ if __name__ == "__main__":
         f.write(header); f.flush()
     for kw in configs:
         label = model_label(args.arch, kw)
-        best, n_params, secs = screen(args.arch, kw, args.seed)
-        f.write(f"{label}\t{n_params}\t{best:.6e}\t{secs:.1f}\t{args.seed}\n"); f.flush()
-        print(f"[{label}] params={n_params:6d}  best_mse={best:.3e}  {secs:.0f}s", flush=True)
+        best, n_params, secs = screen(args.arch, kw, args.seed, ctx)
+        f.write(f"{label}\t{n_params}\t{best:.6e}\t{metric}\t{secs:.1f}\t{args.seed}\n"); f.flush()
+        print(f"[{label}] params={n_params:6d}  best {metric}={best:.3e}  {secs:.0f}s", flush=True)
     f.close()
