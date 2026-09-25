@@ -19,3 +19,29 @@ default:
   lr_restarts: 10
   lr_gamma: 0.5
   grad_clip: 1.0
+
+# ShapeFit MEAN emulator (targets qiso, qap, f_sigmar, m -- values, not errors).
+# Select with `train.py --quantity mean --nn-model mean`; without --nn-model a
+# mean run falls back to `default` above, which was searched for covar.
+# Found by autoresearch/shapefit-mean-v4 on LRG2 (shapefit/dr1/base/mean/v4) at
+# the production 10k-epoch schedule: smallest/cheapest net within the seed
+# spread of the 32/13/4 default (4 residual blocks instead of 13). More epochs
+# keep helping (20k roughly halves the error) but the error is already ~1e-3 of
+# the ShapeFit sigmas. No log_normalize: it only touches sigma_ columns, so it is
+# a no-op for these targets.
+mean:
+  architecture: resnet
+  model:
+    width: 64
+    n_blocks: 4
+    expand: 4
+    dropout: 0.0
+  lr: 1.0e-3
+  final_lr_frac: 0.01
+  weight_decay: 1.0e-5
+  batch_size: 256
+  warmup_fraction: 0.05
+  scheduler_type: lambda
+  lr_restarts: 10
+  lr_gamma: 0.5
+  grad_clip: 1.0

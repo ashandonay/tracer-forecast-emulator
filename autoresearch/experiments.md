@@ -239,3 +239,64 @@ the 32/13 baseline at 10k (3.21e-05). Schedule length matters more than
 capacity on this data, so the phase-1 ranking tells us little. Added right away
 because they are cheap: 32/4 at 40k and 80k, 16/4 at 40k (`dev/launch_p2c.sh`).
 
+### Plateau series STOPPED by user decision (2026-09-25)
+
+The user changed the goal: settle on a *reasonable* mean config at the
+production 10k schedule (small and passable, not the absolute best, since more
+epochs always help), then stop. mean/v4 was not filtered (there is no Fisher in
+the mean pipeline), so the phase-1 10k ladder is the consistency baseline. All
+40k/80k runs, and the 64/8 and 96/6 20k runs, were killed. 32/13 at 20k was
+allowed to finish (it was 50 epochs from the end). Here is what was measured, so
+the gain from longer schedules is on record.
+
+Completed schedules, mean-over-targets p50 (full box, test_mse-selected epoch,
+seeds 0,1,2):
+
+| model | 10k | 20k | 40k |
+|---|---|---|---|
+| 16/4/4  | 7.35e-05±4.4e-06 | 4.58e-05±3.8e-06 | 2.62e-05±1.9e-06 |
+| 32/4/4  | 4.84e-05±4.4e-06 | 2.66e-05±2.2e-06 | (stopped) |
+| 32/8/4  | 3.69e-05±3.9e-06 | 2.07e-05±2.3e-06 | (stopped) |
+| 32/13/4 | 3.21e-05±2.0e-06 | 1.89e-05±1.2e-06 | (stopped) |
+| 48/6/4  | 3.29e-05±1.1e-06 | 3.20e-05±2.2e-05 * | (stopped) |
+
+\* One seed's test_mse-selected epoch was 2900/20000 (mean p50 6.0e-05). The
+physically best epoch for that seed was 19600 (1.76e-05). The other two seeds
+selected 1.87e-05 and 1.70e-05, so the 48/6 physical-oracle mean at 20k is
+1.74e-05. Across all 51 seed-runs in this campaign, this is the only case where
+test_mse selection landed away from the end of the schedule. It is the program.md
+rule-1 hazard (selection metric ≠ decision metric) showing up for mean targets:
+an outlier-dominated standardized MSE preferred an early checkpoint that is 3.4x
+worse on the physical p50. So "phys is inactive → test_mse" is not harmless here
+either, and belongs in the harness PR.
+
+Every doubling cut the error by 40–45% at every capacity, 10x the seed spread;
+no plateau was reached by 40k. Where the stopped runs were when killed (current
+mean p50, seed mean; NOT a selected checkpoint): 32/4@40k at epoch 30400:
+1.79e-05; 32/8@40k at 31850: 1.26e-05; 48/6@40k at 29050: 1.52e-05; 32/13@40k at
+19950: 2.54e-05. The runs stopped at 50–75% of the schedule, i.e. mid-cycle
+at higher LR, so the final values would have been lower.
+
+**Converged schedule: not established (stopped by user decision).** The data
+says only that it is > 40k epochs for every capacity tried, with no sign of
+flattening.
+
+## Decision: `mean` block = resnet 64/4/4 at 10k epochs
+
+From phase 1 at 10k (full box, mean-over-targets p50), the best is 96/6/4 at
+2.69e-05. Configs within 1.5x (≤ 4.0e-05): 32/8 (3.69e-05, 8 blocks), 32/13
+(3.21e-05, 13 blocks), 48/6 (3.29e-05, 6 blocks), 64/4 (3.32e-05, 4 blocks),
+64/8, 96/6. The next step down, 32/4 (4.84e-05), is 1.8x the best, outside.
+**64/4/4** (133k params) is inside the seed spread of the 32/13/4 default
+(3.32e-05±1.4e-06 vs 3.21e-05±2.0e-06) with 4 residual blocks instead of 13. On
+these launch-bound nets the step time scales with block count, so it trains about
+3x faster per epoch. Its per-target p50 (qiso 1.0e-05, qap 6.1e-06, f_sigmar
+7.0e-05, m 4.6e-05) and p90 (3.2e-05, 1.9e-05, 2.2e-04, 1.8e-04) are ~1e-3 of
+the ShapeFit sigmas (0.04–0.08 at LRG2).
+
+A separate block is needed: `default` is shared with covar, which is settling
+its own config, so mean gets its own `mean:` key in `shapefit/model_config.yaml`
+(on this branch), selected with `train.py --quantity mean --nn-model mean`.
+Without `--nn-model`, train.py uses `--cosmo-model` (`base`) as the key and falls
+back to `default`.
+
