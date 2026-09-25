@@ -70,8 +70,8 @@ def analyse(r, tol):
                 gain=gain, flag=flag, done=done, last_ep=int(ep[-1]))
 
 
-def sig_stats(phys):
-    s = [v for k, v in phys.items() if k.startswith("sigma_")]
+def sig_stats(phys, prefix="sigma_"):
+    s = [v for k, v in phys.items() if k.startswith(prefix)]
     if not s:
         return (np.nan,) * 4
     a = np.array(s)
@@ -90,6 +90,8 @@ if __name__ == "__main__":
     ap.add_argument("--tol", type=float, default=0.02,
                     help="late-cycle relative gain above which a late best is 'still falling'")
     ap.add_argument("--cycles", action="store_true", help="print per-cycle minima")
+    ap.add_argument("--full", action="store_true",
+                    help="with --group: sigma AND rho p50/p90, full box and band (%%; rho abs x100)")
     a = ap.parse_args()
     rows = []
     for p in sorted(a.logs):
@@ -98,7 +100,7 @@ if __name__ == "__main__":
         if an is None:
             continue
         g, name = key_of(p)
-        rows.append((g, name, r, an, sig_stats(r["phys"])))
+        rows.append((g, name, r, an, sig_stats(r["phys"]) + sig_stats(r["phys"], "rho_")))
     if not a.group:
         print(f"{'run':44s} {'best':>9s} {'@ep':>6s} {'frac':>5s} {'lategain':>8s} "
               f"{'sig p50':>8s} {'sig p90':>8s} {'band50':>7s} {'band90':>7s} flag")
@@ -108,6 +110,19 @@ if __name__ == "__main__":
                   f"{an['flag'] or ''}{'' if an['done'] else ' @'+str(an['last_ep'])}")
             if a.cycles:
                 print("    cycle minima: " + " ".join(f"{v:.3e}" for v in an["cmin"]))
+    elif a.full:
+        grp = collections.OrderedDict()
+        for g, name, r, an, st in rows:
+            grp.setdefault(g, []).append((an, st))
+        print(f"{'config':34s} {'n':>2s} {'phys mean':>9s} {'spread':>6s} | sigma % "
+              f"{'p50':>6s} {'p90':>6s} {'bp50':>6s} {'bp90':>6s} | rho abs x100 "
+              f"{'p50':>6s} {'p90':>6s} {'bp50':>6s} {'bp90':>6s}")
+        for g, lst in grp.items():
+            b = np.array([x[0]["best"] for x in lst])
+            st = np.nanmean(np.array([x[1] for x in lst]), axis=0)
+            print(f"{g:34s} {len(b):2d} {b.mean():9.3e} {(b.max()-b.min())/b.mean():6.0%} |         "
+                  + " ".join(f"{v:6.3f}" for v in st[:4]) + " |              "
+                  + " ".join(f"{v:6.3f}" for v in st[4:]))
     else:
         grp = collections.OrderedDict()
         for g, name, r, an, st in rows:

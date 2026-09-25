@@ -152,8 +152,9 @@ Same schedule shape, `--epochs` doubled (warmup and all 10 cycles stretch).
 
 | config | 10k | 20k | gain 10k->20k | 40k |
 |---|---|---|---|---|
-| 32/13/4 (prod shape) | 1.49e-3 (1.40-1.57) | 8.73e-4 (8.22-9.56) | -42% | running |
-| 48/13/4 | 1.02e-3 (0.86-1.17) | 5.84e-4 (5.64-6.03) | -43% | running |
+| 32/13/4 (prod shape) | 1.49e-3 (1.40-1.57) | 8.73e-4 (8.22-9.56) | -42% | 5.62e-4 (5.06-6.26), -36% |
+| 48/13/4 | 1.02e-3 (0.86-1.17) | 5.84e-4 (5.64-6.03) | -43% | 4.72e-4 (4.43-5.19), -19% |
+| 64/13/4 | 8.84e-4 (8.41-9.27), 2 seeds | 5.78e-4 (5.31-6.16) | -35% | -- |
 
 sig p50 / band p50 / band p90 at 20k: 32/13 0.20% / 0.18% / 0.57%;
 48/13 0.14% / 0.12% / 0.39%.
@@ -201,3 +202,24 @@ Bookkeeping for this log:
   target's median before -- 1 row in ~3950, negligible); only the
   TRAINING set differs (and the raw arm's z-score, which those rows dominated).
 - QSO (and ELG2) data did not change, so the QSO rows of E1 stand for filtered v4.
+
+### E3 outcome — plateau series STOPPED by user decision (2026-09-25 ~00:50)
+
+All on old_v4 (unfiltered). sig p50 / band p50 / band p90 at 40k: 32/13 0.13% /
+0.12% / 0.38%; 48/13 0.11% / 0.10% / 0.32%. 64/13 at 20k: 0.135% / 0.12% / 0.39%.
+
+- 20k -> 40k still gained 19% (48/13) and 36% (32/13), against seed spreads of
+  16-21%: 48/13 was approaching but had not met the "last doubling within the
+  scatter" criterion; 32/13 clearly had not. Every 40k run still had its best at
+  the last evaluation. An 80k series for 48/13 (3 seeds) was running at 25% of
+  its schedule (1.05e-3 at that point, not comparable to a finished run) when it
+  was killed.
+- 64/13 = 48/13 at 20k (5.78e-4 vs 5.84e-4): the extra capacity above 48/13 buys
+  nothing even with a longer schedule, so the capacity knee is stable in the
+  schedule length -- it does not move up as training gets longer.
+- The gap between capacities shrinks with schedule length (32/13 vs 48/13:
+  1.46x at 10k, 1.49x at 20k, 1.19x at 40k): the smaller net is partly
+  convergence-rate limited, as program.md warns.
+- **User decision**: stop pursuing the plateau (more epochs always help) and
+  settle on a reasonable config at ~10k epochs on the FILTERED v4 -- not too
+  big, passable on target error. E5 onward.
