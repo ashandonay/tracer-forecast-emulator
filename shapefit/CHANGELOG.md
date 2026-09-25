@@ -15804,3 +15804,31 @@ directly.
 weakly constrained nuisance direction (smallest eigenvalue ~1e-8 against a
 largest ~1e5, condition numbers 1e11-1e13 on every row, ordinary ones included).
 A bao guard would have to reject only eigenvalues <= 0.
+
+## §168 — covar/v4 filtered of its degenerate rows; the original kept as covar/old_v4 (2026-09-24)
+
+**Supersedes S167's "v4 still contains the degenerate rows."** `covar/v4` now
+has the rows S167's guard would have rejected removed: those with any sigma >
+100. On every file that is exactly the set with all six |rho| at the clip, and
+every kept row has sigma <= 2.2.
+
+| tracer | train | test |
+|---|---|---|
+| LRG2 | 16000 -> 15787 | 4000 -> 3950 |
+| LRG1 | 16000 -> 15949 | 4000 -> 3986 |
+| BGS | 16000 -> 15971 | 4000 -> 3996 |
+| LRG3 | 16000 -> 15992 | 4000 -> 3998 |
+| ELG2, QSO | unchanged | unchanged |
+
+371 of 120000 rows dropped. Every kept row is bit-identical to its original, in
+the same order.
+
+- **The original is `covar/old_v4`,** a checksum-verified copy taken before
+  filtering. Use it to reproduce anything trained or scored on v4 before this
+  date.
+- **The filter is on the label signature, not a rebuilt Fisher.** Rebuilt rows
+  89 and 282 are rejected by the S167 guard, and the gap between the two
+  populations is four orders of magnitude in sigma. So the two tests are taken
+  to agree; they were not compared row by row.
+- **`mean/v4` is unchanged.** The mean pipeline inverts no Fisher.
+- **The invalid-model labels S167 keeps are still in**, as decided there.
