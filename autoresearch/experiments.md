@@ -116,14 +116,18 @@ best was the final evaluation. sig = mean over the 4 sigma targets.
 
 | width x n_blocks | params | phys mean (min-max) | spread | frac | sig p50 | band p50 | band p90 |
 |---|---|---|---|---|---|---|---|
-| 16 x 8  | 17k  | 1.0e-2 (0.92-1.08e-2) | 16% | 0.96 | -- | -- | -- |
+| 16 x 8  | 17k  | 9.97e-3 (9.23-10.7e-3) | 15% | 1.00 | 2.33% | 1.96% | 5.75% |
+| 32 x 4  | 34k  | 6.19e-3 (6.12-6.27) | 2.5% | 1.00 | 1.45% | 1.25% | 3.70% |
+| 48 x 4  | 76k  | 3.35e-3 (3.25-3.45) | 6% | 1.00 | 0.79% | 0.67% | 1.99% |
+| 48 x 8  | 150k | 1.59e-3 (1.58-1.61) | 2% | 1.00 | 0.37% | 0.34% | 1.04% |
 | 16 x 13 | 28k  | 4.92e-3 (4.91-4.93) | 0.4% | 0.98 | 1.15% | 1.04% | 2.93% |
 | 24 x 8  | 38k  | 5.14e-3 (4.66-5.62) | 19% | 0.99 | 1.20% | 1.00% | 2.96% |
 | 24 x 13 | 62k  | 2.48e-3 (2.22-2.74) | 21% | 1.00 | 0.58% | 0.51% | 1.55% |
 | 32 x 8  | 67k  | 2.49e-3 (2.41-2.57) | 6.5% | 1.00 | 0.58% | 0.52% | 1.52% |
 | 32 x 13 (prod shape) | 109k | 1.49e-3 (1.40-1.57), 3 seeds | 11% | 1.00 | 0.35% | 0.33% | 0.97% |
-| 32 x 20 | 168k | 1.11e-3 (1.09-1.14) | 4% | 1.00 | 0.26% | 0.25% | 0.72% |
-| 48 x 13 | 244k | 1.02e-3 (0.86-1.17) | 31% | 1.00 | 0.24% | 0.21% | 0.65% |
+| 32 x 20 | 168k | 1.08e-3 (1.03-1.14), 3 seeds | 10% | 1.00 | 0.25% | 0.24% | 0.70% |
+| 48 x 13 | 244k | 1.02e-3 (0.86-1.17), 3 seeds | 31% | 1.00 | 0.24% | 0.22% | 0.66% |
+| 64 x 13 | 432k | 8.84e-4 (8.41-9.27) | 10% | 1.00 | 0.21% | 0.19% | 0.60% |
 | 64 x 4  | 133k | 2.25e-3 (2.19-2.31) | 5.5% | 1.00 | 0.53% | 0.46% | 1.30% |
 | 64 x 8  | 266k | 1.29e-3 (1.09-1.50) | 32% | 1.00 | 0.30% | 0.27% | 0.84% |
 
@@ -134,3 +138,20 @@ best was the final evaluation. sig = mean over the 4 sigma targets.
   worse than 32x13 109k; 64x8 266k is worse than 48x13 244k).
 - **Every run's best is its last evaluation** -- all are schedule-truncated.
   Upper ladder (48/20, 64/13, 96/13) and the doubling series queued.
+
+## E3 — doubling series (plateau test), LRG2 symlog, 3 seeds each
+
+Same schedule shape, `--epochs` doubled (warmup and all 10 cycles stretch).
+
+| config | 10k | 20k | gain 10k->20k | 40k |
+|---|---|---|---|---|
+| 32/13/4 (prod shape) | 1.49e-3 (1.40-1.57) | 8.73e-4 (8.22-9.56) | -42% | running |
+| 48/13/4 | 1.02e-3 (0.86-1.17) | 5.84e-4 (5.64-6.03) | -43% | running |
+
+sig p50 / band p50 / band p90 at 20k: 32/13 0.20% / 0.18% / 0.57%;
+48/13 0.14% / 0.12% / 0.39%.
+
+- The doubling gain (-42%) is far outside the seed scatter (6-15%): **10k is
+  nowhere near the plateau on v4**. Both 20k runs still have their best at the
+  final evaluation. 48/13 keeps a ~1.5x lead over 32/13 at both lengths, so the
+  capacity ordering is not a convergence-rate artefact so far.
