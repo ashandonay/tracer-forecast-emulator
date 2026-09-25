@@ -192,10 +192,32 @@ solo on GPU 1, 3 seeds, 32/13/4: eager 25 s/100 epochs, graph 17 s/100 epochs,
 vs ~22 s/100 epochs for ONE seed in validate.py. That is ~4x the throughput;
 6 seeds in graph mode take 22 s/100 epochs.
 
+A dead end, recorded so nobody repeats it: running several configs in ONE
+process, each with its own CUDA graph replayed on its own stream (so the tiny
+kernels of different configs overlap), gave ~1.7x aggregate throughput over
+separate processes, and bitwise-identical results on a 200-epoch check. It
+crashed within 100–200 epochs every time more than one runner shared a process
+(segfault inside `CUDAGraph.replay`, or `illegal memory access`), even with a
+device-wide sync and a per-runner capture stream. It was reverted. Only the
+single-config-per-process graph mode is used; it ran 7 concurrent 20k jobs for
+over an hour without a fault before those were restarted.
+
+Throughput note: with graphs, the GPU (not Python launch overhead) is the
+bottleneck. N concurrent processes time-slice it for about the same aggregate
+throughput as one, so running 13 processes at once changes only which result
+arrives first.
+
 ## Phase 2 — schedule doubling (plateau test), LRG2
 
-seedbatch.py `--graph --physical --gamma 0.5 --eval-every 50`, seeds 0,1,2,
-configs 16/4, 32/4, 32/8, 32/13 (baseline), 48/6, 64/8, 96/6 at 10k, 20k, 40k,
-plus 80k for 32/13 and 64/8. The 10k seedbatch rows re-measure phase 1 with the
-new driver as a cross-check. 8 processes concurrent on GPU 1.
+seedbatch.py `--graph --physical --gamma 0.5 --eval-every 50`, seeds 0,1,2, one
+process per (config, epochs), all 13 concurrent on GPU 1:
+
+- 20k: 16/4, 32/4, 32/8, 32/13 (baseline), 48/6, 64/8, 96/6
+- 40k: 32/8, 32/13, 48/6, 64/8
+- 80k: 32/13, 64/8
+
+The 10k point for every config is phase 1 (validate.py). Two earlier launches
+of this phase were stopped and restarted: the first to reorder the queue, the
+second to try the multi-stream mode above. Neither produced results, so none are
+quoted.
 
