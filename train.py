@@ -308,6 +308,42 @@ def standardize(
              "sigma_floor": sigma_floor}
     return x_train_n, y_train_n, x_test_n, y_test_n, stats
 
+
+def plot_training_curves(path, train_losses, test_losses, selection_scores,
+                         selection_label, best_epoch):
+    """Losses on top, the checkpoint-selection metric below, sharing the epoch axis.
+
+    The MSE panel alone misleads: on tail-heavy data the test MSE is set by a
+    handful of rows and goes flat early (0.5% of LRG1's v4 test rows carry 94% of
+    it), while the metric that actually picks model_best.pt keeps improving. The
+    dashed line marks the saved epoch on both panels.
+    """
+    fig, (ax_loss, ax_sel) = plt.subplots(2, 1, figsize=(7, 7), sharex=True,
+                                          height_ratios=(1, 1))
+    epochs = np.arange(1, len(train_losses) + 1)
+    ax_loss.plot(epochs, train_losses, color="tab:blue", label="Train")
+    ax_loss.plot(epochs, test_losses, color="tab:orange", label="Test")
+    ax_loss.set_ylabel("MSE loss (standardized)")
+    ax_loss.set_yscale("log")
+    ax_loss.set_title("NN Training")
+    ax_sel.plot(np.arange(1, len(selection_scores) + 1), selection_scores,
+                color="tab:green", label=selection_label)
+    ax_sel.set_ylabel("selection metric")
+    ax_sel.set_yscale("log")
+    ax_sel.set_xlabel("Epoch")
+    if best_epoch and 1 <= best_epoch <= len(selection_scores):
+        best = selection_scores[best_epoch - 1]
+        for ax in (ax_loss, ax_sel):
+            ax.axvline(best_epoch, color="0.4", ls="--", lw=1)
+        ax_sel.plot([best_epoch], [best], "o", color="tab:red",
+                    label=f"saved: epoch {best_epoch}, {best:.3e}")
+    ax_loss.legend()
+    ax_sel.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train ShapeFit emulator NN.")
     parser.add_argument(
@@ -629,6 +665,8 @@ def main() -> None:
 
     train_losses = []
     test_losses = []
+    selection_scores = []   # what picks model_best.pt, per epoch (plotted under the losses)
+    selection_is_phys = False
     global_step = 0
     best_score = float("inf")
     best_test_loss = float("inf")
@@ -785,8 +823,10 @@ def main() -> None:
             if phys_score is not None:
                 mlflow.log_metric("epoch_phys_score", phys_score, step=epoch)
             current_score = phys_score if phys_score is not None else epoch_test_loss
+            selection_is_phys = phys_score is not None
         else:
             current_score = epoch_test_loss
+        selection_scores.append(current_score)
 
         if current_score < best_score:
             best_score = current_score
@@ -857,19 +897,13 @@ def main() -> None:
         mlflow.log_metric(f"mae_{name}", mae[i])
         mlflow.log_metric(f"rmse_{name}", rms[i])
 
-    fig, ax = plt.subplots()
-    epochs_arr = np.arange(1, len(train_losses) + 1)
-    ax.plot(epochs_arr, train_losses, color="tab:blue", label="Train")
-    ax.plot(epochs_arr, test_losses, color="tab:orange", label="Test")
-    ax.set_xlabel("Epoch")
-    ax.set_ylabel("MSE Loss")
-    ax.set_yscale("log")
-    ax.legend()
-    ax.set_title("NN Training")
-    fig.tight_layout()
     loss_plot_path = os.path.join(artifacts_dir, "loss.png")
-    fig.savefig(loss_plot_path, dpi=150)
-    plt.close(fig)
+    plot_training_curves(
+        loss_plot_path, train_losses, test_losses, selection_scores,
+        selection_label=("phys: median |log10(pred/true)|, sigma_*" if selection_is_phys
+                         else "test MSE" + (" (no sigma_ targets: phys falls back)"
+                                            if args.select_metric == "phys" else "")),
+        best_epoch=best_epoch)
     print(f"Saved loss plot to: {loss_plot_path}")
 
     train_params: Dict[str, Any] = {
