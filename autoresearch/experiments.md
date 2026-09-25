@@ -128,6 +128,8 @@ best was the final evaluation. sig = mean over the 4 sigma targets.
 | 32 x 20 | 168k | 1.08e-3 (1.03-1.14), 3 seeds | 10% | 1.00 | 0.25% | 0.24% | 0.70% |
 | 48 x 13 | 244k | 1.02e-3 (0.86-1.17), 3 seeds | 31% | 1.00 | 0.24% | 0.22% | 0.66% |
 | 64 x 13 | 432k | 8.84e-4 (8.41-9.27) | 10% | 1.00 | 0.21% | 0.19% | 0.60% |
+| 48 x 20 | 374k | 8.17e-4 (7.55-8.79) | 15% | 1.00 | 0.19% | 0.17% | 0.53% |
+| 96 x 13 | 966k | 8.75e-4 (7.27-10.2) | 34% | 1.00 | 0.21% | 0.19% | 0.62% |
 | 64 x 4  | 133k | 2.25e-3 (2.19-2.31) | 5.5% | 1.00 | 0.53% | 0.46% | 1.30% |
 | 64 x 8  | 266k | 1.29e-3 (1.09-1.50) | 32% | 1.00 | 0.30% | 0.27% | 0.84% |
 
@@ -138,6 +140,11 @@ best was the final evaluation. sig = mean over the 4 sigma targets.
   worse than 32x13 109k; 64x8 266k is worse than 48x13 244k).
 - **Every run's best is its last evaluation** -- all are schedule-truncated.
   Upper ladder (48/20, 64/13, 96/13) and the doubling series queued.
+- Upper ladder at 10k: 48/20, 64/13 and 96/13 (374k-966k params) land at
+  8.2-8.8e-4 against 48/13's 1.02e-3 (0.86-1.17) -- inside 48/13's own seed
+  spread (31%), and flat from 432k to 966k params. At the production schedule
+  the knee is ~48/13: past it, capacity buys nothing distinguishable.
+  64/13 is carried into the doubling series as the upper neighbour.
 
 ## E3 — doubling series (plateau test), LRG2 symlog, 3 seeds each
 
@@ -155,3 +162,16 @@ sig p50 / band p50 / band p90 at 20k: 32/13 0.20% / 0.18% / 0.57%;
   nowhere near the plateau on v4**. Both 20k runs still have their best at the
   final evaluation. 48/13 keeps a ~1.5x lead over 32/13 at both lengths, so the
   capacity ordering is not a convergence-rate artefact so far.
+
+## E4 — deliberate gamma test: gamma 0.85 vs 0.5, 48/13, 10k, 3 seeds
+
+Why: if a slower LR decay converged in fewer epochs, the plateau could be reached
+more cheaply than by doubling. (Deliberately NOT production's gamma.)
+
+| gamma | phys mean (min-max) | sig p50 | band p50 | band p90 |
+|---|---|---|---|---|
+| 0.5 (prod) | 1.02e-3 (0.86-1.17) | 0.24% | 0.22% | 0.66% |
+| 0.85 | 1.79e-3 (1.51-2.09) | 0.35% | 0.33% | 0.96% |
+
+gamma 0.85 is ~1.75x worse at equal epochs, so production's 0.5 stays; the
+planned 0.85 x 20k runs were dropped. Longer schedules, not a slower decay.
