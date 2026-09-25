@@ -15832,3 +15832,59 @@ the same order.
   to agree; they were not compared row by row.
 - **`mean/v4` is unchanged.** The mean pipeline inverts no Fisher.
 - **The invalid-model labels S167 keeps are still in**, as decided there.
+
+## §169 — v4 emulator configs: covar keeps 32/13/4 with symlog targets, mean gets 64/4/4, both at 10k epochs (2026-09-25)
+
+Two architecture searches on v4, one per emulator: `autoresearch/shapefit-covar-v4`
+and `autoresearch/shapefit-mean-v4`. Their `experiments.md` holds the full logs.
+The user set the goal: a passable config at the production 10k-epoch schedule,
+not the best achievable. Longer schedules always helped, and no plateau was
+reached; doubling to 20k cut the error ~42% for both emulators.
+
+**covar -> `default`: 32/13/4 (unchanged) with `log_normalize: true`.**
+Filtered v4 (S168), LRG2, 10k epochs, 3 seeds. sigma is relative error, rho is
+absolute error x100, "band" is Omega_m 0.25-0.45:
+
+| config | arm | phys | sigma band p50 | sigma band p90 | rho band p90 |
+|---|---|---|---|---|---|
+| 48/13/4 | raw | 3.69e-4 | 0.081% | 0.40% | 0.19 |
+| 48/13/4 | symlog | 3.97e-4 | 0.075% | 0.27% | 0.19 |
+| 32/13/4 | raw | 5.82e-4 | 0.135% | 0.64% | 0.25 |
+| 32/13/4 | symlog | 6.92e-4 | 0.143% | 0.46% | 0.28 |
+| 32/8/4, 24/13/4 | raw | ~9.9e-4 | ~0.23% | ~1.06% | ~0.39 |
+
+- **The filter mattered beyond the raw arm.** The same symlog nets were
+  2.2-2.6x worse on the unfiltered data: 48/13 1.02e-3, 32/13 1.49e-3. The seed
+  spread also fell from 31% to 5%. The 1.3% degenerate rows were costing the bulk
+  fit, not only the raw z-score.
+- **Capacity ordering unchanged across the filter:** 24/13 ~ 32/8 < 32/13 < 48/13.
+- **Why 32/13:** it is the smallest net inside the target (sigma band p50 <
+  ~0.3%, p90 < ~1%). 48/13 is ~1.6x better at 2.2x the parameters.
+- **Why symlog:** raw wins LRG2's median by ~16% but loses the tail. QSO, whose
+  data the filter did not touch, shows the same pattern: sigma p90 1.22% raw
+  against 0.33% symlog.
+- **Production check:** `train.py` on the filtered v4 gives phys 6.58e-4 on
+  LRG2 and 3.68e-4 on QSO, against the sandbox's 6.92e-4 and 3.50e-4
+  (MLflow `shapefit_covar_v4_search`).
+
+**mean -> new `mean` block: 64/4/4, no target transform.** mean/v4, LRG2, 10k,
+3 seeds, mean-over-targets absolute error p50:
+
+- **The range is small.** From 3.21e-5 for the 32/13/4 default to 2.69e-5 for
+  96/6/4. 64/4/4 sits at 3.32e-5, inside the seed spread, with 4 residual
+  blocks instead of 13 (~3x faster per epoch). 32/4/4, at 4.84e-5, is the first
+  net outside it.
+- **The errors are tiny.** About 1e-5 on the q's and 5-7e-5 on f_sigmar and m,
+  against ShapeFit sigmas of 0.04-0.08 on LRG2.
+- **Production check:** `train.py` gives 3.15e-5 on LRG2 and 2.60e-5 on QSO
+  (MLflow `shapefit_mean_v4_search`). A re-labelling of 40 held-out rows with
+  the live generator matched.
+- **It needs its own block.** A mean run without `--nn-model` falls back to
+  `default`, which is now the covar config. `log_normalize` would be a no-op,
+  since it only touches `sigma_*` columns.
+
+**Selection caveat for mean.** train.py's `phys` selection metric covers
+`sigma_*` targets only. For mean it silently falls back to the test loss and
+still logs it as a "phys score". In 1 of 51 search runs that picked a poor
+checkpoint (3.4x worse than the run's end). Recorded as a harness gap with the
+others in the search branches.
