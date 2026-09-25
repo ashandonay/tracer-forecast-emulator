@@ -60,6 +60,12 @@ metric train.py deploys on). 1e-3 in phys ~ 0.23% median relative error.
 5. **screen.py still selects on test_mse** (rule 1 of program.md, fixed only in
    validate.py) and uses a single-cycle gamma-0.85 schedule. Not used here;
    pruning was done with validate.py at the production schedule instead.
+7. **The documented shapefit train.py command no longer resolves.**
+   program.md's `train.py --analysis shapefit --quantity covar --data-dir v3`
+   (no `--data-release`) looks in `training_data/base/covar/vN`; the data now
+   live under `training_data/dr1/base/covar/vN`. The first confirmation launch
+   failed with FileNotFoundError (two failed MLflow runs in
+   `shapefit_covar_v4_search`); pass `--data-release dr1`.
 6. **Selection cadence.** train.py evaluates phys every epoch; validate.py every
    `--eval-every`. Runs here use 1% of the schedule, which slightly under-samples
    the minimum relative to production (a best-of-100 vs best-of-10000).
@@ -223,3 +229,53 @@ All on old_v4 (unfiltered). sig p50 / band p50 / band p90 at 40k: 32/13 0.13% /
 - **User decision**: stop pursuing the plateau (more epochs always help) and
   settle on a reasonable config at ~10k epochs on the FILTERED v4 -- not too
   big, passable on target error. E5 onward.
+
+## E5 — consistency check on FILTERED v4, 10k epochs, gamma 0.5, 3 seeds (runs `f_*`)
+
+Why (user direction, 2026-09-25): settle on a reasonable config at 10k on the
+filtered data after checking the old_v4 findings still hold. sigma = relative
+error in %, rho = absolute error x100, both averaged over the targets of that
+family; b = Om band 0.25-0.45 (derived Om).
+
+| data | tracer | config | arm | phys mean (spread) | sig p50 | sig p90 | sig bp50 | sig bp90 | rho p50 | rho p90 | rho bp50 | rho bp90 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| filtered | LRG2 | 48/13 | raw | 3.69e-4 (1%) | 0.085 | 0.937 | 0.081 | 0.403 | 0.053 | 0.323 | 0.048 | 0.187 |
+| filtered | LRG2 | 48/13 | symlog | 3.97e-4 (5%) | 0.091 | 0.662 | 0.075 | 0.270 | 0.056 | 0.357 | 0.049 | 0.188 |
+| filtered | LRG2 | 32/13 | raw | 5.82e-4 (3%) | 0.134 | 1.284 | 0.135 | 0.639 | 0.079 | 0.384 | 0.073 | 0.251 |
+| filtered | LRG2 | 32/13 | symlog | 6.92e-4 (5%) | 0.159 | 0.779 | 0.143 | 0.457 | 0.089 | 0.440 | 0.083 | 0.280 |
+| filtered | LRG2 | 32/8 | raw | 9.97e-4 (17%) | 0.230 | 1.959 | 0.232 | 1.071 | 0.130 | 0.599 | 0.125 | 0.400 |
+| filtered | LRG2 | 24/13 | raw | 9.74e-4 (9%) | 0.224 | 1.765 | 0.228 | 1.053 | 0.125 | 0.540 | 0.121 | 0.374 |
+| old_v4 | LRG2 | 48/13 | symlog | 1.02e-3 (31%) | 0.239 | 1.240 | 0.216 | 0.655 | 0.130 | 0.696 | 0.127 | 0.410 |
+| old_v4 | LRG2 | 32/13 | symlog | 1.49e-3 (11%) | 0.350 | 1.619 | 0.331 | 0.969 | 0.194 | 0.900 | 0.205 | 0.608 |
+| old_v4 | LRG2 | 32/8 | symlog | 2.49e-3 (7%), 2 seeds | 0.584 | 2.596 | 0.521 | 1.515 | 0.324 | 1.464 | 0.318 | 0.935 |
+| old_v4 | LRG2 | 24/13 | symlog | 2.48e-3 (21%), 2 seeds | 0.581 | 2.453 | 0.512 | 1.551 | 0.296 | 1.366 | 0.292 | 0.875 |
+| old_v4 | LRG2 | 32/13 | raw | 2.86 (1 seed) | 7250 | 6e4 | 8830 | 4e4 | -- | -- | -- | -- |
+| same | QSO | 32/13 | raw | 3.19e-4 (4%) | 0.073 | 1.223 | 0.108 | 0.805 | 0.024 | 0.129 | 0.029 | 0.121 |
+| same | QSO | 32/13 | symlog | 3.50e-4 (4%) | 0.081 | 0.331 | 0.084 | 0.304 | 0.026 | 0.139 | 0.032 | 0.131 |
+
+(QSO did not change under the filter, so its E1 numbers are the filtered-v4 numbers.)
+
+Consistency with old_v4:
+- **Capacity ordering holds**: 24/13 ~ 32/8 < 32/13 < 48/13 in both datasets.
+  32/13 vs 48/13 in phys: 1.46x on old_v4 (symlog); 1.74x (symlog) / 1.58x
+  (raw) on filtered.
+- **Filtering alone is a 2.2-2.6x gain in the symlog arm** (48/13 1.02e-3 ->
+  3.97e-4; 32/13 1.49e-3 -> 6.92e-4) -- the 1.3% degenerate rows were costing the
+  bulk fit even with symlog, not just the raw z-score. Seed spreads also shrink
+  (48/13 31% -> 5%).
+- **Arm**: the raw arm is no longer dead on LRG2. It now shows the same
+  signature QSO showed in E1: raw wins the median (phys -16%, sig p50 -16%,
+  rho slightly better), symlog wins the tail (sig p90 1.28% -> 0.78%, band p90
+  0.64% -> 0.46%). On QSO raw's tail is 3.7x worse full-box and 2.6x in band.
+
+Pick (user's criteria: smallest net whose band-p90 sigma is within ~1.5x of
+48/13's at 10k -- roughly band p50 < ~0.3%, p90 < ~1%; arm at least as good on
+LRG2 and not worse in the QSO tail, tail-safe on conflict):
+- **32/13/4** is the smallest net that clears the absolute bar with margin
+  (symlog band p50 0.143%, band p90 0.457%). 24/13 and 32/8 (both raw, ~1.05%
+  band p90) fail it. Relative to 48/13 in the same arm its band p90 is 1.69x
+  (symlog) / 1.59x (raw): slightly over the ~1.5x guide, which 48/13 (2.2x the
+  parameters) would buy back.
+- **symlog (`log_normalize: true`)**: the arms conflict on LRG2 (raw median,
+  symlog tail) and symlog is decisively safer in the QSO tail, so the tie-break
+  goes to symlog.
