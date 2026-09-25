@@ -175,3 +175,29 @@ more cheaply than by doubling. (Deliberately NOT production's gamma.)
 
 gamma 0.85 is ~1.75x worse at equal epochs, so production's 0.5 stays; the
 planned 0.85 x 20k runs were dropped. Longer schedules, not a slower decay.
+
+## DATASET SWITCH (2026-09-24 23:16 PDT): v4 filtered in place; old data is `old_v4`
+
+The degenerate rows (any sigma > 100; exactly the rows with all six |rho| at the
+clip) were dropped from covar/v4 in place: LRG2 16000/4000 -> 15787/3950, BGS
+15971/3996, LRG1 15949/3986, LRG3 15992/3998; ELG2 and QSO unchanged. Kept rows
+are bit-identical, same order. The unfiltered original is preserved as
+`.../shapefit/training_data/dr1/base/covar/old_v4`. Cause: samples whose Fisher
+is not positive definite (the data covariance goes indefinite where REPT's
+P(k,mu) turns negative at high growth rate); main PR #59 now rejects them at
+generation (shapefit/§167).
+
+Bookkeeping for this log:
+- **Every result in E1-E4, and every run named `arm_*`, `lad_*`, `dbl*`, `g085_*`,
+  used the UNFILTERED data (now `old_v4`)** -- all were launched before 23:16
+  (latest start 22:23) and load data once at start.
+- Runs continuing those series after the switch point `EMULATOR_DATA_DIR` at
+  `old_v4` explicitly so they stay comparable.
+- Runs prefixed `f_` use the FILTERED v4. The final recommendation and the
+  production confirmation are made on the filtered v4.
+- The phys selection metric excludes true sigma >= 100 anyway, so on LRG2 it is
+  scored on the same test rows before and after the filter (one exception: one
+  degenerate LRG2 test row has a single sigma of 57.6 < 100, so it entered one
+  target's median before -- 1 row in ~3950, negligible); only the
+  TRAINING set differs (and the raw arm's z-score, which those rows dominated).
+- QSO (and ELG2) data did not change, so the QSO rows of E1 stand for filtered v4.
