@@ -33,13 +33,16 @@ $PY prepare.py    # verify the data loads + print stats
   single place to change model *structure*. Kept identical in class name/signature
   to `architectures.py` so promotion is a clean copy.
 - **`screen.py`** — fast pre-filter: trains each config (e.g. `width=24,n_blocks=6,expand=4`) on a
-  short compressed schedule, ranks cheaply. **Caveat: it mis-ranks** when the
+  short compressed schedule, ranks cheaply, selecting on the same metric as `validate.py`. **Caveat: it mis-ranks** when the
   metric has a late LR-restart deep minimum (see `experiments.md`) — use it only
   to prune obviously-bad capacity, never for the final call.
 - **`validate.py`** — the best SCREEN available here, not an oracle: faithful full
-  production schedule (mirrors `train.py`: 10000 epochs, `scheduler_type=lambda`,
-  10 restarts, gamma 0.85), seed-swept, selecting on `--select-metric` (default
-  **phys**, the metric `train.py` deploys on). Reliable for excluding
+  production schedule (mirrors `train.py`: `scheduler_type=lambda`, warm restarts,
+  with lr / restarts / gamma / weight decay / batch / warmup read from the
+  analysis's `model_config.yaml` block, `--nn-model`, default `default` where one
+  exists), seed-swept, selecting on `--select-metric` (default
+  **phys**, the metric `train.py` deploys on). `--analysis` is inferred from the
+  data path. Reliable for excluding
   undercapacity. **NOT reliable for fine ranking between nearby capacities** —
   see *What a ladder can and cannot decide* below. No promotion rests on it alone.
 - **`prepare.py`** — READ-ONLY metric/loader (z-score + `evaluate_test_mse`). One
@@ -137,10 +140,13 @@ $PY train.py --analysis bao --data-release dr1 --cosmo-model base --quantity con
 $PY deploy.py --mlflow-exp bao_base_config_v6_hrdrag_scaled --dry-run   # inspect first
 $PY deploy.py --mlflow-exp bao_base_config_v6_hrdrag_scaled
 
-# shapefit. No --data-release / --cosmo-model split, and --nn-model falls back
-# to the `default` block, so the same loop is a shorter command line.
-$PY train.py --analysis shapefit --quantity covar --data-dir v3 \
+# shapefit. --data-release dr1 is required (the data live under
+# training_data/dr1/base/); --nn-model falls back to `default` (the covar
+# config), so the mean emulator names its own block.
+$PY train.py --analysis shapefit --quantity covar --data-release dr1 --data-dir v4 \
     --tracer-bin LRG2 --epochs 10000
+$PY train.py --analysis shapefit --quantity mean --data-release dr1 --data-dir v4 \
+    --tracer-bin LRG2 --nn-model mean --epochs 10000
 
 # Eval standalone on a saved checkpoint. --quantity must be the one the DATA was
 # generated with; omit it and eval.py takes it from the checkpoint, which is
@@ -169,7 +175,9 @@ shapefit equivalents under `shapefit/`).
   it. Decide between arms on per-sample RELATIVE error in physical units —
   `validate.py --physical` reports exactly that (relative for `sigma_*`,
   absolute for `rho_*`, via `util.emulator_error_summary`), full-box and
-  restricted to `--om-band` (default the DESI-relevant 0.25–0.45). Before that
+  restricted to a band in the analysis's own inputs (`--band PARAM:LO,HI`,
+  repeatable; default `util.DEFAULT_BANDS`: bao Om 0.25–0.45, shapefit
+  omega_cdm 0.1–0.2 and h 0.6–0.8, bedcosmo's plot ranges -- not a derived Om). Before that
   flag existed the sandbox could not compute this at all and the decision had to
   be outsourced to full production A/B runs.
 - Short screens rank capacity-to-floor but can miss a late deep minimum from the LR
@@ -209,9 +217,24 @@ Two further traps found the same day:
 - **Schedule length is a search dimension this ladder does not cover.**
   `prepare.TOTAL_EPOCHS` is a constant, so a knee is always measured at a fixed
   truncated schedule — which confounds capacity with convergence RATE, and larger
-  nets converge slower. If the sweep's best epochs cluster at the end of the
-  schedule, the comparison is truncated, not converged: re-run the top candidates
-  with `--epochs` doubled before believing the ranking.
+  nets converge slower. Test convergence by DOUBLING `--epochs` for the top
+  candidates (>=3 seeds): a schedule has plateaued when the gain from the last
+  doubling is inside the seed scatter. Two things this is easy to get wrong:
+  - `--epochs` STRETCHES the whole schedule (warmup and every restart cycle), so
+    a doubled run is a slower schedule, not the same run continued.
+  - "The best epoch is at the end of the schedule" does NOT mean unconverged.
+    With a fast restart decay (shapefit's gamma 0.5, cycle 10's peak LR is 2e-3
+    of cycle 1's) the best epoch lands at the end of EVERY run, converged or
+    not. Only the doubling test decides.
+  On shapefit v4 neither emulator plateaued by 40k epochs (every doubling cut
+  error 40-45%, ~10x the seed scatter). Settling on 10k there was a deliberate
+  choice, not convergence -- so compare candidates at the SAME schedule, and say
+  which one.
+- **Mean (value) targets have no `phys` metric.** It is defined over `sigma_*`
+  only. `validate.py`/`screen.py` fall back to test_mse and say so; `train.py`
+  falls back silently and still logs it as a "phys score". In 1 of 51 shapefit
+  mean runs that selected a checkpoint 3.4x worse than the run's end -- check a
+  mean run's selected epoch against its last.
 
 ## Logging — `experiments.md`
 

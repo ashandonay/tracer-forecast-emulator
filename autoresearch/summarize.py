@@ -11,11 +11,13 @@ Deliberately a REPORT-TIME tool, not a storage format. Two consequences:
   * No schema to agree on. MLflow already stores whatever each driver logged, so
     adding a metric needs no migration here.
   * The region of interest is chosen when you ask, not when the run happened
-    (`--band Om:0.25,0.45`). That matters because "the band" is not a universal
-    idea: bao base samples Om directly, base_omegak_w_wa needs a joint region in
-    (Om, Ok, w0, wa), and shapefit has no Om column at all -- Om is
-    (omega_cdm+omega_b)/h^2 there. Baking one interval on one named input into a
-    stored schema would have quietly answered a different question for each.
+    (`--band PARAM:LO,HI`, repeatable; a row must be inside every range). That
+    matters because "the band" is not a universal idea: bao base samples Om
+    directly, base_omegak_w_wa needs a joint region in (Om, Ok, w0, wa), and
+    shapefit samples the full-shape basis and is judged in it (omega_cdm and h,
+    not a derived Om). The default is util.DEFAULT_BANDS for --analysis. Baking
+    one interval on one named input into a stored schema would have quietly
+    answered a different question for each.
 
 Scoring a checkpoint (`--score`) recomputes physical-unit error from the deployed
 model and its own test split, which is what architecture decisions actually rest
@@ -24,6 +26,7 @@ on -- and is comparable across drivers, unlike MAE/RMSE.
 Usage:
     python summarize.py --mlflow-exp probe_config_seeds
     python summarize.py --mlflow-exp probe_config_seeds --group width --band Om:0.25,0.45
+    python summarize.py --analysis shapefit --score <ckpt_dir> --data <test_dir> --tracer LRG2
     python summarize.py --score models/dr1/base/config/v6_cprobe32 \
         --data training_data/dr1/base/config/v6_sigma_hrdrag_scaled --tracer LRG2
 
@@ -44,7 +47,10 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from util import (  # noqa: E402
+    DEFAULT_BANDS,
+    band_mask,
     emulator_error_summary,
+    parse_band,
     load_model,
     mlflow_tracking_uri,
     model_label,
@@ -250,9 +256,9 @@ def plot_bins(entries, bin_param, target, nbins, out_path, band=None,
                 cen.append(0.5 * (edges[k] + edges[k + 1]))
                 med.append(float(np.median(err[m, j])))
         ax.plot(cen, med, marker="o", ms=3.5, lw=1.5, label=f"{name} ({arch})", color=f"C{i}")
-    if band:
-        ax.axvspan(band[1], band[2], color="0.85", zorder=0,
-                   label=f"{band[0]} {band[1]}-{band[2]}")
+    for name, lo, hi in band or []:
+        if name == bin_param:   # only a range along this axis can be drawn on it
+            ax.axvspan(lo, hi, color="0.85", zorder=0, label=f"{name} {lo:g}-{hi:g}")
     ax.set_yscale("log")
     ax.set_xlabel(bin_param)
     ax.set_ylabel(f"median error in {target} [%]")
@@ -294,26 +300,12 @@ def score_checkpoint(ckpt_path, data_dir, tracer, band=None):
 
     full = emulator_error_summary(pred, y, tn)
     bsum = None
-    if band:
-        name, lo, hi = band
-        if name not in pn:
-            print(f"  [band] '{name}' is not an input here ({pn}); full box only.")
-        else:
-            col = x[:, pn.index(name)]
-            m = (col >= lo) & (col < hi)
-            if m.any():
-                bsum = emulator_error_summary(pred[m], y[m], tn)
+    m = band_mask(x, pn, band)
+    if m is not None and m.any():
+        bsum = emulator_error_summary(pred[m], y[m], tn)
     meta = {"model": model_label(ck.get("architecture", "resnet"), ck["model_kwargs"]),
             "params": sum(p.numel() for p in model.parameters())}
     return full, bsum, meta
-
-
-def _parse_band(spec):
-    if not spec or spec.lower() == "none":
-        return None
-    name, rng = spec.split(":", 1)
-    lo, hi = (float(v) for v in rng.split(","))
-    return name, lo, hi
 
 
 def metric_value(run, key, agg="min"):
@@ -451,12 +443,14 @@ def main():
                     help="Star the point that was deployed, e.g. --mark config=24 "
                          "--mark fourier=64 (or just --mark 24 with no --series). A "
                          "ladder shows what was TRIED; this shows what shipped.")
-    ap.add_argument("--band", default="Om:0.25,0.45",
-                    help="NAME:LO,HI region of interest, chosen at report time; "
-                         "'none' for full box only. There is no universal choice -- "
-                         "see the module docstring.")
+    ap.add_argument("--band", action="append", default=None, metavar="PARAM:LO,HI",
+                    help="Region of interest, chosen at report time; repeatable, a "
+                         "row must be inside every range. Default util.DEFAULT_BANDS "
+                         "for --analysis; 'none' for full box only. There is no "
+                         "universal choice -- see the module docstring.")
     args = ap.parse_args()
-    band = _parse_band(args.band)
+    band = parse_band(args.band if args.band is not None
+                      else DEFAULT_BANDS.get(args.analysis))
 
     def _out(flag, stem):
         return str(plots_dir() / stem) if flag == "auto" else flag
@@ -549,9 +543,11 @@ def main():
             print(f"{os.path.basename(cdir)}  {meta['model']}  ({meta['params']:,} params)")
             for t, st in full.items():
                 b = (bsum or {}).get(t, {})
-                print(f"  {t:<26}"
-                      f"{100 * st['p50']:>9.4f}%{100 * st['p90']:>9.4f}%"
-                      + (f"{100 * b['p50']:>9.4f}%{100 * b['p90']:>9.4f}%" if b
+                # Relative error for sigma_*, absolute for everything else.
+                f = ((lambda v: f"{100 * v:>9.4f}%") if t.startswith("sigma")
+                     else (lambda v: f"{v:>10.2e}"))
+                print(f"  {t:<26}{f(st['p50'])}{f(st['p90'])}"
+                      + (f"{f(b['p50'])}{f(b['p90'])}" if b
                          else f"{'-':>10}{'-':>10}"))
         return
 
