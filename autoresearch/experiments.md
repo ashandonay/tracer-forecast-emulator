@@ -226,3 +226,16 @@ It runs only if 64/8 is still improving between 20k and 40k. Rate with 12
 processes sharing GPU 1: 32/13 manages ~0.5 epochs/s per process, so the 20k
 set needs ~11 h of wall time. The 40k and 80k runs speed up as the others finish.
 
+**First 20k results (the 4-block nets finish first):** mean-over-targets p50,
+full box:
+
+| model | 10k | 20k | change |
+|---|---|---|---|
+| 16/4/4 | 7.35e-05±4.4e-06 | 4.58e-05±3.8e-06 | −38% |
+| 32/4/4 | 4.84e-05±4.4e-06 | 2.66e-05±2.2e-06 | −45% |
+
+The doubling gain is 10x the seed spread. 32/4 at 20k (34k params) already beats
+the 32/13 baseline at 10k (3.21e-05). Schedule length matters more than
+capacity on this data, so the phase-1 ranking tells us little. Added right away
+because they are cheap: 32/4 at 40k and 80k, 16/4 at 40k (`dev/launch_p2c.sh`).
+
