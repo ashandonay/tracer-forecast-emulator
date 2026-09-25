@@ -15623,3 +15623,53 @@ generated from main `e1c3f17`, #51 as merged. The run used the PR commit
 `8ac3336`, whose code differs from `e1c3f17` only in `bao/model_config.yaml`.
 The datasets record no provenance of their own; the generation logs are
 `logs/shapefit_{covar,mean}_v4.log`.
+
+## §167 — a Fisher matrix that is not positive definite is rejected, not patched (2026-09-24)
+
+**Found by the v4 covar architecture search.** 1.3% of LRG2's v4 labels (213 of
+16000 train, 50 of 4000 test) have every sigma at 1e4-4e5 and every |rho| at the
+0.999999 clip. BGS has 0.18%, LRG1 0.32%, LRG3 0.05%, ELG2 and QSO none. The
+split is clean: every other row has sigma <= 2.2, four orders of magnitude
+below, with nothing in between. The rows sit at high Omega_m (0.40-0.99) but
+are scattered there, 2-3% of the rows at any Omega_m above 0.42, not a
+contiguous region. They broke raw-target training outright: they set the
+z-score, and the bulk of sigma was left in a 1e-5-wide sliver.
+
+**Cause.** `_regularize_fisher_matrix` added a diagonal jitter of |min
+eigenvalue| whenever the Fisher had an eigenvalue <= 0, and carried on.
+Rebuilt, degenerate rows 89 (Omega_m 0.85) and 282 (0.90) have smallest
+eigenvalues -6.1e-2 and -1.2e-2, along nuisance directions (sn2p/sn4p, b2p,
+bsp). Healthy rows at the same Omega_m bottom out at exactly +6.4e-3, the floor
+the nuisance priors set. So the likelihood's own curvature went negative. The
+jitter left that direction unconstrained, and the label is what came out. It
+is not even reproducible: row 282 rebuilds to sigma_qiso 4778 against the
+stored 10770.
+
+**Fix.** `_positive_definite_fisher` raises `NonPositiveFisher` when the
+smallest eigenvalue is not above 1e-12 of the largest; the pinv fallback after
+the Cholesky solve goes too. It is relative rather than a bare `> 0` because a
+zero eigenvalue comes back from `eigvalsh` as +-1e-17, which the Cholesky solve
+would turn into the same enormous sigma. Healthy label matrices sit at
+condition numbers of 4e8-2e9, a 500x margin. The covar worker already turns an
+exception into a failed sample, and `generate_dataset` draws until it has the
+requested number accepted, so rejected samples are replaced, as for the Omega_m
+cut. They are counted in the generator's single "failed" tally. Tests:
+`tests/shapefit/test_nonpd_fisher.py`.
+
+Every caller of the reduction now refuses such a matrix, not only the
+generator: the closure, the MCMC walker ball, `fixed_template_fisher`,
+`compare_to_desi`. None of them runs where it fires, and a loud failure is
+the right outcome if one ever does.
+
+**Healthy labels are unchanged.** Rebuilt row 37 is accepted, with its stored
+label to 9.6e-12, the §165 FFTW shift. The regression harness is
+bit-identical to `baseline_main_bb8ec91` (1110 arrays): no row of its grid
+had hit the jitter, so the current baseline stands.
+
+**v4 still contains the degenerate rows.** It was generated before this entry.
+Its replacement is a separate step.
+
+**bao keeps its own copy of the jitter** (`bao/fourier_space.py`,
+`_regularize_fisher_matrix`). Its σ > 100 rows are the known low-Omega_m
+non-detection tail, and only 2-7 rows per dataset have every rho saturated, so
+whether the jitter fires there has not been checked.
