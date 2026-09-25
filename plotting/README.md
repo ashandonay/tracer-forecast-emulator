@@ -261,6 +261,7 @@ python plotting/visualize_training_data.py <dir> --color-by-params
 | `--split {train,test}` | `train` | which split to read. |
 | `--out DIR` | `<data_dir>/diagnostics_plots` | where the figures go. |
 | `--color-by-params` | off | also write `{tracer}_{param}.png` per input parameter, points coloured by it and the 1D panels stacked by its equal-count quantile groups. Default writes only the plain `{tracer}.png`. |
+| `--inputs` | off | also write `{tracer}_inputs.png`, the same triangle of the input parameters. |
 | `--iqr-clip K` | `3` | clip each axis to `K*IQR` past the quartiles, computed in that axis's own scale space. `0` disables. |
 | `--min-decades F` | `2` | passed to `scales.pick_scale`. |
 

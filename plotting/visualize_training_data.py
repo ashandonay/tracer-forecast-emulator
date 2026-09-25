@@ -12,7 +12,10 @@ groups:
     <data_dir>/diagnostics_plots/{TRACER}_{param}.png
 
 so for the bao base config that adds three triangles per tracer, coloured by Om,
-hrdrag and N_tracers respectively.
+hrdrag and N_tracers respectively. Pass --inputs to also write a triangle of the
+input parameters themselves:
+
+    <data_dir>/diagnostics_plots/{TRACER}_inputs.png
 
 WHY: generate_covar_data.py writes the .npz and prints its configuration, but
 emits nothing you can look at. Every problem that cost real time this session was
@@ -119,8 +122,10 @@ def _display_range(v, scale, k: float = 3.0, pad: float = 0.04):
 
 def triangle(y, target_names, title, out_path, cvals=None, cname=None,
              min_decades: float = 2.0, panel: float = 3.5, n_cbins: int = 6,
-             clip_iqr: float = 3.0):
-    """Triangle plot of the TARGETS.
+             clip_iqr: float = 3.0, label: str = "targets"):
+    """Triangle plot of the columns of `y` -- the TARGETS, or the inputs.
+
+    `label` names the columns in the title ("targets", "inputs").
 
     Plain tab:blue by default. Pass cvals/cname to colour every point by an input
     parameter; the 1D panels then stack that parameter's equal-count quantile
@@ -219,7 +224,7 @@ def triangle(y, target_names, title, out_path, cvals=None, cname=None,
             ax.tick_params(labelsize=8)
             for lab in ax.get_xticklabels():
                 lab.set_rotation(45)
-    sub = f"targets coloured by {cname}" if colour else "targets"
+    sub = f"{label} coloured by {cname}" if colour else label
     fig.suptitle(f"{title}\n{sub}  (n={len(y)})", fontsize=15, y=1.02, va="bottom")
     fig.tight_layout()
     if mappable is not None:
@@ -237,7 +242,7 @@ def triangle(y, target_names, title, out_path, cvals=None, cname=None,
 
 def plot_training_data(data_dir: str, split: str = "train", out_dir: str | None = None,
                        min_decades: float = 2.0, color_by_params: bool = False,
-                       clip_iqr: float = 3.0) -> list[str]:
+                       clip_iqr: float = 3.0, inputs: bool = False) -> list[str]:
     """Write a targets triangle per tracer, into ``<data_dir>/diagnostics_plots/``.
 
     The figures live inside the dataset so they travel with the .npz files they
@@ -246,6 +251,7 @@ def plot_training_data(data_dir: str, split: str = "train", out_dir: str | None 
 
         {tracer}.png            plain
         {tracer}_{param}.png    coloured by that input parameter (color_by_params)
+        {tracer}_inputs.png     the input parameters themselves (inputs)
     """
     out_dir = out_dir or os.path.join(data_dir, DIAG_SUBDIR)
     os.makedirs(out_dir, exist_ok=True)
@@ -269,6 +275,12 @@ def plot_training_data(data_dir: str, split: str = "train", out_dir: str | None 
                      min_decades=min_decades, clip_iqr=clip_iqr)
             written.append(out)
             print(f"    -> {name}")
+        if inputs:
+            out = os.path.join(out_dir, f"{tracer}_inputs.png")
+            triangle(x, pn, title, out, min_decades=min_decades,
+                     clip_iqr=clip_iqr, label="inputs")
+            written.append(out)
+            print(f"    -> {tracer}_inputs.png")
     return written
 
 
@@ -281,6 +293,8 @@ def main() -> None:
                     help=f"Where to write (default: <data_dir>/{DIAG_SUBDIR})")
     ap.add_argument("--color-by-params", action="store_true",
                     help="Also write one triangle per input parameter, coloured by it")
+    ap.add_argument("--inputs", action="store_true",
+                    help="Also write {TRACER}_inputs.png, a triangle of the input parameters")
     ap.add_argument("--iqr-clip", type=float, default=3.0, metavar="K",
                     help="Clip axes to K*IQR past the quartiles, in each axis's own "
                          "scale space; 0 disables (default 3)")
@@ -290,7 +304,7 @@ def main() -> None:
     paths = plot_training_data(args.data_dir, split=args.split, out_dir=args.out,
                                min_decades=args.min_decades,
                                color_by_params=args.color_by_params,
-                               clip_iqr=args.iqr_clip)
+                               clip_iqr=args.iqr_clip, inputs=args.inputs)
     print(f"\nWrote {len(paths)} figures.")
 
 
