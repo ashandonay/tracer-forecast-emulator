@@ -300,3 +300,66 @@ its own config, so mean gets its own `mean:` key in `shapefit/model_config.yaml`
 Without `--nn-model`, train.py uses `--cosmo-model` (`base`) as the key and falls
 back to `default`.
 
+## Production confirmation (train.py, `--nn-model mean`, 10k epochs, seed 0)
+
+```
+train.py --analysis shapefit --quantity mean --data-release dr1 --data-dir v4 \
+    --tracer-bin {LRG2,QSO} --nn-model mean --epochs 10000 \
+    --mlflow-exp shapefit_mean_v4_search
+```
+
+Runs: LRG2 `2541d4715aa74cc6bc3a19995915e6d5`, QSO
+`d9c92ee5dff645fc8bf0a2ee12be8d64` (shapefit mlruns, experiment
+`shapefit_mean_v4_search`). Scored on each tracer's own test split with
+`dev/score_ckpt.py`, which uses the same decode and `util.emulator_error_summary`
+as validate.py (absolute error). Only the chosen config was confirmed; the
+neighbour runs were dropped under the revised goal.
+
+| tracer | best epoch | qiso p50 | qap p50 | f_sigmar p50 | m p50 | mean p50 | band mean p50 |
+|---|---|---|---|---|---|---|---|
+| LRG2 | 9131 | 8.9e-06 | 6.1e-06 | 6.8e-05 | 4.3e-05 | 3.15e-05 | 2.71e-05 |
+| QSO  | 9056 | 7.7e-06 | 7.7e-06 | 4.6e-05 | 4.3e-05 | 2.60e-05 | 2.47e-05 |
+
+p90 (full box): LRG2 2.9e-05 / 1.9e-05 / 2.1e-04 / 1.7e-04; QSO 2.4e-05 /
+2.6e-05 / 1.4e-04 / 1.6e-04.
+
+LRG2 production (3.15e-05) agrees with the sandbox 64/4/4 at 10k
+(3.32e-05±1.4e-06, 3 seeds), so the sandbox is not optimistic. The 32/13/4
+default measured 3.21e-05±2.0e-06 in the same sandbox. Both runs went end to
+end:
+
+- training selected on test_mse, printed as "phys score";
+- the post-train eval read `quantity: mean` from the checkpoint and scored the
+  held-out split;
+- the generator drift check on 40 re-labelled rows gave 0.000% on all four
+  targets for both tracers.
+
+eval.py prints plots only, with no per-target table for mean, hence
+score_ckpt.py.
+
+## Harness PR list (for a separate autoresearch PR, not this branch)
+
+1. `phys` selection (validate.py and train.py) is undefined without `sigma_`
+   targets and silently falls back to standardized test_mse; train.py even labels
+   it "phys score". That fallback mis-selected once in 51 seed-runs (48/6@20k s1:
+   epoch 2900, 3.4x worse physical p50 than the end of the schedule). Mean
+   targets need a physical selection metric, e.g. the median absolute error over
+   targets, per util.emulator_per_target_error.
+2. validate.py defaults to `--gamma 0.85` (bao); ShapeFit production uses 0.5.
+3. `--om-band` / `summarize.py --band` find no Om column for the omega-basis
+   inputs; derive Om (done in the sandbox on this branch).
+4. `--epochs` stretches the whole restart schedule; worth saying in `--help`
+   and program.md.
+5. `EMULATOR_LOG_NORMALIZE` / `--log-normalize` is a no-op for non-`sigma_`
+   targets (f_sigmar spans 3 decades).
+6. autoresearch/README.md gives the wrong shapefit data layout: it is
+   `shapefit/training_data/dr1/base/{mean,covar}/vN`, and `train.py` needs
+   `--data-release dr1`.
+7. validate.py's `--eval-every` default (500) misses the restart-cycle ends;
+   train.py evaluates every epoch.
+8. validate.py prints absolute errors with a `%` sign.
+9. eval.py has no per-target physical table for shapefit mean.
+10. seedbatch.py (stacked seeds + CUDA graph, ~4x throughput) is a candidate
+    for the harness. Running several graphs in one process on separate streams
+    segfaults and should not be attempted.
+
