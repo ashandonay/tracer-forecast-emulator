@@ -163,6 +163,20 @@ precedence order — `--model-path` is ignored if either of the others is set.
 > mismatch does not raise; it silently reports a large "error" that is pure
 > convention mismatch, and it has happened twice.
 
+The triangle plots come in two colourings (`--triangle-color`, both by default).
+`relerr` shades each point by its worst target's error, with no threshold.
+`passfail` marks each target pass or fail on its own scale, one test per family:
+
+- a `sigma_*` target fails when its relative error |Δ|/σ exceeds `--rtol`;
+- a `rho_*` target fails when its absolute error |Δ| exceeds `--atol`.
+
+There is no combined `isclose`-style budget (|Δ| > atol + rtol·|true|): with one
+atol across σ's of different sizes, that budget's strictness depended on σ. The
+split is `util.emulator_per_target_error`'s, the same one the `relerr` shading
+and `train.py`'s phys score use. On the targets triangle a point is red in a panel
+only if one of that panel's own two targets fails; on the inputs triangle a row
+is red if any target fails.
+
 ## Key arguments
 
 Both CLIs are `--help`-documented; these are the ones with consequences.

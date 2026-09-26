@@ -20,7 +20,6 @@ try:
         decode_emulator_outputs,
         decode_and_unscale,
         unscale_targets,
-        emulator_severity,
         emulator_per_target_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
     )
@@ -35,7 +34,6 @@ except ImportError:
         decode_emulator_outputs,
         decode_and_unscale,
         unscale_targets,
-        emulator_severity,
         emulator_per_target_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
     )
@@ -69,47 +67,42 @@ def _tol_normalized_error(y_pred, y_true, target_names, rtol, atol):
     """Per-sample coloring inputs for the eval corner plots.
 
     Returns
-      severity        (N,) worst-target, scale-agnostic error: relative
-                      |Δ|/|true| for sigma_* targets, absolute |Δ| for the rest
-                      (rho_*, where a relative error is ill-defined near 0). This
-                      is the continuous, threshold-free quantity the primary
-                      ("relerr") plot shades by; it does NOT depend on atol/rtol.
-      is_outlier      (N,) bool: sample fails np.isclose on ANY target — the
-                      legacy pass/fail split, kept for the fallback colorings.
-      regime_is_rtol  (N,) bool: for a failing sample, True if the target driving
-                      the failure is rtol-dominated (|true| > atol/rtol), False if
-                      atol-dominated. Only meaningful where is_outlier is True.
-                      The crossover σ = atol/rtol is where the isclose budget
-                      switches from an absolute floor (small σ, generous in
-                      relative terms) to a pure rtol test (large σ, strict).
+      severity     (N,) worst-target, scale-agnostic error: relative |Δ|/|true|
+                   for sigma_* targets, absolute |Δ| for the rest (rho_*, where a
+                   relative error is ill-defined near 0). This is the continuous,
+                   threshold-free quantity the "relerr" plot shades by; it does
+                   NOT depend on atol/rtol.
+      target_fail  (N, T) bool: each target judged on that same scale -- a
+                   sigma_* target fails when |Δ|/|true| > rtol, any other when
+                   |Δ| > atol. The "passfail" plots color from this.
     """
-    # Severity comes from util so eval, train and the autoresearch sandbox all
-    # score physical error the same way (see util.emulator_per_target_error).
-    severity = emulator_severity(y_pred, y_true, list(target_names))
-
-    diff = np.abs(y_pred - y_true)
-    is_close = np.isclose(y_pred, y_true, rtol=rtol, atol=atol)
-    is_outlier = ~np.all(is_close, axis=1)
-
-    crossover = atol / rtol if rtol > 0 else np.inf
-    excess = diff - (atol + rtol * np.abs(y_true))  # >0 on a target that fails
-    drive = np.argmax(excess, axis=1)               # target driving the failure
-    regime_is_rtol = np.abs(y_true[np.arange(len(y_true)), drive]) > crossover
-    return severity, is_outlier, regime_is_rtol
+    # Errors come from util so eval, train and the autoresearch sandbox all score
+    # physical error the same way (see util.emulator_per_target_error).
+    per_target = emulator_per_target_error(y_pred, y_true, list(target_names))
+    thresh = np.array([rtol if _is_relative(n) else atol for n in target_names])
+    return per_target.max(axis=1), per_target > thresh
 
 
-def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol,
-                 mode, min_decades, title, panel_size):
+def _is_relative(target_name):
+    """Whether a target is judged by relative error (see emulator_per_target_error)."""
+    return target_name.startswith("sigma_")
+
+
+def _corner_plot(save_file, data, names, *, severity, target_fail, mode,
+                 min_decades, title, panel_size, per_target=False):
     """Triangle plot over ``data`` columns, colored per ``mode``:
 
       "relerr"  (default) — off-diagonals shade every point by continuous
                 worst-target relative error (viridis, log color scale), with a
                 full-height colorbar; the diagonal is the conventional marginal.
                 No pass/fail threshold, so no atol/rtol artifact.
-      "regime"  (fallback) — pass (blue) vs fail, with fails split into
-                atol-dominated (orange, σ<atol/rtol) and rtol-dominated
-                (red, σ>atol/rtol) so strictness fails are visually separable.
-      "passfail" (legacy) — single-color pass/fail, the original behavior.
+      "passfail" — pass (blue) / fail (red), each target judged on its own
+                scale (``target_fail``). With ``per_target`` (the targets
+                triangle, whose columns ARE the targets) a point fails in a panel
+                only if one of that panel's own targets fails -- a row failing on
+                one rho does not paint the sigma panels. Otherwise (the inputs
+                triangle, which has no per-target panels) a row fails if any
+                target does.
     """
     from matplotlib.colors import LogNorm
     n = len(names)
@@ -118,14 +111,13 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
     sev_lo, sev_hi = 1e-4, 1.0          # 0.01% .. 100% rel error, then saturate
     norm = LogNorm(vmin=sev_lo, vmax=sev_hi)
     sev_c = np.clip(severity, sev_lo, sev_hi)
-    ok = ~is_outlier
-    fail_atol = is_outlier & ~regime_is_rtol
-    fail_rtol = is_outlier & regime_is_rtol
-    # named by the error symptom, not the isclose regime (they invert): a small-sigma
-    # fail (atol term dominates the budget) is one whose *relative* error |Δ|/σ blew up,
-    # while a large-sigma fail (rtol term dominates) is a large *absolute* miss.
-    lab_a = "relative-error fail (small σ, σ<atol/rtol)"
-    lab_r = "absolute-error fail (large σ, σ>atol/rtol)"
+    if per_target and mode == "passfail":
+        assert target_fail.shape[1] == n, "per_target needs one fail column per plotted column"
+    row_fail = target_fail.any(axis=1)
+
+    def _fails(i, j):
+        return target_fail[:, i] | target_fail[:, j] if per_target else row_fail
+
     mappable = None
 
     for i in range(n):
@@ -147,12 +139,11 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
                     # conventional marginal; the error signal lives in the off-diagonal color
                     ax.hist(vals, bins=bins, color="tab:blue", alpha=0.6)
                 else:
-                    ax.hist(vals[ok], bins=bins, color="tab:blue", alpha=0.6, label="pass")
-                    if mode == "regime":
-                        ax.hist(vals[fail_atol], bins=bins, color="tab:orange", alpha=0.6, label=lab_a)
-                        ax.hist(vals[fail_rtol], bins=bins, color="tab:red", alpha=0.6, label=lab_r)
-                    else:
-                        ax.hist(vals[is_outlier], bins=bins, color="tab:red", alpha=0.6, label="fail")
+                    f = _fails(i, i)
+                    ax.hist([vals[~f], vals[f]], bins=bins, color=["tab:blue", "tab:red"],
+                            alpha=0.6, stacked=True)
+                    if per_target:
+                        ax.set_title(f"{int(f.sum())} fail", fontsize=9)
                 set_log_or_symlog(ax, "x", vals, min_decades=min_decades)
             else:
                 xv, yv = data[:, j], data[:, i]
@@ -160,13 +151,11 @@ def _corner_plot(save_file, data, names, *, severity, is_outlier, regime_is_rtol
                     order = np.argsort(severity)  # draw worst points on top
                     mappable = ax.scatter(xv[order], yv[order], c=sev_c[order], s=5,
                                           cmap="viridis", norm=norm, alpha=0.7, linewidths=0)
-                elif mode == "regime":
-                    ax.scatter(xv[ok], yv[ok], s=4, alpha=0.35, color="tab:blue", label="pass")
-                    ax.scatter(xv[fail_atol], yv[fail_atol], s=6, alpha=0.7, color="tab:orange", label=lab_a)
-                    ax.scatter(xv[fail_rtol], yv[fail_rtol], s=6, alpha=0.7, color="tab:red", label=lab_r)
                 else:
-                    ax.scatter(xv[ok], yv[ok], s=4, alpha=0.4, color="tab:blue", label="pass")
-                    ax.scatter(xv[is_outlier], yv[is_outlier], s=4, alpha=0.6, color="tab:red", label="fail")
+                    f = _fails(i, j)
+                    ax.scatter(xv[~f], yv[~f], s=4, alpha=0.35, color="tab:blue", label="pass")
+                    ax.scatter(xv[f], yv[f], s=6, alpha=0.7, color="tab:red",
+                               label="fail (this panel's targets)" if per_target else "fail (any target)")
                 set_log_or_symlog(ax, "x", xv, min_decades=min_decades)
                 set_log_or_symlog(ax, "y", yv, min_decades=min_decades)
             _set_plain_formatter(ax)
@@ -580,9 +569,14 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     # The pass/fail and severity inputs are threshold/coloring choices only; they are
     # computed once from the single sampled (y_pred, y_true) set and reused for every
     # requested mode, so no mode triggers a fresh ground-truth pass.
-    severity, is_outlier, regime_is_rtol = _tol_normalized_error(
+    severity, target_fail = _tol_normalized_error(
         y_pred, y_true, list(ckpt_target_names), rtol, atol)
-    n_outlier = int(is_outlier.sum())
+    rel_cols = np.array([_is_relative(t) for t in ckpt_target_names])
+    criteria = []
+    if rel_cols.any():
+        criteria.append(f"σ fails if |Δ|/σ > {rtol:g}")
+    if (~rel_cols).any():
+        criteria.append(f"ρ fails if |Δ| > {atol:g}")
     # Log axes need a little more room for tick labels; scale is now decided
     # per axis, so size for the roomier case.
     panel_size = 3.5
@@ -591,19 +585,19 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
         if mode == "relerr":
             subtitle = f"median rel err {np.median(severity) * 100:.2f}%  (n={len(severity)})"
         else:
-            subtitle = f"{n_outlier}/{len(is_outlier)} fail (rtol={rtol}, atol={atol})"
+            n_any = int(target_fail.any(axis=1).sum())
+            subtitle = f"{n_any}/{len(target_fail)} rows fail a target  ({'; '.join(criteria)})"
 
+        common = dict(severity=severity, target_fail=target_fail, mode=mode,
+                      min_decades=min_decades, panel_size=panel_size)
         _corner_plot(
             os.path.join(save_path, f"eval_triangle_params_{mode}_{timestamp}.png"),
-            x_raw, list(param_names), severity=severity, is_outlier=is_outlier,
-            regime_is_rtol=regime_is_rtol, mode=mode,
-            min_decades=min_decades, title=f"{who}\nCosmo inputs — {subtitle}", panel_size=panel_size)
+            x_raw, list(param_names), title=f"{who}\nCosmo inputs — {subtitle}", **common)
 
         _corner_plot(
             os.path.join(save_path, f"eval_triangle_targets_{mode}_{timestamp}.png"),
-            y_true, list(ckpt_target_names), severity=severity, is_outlier=is_outlier,
-            regime_is_rtol=regime_is_rtol, mode=mode,
-            min_decades=min_decades, title=f"{who}\nTarget outputs — {subtitle}", panel_size=panel_size)
+            y_true, list(ckpt_target_names), per_target=True,
+            title=f"{who}\nTarget outputs — {subtitle}", **common)
 
 
 def main() -> None:
@@ -643,8 +637,12 @@ def main() -> None:
     parser.add_argument("--data-dir", type=str, default=None,
                         help="Dataset directory for --source test-split ('vN' or an absolute "
                              "path). Default: the path train.py recorded in the checkpoint.")
-    parser.add_argument("--rtol", type=float, default=2e-3, help="Relative tolerance for allclose outlier check (default: 2e-3).")
-    parser.add_argument("--atol", type=float, default=2e-3, help="Absolute tolerance for allclose outlier check (default: 2e-3).")
+    parser.add_argument("--rtol", type=float, default=2e-3,
+                        help="Pass/fail threshold for sigma_* targets, on RELATIVE error |Δ|/σ "
+                             "(default: 2e-3). Not used for rho_*.")
+    parser.add_argument("--atol", type=float, default=2e-3,
+                        help="Pass/fail threshold for rho_* targets, on ABSOLUTE error |Δ| "
+                             "(default: 2e-3). Not used for sigma_*.")
     parser.add_argument("--min-decades", type=float, default=2.0,
                         help="With --log-scale, only use a log/symlog axis when the data spans at "
                              "least this many orders of magnitude (robust 2.5-97.5 pct of |value|); "
@@ -684,16 +682,17 @@ def main() -> None:
         "--triangle-color",
         dest="triangle_color",
         type=str,
-        default="relerr,regime",
+        default="relerr,passfail",
         help="Triangle-plot coloring mode(s), comma-separated. Rendering each extra "
              "mode is near-free once the sample is drawn, so the default renders both "
-             "'relerr' (continuous rel-error shading, threshold-free) and 'regime' "
-             "(pass/fail with relative- vs absolute-error fails split). Also available: "
-             "'passfail' (legacy single-color). Pass e.g. 'relerr' for just one.",
+             "'relerr' (continuous rel-error shading, threshold-free) and 'passfail' "
+             "(each target judged on its own scale: σ fails if |Δ|/σ > rtol, ρ if "
+             "|Δ| > atol; the targets triangle counts only each panel's own targets). "
+             "Pass e.g. 'relerr' for just one.",
     )
     args = parser.parse_args()
     triangle_modes = [m.strip() for m in args.triangle_color.split(",") if m.strip()]
-    _valid = {"relerr", "regime", "passfail"}
+    _valid = {"relerr", "passfail"}
     _bad = set(triangle_modes) - _valid
     if _bad:
         parser.error(f"--triangle-color: unknown mode(s) {sorted(_bad)}; choose from {sorted(_valid)}")
