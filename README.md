@@ -205,9 +205,9 @@ currently `resnet` for both analyses — a SiLU residual MLP), the shape as a
 `final_lr_frac`, `weight_decay`, `batch_size`, `warmup_fraction`,
 `scheduler_type`, `lr_restarts`, `lr_gamma`, `grad_clip`).
 
-Training uses the first available CUDA device. Evaluation prefers `cuda:1` when
-two or more GPUs are visible, leaving GPU 0 free, and falls back to `cuda`
-otherwise; override with `EMULATOR_DEVICE`.
+Training uses the first available CUDA device. Evaluation runs on the CPU (one
+forward pass over the test split, and the GPUs may be shared); set
+`EMULATOR_DEVICE` (e.g. `cuda:0`) to use a GPU.
 
 ## `scale_data.py`
 
