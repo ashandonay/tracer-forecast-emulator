@@ -309,43 +309,44 @@ def standardize(
     return x_train_n, y_train_n, x_test_n, y_test_n, stats
 
 
-def plot_training_curves(path, train_losses, test_losses, train_phys, test_phys,
-                         best_epoch, selected_on):
-    """Losses on top and, where there are sigma_ targets, the phys error below --
-    train and test in the same colours, sharing the epoch axis.
+def _plot_curve(path, train, test, ylabel, title, best_epoch):
+    """One train/test curve on a log axis, dashed line at the saved epoch."""
+    fig, ax = plt.subplots(figsize=(7, 4.5))
+    ax.plot(np.arange(1, len(train) + 1), train, color="tab:blue", label="Train")
+    ax.plot(np.arange(1, len(test) + 1), test, color="tab:orange", label="Test")
+    if best_epoch:
+        ax.axvline(best_epoch, color="0.4", ls="--", lw=1)
+    ax.set_xlabel("Epoch")
+    ax.set_ylabel(ylabel)
+    ax.set_yscale("log")
+    ax.set_title(title)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
 
-    The MSE panel alone misleads: on tail-heavy data the test MSE is set by a
+
+def plot_training_curves(out_dir, train_losses, test_losses, train_phys, test_phys,
+                         best_epoch, selected_on):
+    """Write loss.png (the MSE losses) and, where there are sigma_ targets,
+    phys_loss.png (the phys error), train and test in the same colours on both.
+    Returns the paths written.
+
+    The MSE plot alone misleads: on tail-heavy data the test MSE is set by a
     handful of rows and goes flat early (0.5% of LRG1's v4 test rows carry 94% of
     it), while the phys error -- a median, so those rows cannot dominate it -- keeps
     improving, and is what picks model_best.pt by default. The dashed line marks the
     saved epoch. With no sigma_ targets (mean emulators) there is no phys error and
-    the plot is the loss panel alone.
+    only loss.png is written.
     """
-    has_phys = bool(test_phys)
-    fig, axes = plt.subplots(2 if has_phys else 1, 1, figsize=(7, 7 if has_phys else 4.5),
-                             sharex=True, squeeze=False)
-    ax_loss = axes[0, 0]
-    epochs = np.arange(1, len(train_losses) + 1)
-    ax_loss.plot(epochs, train_losses, color="tab:blue", label="Train")
-    ax_loss.plot(epochs, test_losses, color="tab:orange", label="Test")
-    ax_loss.set_ylabel("MSE loss (standardized)")
-    ax_loss.set_yscale("log")
-    ax_loss.set_title(f"NN Training (saved epoch {best_epoch}, selected on {selected_on})")
-    ax_loss.legend()
-    if has_phys:
-        ax_phys = axes[1, 0]
-        ax_phys.plot(epochs[:len(train_phys)], train_phys, color="tab:blue", label="Train")
-        ax_phys.plot(epochs[:len(test_phys)], test_phys, color="tab:orange", label="Test")
-        ax_phys.set_ylabel("phys error: median |log10(pred/true)|, sigma_*")
-        ax_phys.set_yscale("log")
-        ax_phys.legend()
-    for ax in axes[:, 0]:
-        if best_epoch:
-            ax.axvline(best_epoch, color="0.4", ls="--", lw=1)
-    axes[-1, 0].set_xlabel("Epoch")
-    fig.tight_layout()
-    fig.savefig(path, dpi=150)
-    plt.close(fig)
+    title = f"NN Training (saved epoch {best_epoch}, selected on {selected_on})"
+    paths = [os.path.join(out_dir, "loss.png")]
+    _plot_curve(paths[0], train_losses, test_losses, "MSE loss (standardized)", title, best_epoch)
+    if test_phys:
+        paths.append(os.path.join(out_dir, "phys_loss.png"))
+        _plot_curve(paths[1], train_phys, test_phys,
+                    "phys error: median |log10(pred/true)|, sigma_*", title, best_epoch)
+    return paths
 
 
 def main() -> None:
@@ -909,12 +910,11 @@ def main() -> None:
         mlflow.log_metric(f"mae_{name}", mae[i])
         mlflow.log_metric(f"rmse_{name}", rms[i])
 
-    loss_plot_path = os.path.join(artifacts_dir, "loss.png")
-    plot_training_curves(
-        loss_plot_path, train_losses, test_losses,
-        train_phys or None, test_phys or None, best_epoch,
-        selected_on=("phys" if args.select_metric == "phys" and test_phys else "test MSE"))
-    print(f"Saved loss plot to: {loss_plot_path}")
+    for path in plot_training_curves(
+            artifacts_dir, train_losses, test_losses,
+            train_phys or None, test_phys or None, best_epoch,
+            selected_on=("phys" if args.select_metric == "phys" and test_phys else "test MSE")):
+        print(f"Saved loss plot to: {path}")
 
     train_params: Dict[str, Any] = {
         "data_path": data_path,
