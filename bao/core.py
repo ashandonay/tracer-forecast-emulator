@@ -552,12 +552,55 @@ def _fid_volume_ratio(tracer_bin: str, cosmo, data_release: str):
     if cosmo is None:
         return 1.0
     _, z_edges, _, _ = _load_nz_slice_fractions(tracer_bin, data_release=data_release)
-    chi_lo = np.asarray(cosmo.comoving_radial_distance(z_edges[:, 0]),
-                        dtype=np.float64)
-    chi_hi = np.asarray(cosmo.comoving_radial_distance(z_edges[:, 1]),
-                        dtype=np.float64)
-    chi3 = chi_hi ** 3 - chi_lo ** 3
+    chi3 = (comoving_volume_chi3(cosmo, z_edges[:, 1])
+            - comoving_volume_chi3(cosmo, z_edges[:, 0]))
     return _fid_shell_chi3(tracer_bin, data_release) / np.maximum(chi3, 1e-30)
+
+
+def comoving_volume_chi3(cosmo, z) -> np.ndarray:
+    """3x the comoving volume per steradian out to `z`, in (Mpc/h)^3.
+
+    Use it wherever `comoving_radial_distance(z)**3` stands in for a volume. A
+    shell of solid angle Omega holds `Omega / 3 * (chi3(z2) - chi3(z1))`.
+
+    chi^3 is only the right expression when space is flat. In general the
+    volume element is D_M^2 dchi, not chi^2 dchi, and Omega_k is sampled. Over
+    DESI's redshifts chi^3 is wrong by about +-3% (LRG2) to +-10% (QSO) at
+    Omega_k = -+0.3. The curved branch is the closed form, Hogg (1999)
+    eq. 29, with D_M taken from the engine.
+
+    FLAT IS BIT-IDENTICAL. The branch tests the INPUT Omega_k, and the flat
+    branch is the exact expression desilike's `CutskyFootprint.volume` and the
+    old call sites evaluated. The engine's D_M is not bit-equal to chi when
+    flat (~1e-14), so going through it would move every base label in the
+    regression harness's exact compare.
+    """
+    z = np.asarray(z, dtype=np.float64)
+    Ok = float(cosmo["Omega_k"])
+    if Ok == 0.0:
+        return np.asarray(cosmo.comoving_radial_distance(z), dtype=np.float64) ** 3
+    DH = 299792.458 / 100.0                      # Hubble distance, Mpc/h
+    x = np.asarray(cosmo.comoving_angular_distance(z), dtype=np.float64) / DH
+    u = Ok * x * x
+    s = np.sqrt(abs(Ok))
+    arc = np.arcsinh(s * x) if Ok > 0 else np.arcsin(s * x)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        closed = 3.0 * (x * np.sqrt(1.0 + u) - arc / s) / (2.0 * Ok)
+    # The closed form cancels catastrophically as Omega_k -> 0 (relative error
+    # ~eps/|u|); below |u| = 1e-4 the series is exact to ~1e-12 instead.
+    series = x ** 3 * (1.0 - 0.3 * u + (9.0 / 56.0) * u * u)
+    return DH ** 3 * np.where(np.abs(u) < 1e-4, series, closed)
+
+
+def comoving_shell_volume(cosmo, zrange, area_deg2) -> float:
+    """Comoving volume of a survey shell, in (Mpc/h)^3. Curvature-aware.
+
+    Replaces `CutskyFootprint(area, zrange, cosmo=...).volume` where only the
+    volume was wanted. The arithmetic is desilike's operation for operation,
+    so a flat cosmology gives the same float.
+    """
+    chi3 = comoving_volume_chi3(cosmo, np.asarray(zrange).flatten())
+    return float(float(area_deg2) / (180. / np.pi) ** 2 / 3. * np.diff(chi3, axis=-1).sum())
 
 
 _FID_CHI3_CACHE: Dict[Tuple[str, str], np.ndarray] = {}
@@ -574,11 +617,8 @@ def _fid_shell_chi3(tracer_bin: str, data_release: str) -> np.ndarray:
     if key not in _FID_CHI3_CACHE:
         _, z_edges, _, _ = _load_nz_slice_fractions(tracer_bin, data_release=data_release)
         cosmo_fid = get_cosmo(("DESI", dict(PARAM_DEFAULTS)))
-        chi_lo = np.asarray(cosmo_fid.comoving_radial_distance(z_edges[:, 0]),
-                            dtype=np.float64)
-        chi_hi = np.asarray(cosmo_fid.comoving_radial_distance(z_edges[:, 1]),
-                            dtype=np.float64)
-        _FID_CHI3_CACHE[key] = chi_hi ** 3 - chi_lo ** 3
+        _FID_CHI3_CACHE[key] = (comoving_volume_chi3(cosmo_fid, z_edges[:, 1])
+                                - comoving_volume_chi3(cosmo_fid, z_edges[:, 0]))
     return _FID_CHI3_CACHE[key]
 
 
@@ -698,10 +738,9 @@ def _compute_z_eff_from_nz(
 
     z_lo = z_edges[:, 0]
     z_hi = z_edges[:, 1]
-    chi_lo = np.array([float(cosmo.comoving_radial_distance(z)) for z in z_lo])
-    chi_hi = np.array([float(cosmo.comoving_radial_distance(z)) for z in z_hi])
     sky_frac = float(area_deg2) / 41252.96
-    V_bin = (4.0 / 3.0) * np.pi * (chi_hi ** 3 - chi_lo ** 3) * sky_frac
+    V_bin = (4.0 / 3.0) * np.pi * (comoving_volume_chi3(cosmo, z_hi)
+                                   - comoving_volume_chi3(cosmo, z_lo)) * sky_frac
 
     P_g = np.empty_like(z_mid, dtype=np.float64)
     for i, z in enumerate(z_mid):
@@ -836,10 +875,8 @@ def _compute_v_eff_fkp(
     z_lo = z_edges[:, 0]
     z_hi = z_edges[:, 1]
     sky_frac = float(area_deg2) / 41252.96
-    # cosmoprimo's comoving_radial_distance returns chi in Mpc/h already.
-    chi_lo = np.asarray(cosmo.comoving_radial_distance(z_lo))
-    chi_hi = np.asarray(cosmo.comoving_radial_distance(z_hi))
-    V_bin = (4.0 / 3.0) * np.pi * (chi_hi ** 3 - chi_lo ** 3) * sky_frac
+    V_bin = (4.0 / 3.0) * np.pi * (comoving_volume_chi3(cosmo, z_hi)
+                                   - comoving_volume_chi3(cosmo, z_lo)) * sky_frac
     V_shell = float(V_bin.sum())
     V_eff = float(np.sum(V_bin * np.asarray(fkp_weight_sq_per_bin)))
     return V_eff, V_shell
@@ -1877,10 +1914,8 @@ def build_bao_likelihood(
             z_lo = z_edges_slice[:, 0]
             z_hi = z_edges_slice[:, 1]
             sky_frac = float(area) / 41252.96
-            # cosmoprimo's comoving_radial_distance returns chi in Mpc/h already.
-            chi_lo = np.asarray(cosmo.comoving_radial_distance(z_lo))
-            chi_hi = np.asarray(cosmo.comoving_radial_distance(z_hi))
-            V_bin_slice = (4.0 / 3.0) * np.pi * (chi_hi ** 3 - chi_lo ** 3) * sky_frac
+            V_bin_slice = (4.0 / 3.0) * np.pi * (comoving_volume_chi3(cosmo, z_hi)
+                                                 - comoving_volume_chi3(cosmo, z_lo)) * sky_frac
             # DESI's NX where the bin is single-tracer, N*frac/V otherwise
             # (S85). Before this the covariance built its own density while
             # z_eff used NX -- one sample, two densities.
@@ -2046,23 +2081,15 @@ def build_bao_likelihood(
     nbar_ang = N_tracers / area
 
     # ------------------------------------------------------------------
-    # SURVEY FOOTPRINT / EFFECTIVE VOLUME
+    # SURVEY VOLUME
     # ------------------------------------------------------------------
 
-    # Initial footprint used ONLY to determine the physical survey volume.
-    #
-    # This is the geometry object:
-    #   - survey area
-    #   - redshift range
-    #   - fiducial cosmology
-    #
-    # It defines the actual observable Fourier volume.
-    base_footprint = CutskyFootprint(
-        area=area,
-        zrange=zrange,
-        nbar=nbar_ang,
-        cosmo=cosmo,
-    )
+    # The physical shell volume at the sampled cosmology. This used to be a
+    # `CutskyFootprint` built only to read its `.volume`, which is chi^3 and so
+    # wrong for Omega_k != 0. `comoving_shell_volume` is the same float when
+    # flat. The footprint OBJECT is still built, but only where desilike's
+    # unwindowed covariance consumes it (below).
+    v_survey = comoving_shell_volume(cosmo, zrange, area)
 
     # Convert angular tracer density into comoving number density:
     #
@@ -2071,7 +2098,7 @@ def build_bao_likelihood(
     # Units:
     #   (h/Mpc)^3
     #
-    nbar_comoving = float(N_tracers) / float(base_footprint.volume)
+    nbar_comoving = float(N_tracers) / v_survey
 
     # Diagnostic: dump survey/nbar for a single-sample call when debugging
     # tracer-specific discrepancies. Controlled by _PREP_COVAR_DIAG env var
@@ -2086,7 +2113,7 @@ def build_bao_likelihood(
         print(
             f"[diag] tracer={tracer_bin} z_eff={z:.3f} "
             f"area={area:.1f} zrange=({zrange[0]:.3f},{zrange[1]:.3f}) "
-            f"N_tracers={float(N_tracers):.3g} V_survey={float(base_footprint.volume):.3g} "
+            f"N_tracers={float(N_tracers):.3g} V_survey={v_survey:.3g} "
             f"nbar_3d={nbar_comoving:.3g} P(k=0.1)={pk_at_01:.3g} nP(k=0.1)={nP_at_01:.3g} "
             f"smoothing_scale={float(cfg.get('smoothing_scale', float('nan'))):.1f}",
             flush=True,
@@ -2137,7 +2164,7 @@ def build_bao_likelihood(
             sigma8_delta=sigma8_delta,
             f=f,
             nbar_comoving=nbar_comoving,
-            base_volume=float(base_footprint.volume),
+            base_volume=v_survey,
             area=area,
         )
 
@@ -2175,26 +2202,6 @@ def build_bao_likelihood(
 
     nbar_eff = float(tracer_settings["nbar_eff"])
     P_N_eff = float(tracer_settings["P_N_eff"])
-    nbar_for_footprint = float(tracer_settings["nbar_for_footprint"])
-
-    # Inject the V_eff-matched effective 3D density into the footprint.
-    # The Brent root-find above solved for n_eff such that
-    #
-    #     <FKP^2(n_eff, P_g(k, z_eff))>_band  =  V_eff / V_shell
-    #
-    # so the footprint's internal FKP^2 weighting at the band-integrated
-    # BAO scale reproduces V_eff exactly. CutskyFootprint stores a scalar
-    # nbar as an angular density (deg^-2) and recovers nbar_3d = size/V,
-    # so converting via (n_eff × V_shell / area) lands nbar_3d at n_eff
-    # while leaving footprint.volume = V_shell (physical geometry).
-    # If the V_eff block did not run (Lya, missing n(z)), the upstream
-    # angular density is left in place.
-    if (nbar_3d_eff is not None and v_shell_for_footprint is not None
-            and float(area) > 0):
-        nbar_for_footprint = (
-            float(nbar_3d_eff) * float(v_shell_for_footprint) / float(area)
-        )
-
     # Parameters supplied to the BAO observable model.
     # `sigmas` is the Lorentzian FoG/streaming scale (Beutler+17 form),
     # NOT added in quadrature to sigmapar -- see _sigma_nl_post_from_recon.
@@ -2204,37 +2211,6 @@ def build_bao_likelihood(
         "sigmapar": sigma_par_post,
         "sigmas": sigma_s_post,
     }
-
-    # ------------------------------------------------------------------
-    # FINAL FISHER FOOTPRINT OBJECT
-    # ------------------------------------------------------------------
-
-    # This footprint object is used by desilike to build:
-    #   - covariance normalization
-    #   - effective mode counts
-    #   - shot noise
-    #
-    # attrs are metadata only (not used directly by desilike).
-    footprint = CutskyFootprint(
-        area=area,
-        zrange=zrange,
-        nbar=nbar_for_footprint,
-        cosmo=cosmo,
-        attrs={
-            "tracer_bin": tracer_bin,
-            "is_lya": is_lya,
-            "bias_recon": cfg.get("bias_recon"),
-            "smoothing_scale": cfg.get("smoothing_scale"),
-            "nbar_comoving": nbar_comoving,
-            "nbar_eff": nbar_eff,
-            "P_N_eff": P_N_eff,
-            "f_cosmo": f,
-            "sigmaper_pre": sigma_perp_pre,
-            "sigmapar_pre": sigma_par_pre,
-            "sigmaper_post": sigma_perp_post,
-            "sigmapar_post": sigma_par_post
-        },
-    )
 
     # ------------------------------------------------------------------
     # APPROXIMATE SURVEY WINDOW FUNCTION EFFECT
@@ -2256,7 +2232,7 @@ def build_bao_likelihood(
     #
     # This is a simplified approximation to the full DESI window-function
     # convolution treatment.  [oai_citation:0‡OUP Academic](https://academic.oup.com/mnras/article-pdf/479/4/5168/25209108/sty1814.pdf?utm_source=chatgpt.com)
-    L_survey = base_footprint.volume ** (1 / 3)
+    L_survey = v_survey ** (1 / 3)
 
     # Fundamental observable Fourier mode.
     kmin_window = 2.0 * np.pi / L_survey
@@ -2450,6 +2426,54 @@ def build_bao_likelihood(
             analysis="bao"))
         C_gauss_arr = 0.5 * (C_gauss_arr + C_gauss_arr.T)
     else:
+        nbar_for_footprint = float(tracer_settings["nbar_for_footprint"])
+
+        # Inject the V_eff-matched effective 3D density into the footprint.
+        # The Brent root-find above solved for n_eff such that
+        #
+        #     <FKP^2(n_eff, P_g(k, z_eff))>_band  =  V_eff / V_shell
+        #
+        # so the footprint's internal FKP^2 weighting at the band-integrated
+        # BAO scale reproduces V_eff exactly. CutskyFootprint stores a scalar
+        # nbar as an angular density (deg^-2) and recovers nbar_3d = size/V,
+        # so converting via (n_eff × V_shell / area) lands nbar_3d at n_eff
+        # while leaving footprint.volume = V_shell (physical geometry).
+        # If the V_eff block did not run (Lya, missing n(z)), the upstream
+        # angular density is left in place.
+        if (nbar_3d_eff is not None and v_shell_for_footprint is not None
+                and float(area) > 0):
+            nbar_for_footprint = (
+                float(nbar_3d_eff) * float(v_shell_for_footprint) / float(area)
+            )
+
+        # The footprint OBJECT is consumed only here, by desilike's unwindowed
+        # covariance, so it is built only here. desilike uses it to build:
+        #   - covariance normalization
+        #   - effective mode counts
+        #   - shot noise
+        #
+        # attrs are metadata only (not used directly by desilike).
+        footprint = CutskyFootprint(
+            area=area,
+            zrange=zrange,
+            nbar=nbar_for_footprint,
+            cosmo=cosmo,
+            attrs={
+                "tracer_bin": tracer_bin,
+                "is_lya": is_lya,
+                "bias_recon": cfg.get("bias_recon"),
+                "smoothing_scale": cfg.get("smoothing_scale"),
+                "nbar_comoving": nbar_comoving,
+                "nbar_eff": nbar_eff,
+                "P_N_eff": P_N_eff,
+                "f_cosmo": f,
+                "sigmaper_pre": sigma_perp_pre,
+                "sigmapar_pre": sigma_par_pre,
+                "sigmaper_post": sigma_perp_post,
+                "sigmapar_post": sigma_par_post
+            },
+        )
+
         covariance = ObservablesCovarianceMatrix(
             observable,
             footprints=footprint,
@@ -2496,7 +2520,7 @@ def build_bao_likelihood(
 
         ell_tuple = tuple(int(ell) for ell in observable.ells)
         k_centers = np.asarray(observable.k[0], dtype=np.float64)
-        V_survey = float(footprint.volume)
+        V_survey = v_survey
 
         # Recover the k-bin width from the observable grid; falls back to
         # the klim spec (0.005 h/Mpc) if only one bin is present.

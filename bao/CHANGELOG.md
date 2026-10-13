@@ -7222,3 +7222,75 @@ re-deriving the apmode. The config arm records `build_args` too (the
 generator's construction and its `sigma_triplet` call). A fresh LRG2 dump is
 bit-identical to the baseline on all 176 arrays, both arms.
 
+
+
+## §130 — survey volumes are curvature-correct; `CutskyFootprint` only where desilike consumes it (2026-10-13)
+
+**Every comoving volume was chi^3, which is the flat-space expression.** In
+general the volume element is D_M^2 dchi, and `base_omegak*` samples
+Omega_k in [-0.3, 0.3]. Against a direct integral of D_M^2 dchi, chi^3 out to
+z = 2.1 is off by -7.2% / +12.5% at Omega_k = +0.3 / -0.3, and by -0.8% / +0.9%
+at z = 0.8 for Omega_k = +-0.1.
+
+On the label path the error reached exactly one quantity. The trace below
+rigged every other chi^3 site to raise and ran both generator workers: the
+nuisance density `nbar_comoving = N / CutskyFootprint(...).volume`, which
+feeds b1, Sigma_nl and sigma_s, in both frames. The footprint built there was
+used for nothing else. The second footprint, with the V_eff-matched density,
+was built on every call, but only desilike's UNWINDOWED
+`ObservablesCovarianceMatrix` reads it.
+
+### Change
+
+- `core.comoving_volume_chi3(cosmo, z)` returns 3x the comoving volume per
+  steradian: the closed form, Hogg (1999) eq. 29, with D_M from the engine,
+  and a series for |Omega_k x^2| < 1e-4 where the closed form cancels.
+  `core.comoving_shell_volume(cosmo, zrange, area)` gives a shell's volume,
+  replacing `CutskyFootprint.volume`.
+- **Flat is bit-identical by construction.** The branch tests the INPUT
+  Omega_k and evaluates desilike's own expression, operation for operation. It
+  cannot go through the engine's D_M, which differs from chi by ~1e-14 when
+  flat. Verified `==` against `CutskyFootprint.volume` at three flat
+  cosmologies and three tracer ranges.
+- Routed through it: the nuisance density and `L_survey` in
+  `build_bao_likelihood`, the unwindowed SSC `V_survey`, the §92
+  density-frame ratio (`cov_nbar_per_slice` / `_fid_shell_chi3`),
+  `_compute_v_eff_fkp`, the unwindowed per-slice V_bin, and the retained
+  `fisher_veff` z_eff convention. That last one now evaluates chi as an array
+  rather than per scalar. It is not the default and the harness does not
+  cover it.
+- The V_eff-matched footprint and its density are built only in the
+  unwindowed branch, which is the one place they are consumed.
+- `compute_pipeline_sigmas` is removed (no callers since 2026-05; it returned
+  the damping scales, still available as `info["params"]["sigmaper"/"sigmapar"]`).
+
+### Not covered
+
+- **desilike's unwindowed covariance.** It still uses `CutskyFootprint`
+  internally, so it is still chi^3 for Omega_k != 0. That is eval's `covar`
+  quantity only, never labels.
+- **The frozen thecov kernels and the config frame's FKP geometry.** Both
+  remain at DESI's flat fiducial by design; this entry does not touch them.
+- **`windowed_cov._nz_jacobian` / `_cv_volume_factor`.** These are the gated
+  shapefit/§145 corrections, chi^2 dchi, and are not called by BAO.
+
+### Regression
+
+`regress_sigmas.py dump` before (`f81c559`) and after, same machine:
+**fid, lowOm, highOm, w0wa are bit-identical, 128/128 arrays each.** Only the
+four curved points move: openK (Omega_k 0.2), closedK (-0.15), lowN (0.05) and
+highN (-0.05), 62 arrays each. sigma after/before - 1, config | Fourier:
+
+```
+            openK (+0.2)       closedK (-0.15)    lowN (+0.05)      highN (-0.05)
+BGS         -0.04 | -0.06%     +0.02 | +0.03%     -0.01 | -0.02%    +0.00 | +0.01%
+LRG2 DH/DM  -0.12/-0.21 | -0.18/-0.27   +0.06/+0.16 | +0.11/+0.23   -0.03/-0.05 | -0.05/-0.08   +0.02/+0.05 | +0.03/+0.07
+ELG2 DH/DM  -0.44/-0.89 | -0.60/-1.06   +0.12/+0.63 | +0.26/+0.78   -0.03/-0.18 | -0.10/-0.25
+QSO         -1.47 | -1.52%     +1.35 | +1.40%     -0.39 | -0.40%    +0.37 | +0.39%
+```
+
+Open (Omega_k > 0) has the larger true volume and so the lower n-bar, yet
+sigma FALLS. The likely route is the abundance-matched b1, which rises as
+n-bar falls, but that was not traced. The compare's headline "1.99 rel" is
+covariance elements near zero, not sigma. No baseline was retaken; the next
+`baseline_main_*` dump after merge will carry it.
