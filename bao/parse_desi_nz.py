@@ -345,7 +345,8 @@ def slice_nz_shape_rescaled(
 
     # The file volume corresponds to the fiducial cosmology and file area.
     # For your Fisher pipeline, it is safest to use this only for diagnostics
-    # and let CutskyFootprint recompute volume for the chosen area/cosmology.
+    # and let core.comoving_shell_volume recompute volume for the chosen
+    # area/cosmology.
     df["volume_file_trimmed"] = df["Vol_bin_file"] * overlap_fraction
     df["shape_weight"] = df["Nbin_file"] * overlap_fraction
 
