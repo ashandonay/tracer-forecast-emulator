@@ -7224,7 +7224,7 @@ bit-identical to the baseline on all 176 arrays, both arms.
 
 
 
-## §130 — survey volumes are curvature-correct; `CutskyFootprint` only where desilike consumes it (2026-10-13)
+## §130 — survey volumes are curvature-correct; `CutskyFootprint` gone from bao/core.py (2026-10-13)
 
 **Every comoving volume was chi^3, which is the flat-space expression.** In
 general the volume element is D_M^2 dchi, and `base_omegak*` samples
@@ -7260,15 +7260,24 @@ was built on every call, but only desilike's UNWINDOWED
   rather than per scalar. It is not the default and the harness does not
   cover it.
 - The V_eff-matched footprint and its density are built only in the
-  unwindowed branch, which is the one place they are consumed.
+  unwindowed branch, which is the one place they are consumed. It is now
+  desilike's own `BaseFootprint(size=area * angular density,
+  volume=comoving_shell_volume(...))`, not a `CutskyFootprint`. This has to
+  go together with the change above. That branch sets the footprint's
+  density from OUR V_shell (n_eff * V_shell / area), and `CutskyFootprint`
+  divides it back out by its own chi^3 volume. With only our side corrected,
+  desilike recovered n_eff * V_true / V_chi3: +2.1% / -1.9% (LRG2) and
+  +6.2% / -5.6% (QSO) at Omega_k = 0.2 / -0.15. With the volume passed in it
+  recovers n_eff to 3.0e-8, the same as flat; that residual is the
+  pre-existing 41252.96 full-sky constant. Volume and shot noise are all
+  desilike's covariance reads from a footprint, and when flat both are the
+  same floats as `CutskyFootprint`'s. `CutskyFootprint` is no longer used
+  anywhere in `bao/core.py`.
 - `compute_pipeline_sigmas` is removed (no callers since 2026-05; it returned
   the damping scales, still available as `info["params"]["sigmaper"/"sigmapar"]`).
 
 ### Not covered
 
-- **desilike's unwindowed covariance.** It still uses `CutskyFootprint`
-  internally, so it is still chi^3 for Omega_k != 0. That is eval's `covar`
-  quantity only, never labels.
 - **The frozen thecov kernels and the config frame's FKP geometry.** Both
   remain at DESI's flat fiducial by design; this entry does not touch them.
 - **`windowed_cov._nz_jacobian` / `_cv_volume_factor`.** These are the gated

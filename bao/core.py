@@ -34,10 +34,10 @@ warnings.filterwarnings("ignore")
 
 from desilike.likelihoods.galaxy_clustering import ObservablesGaussianLikelihood
 from desilike.observables.galaxy_clustering import (
-    CutskyFootprint,
     ObservablesCovarianceMatrix,
     TracerPowerSpectrumMultipolesObservable,
 )
+from desilike.observables.galaxy_clustering.covariance import BaseFootprint
 from desilike.theories.galaxy_clustering import (
     BAOPowerSpectrumTemplate,
     DampedBAOWigglesTracerPowerSpectrumMultipoles,
@@ -595,12 +595,13 @@ def comoving_volume_chi3(cosmo, z) -> np.ndarray:
 def comoving_shell_volume(cosmo, zrange, area_deg2) -> float:
     """Comoving volume of a survey shell, in (Mpc/h)^3. Curvature-aware.
 
-    Replaces `CutskyFootprint(area, zrange, cosmo=...).volume` where only the
-    volume was wanted. The arithmetic is desilike's operation for operation,
-    so a flat cosmology gives the same float.
+    Replaces desilike's `CutskyFootprint(area, zrange, cosmo=...).volume`. The
+    arithmetic is desilike's operation for operation, so a flat cosmology gives
+    the same float.
     """
     chi3 = comoving_volume_chi3(cosmo, np.asarray(zrange).flatten())
     return float(float(area_deg2) / (180. / np.pi) ** 2 / 3. * np.diff(chi3, axis=-1).sum())
+
 
 
 _FID_CHI3_CACHE: Dict[Tuple[str, str], np.ndarray] = {}
@@ -1651,7 +1652,7 @@ def _get_lya_qso_bao_params(
         raise ValueError(f"P_N_eff must be > 0 for LyA tracer, got {P_N_eff}")
     nbar_eff = 1.0 / P_N_eff
 
-    # Convert effective 3D nbar back to an angular density for CutskyFootprint input.
+    # Convert effective 3D nbar back to an angular density (the footprint's size is density x area).
     N_eff = nbar_eff * float(base_volume)
     nbar_for_footprint = N_eff / area
 
@@ -1899,7 +1900,7 @@ def build_bao_likelihood(
     # P_lin(k_BAO, z). No DESI-derived bias values used.
     nbar_3d_eff: Optional[float] = None
     v_shell_for_footprint: Optional[float] = None
-    # Its only output is the n_eff injected into `CutskyFootprint`, which only
+    # Its only output is the n_eff injected into the footprint, which only
     # desilike's UNWINDOWED covariance reads. The windowed Fourier path (thecov
     # kernels) and the lean config path never do, yet both ran it -- per-slice HOD
     # solves and a Brent root-find, every sample.
@@ -2087,8 +2088,8 @@ def build_bao_likelihood(
     # The physical shell volume at the sampled cosmology. This used to be a
     # `CutskyFootprint` built only to read its `.volume`, which is chi^3 and so
     # wrong for Omega_k != 0. `comoving_shell_volume` is the same float when
-    # flat. The footprint OBJECT is still built, but only where desilike's
-    # unwindowed covariance consumes it (below).
+    # flat. A footprint object is still built, but only where desilike's
+    # unwindowed covariance consumes it (below), and from this volume.
     v_survey = comoving_shell_volume(cosmo, zrange, area)
 
     # Convert angular tracer density into comoving number density:
@@ -2434,10 +2435,10 @@ def build_bao_likelihood(
         #     <FKP^2(n_eff, P_g(k, z_eff))>_band  =  V_eff / V_shell
         #
         # so the footprint's internal FKP^2 weighting at the band-integrated
-        # BAO scale reproduces V_eff exactly. CutskyFootprint stores a scalar
-        # nbar as an angular density (deg^-2) and recovers nbar_3d = size/V,
-        # so converting via (n_eff × V_shell / area) lands nbar_3d at n_eff
-        # while leaving footprint.volume = V_shell (physical geometry).
+        # BAO scale reproduces V_eff exactly. The footprint takes a SIZE and a
+        # VOLUME and recovers nbar_3d = size/volume, so size = n_eff × V_shell
+        # (written as angular density × area) lands nbar_3d at n_eff while
+        # footprint.volume stays the physical shell volume.
         # If the V_eff block did not run (Lya, missing n(z)), the upstream
         # angular density is left in place.
         if (nbar_3d_eff is not None and v_shell_for_footprint is not None
@@ -2453,11 +2454,17 @@ def build_bao_likelihood(
         #   - shot noise
         #
         # attrs are metadata only (not used directly by desilike).
-        footprint = CutskyFootprint(
-            area=area,
-            zrange=zrange,
-            nbar=nbar_for_footprint,
-            cosmo=cosmo,
+        #
+        # A `BaseFootprint` with the volume passed in, not a `CutskyFootprint`:
+        # the latter recomputes its volume as chi^3, which disagrees with the
+        # curvature-correct V_shell the density above was set from (bao/§130),
+        # so for Omega_k != 0 desilike would recover n_eff * V_true / V_chi3.
+        # Volume and shot noise are all desilike's covariance reads from a
+        # footprint, and both are the same floats as CutskyFootprint's when
+        # flat (size = area * angular density, as CutskyFootprint.size does).
+        footprint = BaseFootprint(
+            size=float(area) * float(nbar_for_footprint),
+            volume=v_survey,
             attrs={
                 "tracer_bin": tracer_bin,
                 "is_lya": is_lya,
