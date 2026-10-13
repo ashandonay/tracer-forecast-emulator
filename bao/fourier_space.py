@@ -888,7 +888,8 @@ def main() -> None:
         "--area",
         type=float,
         default=None,
-        help="Effective survey area in deg^2 used by CutskyFootprint. Default: "
+        help="Effective survey area in deg^2, for the survey shell volume "
+             "(core.comoving_shell_volume). Default: "
              "resolved per tracer from tracers.yaml (see _resolve_area).",
     )
     parser.add_argument(
