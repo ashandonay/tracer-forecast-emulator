@@ -160,7 +160,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--area", type=float, default=None,
-        help="Effective survey area in deg^2 used by CutskyFootprint. "
+        help="Effective survey area in deg^2, for the survey shell volume "
+             "(bao core.comoving_shell_volume). "
              "Default: this TRACER's footprint (util.tracer_area), not the "
              "release's -- BGS 7473, LRG 5740, ELG 5924, QSO 7249.",
     )
