@@ -15888,3 +15888,82 @@ absolute error x100, "band" is Omega_m 0.25-0.45:
 still logs it as a "phys score". In 1 of 51 search runs that picked a poor
 checkpoint (3.4x worse than the run's end). Recorded as a harness gap with the
 others in the search branches.
+
+
+## §170 — survey volume via bao's helper, `BaseFootprint`; the windowed path no longer builds the unwindowed covariance, which moves labels ≤2e-4 (2026-10-13)
+
+Two changes, landed together. The first is bit-identical. The second
+deliberately changes the windowed labels, by a small, traced amount.
+
+### 1. Footprint cleanup, as bao/§130 (bit-identical)
+
+- The shell volume comes from `bao_core.comoving_shell_volume`. It used to
+  come from a `CutskyFootprint` built only to read `.volume`.
+- The per-slice and `fisher_veff` z_eff volumes go through
+  `bao_core.comoving_volume_chi3`.
+- The footprint desilike's covariance consumes is a `BaseFootprint` with
+  that volume passed in. `CutskyFootprint` is no longer used in `shapefit/`.
+
+This analysis samples no Omega_k, so every value is the same float as
+before. Verified bit-identical on the windowed harness cells (BGS, LRG2) and
+on the unwindowed builder (LRG2, QSO at fid, w0wa and high omega_cdm).
+
+### 2. The unwindowed Gaussian is built only when `windowed_cov` is off
+
+`build_shapefit_likelihood` built desilike's unwindowed
+`ObservablesCovarianceMatrix`, and its footprint, on EVERY call. The windowed
+branch then overwrote `C_gauss_arr` without reading it. On the label path
+that is ~2.1 s of a ~27 s LRG2 sample (~8%). Both now live in the unwindowed
+branch, the structure bao's builder already had.
+
+**It was not dead: it moved the labels.** The exact compare caught it; the
+test suite (187 passed) did not. The discarded call re-initialises the
+observable's theory onto desilike's covariance integration grid. That theory
+shares `template` with `_theory_ext`, the theory the windowed covariance is
+evaluated on, so the template's k-range moves with it. Captured at the
+moment the windowed covariance runs, LRG2 at the fiducial:
+
+```
+                          with the discarded call          without it
+theory.k                  1515 pts, k 1e-4 .. 0.499        101 pts, k 0.01 .. 0.2
+template.k (500 pts)      from k = 5e-5                    from k = 2.5e-4
+_theory_ext.k             identical                        identical
+template param values     identical                        identical
+_theory_ext.power         -- differs by up to 1.2e-4 relative --
+```
+
+The template's interpolation nodes shift, and so does the power the windowed
+covariance sees. So until now the windowed labels depended, at the 1e-4
+level, on a side effect of a computation whose result was thrown away. Any
+change to desilike's covariance grid would have moved them silently. Without
+the call, the theory and template sit on the grids this pipeline asks for.
+
+### Label shift
+
+`regress_sigmas.py dump` before (main 1bdc980) and after, same machine:
+624 of 1110 arrays differ. They are all covar covariance and target arrays
+(`C_gauss`, `C_total`, `cov_phys`, sigma_*, rho_*), at every grid point and
+for every tracer. The mean pipeline and the data vectors (`obs_flatdata`)
+are bit-identical.
+
+```
+          sigma after/before - 1, over all 8 grid points     max |delta rho|
+BGS       -1.95e-04 .. -2.2e-07                               9.1e-05
+LRG1      -1.09e-04 .. -2.1e-07                               7.2e-05
+LRG2      -8.64e-05 .. -1.8e-07                               5.4e-05
+LRG3      -4.38e-05 .. -1.4e-07                               3.8e-05
+ELG2      -2.01e-05 .. -9.9e-08                               2.3e-05
+QSO       -4.13e-06 .. -4.4e-08                               5.1e-06
+all       median -4.3e-06; every one of the 192 sigmas decreases
+fid only  -1.8e-05 .. -3.0e-07
+```
+
+**Consequences:**
+
+- **Existing datasets are not regenerated.** That is an order of magnitude
+  below emulator error. Training rows generated before and after this entry
+  differ at up to 2e-4 in sigma, so do not treat a mixed set as exact.
+- **No new baseline yet.** The next `baseline_main_*` dump after merge
+  carries the new convention.
+- **The unwindowed path is unchanged.** It still builds the covariance first,
+  so it was bit-identical in both steps.

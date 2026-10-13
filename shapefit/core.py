@@ -850,36 +850,6 @@ def build_shapefit_likelihood(
         theory_cls, b1=b1, sigma_fog=sigma_fog, sigma8_z=sigma8_delta)
     _nuisance_fid = dict(nuisance_fid) if nuisance_fid else None
 
-    # ------------------------------------------------------------------
-    # Final footprint with the V_eff-matched effective density injected. The
-    # footprint takes a SIZE and a VOLUME and recovers nbar_3d = size/volume,
-    # so size = n_eff * V_shell (written as angular density * area) lands
-    # nbar_3d at n_eff while footprint.volume stays the shell volume.
-    # ------------------------------------------------------------------
-    nbar_for_footprint = nbar_ang
-    if (nbar_3d_eff is not None and v_shell_for_footprint is not None
-            and float(area) > 0):
-        nbar_for_footprint = (
-            float(nbar_3d_eff) * float(v_shell_for_footprint) / float(area)
-        )
-
-    # desilike's `BaseFootprint` with the volume passed in, as bao does (§130):
-    # volume and shot noise are all its covariance reads from a footprint, and
-    # both are the same floats `CutskyFootprint` gave (size = area * angular
-    # density is how `CutskyFootprint.size` computes it).
-    footprint = BaseFootprint(
-        size=float(area) * float(nbar_for_footprint),
-        volume=v_survey,
-        attrs={
-            "tracer_bin": tracer_bin,
-            "nbar_comoving": nbar_comoving,
-            "f_cosmo": f,
-            "sigmaper_pre": sigma_perp_pre,
-            "sigmapar_pre": sigma_par_pre,
-            "sigma_fog": sigma_fog,
-        },
-    )
-
     # Survey-window kmin guard (same approximation as the BAO pipeline; at
     # DESI volumes this leaves the fit kmin untouched).
     L_survey = v_survey ** (1 / 3)
@@ -1087,20 +1057,11 @@ def build_shapefit_likelihood(
         **obs_kwargs,
     )
 
-    # Gaussian covariance. theories= is passed explicitly: with a template-based
-    # full-shape chain the auto-detection walk can pick the wrong calculator.
-    covariance = ObservablesCovarianceMatrix(
-        observable,
-        footprints=footprint,
-        theories=[theory],
-        resolution=resolution,
-    )
     # `cov_params` (default none) evaluates the COVARIANCE's theory at extra
     # parameter values -- the AP remap of a truth into DESI's fiducial frame
     # (S161), matching bao/core.py's argument of the same name. It never
     # touches the observable's data vector, which stays at `params`.
     _cov_params = {**params, **(cov_params or {})}
-    C_gauss_arr = bao_core._cov_to_array(covariance(**_cov_params))
 
     # ------------------------------------------------------------------
     # Survey window. ObservablesCovarianceMatrix has none (see the note above),
@@ -1173,6 +1134,55 @@ def build_shapefit_likelihood(
             # of it). Re-enable ONLY together with that, and only after
             # re-measuring against the same true-Omega_m kernels.
             )
+    else:
+        # The unwindowed Gaussian. It and its footprint used to be built on EVERY
+        # call and, on the windowed (label) path, overwritten unread -- ~2 s of a
+        # ~27 s LRG2 sample. Same structure as bao's builder.
+        #
+        # It was NOT inert there (§170). Evaluating it re-initialises `theory`
+        # onto desilike's covariance grid, and `template` (shared with the
+        # windowed branch's `_theory_ext`) follows: its kmin went 2.5e-4 ->
+        # 5e-5. That moved the windowed labels by up to 2e-4 in sigma. Do not
+        # reintroduce a covariance evaluation ahead of the windowed branch
+        # without the regression harness.
+        #
+        # Footprint with the V_eff-matched effective density injected. The
+        # footprint takes a SIZE and a VOLUME and recovers nbar_3d = size/volume,
+        # so size = n_eff * V_shell (written as angular density * area) lands
+        # nbar_3d at n_eff while footprint.volume stays the shell volume.
+        nbar_for_footprint = nbar_ang
+        if (nbar_3d_eff is not None and v_shell_for_footprint is not None
+                and float(area) > 0):
+            nbar_for_footprint = (
+                float(nbar_3d_eff) * float(v_shell_for_footprint) / float(area)
+            )
+
+        # desilike's `BaseFootprint` with the volume passed in, as bao does (§130):
+        # volume and shot noise are all its covariance reads from a footprint, and
+        # both are the same floats `CutskyFootprint` gave (size = area * angular
+        # density is how `CutskyFootprint.size` computes it).
+        footprint = BaseFootprint(
+            size=float(area) * float(nbar_for_footprint),
+            volume=v_survey,
+            attrs={
+                "tracer_bin": tracer_bin,
+                "nbar_comoving": nbar_comoving,
+                "f_cosmo": f,
+                "sigmaper_pre": sigma_perp_pre,
+                "sigmapar_pre": sigma_par_pre,
+                "sigma_fog": sigma_fog,
+            },
+        )
+
+        # Gaussian covariance. theories= is passed explicitly: with a template-based
+        # full-shape chain the auto-detection walk can pick the wrong calculator.
+        covariance = ObservablesCovarianceMatrix(
+            observable,
+            footprints=footprint,
+            theories=[theory],
+            resolution=resolution,
+        )
+        C_gauss_arr = bao_core._cov_to_array(covariance(**_cov_params))
 
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}
