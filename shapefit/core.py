@@ -116,10 +116,10 @@ warnings.filterwarnings("ignore")
 
 from desilike.likelihoods.galaxy_clustering import ObservablesGaussianLikelihood
 from desilike.observables.galaxy_clustering import (
-    CutskyFootprint,
     ObservablesCovarianceMatrix,
     TracerPowerSpectrumMultipolesObservable,
 )
+from desilike.observables.galaxy_clustering.covariance import BaseFootprint
 from desilike.theories.galaxy_clustering import (
     KaiserTracerPowerSpectrumMultipoles,
     REPTVelocileptorsTracerPowerSpectrumMultipoles,
@@ -522,10 +522,8 @@ def _fs_compute_z_eff(
     z_lo = z_edges[:, 0]
     z_hi = z_edges[:, 1]
     sky_frac = float(area_deg2) / 41252.96
-    # cosmoprimo's comoving_radial_distance returns chi in Mpc/h already.
-    chi_lo = np.asarray(cosmo.comoving_radial_distance(z_lo))
-    chi_hi = np.asarray(cosmo.comoving_radial_distance(z_hi))
-    V_bin = (4.0 / 3.0) * np.pi * (chi_hi**3 - chi_lo**3) * sky_frac
+    V_bin = (4.0 / 3.0) * np.pi * (bao_core.comoving_volume_chi3(cosmo, z_hi)
+                                   - bao_core.comoving_volume_chi3(cosmo, z_lo)) * sky_frac
 
     w_band = np.empty_like(z_mid, dtype=np.float64)
     for i, z in enumerate(z_mid):
@@ -690,9 +688,8 @@ def build_shapefit_likelihood(
         z_lo = z_edges_slice[:, 0]
         z_hi = z_edges_slice[:, 1]
         sky_frac = float(area) / 41252.96
-        chi_lo = np.asarray(cosmo.comoving_radial_distance(z_lo))
-        chi_hi = np.asarray(cosmo.comoving_radial_distance(z_hi))
-        V_bin_slice = (4.0 / 3.0) * np.pi * (chi_hi**3 - chi_lo**3) * sky_frac
+        V_bin_slice = (4.0 / 3.0) * np.pi * (bao_core.comoving_volume_chi3(cosmo, z_hi)
+                                             - bao_core.comoving_volume_chi3(cosmo, z_lo)) * sky_frac
         # DESI's NX where the bin is single-tracer, N*frac/V otherwise (S85).
         # Before this the covariance built its own density while z_eff used NX
         # -- one sample, two densities.
@@ -782,10 +779,11 @@ def build_shapefit_likelihood(
     # usable catalog size — same conventions as the BAO pipeline).
     # ------------------------------------------------------------------
     nbar_ang = N_tracers / area
-    base_footprint = CutskyFootprint(
-        area=area, zrange=zrange, nbar=nbar_ang, cosmo=cosmo,
-    )
-    nbar_comoving = float(N_tracers) / float(base_footprint.volume)
+    # The shell volume, from the same function as bao (bao/§130). It replaces a
+    # `CutskyFootprint` built only to read `.volume`: the same float, since this
+    # analysis samples no Omega_k.
+    v_survey = bao_core.comoving_shell_volume(cosmo, zrange, area)
+    nbar_comoving = float(N_tracers) / v_survey
 
     # ------------------------------------------------------------------
     # Pre-recon damping fiducials + HOD nuisances.
@@ -853,10 +851,10 @@ def build_shapefit_likelihood(
     _nuisance_fid = dict(nuisance_fid) if nuisance_fid else None
 
     # ------------------------------------------------------------------
-    # Final footprint with the V_eff-matched effective density injected
-    # (CutskyFootprint stores an angular density and recovers nbar_3d = N/V,
-    # so n_eff * V_shell / area lands nbar_3d at n_eff while keeping
-    # footprint.volume = V_shell).
+    # Final footprint with the V_eff-matched effective density injected. The
+    # footprint takes a SIZE and a VOLUME and recovers nbar_3d = size/volume,
+    # so size = n_eff * V_shell (written as angular density * area) lands
+    # nbar_3d at n_eff while footprint.volume stays the shell volume.
     # ------------------------------------------------------------------
     nbar_for_footprint = nbar_ang
     if (nbar_3d_eff is not None and v_shell_for_footprint is not None
@@ -865,11 +863,13 @@ def build_shapefit_likelihood(
             float(nbar_3d_eff) * float(v_shell_for_footprint) / float(area)
         )
 
-    footprint = CutskyFootprint(
-        area=area,
-        zrange=zrange,
-        nbar=nbar_for_footprint,
-        cosmo=cosmo,
+    # desilike's `BaseFootprint` with the volume passed in, as bao does (§130):
+    # volume and shot noise are all its covariance reads from a footprint, and
+    # both are the same floats `CutskyFootprint` gave (size = area * angular
+    # density is how `CutskyFootprint.size` computes it).
+    footprint = BaseFootprint(
+        size=float(area) * float(nbar_for_footprint),
+        volume=v_survey,
         attrs={
             "tracer_bin": tracer_bin,
             "nbar_comoving": nbar_comoving,
@@ -882,7 +882,7 @@ def build_shapefit_likelihood(
 
     # Survey-window kmin guard (same approximation as the BAO pipeline; at
     # DESI volumes this leaves the fit kmin untouched).
-    L_survey = base_footprint.volume ** (1 / 3)
+    L_survey = v_survey ** (1 / 3)
     kmin_window = 2.0 * np.pi / L_survey
     kmin_eff = max(float(klim_spec[0]), kmin_window)
     if skip_kmin_guard:
@@ -1183,7 +1183,7 @@ def build_shapefit_likelihood(
     # ------------------------------------------------------------------
     ell_tuple = tuple(int(ell) for ell in observable.ells)
     k_centers = np.asarray(observable.k[0], dtype=np.float64)
-    V_survey = float(footprint.volume)
+    V_survey = v_survey
 
     observable(**_cov_params)
     # Take the multipoles off the OBSERVABLE, not the theory calculator. With a
@@ -1318,5 +1318,5 @@ def build_shapefit_likelihood(
         # the plain V_shell density is used instead.
         "n_eff": (None if nbar_3d_eff is None else float(nbar_3d_eff)),
         "nbar_comoving": float(nbar_comoving),
-        "V_survey": float(footprint.volume),
+        "V_survey": v_survey,
     }
