@@ -7303,3 +7303,86 @@ sigma FALLS. The likely route is the abundance-matched b1, which rises as
 n-bar falls, but that was not traced. The compare's headline "1.99 rel" is
 covariance elements near zero, not sigma. No baseline was retaken; the next
 `baseline_main_*` dump after merge will carry it.
+
+## §131 — the Fisher jitter never fires on the BAO Fourier label path; shapefit/§167's guard not ported (2026-10-14)
+
+**Question.** `fourier_space._regularize_fisher_matrix` still adds a diagonal
+jitter of |min eigenvalue| when the Fisher has an eigenvalue <= 0, and
+`_cov_q_from_fisher_matrix` falls back to `pinv`. In shapefit the same code
+turned 0.05-1.3% of the v4 covar labels into sigma ~ 1e4 with every rho at the
+clip, and was replaced by a `NonPositiveFisher` rejection (shapefit/§167).
+Does it touch any BAO label?
+
+**Answer: no.** It has never fired on anything measured here.
+
+### 1. The stored training sets
+
+Every `.npz` under `bao/training_data/` (370 files, both frames, every
+`cosmo_model` and version) was scanned in two ways. First, any |rho| >=
+1 - 1.5e-6. Second, each row's log10 sigma against the median of its 12
+nearest neighbours in (log N, Omega_m, hrdrag), all normalised to [0, 1].
+The worst neighbour residual is the better test: sigma spans ~3.7 dex across
+the Omega_m prior, so max/median flags the low-Omega_m corner, not bad rows.
+
+- **`fourier/` v1-v3 and their scaled copies: none.** No rho at the clip
+  (max |rho| 0.96). The worst neighbour residual is 1.36 dex, on the steep
+  low-Omega_m face. shapefit's degenerate rows sat 4 dex above everything,
+  with nothing in between.
+- **`config/` has a different, rarer feature.** It does not go through this
+  code (`bundle_fisher_sigmas` does its own Schur solve). 1-2 rows per tracer
+  in v5/v6 have rho = +-0.999999 at Omega_m 0.051-0.060, just above the
+  omega_cdm = 0 edge at 0.0507. Their sigma is ordinary, ~1e-3-0.3. Not
+  pursued here. The extended-model config sets (`base_w_wa`,
+  `base_omegak_w_wa`) have sigma up to 1e8. Both predate the n(z) rework,
+  and `base_w_wa/v1` (2026-06-05) also predates the 2026-07-16 `with_now` fix,
+  so they need regenerating anyway. The large sigma there was not traced.
+
+### 2. The jitter, counted on the live label path
+
+The `generate_covar_data --space fourier` worker was run as built (windowed,
+kmax 0.30, the task tuple from `gcd._backend`) with `_regularize_fisher_matrix`
+and `windowed_cov.windowed_gaussian_cov` wrapped to record eigenvalues. Per
+tracer: Omega_m in {0.03, 0.052, 0.06, 0.08, 0.10, 0.15, ..., 0.95, 0.99} at
+both ends of `ntracers_range`, plus 60 uniform draws over the full prior
+(Omega_m 0.01-0.99, hrdrag 10-1000). That is 106 samples per tracer, 636 in all.
+
+| | BGS | LRG1 | LRG2 | LRG3_ELG1 | ELG2 | QSO |
+|---|---|---|---|---|---|---|
+| labels produced | 100 | 100 | 100 | 100 | 100 | 100 |
+| jitter fired | 0 | 0 | 0 | 0 | 0 | 0 |
+| min fit-grid cov eigenvalue | 338 | 33.2 | 15.5 | 19.4 | 145 | 1970 |
+
+The 36 failures are all Omega_m < 0.0507, rejected before CLASS (omega_cdm < 0).
+That is the prior's failure, not the pipeline's.
+
+- **Every Fisher's smallest eigenvalue is 1e-8, to within 4e-12 relative, or
+  larger.** 1e-8 is 1/scale^2 of desilike's N(0, 1e4) prior on the broadband
+  `al*` nodes (desilike `bao.py`). With F = J^T P J + prior precision, this
+  floor means J^T P J is positive semi-definite on every sample. No direction
+  dips below what the prior alone supplies.
+- **The covariance the likelihood sees is positive definite on all 600.**
+  thecov's "Covariance matrix is not positive definite" warning appeared on
+  87 LRG1 samples (all Omega_m) and 6 LRG2 ones (Omega_m <= 0.08). As
+  `windowed_cov.py` already says, that check runs on the full kernel grid
+  before the fit-grid slice. After the slice, nothing is negative. That had
+  been verified for Omega_m 0.20-0.50; this extends it to 0.052-0.99.
+- **The likely reason BAO is immune** is the model the covariance is built
+  from. shapefit's comes from REPT one-loop multipoles, which go negative at
+  mu = 1 at high Omega_m and break the covariance (shapefit/§167 point 4).
+  BAO's is `DampedBAOWigglesTracerPowerSpectrumMultipoles` with the broadband
+  at zero: a damped linear template with Kaiser and FoG factors, which has no
+  loop term to turn negative. This is inferred from the model form, not
+  measured per sample.
+
+### Why the guard was not ported anyway
+
+Porting it as written would be wrong, not just unnecessary. shapefit rejects
+a Fisher whose min/max eigenvalue ratio is <= `_MIN_EIG_RATIO = 1e-12`. Healthy
+BAO Fishers sit at 2e-19 to 2e-10, because a 1e4-wide prior pins the floor
+while the q directions reach 1e10. That guard would reject essentially every
+BAO sample. A BAO version would need an absolute test, e.g. min eigenvalue
+below the smallest prior precision. With nothing for it to catch, the
+jitter-and-`pinv` code stays as it is. If a future model change (a loop-level
+BAO template, a new covariance) makes it fire, revisit this entry.
+
+Nothing in the label path changed, so no regression dump was taken.
