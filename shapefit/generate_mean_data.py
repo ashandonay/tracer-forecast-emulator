@@ -97,8 +97,9 @@ def main() -> None:
                    choices=TRACER_TYPE_CHOICES,
                    help="DESI tracer bin key (must match tracers.yaml).")
     p.add_argument("--z-eff", type=float, default=None,
-                   help="Pin the effective redshift. Default: derived at the "
-                        "DESI fiducial cosmology with the FS Fisher weight.")
+                   help="Pin the effective redshift. Default: derived per "
+                        "sample from N_tracers (DESI 2024 III Eq. 2.1 in the "
+                        "fiducial frame; util.effective_redshift).")
     p.add_argument("--area", type=float, default=None,
                    help="Effective survey area in deg^2 (z_eff volume weights). "
                         "Default: this TRACER's footprint (util.tracer_area) -- "
@@ -163,9 +164,9 @@ def main() -> None:
     area = (float(args.area) if args.area is not None
             else tracer_area(args.tracer_bin, args.data_release))
     # z_eff is NOT resolved here any more. It is derived per sample inside the
-    # worker from that sample's cosmology AND N_tracers, because neither
-    # dependence cancels (shapefit CHANGELOG S42). --z-eff still pins it for
-    # sensitivity checks.
+    # worker from that sample's N_tracers (S42), and NOT from its cosmology:
+    # DESI's Eq. 2.1 is a fiducial-frame catalogue quantity (S159). --z-eff
+    # still pins it for sensitivity checks.
     z_eff = args.z_eff
 
     save_path = os.path.abspath(
@@ -187,7 +188,7 @@ def main() -> None:
     if z_eff is not None:
         print(f"z_eff = {z_eff:.4f} (PINNED via --z-eff)")
     else:
-        print("z_eff = per-sample (cosmology + N_tracers)")
+        print("z_eff = per-sample (from N_tracers; fiducial frame, not cosmology)")
     print(f"Target: {sf_core.MEAN_TARGET_NAMES}")
     print("Writing dataset to:", save_path)
 

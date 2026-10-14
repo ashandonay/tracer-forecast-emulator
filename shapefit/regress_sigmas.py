@@ -200,9 +200,9 @@ def _dump_mean(out: Dict[str, np.ndarray], tracer: str) -> None:
     # Record the fiducial-cosmology, DR1-count z_eff as a diagnostic anchor
     # only. Production no longer uses a single frozen z_eff (S42), so this is
     # NOT the z the rows below are evaluated at -- passing z_eff=None makes the
-    # worker derive it per sample from that sample's cosmology AND N_tracers,
-    # which is what generate_mean_data.py does. Pinning it here would leave the
-    # harness blind to the very dependence S42 added.
+    # worker derive it per sample from that sample's N_tracers (not its
+    # cosmology, S159), which is what generate_mean_data.py does. Pinning it
+    # here would leave the harness blind to the very dependence S42 added.
     try:
         z_eff = sf_core._fs_compute_z_eff(
             tracer_bin=tracer, cosmo=cosmo_fid, fo=fo_fid,

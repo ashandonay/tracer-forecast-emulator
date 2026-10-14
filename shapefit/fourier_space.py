@@ -671,7 +671,9 @@ def _worker_run_mean_targets(args_tuple):
 
 def _mean_z_eff_for_sample(sample, tracer_bin: str, area_deg2: float,
                            data_release: str = "dr1") -> float:
-    """z_eff at THIS sample's cosmology and N_tracers."""
+    """z_eff at THIS sample's N_tracers. The cosmology is built only for the
+    retained "fisher_veff" convention; under "desi_eq21" (production) z_eff
+    does not depend on it (S159)."""
     from desilike.theories.primordial_cosmology import get_cosmo
 
     cfg = sf_core.get_tracer_config(tracer_bin, analysis="shapefit",
