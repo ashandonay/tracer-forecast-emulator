@@ -27,15 +27,17 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 import numpy as np
-from scipy.linalg import cho_factor, cho_solve
 
 warnings.filterwarnings("ignore")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from desilike import Fisher
-
+from desilike_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFisher re-exported)
+    NonPositiveFisher,
+    cov_keep_from_fisher,
+    fisher_matrix,
+)
 from desilike_emulator.shapefit import desi_reference
 from util import describe_value, resolved_call
 
@@ -65,50 +67,10 @@ _PER_SAMPLE_ARGS = ("N_tracers", "theta_cosmo")
 
 
 # ===========================================================================
-# Fisher reduction (copied from bao/fourier_space.py -- small, pure-numpy,
-# already generic in the kept-parameter name list; unlike bao's copy it refuses
-# a Fisher that is not positive definite, S167)
+# Fisher reduction: shared with bao (desilike_emulator.fisher_guard, bao/§132,
+# S171). It refuses a data covariance, or a Fisher, that is not positive
+# definite, rather than patching it (S167).
 # ===========================================================================
-class NonPositiveFisher(ValueError):
-    """The Fisher matrix has an eigenvalue <= 0, so it is not a Fisher matrix.
-
-    Raised rather than patched (shapefit/S167). The generator counts it as a
-    failed sample and draws a replacement, as it does for the Omega_m cut."""
-
-
-# Smallest eigenvalue a Fisher matrix may have, relative to its largest (S167).
-_MIN_EIG_RATIO = 1e-12
-
-
-def _positive_definite_fisher(F_matrix: np.ndarray) -> np.ndarray:
-    """The symmetrized Fisher matrix, or `NonPositiveFisher` if it is not
-    positive definite.
-
-    This used to add a diagonal jitter of |min eigenvalue| and carry on. On the
-    v4 labels that jitter fired on 1.3% of LRG2 (0.05-0.32% of BGS, LRG1, LRG3),
-    and the label came out as sigma ~ 1e4 with every rho at +-1 -- numerical
-    noise, not a forecast, and not even reproducible. The Fisher is J^T P J, so
-    it goes negative only through the data covariance: at high growth rate the
-    REPT model's P(k,mu) turns negative along the line of sight inside the fit
-    range, and the Gaussian covariance built from it sometimes stops being
-    positive definite (S167). This catches only those samples; most samples
-    with a negative model still pass, as ordinary-looking labels (S167).
-
-    "Positive" means above `_MIN_EIG_RATIO` of the largest eigenvalue, not
-    merely above zero: an eigenvalue that is zero in exact arithmetic comes back
-    from `eigvalsh` as +-1e-17, and the Cholesky solve would turn a +1e-17 into
-    the same enormous sigma. Healthy label matrices sit at condition numbers of
-    4e8-2e9, so the 1e12 cut leaves a 500x margin."""
-    F_matrix = np.asarray(F_matrix, dtype=np.float64)
-    F_matrix = 0.5 * (F_matrix + F_matrix.T)
-    eig = np.linalg.eigvalsh(F_matrix)
-    if not eig[0] > _MIN_EIG_RATIO * eig[-1]:
-        raise NonPositiveFisher(
-            f"Fisher matrix is not positive definite (min eigenvalue {eig[0]:.3e}, "
-            f"max {eig[-1]:.3e})")
-    return F_matrix
-
-
 def _cov_keep_from_fisher_matrix(
     F_matrix: np.ndarray,
     all_names: List[str],
@@ -117,19 +79,7 @@ def _cov_keep_from_fisher_matrix(
     """Marginalized covariance of ``keep_names`` from a full Fisher matrix
     (Cholesky Schur solve; marginalizes every other parameter in the slice).
     Raises `NonPositiveFisher` for a matrix that is not positive definite."""
-    F_matrix = _positive_definite_fisher(F_matrix)
-    keep_idx = [all_names.index(p) for p in keep_names]
-
-    E = np.zeros((F_matrix.shape[0], len(keep_idx)))
-    for j, idx in enumerate(keep_idx):
-        E[idx, j] = 1.0
-
-    c, low = cho_factor(F_matrix, check_finite=False)
-    cov_subset = cho_solve((c, low), E, check_finite=False)
-    cov_keep = cov_subset[np.ix_(keep_idx, range(len(keep_idx)))]
-
-    cov_keep = 0.5 * (cov_keep + cov_keep.T)
-    return cov_keep
+    return cov_keep_from_fisher(F_matrix, all_names, keep_names)
 
 
 def _sf_fisher_reduction(info: Dict, return_full: bool = False):
@@ -165,14 +115,9 @@ def _sf_fisher_reduction(info: Dict, return_full: bool = False):
     its walker ball (S117): the 4x4 reduction has already marginalized away
     the nuisance directions that the sampler actually has to explore.
     """
-    likelihood = info["likelihood"]
     params = info["params"]
-
-    fisher = Fisher(likelihood)
-    fisher_result = fisher(**params)
-
-    F_full = -np.array(fisher_result._hessian)
-    all_names = [str(p) for p in fisher_result.names()]
+    # Raises NonPositiveFisher if the data covariance is not positive definite.
+    F_full, all_names = fisher_matrix(info["likelihood"], params)
     missing = [p for p in _SF_INTERNAL if p not in all_names]
     if missing:
         raise ValueError(

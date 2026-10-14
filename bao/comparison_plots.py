@@ -297,10 +297,7 @@ def _fourier_bundle_fisher(tracer, kmax_cov=None):
         lik.precision_hartlap2007 = lik.precision.copy()
 
     F_q = fourier_space._q_fisher_from_bao_likelihood_info(info)
-    try:
-        cov_q = np.linalg.inv(F_q)
-    except np.linalg.LinAlgError:
-        cov_q = np.linalg.pinv(F_q, rcond=1e-12)
+    cov_q = np.linalg.inv(F_q)
 
     tmpl = info["template"]
     DH, DM, DV = (float(tmpl.DH_over_rd_fid), float(tmpl.DM_over_rd_fid),
