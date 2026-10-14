@@ -36,7 +36,7 @@ code identifier `fkp_analytic_cov._S121_COMBINED_BINS`.
 of the affected entry, where anyone has remembered to. Absence of a marker is
 not evidence an entry still stands.
 
-### Index of entries a later one corrects  (12 of them)
+### Index of entries a later one corrects  (13 of them)
 
 Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
 RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
@@ -44,7 +44,7 @@ RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
 ```
 §2 -> §37   §13 -> §31   §16d -> §17   §21 -> §22, §23   §22 -> §23
 §22a -> §23   §22b -> §24   §23a -> §24, §25   §28d -> §30   §30 -> §31
-§36 -> §37   §33q -> §125
+§36 -> §37   §33q -> §125   §131 -> §132
 ```
 
 This is a keyword scan, so treat it as a prompt to check rather than a verdict:
@@ -7306,6 +7306,10 @@ covariance elements near zero, not sigma. No baseline was retaken; the next
 
 ## §131 — the Fisher jitter never fires on the BAO Fourier label path; shapefit/§167's guard not ported (2026-10-14)
 
+**SUPERSEDED in part by §132 (2026-10-14):** the jitter and `pinv` are gone,
+replaced by one guard shared with shapefit that tests the data covariance. The
+measurements below stand.
+
 **Question.** `fourier_space._regularize_fisher_matrix` still adds a diagonal
 jitter of |min eigenvalue| when the Fisher has an eigenvalue <= 0, and
 `_cov_q_from_fisher_matrix` falls back to `pinv`. In shapefit the same code
@@ -7386,3 +7390,84 @@ jitter-and-`pinv` code stays as it is. If a future model change (a loop-level
 BAO template, a new covariance) makes it fire, revisit this entry.
 
 Nothing in the label path changed, so no regression dump was taken.
+
+## §132 — one Fisher guard for both pipelines, on the data covariance; the jitter and `pinv` are gone (2026-10-14)
+
+**SUPERSEDES §131's "the jitter-and-`pinv` code stays as it is."** §131's
+measurements stand. Only its decision to leave the code alone is reversed: the
+two pipelines' diverged guards are replaced by one shared guard, and the
+reason is history, not anything §131 measured. The shapefit side is
+shapefit/§171.
+
+### What the guard tests
+
+For a Gaussian likelihood desilike's `Fisher` is J^T P J plus the diagonal prior
+precision (shapefit/§167 point 1). It can go negative only if the data
+precision P, and so the data covariance, is not positive definite. The guard
+tests that cause directly:
+
+- **`fisher_guard.require_positive_definite_covariance`** raises
+  `NonPositiveFisher` when the covariance the likelihood holds
+  (`likelihood.covariance`, the fit-range matrix it inverts) has any
+  eigenvalue <= 0. No threshold: any positive eigenvalue passes.
+- **`fisher_guard.cov_keep_from_fisher`** is the Cholesky Schur solve both
+  trees had copied. A Cholesky failure now raises `NonPositiveFisher`.
+  Nothing is jittered and there is no `pinv`.
+- **`fisher_guard.fisher_matrix`** runs desilike's `Fisher`, then the
+  covariance check. The check has to come after the Fisher call, because
+  desilike sets `covariance` in `initialize`.
+
+The module is at the repo root, `desilike_emulator.fisher_guard`.
+`plotting/` was ruled out because it may import from neither tree.
+
+**Why not shapefit's ratio cut.** shapefit/§167 rejected a Fisher with
+min/max eigenvalue <= 1e-12. §131 measured healthy bao Fishers at 2e-19 to
+2e-10, because the `al*` prior floors them at 1e-8. That cut cannot be shared,
+and shapefit/§171 shows it adds nothing there either.
+
+### What changed in bao
+
+- `_regularize_fisher_matrix` is deleted.
+- `_cov_q_from_fisher_matrix` wraps `cov_keep_from_fisher`.
+- `_q_fisher_from_bao_likelihood_info` goes through `fisher_matrix`.
+- The `pinv` fallbacks are deleted from `_q_fisher_from_bao_likelihood_info`,
+  `get_bao_fisher_covariance`, `get_bao_fisher_covariance_sliced_nz` (which
+  also lost its jitter) and `comparison_plots._fourier_bundle_fisher`.
+  Each inverts the inverse of a matrix that a Cholesky solve has just
+  factorized, so `inv` cannot fail where the fallback used to fire.
+- `fourier_space.NonPositiveFisher` is re-exported from the shared module.
+
+**Scope.** The covariance check covers the matrix the likelihood was built
+from. `comparison_plots` swaps a DESI-derived `precision` into the likelihood
+in place, and the check does not see that swap. It is a diagnostic path, not
+a label path. The config frame does not go through this code:
+`bundle_fisher_sigmas` does its own Schur solve.
+
+### Effect on bao: none
+
+§131 ran the live label path on 600 samples from Omega_m 0.052 to 0.99. The
+fit-range covariance was positive definite on every one, with a smallest
+eigenvalue of 15.5 or more. So the guard rejects nothing that §131 saw, and
+the labels it accepts go through the same symmetrize-then-Cholesky arithmetic
+as before.
+
+**Regression harness: bit-identical.** `regress_sigmas.py dump` was run on
+clean main `e44252d` and again with this change, on the same machine:
+`OK: all 1024 arrays bit-identical`.
+
+- The current `baseline_main_673b3d2` no longer matches main. It predates §130,
+  which moved the labels deliberately. So the compare was before-vs-after, not
+  against that baseline.
+- The before dump records `git_dirty: true`. Provenance is written when the
+  dump finishes, and by then this change was in the tree. The code it ran was
+  imported from the clean tree at start-up.
+- No new baseline is taken here. The next `baseline_main_*` after merge should
+  be taken on a clean tree.
+
+Tests: `tests/test_fisher_guard.py` (the shared module) and
+`tests/bao/test_nonpd_fisher.py`. The bao tests check:
+
+- the refusal;
+- that a bao-shaped Fisher at condition number ~1e18 passes;
+- that the reduction checks the likelihood's covariance;
+- that `_worker_run_fisher_sigma` turns a refusal into a failed sample.

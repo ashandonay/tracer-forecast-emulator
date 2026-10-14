@@ -30,7 +30,7 @@ not evidence an entry still stands. This file carries 11 `CORRECTION`s, 8
 `WRONG`s and a `RETRACTION` in its body — that density is normal for the
 notebook and is the point of it, but it means later entries beat earlier ones.
 
-### Index of entries a later one corrects  (42 of them)
+### Index of entries a later one corrects  (44 of them)
 
 Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
 RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
@@ -44,7 +44,7 @@ RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
 §83 -> §84   §85 -> §86, §87   §105 -> §106   §106 -> §108   §107 -> §152
 §109 -> §111   §118 -> §140   §131 -> §132   §132 -> §145a   §133 -> §145a
 §134c -> §147   §145a -> §151   §145c -> §151   §150 -> §151, §152
-§155 -> §156
+§155 -> §156   §167 -> §171   §168 -> §171
 ```
 
 This is a keyword scan, so treat it as a prompt to check rather than a verdict:
@@ -15626,6 +15626,11 @@ The datasets record no provenance of their own; the generation logs are
 
 ## §167 — a Fisher matrix that is not positive definite is rejected, not patched; why they occur (2026-09-24)
 
+**SUPERSEDED in part by §171 (2026-10-14):** the guard now tests the data
+covariance, shared with bao, and the eigenvalue-ratio cut is gone. Point 4's
+reading is corrected there: a broken covariance usually gives an ordinary
+label, and the new guard rejects ~8-14% of BGS/LRG1/LRG2 samples, not ~1%.
+
 **Found by the v4 covar architecture search.** 1.3% of LRG2's v4 labels (213 of
 16000 train, 50 of 4000 test) have every sigma at 1e4-4e5 and every |rho| at the
 0.999999 clip. BGS has 0.18%, LRG1 0.32%, LRG3 0.05%, ELG2 and QSO none. The
@@ -15807,6 +15812,9 @@ A bao guard would have to reject only eigenvalues <= 0.
 
 ## §168 — covar/v4 filtered of its degenerate rows; the original kept as covar/old_v4 (2026-09-24)
 
+**SUPERSEDED in part by §171 (2026-10-14):** v4 still holds rows that §171's
+covariance guard rejects, ~8-14% of BGS/LRG1/LRG2 train.
+
 **Supersedes S167's "v4 still contains the degenerate rows."** `covar/v4` now
 has the rows S167's guard would have rejected removed: those with any sigma >
 100. On every file that is exactly the set with all six |rho| at the clip, and
@@ -15967,3 +15975,131 @@ fid only  -1.8e-05 .. -3.0e-07
   carries the new convention.
 - **The unwindowed path is unchanged.** It still builds the covariance first,
   so it was bit-identical in both steps.
+
+## §171 — the Fisher guard tests the data covariance, shared with bao; it rejects more than §167's did (2026-10-14)
+
+**CORRECTION to §167 and §168; SUPERSEDES §167's `_MIN_EIG_RATIO` guard.**
+The guard is now one module shared with bao, `desilike_emulator.fisher_guard`
+(described in bao/§132). It rejects a sample when the fit-range data
+covariance the likelihood holds has an eigenvalue <= 0. That is the cause
+§167 traced, at point 1: F = J^T P J + prior precision, so it can go negative
+only through P.
+
+What changed in shapefit:
+
+- `_positive_definite_fisher` and `_MIN_EIG_RATIO` are deleted.
+- `_cov_keep_from_fisher_matrix` wraps the shared Cholesky solve, which raises
+  `NonPositiveFisher` on failure. There is still no `pinv`.
+- `_sf_fisher_reduction` goes through `fisher_matrix`, which checks the
+  covariance once the Fisher has run.
+- `NonPositiveFisher` is re-exported, so `fs.NonPositiveFisher` still works.
+
+### The sweep
+
+The covar label path (windowed, the task tuple from
+`generate_covar_data._backend`) was rebuilt from the stored `covar/old_v4`
+inputs with current code, recording the eigenvalues of the covariance and of
+the Fisher. Three sets were rebuilt, all through the same code:
+
+- **A.** Every degenerate row in old_v4 (sigma > 100, §168's signature):
+  371 rows, all tracers, train and test.
+- **B.** Per tracer, 30 healthy-looking rows with Omega_m > 0.4 and 10 uniform
+  ones (240 rows).
+- **C.** 100 uniform rows from the train split for each of BGS, LRG1 and LRG2
+  (300 rows). This gives an unbiased rate over the prior, after the
+  Omega_m cut.
+
+### 1. The degenerate v4 rows are all caught
+
+All 371 are rejected by the covariance test (LRG2 263, LRG1 65, BGS 33,
+LRG3 10). Each has 1-7 covariance eigenvalues <= 0. §167's rows rebuild as
+follows:
+
+| row | smallest cov eigenvalue | negative eigenvalues |
+|---|---|---|
+| 89 | -48.75 (§167: -48.6) | 2 |
+| 282 | -1.7e4 | 4 |
+| 338 | -5.4 | 1 |
+
+**10 of the 371 now have a positive-definite Fisher**, sitting exactly at the
+6.4e-3 prior floor:
+
+- BGS 141, 3289, 9249, 13649;
+- LRG1 4030, 7230, 14936, 15368, and test 145;
+- LRG2 6966.
+
+§167's ratio guard would accept these today and emit a label built from a
+covariance that is not positive definite. They were degenerate under the
+v4-era code. The §170 shift is enough to move a Fisher that sits this close to
+the floor.
+
+### 2. The covariance breaks far more often than the label does
+
+**CORRECTION to §167 point 4**, where "the degenerate labels are the minority
+of invalid-model samples where the breakdown also reached the covariance".
+That reads as covariance broken => degenerate label. The converse fails.
+
+In set B, 22 of 240 rows have a covariance with 1-7 negative eigenvalues but
+an ordinary label. The stored sigma is 0.05-0.23 and the largest |rho| is
+0.85-0.96. All 22 are at Omega_m > 0.5: BGS 7, LRG1 8, LRG2 7, and none in
+LRG3, ELG2 or QSO. Their Fishers are positive definite because the negative
+precision modes project only weakly onto the parameters. No check on the
+label, or on the Fisher, can find them.
+
+Set C, unbiased over the prior (binomial error ~3%):
+
+| tracer | rejected by the covariance test | by §167's ratio test, same code | v4-degenerate |
+|---|---|---|---|
+| BGS | 13 / 100 | 0 / 100 | 0 |
+| LRG1 | 14 / 100 | 1 / 100 | 0 |
+| LRG2 | 8 / 100 | 4 / 100 | 3 |
+
+Every rejection in any set is at Omega_m >= 0.40. That is the high-growth
+region §167 traced to REPT's P(k,mu) going negative.
+
+### 3. Why the ratio check is dropped
+
+Over all 911 rebuilt rows, the ratio check never fires where the covariance
+check passes (0 rows). On the 483 accepted rows:
+
+- the Fisher's smallest eigenvalue is the 6.4e-3 prior floor;
+- min/max is 3.4e-10 to 4.6e-7, a factor of 340 or more above the old 1e-12
+  cut;
+- the smallest covariance eigenvalue is 0.59.
+
+§167 kept a relative cut because an exactly-zero Fisher eigenvalue comes back
+as +-1e-17. When P is positive definite, F = J^T P J + prior precision is at
+least the prior precision. A zero eigenvalue would need a direction with
+neither a Gaussian prior nor any data constraint, which is a model-structure
+fault that would show up on every sample, not a sporadic one. On 483 rows the
+smallest eigenvalue was the prior floor every time. The ratio was also the
+piece that bao could not share (bao/§131, bao/§132).
+
+### Consequences
+
+- **Generation rejects more.** A new covar dataset redraws roughly 8-14% of
+  BGS/LRG1/LRG2 samples, all at Omega_m >= 0.4, where §167's guard redrew
+  0-4%. The rejected samples are scattered through the high-f region, not a
+  boundary. That is the "holes" outcome §167 declined for a P(k,mu) < 0 cut.
+  This guard leaves fewer holes than that cut would: a negative P(k,mu)
+  without a broken covariance still passes, and those labels are kept as
+  §167 decided.
+- **§168's filtered v4 still contains rows this guard would reject.** §168
+  removed the sigma > 100 rows and took them to agree with a rebuilt-Fisher
+  test. They do agree with that test, but the covariance test also rejects the
+  set-B kind of row. That is ~8-14% of the BGS/LRG1/LRG2 train rows, estimated
+  from set C. v4 is not regenerated or re-filtered here.
+- **Healthy labels are bit-identical.** `regress_sigmas.py dump` was run on
+  clean main `e44252d` and again with this change, on the same machine:
+  `OK: all 1110 arrays bit-identical`. The current baseline, `673b3d2`,
+  predates §170 and no longer matches main, so the compare was before vs
+  after. The before dump says `git_dirty: true` only because provenance is
+  written when the dump finishes, after the edit landed.
+
+Tests:
+
+- `tests/shapefit/test_nonpd_fisher.py`, fast: the refusal, the covariance
+  check inside `_sf_fisher_reduction`, and the worker's failed sample.
+- The same file, slow: v4 LRG2 row 89 is refused by the covariance check, and
+  row 37 still reproduces its stored label to 1e-3.
+- `tests/test_fisher_guard.py` covers the shared module.

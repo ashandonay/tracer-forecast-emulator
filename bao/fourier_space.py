@@ -34,14 +34,12 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 import numpy as np
-from scipy.linalg import cho_factor, cho_solve
 
 warnings.filterwarnings("ignore")
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from desilike import Fisher
 from desilike.theories.galaxy_clustering import BAOPowerSpectrumTemplate
 
 from desilike_emulator.bao import core
@@ -55,6 +53,11 @@ from desilike_emulator.bao.core import (
     _to_bao_cosmo_params,
     build_bao_likelihood,
     generate_dataset,
+)
+from desilike_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFisher re-exported)
+    NonPositiveFisher,
+    cov_keep_from_fisher,
+    fisher_matrix,
 )
 from util import (
     TRACER_TYPE_CHOICES,
@@ -78,21 +81,6 @@ SIGMA_TARGET_NAMES = core.SIGMA_TARGET_NAMES
 # ===========================================================================
 # q-parameter Fisher reduction
 # ===========================================================================
-def _regularize_fisher_matrix(F_matrix: np.ndarray) -> np.ndarray:
-    """Symmetrize and add tiny diagonal jitter if needed."""
-    F_matrix = np.asarray(F_matrix, dtype=np.float64)
-    F_matrix = 0.5 * (F_matrix + F_matrix.T)
-
-    eigvals = np.linalg.eigvalsh(F_matrix)
-    min_eig = float(eigvals.min())
-    if min_eig <= 0:
-        diag_scale = float(np.mean(np.diag(F_matrix)))
-        jitter = max(abs(min_eig), 1e-12 * abs(diag_scale), 1e-30)
-        F_matrix = F_matrix + np.eye(F_matrix.shape[0]) * jitter
-
-    return F_matrix
-
-
 def _cov_q_from_fisher_matrix(
     F_matrix: np.ndarray,
     all_names: list[str],
@@ -101,43 +89,24 @@ def _cov_q_from_fisher_matrix(
     """
     Return the marginalized covariance of qpar/qper from a full Fisher matrix.
 
-    This marginalizes over all nuisance parameters in the slice.
+    This marginalizes over all nuisance parameters in the slice. Raises
+    `NonPositiveFisher` if the matrix cannot be Cholesky-factorized; it used to
+    add a diagonal jitter and fall back to `pinv` (bao/§132).
     """
     if bao_internal is None:
         bao_internal = ["qpar", "qper"]
-
-    F_matrix = _regularize_fisher_matrix(F_matrix)
-    bao_idx = [all_names.index(p) for p in bao_internal]
-
-    E = np.zeros((F_matrix.shape[0], len(bao_idx)))
-    for j, idx in enumerate(bao_idx):
-        E[idx, j] = 1.0
-
-    try:
-        c, low = cho_factor(F_matrix, check_finite=False)
-        cov_subset = cho_solve((c, low), E, check_finite=False)
-        cov_q = cov_subset[np.ix_(bao_idx, range(len(bao_idx)))]
-    except np.linalg.LinAlgError:
-        cov_full = np.linalg.pinv(F_matrix, rcond=1e-12)
-        cov_q = cov_full[np.ix_(bao_idx, bao_idx)]
-
-    cov_q = 0.5 * (cov_q + cov_q.T)
-    return cov_q
+    return cov_keep_from_fisher(F_matrix, all_names, bao_internal)
 
 
 def _q_fisher_from_bao_likelihood_info(info: Dict) -> np.ndarray:
     """
     Build Fisher for one likelihood and return marginalized 2x2 Fisher
     information on qpar/qper.
+
+    Raises `NonPositiveFisher` if the likelihood's data covariance is not
+    positive definite (bao/§132, shapefit/§167).
     """
-    likelihood = info["likelihood"]
-    params = info["params"]
-
-    fisher = Fisher(likelihood)
-    fisher_result = fisher(**params)
-
-    F_full = -np.array(fisher_result._hessian)
-    all_names = [str(p) for p in fisher_result.names()]
+    F_full, all_names = fisher_matrix(info["likelihood"], info["params"])
 
     # Isotropic fit exposes a single qiso dilation; anisotropic fits qpar/qper.
     bao_internal = ["qiso"] if "qiso" in all_names else ["qpar", "qper"]
@@ -145,10 +114,7 @@ def _q_fisher_from_bao_likelihood_info(info: Dict) -> np.ndarray:
 
     # Convert marginalized covariance back to marginalized information.
     # This is equivalent to the Schur-complement Fisher on qpar/qper.
-    try:
-        F_q = np.linalg.inv(cov_q)
-    except np.linalg.LinAlgError:
-        F_q = np.linalg.pinv(cov_q, rcond=1e-12)
+    F_q = np.linalg.inv(cov_q)
 
     F_q = 0.5 * (F_q + F_q.T)
     return F_q
@@ -228,11 +194,7 @@ def get_bao_fisher_covariance(
     )
 
     F_q = _q_fisher_from_bao_likelihood_info(info)
-
-    try:
-        cov_q = np.linalg.inv(F_q)
-    except np.linalg.LinAlgError:
-        cov_q = np.linalg.pinv(F_q, rcond=1e-12)
+    cov_q = np.linalg.inv(F_q)
 
     template = info["template"]
 
@@ -332,12 +294,8 @@ def get_bao_fisher_covariance_sliced_nz(
 
         F_q_total += _q_fisher_from_bao_likelihood_info(info_i)
 
-    F_q_total = _regularize_fisher_matrix(F_q_total)
-
-    try:
-        cov_q = np.linalg.inv(F_q_total)
-    except np.linalg.LinAlgError:
-        cov_q = np.linalg.pinv(F_q_total, rcond=1e-12)
+    # A sum of positive-definite marginalized Fishers: nothing to regularize.
+    cov_q = np.linalg.inv(F_q_total)
 
     # Convert qpar/qper to DH/rd and DM/rd at the bin-level effective redshift.
     # The slices are used to compute total information, but the target remains

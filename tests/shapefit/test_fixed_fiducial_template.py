@@ -87,22 +87,11 @@ def test_reduction_jacobian_moves_with_df_and_dm(mod):
     c = desi_reference._SF_DM_COEFF
     f_fid, df, dm = 0.45, 1.3, -0.4
 
-    class _FakeFisher:
-        def __init__(self, n):
-            self._hessian = -np.eye(n)
+    def _fake_fisher_matrix(likelihood, params):
+        return np.eye(4), ["qiso", "qap", "df", "dm"]
 
-        def names(self):
-            return ["qiso", "qap", "df", "dm"]
-
-    class _FakeFisherFactory:
-        def __init__(self, likelihood):
-            pass
-
-        def __call__(self, **params):
-            return _FakeFisher(4)
-
-    saved = fourier_space.Fisher
-    fourier_space.Fisher = _FakeFisherFactory
+    saved = fourier_space.fisher_matrix
+    fourier_space.fisher_matrix = _fake_fisher_matrix
     try:
         # Identity Fisher => cov_sf = I, so cov_phys = J J^T and the (2, 2)
         # entry is J[2, 2]^2 + J[2, 3]^2.
@@ -112,7 +101,7 @@ def test_reduction_jacobian_moves_with_df_and_dm(mod):
             {"likelihood": None, "params": {"df": df, "dm": dm},
              "f_sigmar_fid": f_fid})
     finally:
-        fourier_space.Fisher = saved
+        fourier_space.fisher_matrix = saved
 
     assert at_label[2, 2] == pytest.approx(f_fid ** 2 * (1.0 + c ** 2))
     j22, j23 = f_fid * np.exp(c * dm), c * f_fid * df * np.exp(c * dm)
