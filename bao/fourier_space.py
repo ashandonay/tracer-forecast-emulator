@@ -90,8 +90,7 @@ def _cov_q_from_fisher_matrix(
     Return the marginalized covariance of qpar/qper from a full Fisher matrix.
 
     This marginalizes over all nuisance parameters in the slice. Raises
-    `NonPositiveFisher` if the matrix cannot be Cholesky-factorized; it used to
-    add a diagonal jitter and fall back to `pinv` (bao/§132).
+    `NonPositiveFisher` if the matrix cannot be Cholesky-factorized.
     """
     if bao_internal is None:
         bao_internal = ["qpar", "qper"]

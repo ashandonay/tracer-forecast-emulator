@@ -1,24 +1,11 @@
-"""The Fisher reduction both Fourier pipelines share, and its one guard.
+"""Fisher reduction shared by the bao and shapefit Fourier pipelines.
 
-``bao/fourier_space.py`` and ``shapefit/fourier_space.py`` each carried a copy
-of the same Cholesky Schur solve, and the copies had diverged in how they
-treated a Fisher matrix that is not positive definite: bao added a diagonal
-jitter of |min eigenvalue| and fell back to ``pinv``; shapefit refused it when
-min/max eigenvalue <= 1e-12 (shapefit/§167). Neither tested the cause.
-
-For a Gaussian likelihood desilike's ``Fisher`` is ``J^T P J`` plus the diagonal
-prior precision (fisher.py, the ``is_gaussian`` branch), so it can go negative
-only through the data precision P, i.e. only if the data covariance the
-likelihood holds is not positive definite. That is the test here, and it has no
-threshold: an eigenvalue <= 0 is rejected, any positive one passes. A ratio cut
-on the Fisher cannot be shared: desilike's N(0, 1e4) prior on bao's broadband
-``al*`` nodes puts healthy bao Fishers at min/max 2e-19 to 2e-10 (bao/§131),
-below shapefit's 1e-12.
-
-There is no ``pinv`` and no jitter. A Cholesky failure on a Fisher whose data
-covariance passed raises too. Both raise `NonPositiveFisher`; the label workers
-turn any exception into a failed sample, and the generators draw a replacement.
-See bao/§132 and shapefit/§171.
+desilike's Gaussian Fisher is J^T P J plus the prior precision, so it can go
+negative only through the data covariance. The guard tests that covariance
+directly, with no threshold: `NonPositiveFisher` if it has an eigenvalue <= 0.
+The Cholesky reduction raises the same error if it fails; nothing is
+regularized. The label workers turn the error into a failed sample and the
+generators draw a replacement (bao/§132, shapefit/§171).
 """
 from __future__ import annotations
 
@@ -30,10 +17,8 @@ from scipy.linalg import cho_factor, cho_solve
 
 class NonPositiveFisher(ValueError):
     """The data covariance, or the Fisher matrix built from it, is not positive
-    definite.
-
-    Raised rather than patched (shapefit/§167, bao/§132). The generators count
-    it as a failed sample and draw a replacement, as for the Omega_m cut."""
+    definite. The generators count it as a failed sample and draw a
+    replacement, as for the Omega_m cut."""
 
 
 def _eig_summary(eig: np.ndarray) -> str:
