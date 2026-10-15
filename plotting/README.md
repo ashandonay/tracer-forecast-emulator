@@ -19,7 +19,7 @@ There are two kinds of thing in here:
 | `visualize_training_data.py` | **a CLI**, run directly against a training-data directory. No driver — it reads the `.npz` files and needs nothing from either analysis. |
 | `compare_data.py` | **a CLI**, run directly. Overlay two training-data directories on one targets triangle per tracer (`tab:blue` / `tab:orange`). |
 | `compare_emulators.py` | **a CLI**, run directly. Overlay unscaled vs scaled eval-style rel/abs error histograms on a shared test split. Formerly root `compare_scaled_unscaled.py`. |
-| `check_nz_scaling.py` | **a CLI**, run directly. Fiducial-cosmology sweep of emulator targets vs `N_tracers`, via `util.get_pipeline` (bao config/fourier/covar; shapefit fourier→covar). |
+| `check_nz_scaling.py` | **a CLI**, run directly. Fiducial-cosmology sweep of emulator targets vs `N_tracers`, via `util.get_pipeline` (bao config/fourier/covar; shapefit fourier→covar). Per-tracer grid, or a one-σ-per-tracer talk layout; opt-in DESI DR1 and emulator overlays. |
 
 The library functions write to whatever `out_path` the caller gives them; every caller in this repo builds that from `util.plots_dir()`, which is also where `plot_frozen_kernel.py` writes.
 
@@ -348,23 +348,93 @@ LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
 
 | flag | default | effect |
 |---|---|---|
-| `--analysis {bao,shapefit}` | required | which pipeline. |
-| `--space` | required | bao: `config` / `fourier` / `covar`; shapefit: `fourier` or `covar` (both → windowed `covar`). |
-| `--tracers` | all for analysis | subset; filename gets `subset_tag`. |
+| `--analysis {bao,shapefit}` | required | which pipeline; both only with `--layout talk`. |
+| `--space` | required | bao: `config` / `fourier` / `covar`; shapefit: `fourier` or `covar` (both → windowed `covar`). With two analyses, `bao=X shapefit=Y`. |
+| `--tracers` | all for analysis | subset; filename gets `subset_tag`. With two analyses, each keeps only its own bins. |
 | `--n-points` | `9` | geomspace over `ntracers_range`. |
 | `--workers` | `1` | spawn pool size (`maxtasksperchild=8`). |
 | `--no-guides` | off | drop the per-curve `1/√N` guides on sigma panels. |
+| `--matched-ylim` | off | fixed per-tracer y ranges (bao config ↔ fourier side by side). |
+| `--n-extend F` | `1` | sweep `[lo/F, hi·F]` instead of the box exactly, so `--shade-box` has something outside it. |
+| `--desi` | off | DESI DR1 **stat-only** σ as an `x` at `N/N_DR1 = 1` (adds `N_DR1` to the grid). |
+| `--emulator SPEC` | off | overlay a trained checkpoint set over the same sweep. |
+| `--shade-box` | off | shade each tracer's training `ntracers_range` box (talk layout: always on). |
+| `--layout {grid,talk}` | `grid` | see below. |
+| `--bao-sigma {DV,DH,DM}` | `DV` | talk layout: the one BAO σ per tracer. |
+| `--shapefit-sigma {qiso,qap,f_sigmar,m}` | `f_sigmar` | talk layout: the one ShapeFit σ per tracer. |
+| `--absolute` | off | talk layout: absolute σ instead of `σ / σ(N_DR1)`. |
 
 Output (via `util.plots_dir()`):
 
 ```
 {analysis}_{space}_ntracers_scaling.png
 {analysis}_{space}_ntracers_scaling_{subset}.png
+{analysis}_{space}_ntracers_scaling[_desi][_emu-{version}][_box][_ext{F}][_{subset}].png
+{analysis}_{space}[_{analysis}_{space}]_ntracers_talk_{sigma}[_...][_abs][_desi][_emu][_ext{F}].{png,pdf}
 ```
 
-One panel per tracer in a **2×3** grid (for the usual six bins). σ curves are
-coloured by component (DH / DM / DV, or the shapefit σ set); ρ is omitted.
-x is `N / N_DR1`. Dotted / long-dash guides are `∝ 1/√N` and `∝ 1/N`.
+The overlays name themselves in the filename, so a decorated run never
+overwrites the plain figure, and with none of them set the plain figure is
+unchanged.
+
+**Grid layout** (default). One panel per tracer in a **2×3** grid (for the usual
+six bins). σ curves are coloured by component (DH / DM / DV, or the shapefit σ
+set); ρ is omitted. x is `N / N_DR1`. Dotted / long-dash guides are `∝ 1/√N`
+and `∝ 1/N`. Overlays keep the component colour: emulator is a dashed line
+through open squares, DESI an `x`, the box a grey band.
+
+**Talk layout.** One panel per analysis, one representative σ per tracer, every
+tracer on one log-log axis in its `util.TRACER_COLORS` colour. `--analysis` may
+name both analyses, with `--space` given per analysis:
+
+```bash
+.../python plotting/check_nz_scaling.py --layout talk --analysis bao shapefit \
+  --space bao=config shapefit=fourier --desi --workers 24
+.../python plotting/check_nz_scaling.py --layout talk --analysis bao shapefit \
+  --space bao=fourier shapefit=fourier --desi \
+  --emulator bao=v3_sigma_hrdrag_scaled shapefit=v4 --workers 24
+```
+
+- Normalised by default: every series — forecast, emulator and DESI — is divided
+  by the **live forecast** at `N_DR1`. So all forecast curves pass through
+  (1, 1), and the emulator and DESI read as offsets from it. The single dotted
+  line is `∝ N^{-1/2}` through (1, 1). `--absolute` drops the normalisation
+  (and draws each tracer's own `1/√N` guide through its DR1 point instead).
+- BAO `DV` on an anisotropic bin is the AP combination of the emulator's
+  (σ_DH, σ_DM, ρ) at the forecast's own fiducial D/r_d at that N
+  (`util.sigma_dv_over_rd`, the formula `fourier_space._cov_to_sigma_triplet`
+  uses). BGS and QSO are isotropic fits that carry only σ(D_V), so a `DH`/`DM`
+  choice falls back to D_V there and the legend says so.
+- The training box is a rug of bars along the bottom, one per tracer; six
+  overlapping bands would read as one grey smear.
+- The DESI `x` takes the tracer's colour, not the black of
+  `conventions.py`: every tracer's reference sits at x = 1, and a black stack
+  could not be told apart. Shape still says *which estimator*.
+- Writes a `.pdf` beside the `.png` for slides.
+
+**DESI reference** (`--desi`, `util.desi_dr1_stat_sigmas`). Each tree's
+`desi_reference` is the source. BAO: the bao-recon **stat-only** σ_q converted
+with *our* fiducial D/r_d at `N_DR1` (`_recon_sigmas`), so DESI and the forecast
+share the denominator and their ratio is σ_q against σ_q. ShapeFit: DESI 2024 V
+Appendix A (ShapeFit-alone), `sigma_targets`; DESI's fractional σ(f σ_s8) is put
+back on our scale with our `f_sigmar_fid`, as `compare_to_desi.py` does.
+Stat-only on both sides: the emulator predicts σ_stat, and DESI's systematic
+layer is applied after it.
+
+**Emulator overlay** (`--emulator`). `SPEC` is a directory of `{tracer}.pt`, or
+a version name under `emulator/{analysis}/models/dr1/base/{quantity}/`;
+`analysis=SPEC` per analysis. Which version bedcosmo actually deploys is
+bedcosmo's `experiments/num_tracers/emulators.yaml` — read it there, do not
+assume. Predictions go through `util.load_model` and `decode_and_unscale`, so
+`scale_expressions` such as `sigma_*:hrdrag` are divided back out. A checkpoint
+whose recorded `quantity` differs from the sweep's is refused (the frame trap in
+`AGENTS.md`). The overlay is drawn **inside the training box only**: past it the
+net extrapolates. The live curve is today's generator and the emulator learned
+labels from the day its dataset was written, so an emulator trained on a
+dataset older than a label-moving change (the 2026-08 n(z) rework was one for
+BAO) sits off the curve by that shift. That offset is
+stale labels, not emulator error: judge a dataset by its date before reading it
+as one.
 This supersedes the fiducial arm of `bao/plot_nz_cov_scaling.py` and
 `shapefit/plot_ntracers_dependence.py` for cross-analysis checks; those scripts
 still exist for analysis-local extras (n(z) / nP panels, training-set bands).
