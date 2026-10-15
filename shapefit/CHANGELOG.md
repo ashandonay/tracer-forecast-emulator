@@ -15629,7 +15629,8 @@ The datasets record no provenance of their own; the generation logs are
 **SUPERSEDED in part by §171 (2026-10-14):** the guard now tests the data
 covariance, shared with bao, and the eigenvalue-ratio cut is gone. Point 4's
 reading is corrected there: a broken covariance usually gives an ordinary
-label, and the new guard rejects ~8-14% of BGS/LRG1/LRG2 samples, not ~1%.
+label. The new guard rejects ~9-16% of BGS/LRG1/LRG2 samples, not ~1%, in
+one region at f sigma8(z) >~ 1.
 
 **Found by the v4 covar architecture search.** 1.3% of LRG2's v4 labels (213 of
 16000 train, 50 of 4000 test) have every sigma at 1e4-4e5 and every |rho| at the
@@ -15813,7 +15814,7 @@ A bao guard would have to reject only eigenvalues <= 0.
 ## §168 — covar/v4 filtered of its degenerate rows; the original kept as covar/old_v4 (2026-09-24)
 
 **SUPERSEDED in part by §171 (2026-10-14):** v4 still holds rows that §171's
-covariance guard rejects, ~8-14% of BGS/LRG1/LRG2 train.
+covariance guard rejects, ~9-16% of BGS/LRG1/LRG2 train.
 
 **Supersedes S167's "v4 still contains the degenerate rows."** `covar/v4` now
 has the rows S167's guard would have rejected removed: those with any sigma >
@@ -15976,7 +15977,7 @@ fid only  -1.8e-05 .. -3.0e-07
 - **The unwindowed path is unchanged.** It still builds the covariance first,
   so it was bit-identical in both steps.
 
-## §171 — the Fisher guard tests the data covariance, shared with bao; it rejects more than §167's did (2026-10-14)
+## §171 — the Fisher guard tests the data covariance, shared with bao; it rejects more than §167's did, in one high-f sigma8 region (2026-10-14)
 
 **CORRECTION to §167 and §168; SUPERSEDES §167's `_MIN_EIG_RATIO` guard.**
 The guard is now one module shared with bao, `desilike_emulator.fisher_guard`
@@ -16075,20 +16076,68 @@ fault that would show up on every sample, not a sporadic one. On 483 rows the
 smallest eigenvalue was the prior floor every time. The ratio was also the
 piece that bao could not share (bao/§131, bao/§132).
 
+### 4. Where the rejected samples are: a region, not scattered points
+
+To see whether the rejections cluster, the covariance alone was built for
+uniform old_v4 train rows at Omega_m > 0.38: 1200 each for BGS, LRG1 and LRG2,
+and 200 each for LRG3, ELG2 and QSO (4200 rows, no Fisher). The build is
+`build_prod_likelihood`, with the task from `generate_covar_data`. The
+sweep reproduces §167's rows: row 89 has smallest eigenvalue -48.75 and
+P(k,mu) < 0 from k = 0.087; row 37 has +84.8 and P(k,mu) < 0 from k = 0.139.
+
+| tracer | rejected at Om > 0.38 | over the prior | f sigma8(z) where half are rejected | error of the best single cut | rejections with P(k,mu) >= 0 |
+|---|---|---|---|---|---|
+| BGS | 266 / 1200 | 14.7% | 1.24 | 5.3% (on f sigma8(z)) | 0 |
+| LRG1 | 287 / 1200 | 15.9% | 1.14 | 4.6% | 0 |
+| LRG2 | 165 / 1200 | 9.2% | 1.19 | 3.6% | 0 |
+| LRG3 | 2 / 200 | 0.7% | -- | -- | 0 |
+| ELG2, QSO | 0 / 200 each | 0 | -- | -- | -- |
+
+"Over the prior" is the rejection rate times the 66% of v4 rows at
+Omega_m > 0.38.
+
+- **A region with a soft edge.** Taking BGS, LRG1 and LRG2 together, f sigma8(z) < 0.75 was rejected
+  0 of 1714 times, 0.75-1.0 was rejected 1 of 775, and >= 1.5 was rejected
+  256 of 256. The edge has width: half of the rows are rejected at 1.14-1.24,
+  and the 10-90% range spans about 1.0-1.4. Fitting log f and log sigma8(z)
+  separately puts about twice the weight on f, so the cut is closer to
+  f^2 sigma8 than to f sigma8.
+- **Neighbours agree.** In the normalised 6-d input space, 75-83% of the 10
+  nearest neighbours of a rejected row are also rejected. Around an accepted
+  row it is 4-6%, against a base rate of 14-24%. A label permutation gives
+  p = 0.002, which is the smallest p the 500 permutations can resolve.
+- **The edge is predictable.** Logistic regression on the six inputs separates
+  the two sets with cross-validated AUC 0.994-0.998. On cosmology alone it is
+  0.990-0.994, and on N_tracers alone 0.56-0.60. The covariance breaks
+  because of the cosmology, not the density, as §167 point 3 found.
+- **The rejections sit inside the P(k,mu) < 0 set.** Every one of the 720
+  rejected rows has P(k,mu) < 0 somewhere in k 0.02-0.2. The test rejects
+  38-52% of the P(k,mu) < 0 rows in BGS, LRG1 and LRG2.
+- **Where this sits physically.** The edge is at f sigma8(z) ~ 1.0-1.4. DESI's
+  measured f sigma8 is ~0.4-0.5 at these redshifts. The region is reached
+  only at large A_s together with high Omega_m. Rows with ln10A_s < 2.2 were
+  rejected 1 time in 962; rows with ln10A_s >= 3.4 were rejected 42-61% of
+  the time.
+
+This also qualifies §167's "no single quantity separates" for the P(k,mu) < 0
+set. There, f sigma8(z) misclassified 5 of 64 rows (8%). Here the best f sigma8(z)
+cut misclassifies 3.6-5.3% of rows. Neither is a sharp cut, but both describe a region.
+
 ### Consequences
 
-- **Generation rejects more.** A new covar dataset redraws roughly 8-14% of
+- **Generation rejects more.** A new covar dataset redraws roughly 9-16% of
   BGS/LRG1/LRG2 samples, all at Omega_m >= 0.4, where §167's guard redrew
-  0-4%. The rejected samples are scattered through the high-f region, not a
-  boundary. That is the "holes" outcome §167 declined for a P(k,mu) < 0 cut.
-  This guard leaves fewer holes than that cut would: a negative P(k,mu)
-  without a broken covariance still passes, and those labels are kept as
-  §167 decided.
+  0-4%. The rejected samples form one contiguous region at high f sigma8(z)
+  (section 4), not scattered holes. The emulator gets no labels there and
+  extrapolates into it.
+- **Negative P(k,mu) on its own is still accepted.** The covariance test
+  rejects only 38-52% of the rows with P(k,mu) < 0 (section 4). The rest keep
+  their labels, as §167 decided.
 - **§168's filtered v4 still contains rows this guard would reject.** §168
   removed the sigma > 100 rows and took them to agree with a rebuilt-Fisher
   test. They do agree with that test, but the covariance test also rejects the
-  set-B kind of row. That is ~8-14% of the BGS/LRG1/LRG2 train rows, estimated
-  from set C. v4 is not regenerated or re-filtered here.
+  set-B kind of row. That is ~9-16% of the BGS/LRG1/LRG2 train rows
+  (section 4). v4 is not regenerated or re-filtered here.
 - **Healthy labels are bit-identical.** `regress_sigmas.py dump` was run on
   clean main `e44252d` and again with this change, on the same machine:
   `OK: all 1110 arrays bit-identical`. The current baseline, `673b3d2`,
