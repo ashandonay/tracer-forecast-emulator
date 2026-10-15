@@ -68,8 +68,7 @@ _PER_SAMPLE_ARGS = ("N_tracers", "theta_cosmo")
 
 # ===========================================================================
 # Fisher reduction: shared with bao (desilike_emulator.fisher_guard, bao/§132,
-# S171). It refuses a data covariance, or a Fisher, that is not positive
-# definite, rather than patching it (S167).
+# S171).
 # ===========================================================================
 def _cov_keep_from_fisher_matrix(
     F_matrix: np.ndarray,
