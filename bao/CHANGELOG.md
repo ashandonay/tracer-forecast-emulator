@@ -36,7 +36,7 @@ code identifier `fkp_analytic_cov._S121_COMBINED_BINS`.
 of the affected entry, where anyone has remembered to. Absence of a marker is
 not evidence an entry still stands.
 
-### Index of entries a later one corrects  (13 of them)
+### Index of entries a later one corrects  (14 of them)
 
 Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
 RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
@@ -44,7 +44,7 @@ RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
 ```
 §2 -> §37   §13 -> §31   §16d -> §17   §21 -> §22, §23   §22 -> §23
 §22a -> §23   §22b -> §24   §23a -> §24, §25   §28d -> §30   §30 -> §31
-§36 -> §37   §33q -> §125   §131 -> §132, §133
+§36 -> §37   §33q -> §125   §131 -> §132, §133   §133 -> §134
 ```
 
 This is a keyword scan, so treat it as a prompt to check rather than a verdict:
@@ -7476,6 +7476,11 @@ Tests: `tests/test_fisher_guard.py` (the shared module) and
 
 ## §133 — the config frame gets the covariance guard; the §131 rho = ±0.999999 rows were indefinite Fishers built on a broken no-wiggle template (2026-10-15)
 
+**CORRECTED in part by §134 (2026-10-15):** the pknow/pk table below is
+not all engine failure. Most of its upper range is real: the linear P(k)
+there has troughs at ~1e-4 of its smooth part. §134 maps where the labels
+stop being a function of Omega_m. Whether to bound the prior is still open.
+
 **CORRECTION to §131 point 1** ("their sigma is ordinary"). The config rows
 with rho = ±0.999999 are not ordinary labels. Each comes from a xi covariance
 that is not positive definite, and so from a Fisher that is not one. Their
@@ -7614,3 +7619,169 @@ tests:
   flipped to -1e-12;
 - `_worker_xi_sigma` turns that refusal into a failed sample;
 - the real LRG2 v6 row at Omega_m 0.0525 is refused.
+
+## §134 — below Omega_m ~ 0.072 the BAO template has no no-wiggle spectrum to find; the labels there are not a function of Omega_m (2026-10-15)
+
+**CORRECTION in part to §133** ("a no-wiggle spectrum that is off by orders of
+magnitude"). Most of §133's pknow/pk range is the linear P(k) itself, not the
+de-wiggling. Below Omega_m ~ 0.072, P(k) has troughs at ~1e-4 of its smooth
+part, so no no-wiggle spectrum exists for any engine to find.
+
+**Measurement only. Nothing in the code changed.** §133 left open whether to
+cut the prior or fix the template. This entry maps the region and lays out the
+options. The decision, whether the BAO prior should carry a domain constraint
+at all, is still open. It belongs with the Notion research task "Prior
+constraints for regions where the forecast model breaks down", which treats
+this region together with ShapeFit's high-fσ8 one.
+
+### 1. The linear P(k) and the no-wiggle engines, Omega_m 0.05-0.3
+
+The cosmology is LRG2's, at z = 0.706 and Omega_k = 0, w0 = -1, wa = 0. The
+wiggle factor P / P_nw is engine-free: CLASS's P(k) over Eisenstein-Hu's
+no-wiggle P(k), detrended by a degree-6 polynomial in ln k over k 0.01-0.5. The
+troughs are robust to that detrending. The broadband at the per-cent level is
+not. "Engines" is the largest max |ln(pknow_X / pknow_wallish)| on k 0.02-0.3,
+taken over X = hinton2017, savgol, ehpoly and bspline.
+
+| Omega_m | omega_cdm | f_b | P / P_nw | engines (e-folds) |
+|---|---|---|---|---|
+| 0.052 | 0.0006 | 0.975 | 0.004 - 7.1 | -- |
+| 0.0535 | 0.0013 | 0.947 | 1e-4 - 11 | 7.0 |
+| 0.056 | 0.0024 | 0.903 | -- | every engine fails |
+| 0.0585-0.0635 | 0.0035-0.0058 | 0.86-0.79 | 1e-3 - 10 | 5.3-9.7 |
+| 0.066 | 0.0069 | 0.763 | -- | every engine fails |
+| 0.071 | 0.0092 | 0.709 | < 1e-4 - 27 | 12.7 |
+| 0.0735 | 0.0103 | 0.684 | not measured | 2.9 |
+| 0.08 | 0.0133 | 0.627 | 0.13 - 4.1 | 1.6 |
+| 0.10 | 0.0224 | 0.50 | 0.43 - 2.0 | 0.73 |
+| 0.12 | 0.0314 | 0.42 | 0.61 - 1.55 | 0.45 |
+| 0.15 | 0.0450 | 0.33 | 0.75 - 1.31 | 0.27 |
+| 0.3 | 0.113 | 0.165 | 0.93 - 1.07 | 0.06 |
+
+- **Two regimes, with the change at f_b ~ 0.70 (Omega_m ~ 0.072).** Below it,
+  baryons are almost all the matter. The transfer function oscillates through
+  near-zeros, and P(k) is not "smooth times small wiggles". Every engine fails
+  there, or disagrees with Wallisch2018 by e^5 to e^13. Above it, the
+  disagreement falls smoothly and monotonically with Omega_m.
+- **The wiggles stay O(1) well above that edge.** At f_b = 1/2 they still swing
+  P by 0.43-2.0x. At the DESI fiducial (f_b = 0.16) the swing is 0.93-1.07x.
+- From Omega_m ~ 0.1 up, Wallisch2018's pk/pknow range matches the
+  engine-free one: 0.47-2.05 at 0.101 against 0.43-2.0 at 0.10, and 0.93-1.07 for both
+  at 0.3. Pointwise they differ by about as much as the other engines do.
+  Where its input is ordinary, the engine is one acceptable de-wiggling among
+  several, not a broken one.
+
+### 2. Where the NaNs come from (cosmoprimo 1b100803, `Wallish2018PowerSpectrumBAOFilter._compute`)
+
+The filter sine-transforms ln(k P), cuts the BAO bump out of the even and odd
+DST coefficients in a fixed index window, interpolates across the cut, and
+transforms back. Last, it splices the result onto P(k) below k = 5e-4 and
+above 2 with a cubic spline in **linear** pknow.
+
+- At Omega_m 0.055 and 0.065, the filtered spectrum is off by e^±15 to e^±22.
+  The splice spline overshoots to pknow <= 0 at k 0.0103-0.0146: 10 points at
+  0.055 and 2 at 0.065.
+- `smooth_pk_interpolator()` then builds a log10 interpolator from that
+  array. The NaN spreads to every k, which is §133's "NaN everywhere".
+- At Omega_m 0.053 and 0.07 the overshoot stays positive. The result is just
+  as wrong, but finite, which is why §133's PD/not-PD/NaN pattern is not
+  monotonic in Omega_m.
+- Splicing in log space would remove the NaNs, but it would not make the
+  output a no-wiggle spectrum, so there is nothing to fix upstream for this.
+  The installed desilike (4cfd6bec) passes `with_now` straight to cosmoprimo
+  and adds no failure of its own. That was checked against the installed
+  source, because `~/desilike` is checked out at a different commit.
+
+### 3. What it does to the labels
+
+The labels were rebuilt with the generator's own task tuple
+(`desi_reference._label_task` -> `xi_sigma_task` / `fisher_sigma_task`),
+windowed Fourier at kmax 0.30, at DR1's N and hrdrag 99.08 (sigma scales as
+exactly 1/hrdrag, see §103). Only the template's `with_now` was swapped. The
+grid was 47 Omega_m values from 0.051 to 0.9, for six tracers, two frames and
+three engines: 1692 labels. The cell is the largest |ln(sigma_X / sigma_wallish)|
+over X = hinton2017, savgol and the sigma targets, in %.
+
+| Omega_m | 0.0735 | 0.0835 | 0.0985 | 0.101 | 0.121 | 0.15 | 0.2 | 0.3 | 0.9 |
+|---|---|---|---|---|---|---|---|---|---|
+| config BGS..LRG3_ELG1 | 13.4-14.3 | 5.7-6.1 | 2.5-2.7 | 2.3-2.4 | 1.0-1.1 | 0.4-0.5 | 0.2-0.3 | 0.2-0.7 | 9.6-31 |
+| config ELG2 | 17.6 | 7.3 | 3.2 | 2.9 | 1.4 | 0.7 | 0.5 | 1.1 | 3.9 |
+| config QSO | 23.4 | 9.4 | 4.6 | 4.3 | 2.6 | 1.5 | 0.9 | 2.9 | 1.2 |
+| fourier BGS..LRG3_ELG1 | 2.4-10.7 | 0.8-2.6 | 0.5-1.0 | 0.6-0.9 | 0.4-0.5 | 0.2-0.3 | 0.1-0.2 | 0.4-1.6 | 9.7-30 |
+| fourier ELG2 | 2.0 | 1.9 | 1.9 | 1.8 | 1.2 | 0.6 | 0.5 | 0.6 | 5.0 |
+| fourier QSO | 21.8 | 8.5 | 5.1 | 4.7 | 2.5 | 1.1 | 0.3 | 0.8 | 3.7 |
+
+- **Below Omega_m ~ 0.072 the labels are not a function of Omega_m.** Wallisch
+  fails at 0.056 and 0.066 for every tracer in both frames. sigma jumps
+  non-monotonically between neighbouring grid points: config BGS has 2.8e-3
+  at 0.051, 7.9e-4 at 0.0535 and 1.8e-3 at 0.0685. Swapping the engine moves
+  sigma by up to 0.55 e-folds in config and 1.4 in Fourier. An emulator
+  trained there learns noise.
+- **From 0.0735 up, every label is finite and smooth.** The engine
+  dependence falls steadily. At 0.101 it is 0.6-1.8% in Fourier,
+  2.3-2.9% in config, and 4.3-4.7% for QSO. At 0.3 it is the 0.2-1.6% that is
+  accepted at the fiducial.
+- **Aside, not pursued: Hinton2017 parts company at high Omega_m.** At 0.9 it
+  is 10-31% from Wallisch2018, while savgol is within 5%. The labels use
+  Wallisch2018. This is noted only so the 0.9 column is not read as a
+  template problem in the labels.
+- **Aside, not pursued: QSO sigma has a +12% kink at Omega_m 0.116**
+  (0.0429, 0.0483, 0.0471, 0.0502 at 0.1135-0.121, config). It appears in all
+  three engines and both frames, so it is not de-wiggling.
+
+### Options, not decided here
+
+- **No template fix exists below the edge.** A BAO template is P_nw plus
+  damped wiggles. Where P(k) itself has near-zeros, that split is undefined,
+  and choosing an engine cannot define it. A label there would need a
+  different observable, for example a Fisher on alpha from the full rescaled
+  P(k). That is not DESI's BAO fit.
+- **The edge itself is a poor place for a bound.** Its position moves with
+  engine, tracer and frame: labels are smooth from 0.0685 in Fourier and from
+  0.0735 in config. The samples just above it carry 13-23% engine dependence
+  in config.
+- **A physically named bound would be omega_cdm = omega_b (f_b = 1/2).** With
+  h = 0.6736, omega_b = 0.02237 and m_nu = 0.06 fixed in every BAO
+  `cosmo_model`, that is Omega_m = (2 omega_b + omega_nu) / h^2 = 0.1000.
+  - It does not depend on engine, tracer, frame, z or `cosmo_model`: P(k)'s
+    shape depends on omega_cdm and omega_b only.
+  - It sits 0.027 above the edge. There the wiggles swing P by 0.43-2.0x,
+    and the engine dependence is a smooth 0.6-4.7%.
+  - It also meets the research task's suggested criterion, pknow/pk within a
+    factor of ~2. That holds for every tracer, since the ratio depends only
+    on P(k)'s shape.
+  - It removes 9.2% of the Omega_m prior box instead of 4.2%.
+  - Nothing in it is tuned: it follows from the fixed omega_b and h.
+- **How to apply a bound, if one is adopted.** Raise the Omega_m lower limit
+  in `core.DEFAULT_PRIORS` and in bedcosmo's `prior_args.yaml` together, as
+  `omega_m_domain` already does for ShapeFit. BAO samples Omega_m directly,
+  so this is a change to the uniform prior's limit, with no acceptance
+  normaliser. Do not apply it by rejecting draws in the worker: that leaves a
+  hole the emulator fills by extrapolation, with no flag. A first version of
+  this entry did that, and it was withdrawn before merging.
+
+### What a bound would and would not touch
+
+- **`util.ntracers_range`.** Not at all. The N box comes from tracers.yaml
+  times the DR1 passed count, and does not depend on Omega_m. The template
+  does not know N either.
+- **bedcosmo.** `train_args.yaml` uses `emulator_covariance: fiducial`, which
+  pins the covariance cosmology at the DESI fiducial, so the region is never
+  queried there. In `cosmology` mode, an Omega_m < 0.1 draw is a silent
+  extrapolation today. A prior change also reaches the data model and EIG,
+  which is why it is not made here.
+- **Stored training sets.** The deployed `config/v6` and `fourier/v3` have
+  4.56-4.59% of rows (912-917 of 20000 per tracer) at Omega_m < 0.1000, down
+  to 0.0509. Rows below ~0.072 are the ones described in section 3. None was
+  filtered or regenerated.
+
+### Method notes
+
+- **Code under test.** The sweep imported the worktree through a
+  `desilike_emulator -> <worktree>` symlink first on `PYTHONPATH` (§133's
+  worktree trap). The engine swap patched `with_now` on
+  `core.BAOPowerSpectrumTemplate` inside each spawn worker.
+- **No regression dump.** No label code changed, so none was taken.
+- **Ops note.** The first sweep ran 40 spawn workers. Each Fourier worker
+  grew to ~7 GB, and the box reached 245 of 251 GB. The rerun used 12
+  workers with `maxtasksperchild=5`.
