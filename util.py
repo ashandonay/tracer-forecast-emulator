@@ -831,6 +831,17 @@ def fiducial_sample(analysis: str) -> Dict[str, float]:
     raise ValueError(f"Unknown analysis: {analysis!r}")
 
 
+# The fiducial D/r_d the bao generators converted sigma_q with. Returned beside
+# the targets as bookkeeping, like shapefit's (z_eff, f_sigmar_fid, m_fid):
+# callers read targets by name, and these are what turn the (DH, DM, rho) block
+# into sigma(DV/r_d) at the same template (`sigma_dv_over_rd`).
+_BAO_FID_KEYS = ("DH_over_rd_fid", "DM_over_rd_fid", "DV_over_rd_fid")
+
+
+def _bao_fid_extras(out) -> Dict[str, float]:
+    return {k: float(out[k]) for k in _BAO_FID_KEYS if k in out}
+
+
 def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, param_names=None):
     """Return (default_priors, target_names, ground_truth_fn, setup) for the given analysis/quantity.
 
@@ -839,6 +850,10 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
     given (e.g. a checkpoint's), the priors are restricted to exactly those
     parameters so the live ground truth varies the same params the model was
     trained on (the rest stay at their fiducial defaults).
+
+    ``ground_truth_fn`` returns the targets by name plus bookkeeping keys that
+    are not targets: shapefit covar's ``z_eff``, ``f_sigmar_fid``, ``m_fid``;
+    bao's ``{DH,DM,DV}_over_rd_fid``. Read targets through ``target_names``.
     """
     _here = os.path.dirname(os.path.abspath(__file__))
 
@@ -957,7 +972,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
                 cosmo = {k: v for k, v in sample.items() if k != "N_tracers"}
                 s = _gen.sigma_triplet(N_tracers=sample["N_tracers"], **cosmo)
                 vals = bao_core.fisher_sigmas_to_emulator_targets(s, tracer_bin, "dr1")
-                return dict(zip(target_names, vals))
+                return {**dict(zip(target_names, vals)), **_bao_fid_extras(s)}
             return priors, target_names, ground_truth_fn, gen
 
         # Fourier-space Fisher σ, in three flavours that are NOT interchangeable:
@@ -1007,7 +1022,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             vals = fourier_space._fisher_targets_to_emulator_targets(
                 targets, tracer_bin, "dr1",
             )
-            return dict(zip(target_names, vals))
+            return {**dict(zip(target_names, vals)), **_bao_fid_extras(targets)}
         return priors, target_names, ground_truth_fn, None
 
     else:
@@ -2088,6 +2103,59 @@ def standardize_emulator_inputs(x_raw, ckpt):
         sigma = sigma.cpu().numpy() if _is_tensor(sigma) else np.asarray(sigma)
         return ((x - mu) / sigma).astype(np.asarray(x_raw).dtype, copy=False)
     return (x - mu.to(x)) / sigma.to(x)
+
+
+def sigma_dv_over_rd(s_dh, s_dm, rho, dh, dm, dv):
+    """sigma(D_V/r_d) from the anisotropic (D_H/r_d, D_M/r_d) block.
+
+    The AP combination D_V = (z D_M^2 D_H)^(1/3), linearised at the fiducial
+    (dh, dm, dv), so d ln D_V = (1/3) d ln D_H + (2/3) d ln D_M:
+
+        Var(ln D_V) = s_H^2/9 + 4 s_M^2/9 + 4 rho s_H s_M/9,   s_X = sigma_X / X.
+
+    The same formula as `bao/fourier_space._cov_to_sigma_triplet`, written on
+    the emulator's (sigma, sigma, rho) parametrisation instead of the 2x2
+    covariance. Broadcasts over numpy arrays.
+    """
+    s_h = np.asarray(s_dh, dtype=np.float64) / np.asarray(dh, dtype=np.float64)
+    s_m = np.asarray(s_dm, dtype=np.float64) / np.asarray(dm, dtype=np.float64)
+    var = (s_h * s_h + 4.0 * s_m * s_m + 4.0 * np.asarray(rho, dtype=np.float64) * s_h * s_m) / 9.0
+    out = np.asarray(dv, dtype=np.float64) * np.sqrt(np.maximum(var, 0.0))
+    return float(out) if out.ndim == 0 else out
+
+
+def desi_dr1_stat_sigmas(analysis: str, tracer_bin: str, fid: Dict[str, float]) -> Dict[str, float]:
+    """DESI DR1's published stat-only sigma for one tracer, in emulator-target names.
+
+    Each tree's `desi_reference` is the source; this only renames, so a plotting
+    caller can reach it without importing either tree (plotting/README).
+
+    bao: bao-recon stat-only sigma_q, converted to sigma(D/r_d) with OUR fiducial
+        D/r_d -- `fid` carries `DH_over_rd_fid`, `DM_over_rd_fid`,
+        `DV_over_rd_fid` from the forecast at DR1's N (`get_pipeline` returns
+        them). Isotropic files (BGS, QSO) give one sigma_qiso, so their DH/DM
+        entries are that dilation; only sigma_DV is the fitted quantity there.
+    shapefit: DESI 2024 V Appendix A (ShapeFit-alone), via `sigma_targets`.
+        sigma_qiso/qap are fractional and sigma_m absolute in both; DESI's
+        f sigma_s8 error is a fraction of THEIR fiducial, so it is put back on
+        OUR scale with `fid["f_sigmar_fid"]` -- the normalisation
+        `compare_to_desi.py` uses.
+    """
+    if analysis == "bao":
+        from desilike_emulator.bao import desi_reference as ref
+        s = ref._recon_sigmas(tracer_bin, fid)
+        return {
+            "sigma_DH_over_rd": float(s["DH_over_rs"]),
+            "sigma_DM_over_rd": float(s["DM_over_rs"]),
+            "sigma_DV_over_rd": float(s["DV_over_rs"]),
+            "rho_DH_DM": float(ref._recon_rho(tracer_bin)),
+        }
+    if analysis == "shapefit":
+        from desilike_emulator.shapefit import desi_reference as ref
+        t = dict(ref.sigma_targets(tracer_bin))
+        t["sigma_f_sigmar"] = float(t.pop("sigma_f_sigmar_frac")) * float(fid["f_sigmar_fid"])
+        return t
+    raise ValueError(f"Unknown analysis: {analysis!r}")
 
 
 def cov_block_from_marginals(s_DH, s_DM, rho):
