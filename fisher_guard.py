@@ -1,11 +1,13 @@
-"""Fisher reduction shared by the bao and shapefit Fourier pipelines.
+"""Fisher reduction shared by the bao and shapefit pipelines.
 
 desilike's Gaussian Fisher is J^T P J plus the prior precision, so it can go
 negative only through the data covariance. The guard tests that covariance
 directly, with no threshold: `NonPositiveFisher` if it has an eigenvalue <= 0.
 The Cholesky reduction raises the same error if it fails; nothing is
 regularized. The label workers turn the error into a failed sample and the
-generators draw a replacement (bao/§132, shapefit/§171).
+generators draw a replacement (bao/§132, shapefit/§171). bao's config frame
+builds its Fisher by hand and calls `require_positive_definite` on its ξ
+covariance directly (bao/§133).
 """
 from __future__ import annotations
 
@@ -27,6 +29,22 @@ def _eig_summary(eig: np.ndarray) -> str:
             f"{n_bad} of {eig.size} <= 0")
 
 
+def require_positive_definite(C, what: str = "data covariance") -> None:
+    """Raise `NonPositiveFisher` if the symmetric part of ``C`` has an
+    eigenvalue <= 0, or any entry that is not finite. No threshold. ``what``
+    names the matrix in the message."""
+    C = np.asarray(C, dtype=np.float64)
+    if not np.all(np.isfinite(C)):
+        raise NonPositiveFisher(
+            f"{what} is not finite ({int(np.sum(~np.isfinite(C)))} of {C.size} "
+            "entries NaN or inf)")
+    eig = np.linalg.eigvalsh(0.5 * (C + C.T))
+    if not eig[0] > 0:
+        raise NonPositiveFisher(
+            f"{what} is not positive definite ({_eig_summary(eig)}), "
+            "so the Fisher matrix built from it is not a Fisher matrix")
+
+
 def require_positive_definite_covariance(likelihood) -> None:
     """Raise `NonPositiveFisher` if the data covariance ``likelihood`` holds has
     an eigenvalue <= 0.
@@ -41,12 +59,7 @@ def require_positive_definite_covariance(likelihood) -> None:
         raise TypeError(
             f"{type(likelihood).__name__} holds no data covariance to check; "
             "the Fisher guard needs a Gaussian likelihood built from one")
-    C = np.asarray(C, dtype=np.float64)
-    eig = np.linalg.eigvalsh(0.5 * (C + C.T))
-    if not eig[0] > 0:
-        raise NonPositiveFisher(
-            f"data covariance is not positive definite ({_eig_summary(eig)}), "
-            "so the Fisher matrix built from it is not a Fisher matrix")
+    require_positive_definite(C)
 
 
 def fisher_matrix(likelihood, params: Mapping) -> Tuple[np.ndarray, List[str]]:

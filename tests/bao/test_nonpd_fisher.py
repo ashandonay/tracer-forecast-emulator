@@ -1,12 +1,14 @@
-"""bao/§132: the Fourier Fisher reduction refuses, rather than patches, a Fisher
-that is not positive definite.
+"""bao/§132, §133: the Fisher reductions refuse, rather than patch, a Fisher
+that is not positive definite -- the Fourier frame's (§132) and the config
+frame's hand-built one (§133).
 
 `_regularize_fisher_matrix` used to add a diagonal jitter of |min eigenvalue|,
 and `_cov_q_from_fisher_matrix` fell back to `pinv`. bao/§131 found neither
 had ever fired on a label; they are gone in favour of the guard shared with
 shapefit (`desilike_emulator.fisher_guard`). These pin the refusal, that a
 healthy bao-shaped Fisher -- condition number ~1e18 -- still passes, and that
-the label worker turns a refusal into a failed sample. No likelihood is built.
+the label worker turns a refusal into a failed sample. The Fourier tests build
+no likelihood; the config tests build lean templates (a few seconds each).
 """
 from __future__ import annotations
 
@@ -95,4 +97,56 @@ def test_the_label_worker_turns_it_into_a_failed_sample(monkeypatch):
     task = ({"N_tracers": 1.0}, "LRG2", None, None, None, None, None, "dr1", True, 0.30)
     out = fs._worker_run_fisher_sigma(task)
     assert out[0] is None and out[1] is None
+    assert "NonPositiveFisher" in out[2]
+
+
+# --- config frame (bao/§133) -------------------------------------------------
+# `bundle_fisher_sigmas` builds F = Jᵀ C⁻¹ J by hand and inverts C with
+# `np.linalg.inv`, which never checks definiteness. It now refuses a C with an
+# eigenvalue <= 0 before the inversion.
+
+def _flip_smallest(C, to):
+    """C with its smallest eigenvalue replaced by `to`."""
+    C = 0.5 * (C + C.T)
+    e, V = np.linalg.eigh(C)
+    e[0] = to
+    return (V * e) @ V.T
+
+
+@pytest.fixture(scope="module")
+def config_space():
+    from desilike_emulator.bao import config_space as cs
+    return cs
+
+
+def test_config_fisher_refuses_a_non_positive_definite_covariance(config_space):
+    cs = config_space
+    bundle = cs.load_bundle("LRG2")
+    bad = _flip_smallest(bundle["cov"], -1e-12)
+    with pytest.raises(cs.NonPositiveFisher, match="xi covariance is not positive definite"):
+        cs.bundle_fisher_sigmas("LRG2", cov_override=bad, bundle=bundle)
+
+
+def test_config_worker_returns_a_failed_sample(config_space, monkeypatch):
+    """A non-PD covariance reaching the label worker becomes a failed sample,
+    which the generator replaces like any other."""
+    cs = config_space
+    gen = cs.xi_sigma_generator("LRG2", "dr1")
+    real = gen.grieb_cov
+    monkeypatch.setattr(gen, "grieb_cov",
+                        lambda *a, **k: _flip_smallest(real(*a, **k), -1e-12))
+    out = cs._worker_xi_sigma(({"N_tracers": 1e6, "Om": 0.31, "hrdrag": 99.0}, "LRG2", "dr1"))
+    assert out[0] is None and out[1] is None
+    assert "NonPositiveFisher" in out[2]
+
+
+def test_config_worker_refuses_the_near_edge_sample_from_config_v6(config_space):
+    """A real case (bao/§133): LRG2 v6 train row with rho = +0.999999. At
+    Omega_m 0.0525, just above omega_cdm = 0, sigma8 is 0.063, b1 is 666 and
+    the Grieb cov's eigenvalues span > 1/eps, so roundoff leaves ~20 of them
+    negative. Before §133 this gave NaN sigmas, or rho clipped at +-0.999999."""
+    cs = config_space
+    sample = {"N_tracers": 954070.55, "Om": 0.0525133, "hrdrag": 212.34218}
+    out = cs._worker_xi_sigma((sample, "LRG2", "dr1"))
+    assert out[0] is None
     assert "NonPositiveFisher" in out[2]

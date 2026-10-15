@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
 from desilike_emulator.bao import core
+from desilike_emulator.fisher_guard import NonPositiveFisher, require_positive_definite  # noqa: F401
 from util import TRACER_CONFIGS, effective_redshift, get_tracer_config
 from desilike.theories.galaxy_clustering import (
     DampedBAOWigglesTracerCorrelationFunctionMultipoles,
@@ -725,6 +726,10 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
 
     cov_src = bundle["cov"] if cov_override is None else cov_override
     cov = 0.5 * (cov_src + cov_src.T)
+    # bao/§133: the Fisher below is a Fisher only if cov is positive definite.
+    # inv() does not check; near omega_cdm = 0 the Grieb cov's condition number
+    # passes 1/eps and roundoff leaves eigenvalues < 0. Refuse, don't regularize.
+    require_positive_definite(cov, "config-space xi covariance")
     C_inv = np.linalg.inv(cov)
 
     # Parameter set: q's first, then nuisances. For qiso (sparse tracers,
@@ -1103,6 +1108,8 @@ def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
     remap = _q_params(apmode, a_true["DH"] / a_fid["DH"], a_true["DM"] / a_fid["DM"])
     alpha_par, alpha_per = a_true["DHr"] / a_fid["DHr"], a_true["DMr"] / a_fid["DMr"]
     cov = gen.grieb_cov(info, N_tracers=N, extra_params=remap)
+    # Checked here too so the fit's Cholesky never sees it (bao/§133).
+    require_positive_definite(cov, "config-space xi covariance")
     data = _xi_predictor(native_true, bundle)({**P_true, **remap})
 
     start = {**P_fid, "b1": P_true["b1"] * a_true["sigma8"] / a_fid["sigma8"],
