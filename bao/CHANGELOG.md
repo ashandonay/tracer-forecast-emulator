@@ -44,7 +44,7 @@ RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
 ```
 §2 -> §37   §13 -> §31   §16d -> §17   §21 -> §22, §23   §22 -> §23
 §22a -> §23   §22b -> §24   §23a -> §24, §25   §28d -> §30   §30 -> §31
-§36 -> §37   §33q -> §125   §131 -> §132
+§36 -> §37   §33q -> §125   §131 -> §132, §133
 ```
 
 This is a keyword scan, so treat it as a prompt to check rather than a verdict:
@@ -7308,7 +7308,9 @@ covariance elements near zero, not sigma. No baseline was retaken; the next
 
 **SUPERSEDED in part by §132 (2026-10-14):** the jitter and `pinv` are gone,
 replaced by one guard shared with shapefit that tests the data covariance. The
-measurements below stand.
+measurements below stand. **CORRECTED in part by §133 (2026-10-15):** the
+`config/` rho = ±0.999999 rows in point 1 are indefinite Fishers built on a
+broken no-wiggle template, not ordinary labels.
 
 **Question.** `fourier_space._regularize_fisher_matrix` still adds a diagonal
 jitter of |min eigenvalue| when the Fisher has an eigenvalue <= 0, and
@@ -7471,3 +7473,144 @@ Tests: `tests/test_fisher_guard.py` (the shared module) and
 - that a bao-shaped Fisher at condition number ~1e18 passes;
 - that the reduction checks the likelihood's covariance;
 - that `_worker_run_fisher_sigma` turns a refusal into a failed sample.
+
+## §133 — the config frame gets the covariance guard; the §131 rho = ±0.999999 rows were indefinite Fishers built on a broken no-wiggle template (2026-10-15)
+
+**CORRECTION to §131 point 1** ("their sigma is ordinary"). The config rows
+with rho = ±0.999999 are not ordinary labels. Each comes from a xi covariance
+that is not positive definite, and so from a Fisher that is not one. Their
+sigma looked plausible only by chance. Follows on from §132, which left the
+config frame out because it builds no desilike likelihood.
+
+### What changed
+
+- **`fisher_guard.require_positive_definite(C, what)`** is the matrix-level
+  test. `require_positive_definite_covariance(likelihood)` now calls it. It
+  also refuses a matrix with any NaN or inf entry. Before, `eigvalsh` raised
+  `LinAlgError: Eigenvalues did not converge` on one. Either way the sample
+  fails, so no label moves in either tree.
+- **`config_space.bundle_fisher_sigmas`** calls it on `cov` (the Grieb xi
+  covariance, or `cov_override`) before `np.linalg.inv(cov)`. The inversion
+  and the Schur arithmetic (`solve`, `inv`) are unchanged. Moving them to the
+  shared Cholesky would shift every label at the last bit.
+- **`fixed_template_sigmas`** checks the covariance as soon as `grieb_cov`
+  returns. Otherwise `fit_fixed_template`'s Cholesky would see it first and
+  fail with a bare `LinAlgError`. Its own `bundle_fisher_sigmas` call is
+  covered anyway.
+- **`alpha_box_posterior`** needs nothing. It takes the 2x2 `fisher_q` that
+  has already passed through the guarded path, and it handles a
+  non-informative one by design (the α box).
+- **`_worker_xi_sigma`** catches `Exception`, so a refusal becomes
+  `(None, None, traceback)`, a failed sample the generator replaces. Before
+  this change these samples gave NaN sigma, which the worker rejected as
+  "non-finite target values", or finite sigma with rho clipped, which it
+  accepted.
+
+### The sweep
+
+The config label path (`XiSigmaGenerator.sigma_triplet`, Grieb cov,
+`fixed_template=False`) was run per tracer at both ends of `ntracers_range`.
+It used 25 Omega_m values: 0.0508, 0.051, 0.0515, 0.052, 0.053, 0.055, 0.058,
+0.06, 0.065, 0.07, 0.08, 0.1, 0.12, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7,
+0.8, 0.9, 0.95 and 0.99, each at hrdrag 10 and 1000. That is 100 per tracer,
+600 in all. It ran on 12 spawn workers with `maxtasksperchild=50`.
+
+| | BGS | LRG1 | LRG2 | LRG3_ELG1 | ELG2 | QSO |
+|---|---|---|---|---|---|---|
+| labels produced | 84 | 84 | 84 | 84 | 84 | 84 |
+| refused: cov not PD | 4 | 4 | 4 | 4 | 4 | 4 |
+| refused: cov not finite | 12 | 12 | 12 | 12 | 12 | 12 |
+| min cov eigenvalue, accepted | 8.0e-9 | 4.8e-9 | 3.1e-9 | 1.9e-9 | 4.3e-9 | 4.2e-8 |
+| max cov condition, accepted | 1.7e13 | 2.5e13 | 3.2e13 | 3.0e13 | 6.2e12 | 9.9e11 |
+
+- **All 96 refusals are at Omega_m in {0.0508, 0.053, 0.055, 0.065}.** That
+  set is the same for every tracer, both N ends and both hrdrag values. Not PD
+  at 0.053; NaN at 0.0508, 0.055 and 0.065. Nothing at Omega_m >= 0.07 is
+  refused. Before this change the 0.053 samples went through `inv` silently.
+- **Every accepted sample's F_q is positive definite**, and none has
+  |rho| > 0.99. The accepted condition numbers peak near 3e13, so their
+  smallest eigenvalues are 1000x above roundoff. That floor, ~5e-9, is the
+  shot-noise term, and it barely moves across the prior.
+- **F_mm is not the problem.** Raw F_mm has eigenvalues from about -1 to
+  1e16 on ~20 accepted samples per tracer, all at high Omega_m. That is
+  column scaling, not degeneracy: the broadband columns' norms run from 1e-6
+  to 6e4. After diagonal equilibration F_mm's condition number is 47-8400,
+  and the equilibrated Schur complement reproduces the labels' `fisher_q` to
+  the printed 9 digits (BGS 0.6, 0.99; LRG1 0.9; LRG2 0.3). LU with partial
+  pivoting handles that scaling, so a definiteness test on raw F_mm would
+  reject healthy labels. None was added.
+
+### The rho = ±0.999999 rows
+
+All 12 rows in `config/` v5 and v6 were rebuilt on current code at their
+stored (N, Omega_m, hrdrag): 5 in v5 and 7 in v6, at Omega_m 0.0511-0.0604.
+**All 12 covariances fail the guard.** Each has 2-21 eigenvalues <= 0, with
+min/max ratios of about -1.3e-16 to -2.4e-16. That is roundoff on a matrix
+whose condition number has passed 1/eps. Downstream of that:
+
+- F_mm and F_q are indefinite.
+- `inv(F_marg)` gives a "covariance" with |cov_pq| > sqrt(cov_pp cov_qq)
+  (rho_raw -1.41, -2.14 and -7.6 were seen), or a negative variance and NaN
+  sigma.
+- `np.clip` to `_RHO_CLIP` turned the first case into ±0.999999. That is the
+  feature §131 found.
+
+On today's code, 5 of the 12 give NaN sigma and 7 give finite sigma with
+|rho| 0.48-0.61 or a clipped one. The labels have moved since v5/v6 (n(z)
+rework, §130). The guard refuses all 12.
+
+**The cause is the template, not the covariance code and not F_mm.** Near
+omega_cdm = 0 (Omega_m 0.0507), `BAOPowerSpectrumTemplate`'s no-wiggle
+spectrum from the Wallisch2018 de-wiggling breaks down. Measured for LRG2,
+with omega_cdm = Omega_m h^2 - omega_b - omega_nu:
+
+| Omega_m | omega_cdm | pknow / pk range | P0(k) max on K_WIDE | cov |
+|---|---|---|---|---|
+| 0.052 | 0.0006 | 0.08 - 9.7 | 2e10 | PD, cond 2e12 |
+| 0.053 | 0.0010 | 3e-5 - 3e6 | 2e12 | not PD |
+| 0.055 | 0.0019 | NaN everywhere | NaN | NaN |
+| 0.06 | 0.0042 | 6e-4 - 2e4 | 5e9 | PD, cond 3e11 |
+| 0.065 | 0.0065 | NaN everywhere | NaN | NaN |
+| 0.07 | 0.0088 | 1e-4 - 3e3 | 2e8 | PD, cond 4e8 |
+| 0.08 | 0.0133 | 0.18 - 5.4 | 3e7 | PD |
+| 0.1 | 0.0224 | 0.45 - 2.2 | 3e6 | PD |
+| 0.3 | 0.113 | 0.93 - 1.07 | 7e4 | PD, cond 1.7e3 |
+
+On top of that, σ8 falls to 0.063 and the σ8-rescaled b1 rises to 670. P_ℓ
+reaches 1e10-1e12 against a shot-noise floor that hardly moves, and the Grieb
+covariance's dynamic range passes 1e16. Whether a given Omega_m lands PD, not
+PD or NaN depends on how the de-wiggling fails there, which is why the
+refusals are not monotonic in Omega_m.
+
+**What the guard does not catch.** Below Omega_m ~ 0.08, accepted samples
+(0.051, 0.052, 0.058, 0.06, 0.07) still sit on a no-wiggle spectrum that is
+off by orders of magnitude. Their covariance is PD, so they pass. This is the
+§131 / AGENTS.md "wide priors reach unphysical cosmologies" region,
+narrowed: the de-wiggling, not CLASS, is what fails first. The Fourier frame
+uses the same template, so its labels there share it. A lower Omega_m bound
+for the labels, or a fix to the template, is a separate decision and is not
+made here.
+
+### Regression harness
+
+**Bit-identical.** `regress_sigmas.py dump` was run on `ffea01c` (the tip of
+§132's `shared-fisher-guard`) and again with this change, on the same
+machine: `OK: all 1024 arrays bit-identical`. The before dump records
+`git_dirty: true`, for the reason §132 gives: provenance is written at the
+end of the dump, and the code was imported from the clean tree at start-up.
+The full suite gives `208 passed`.
+
+Worktree trap: the editable install maps `desilike_emulator` to
+`~/desilike-emulator`, the main checkout, not to a git worktree. So a
+package-qualified import run from a worktree silently loads main's code. All
+runs here put a symlink `desilike_emulator -> <worktree>` first on
+`PYTHONPATH`.
+
+Tests: `tests/test_fisher_guard.py` covers the matrix-level check and its
+non-finite refusal. `tests/bao/test_nonpd_fisher.py` adds three config-frame
+tests:
+
+- `bundle_fisher_sigmas` refuses a bundle cov whose smallest eigenvalue is
+  flipped to -1e-12;
+- `_worker_xi_sigma` turns that refusal into a failed sample;
+- the real LRG2 v6 row at Omega_m 0.0525 is refused.

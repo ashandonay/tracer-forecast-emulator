@@ -53,6 +53,17 @@ def test_positive_definite_covariance_passes_with_no_threshold():
     fg.require_positive_definite_covariance(_Likelihood(_sym([1e-6, 15.5, 1e4, 2e8])))
 
 
+def test_the_matrix_level_check_names_the_matrix():
+    """`require_positive_definite` is the test the likelihood version runs; bao's
+    config frame calls it on its hand-built xi covariance (bao/§133)."""
+    fg.require_positive_definite(_sym([1e-6, 15.5, 1e4]))
+    with pytest.raises(fg.NonPositiveFisher, match="xi covariance is not positive definite"):
+        fg.require_positive_definite(_sym([-1e-9, 15.5, 1e4]), "xi covariance")
+    # eigvalsh would raise LinAlgError ("did not converge") instead.
+    with pytest.raises(fg.NonPositiveFisher, match="xi covariance is not finite"):
+        fg.require_positive_definite(np.diag([np.nan, 1.0]), "xi covariance")
+
+
 def test_a_likelihood_without_a_covariance_is_an_error_not_a_pass():
     with pytest.raises(TypeError, match="no data covariance"):
         fg.require_positive_definite_covariance(object())
