@@ -32,6 +32,10 @@ in either changelog. It names the 2026-08-25 change that took the FKP moments
 from the randoms rather than a sky-averaged slice sum, and survives only as the
 code identifier `fkp_analytic_cov._S121_COMBINED_BINS`.
 
+**Package name.** Entries before 2026-10-21 call the package `desilike_emulator`
+and the checkout `~/desilike-emulator`; both are now `tracer_forecast_emulator`
+and `~/tracer-forecast-emulator`. Read the old names as the new ones.
+
 **Supersession is marked in-place** as `**SUPERSEDED by §N (date):**` at the top
 of the affected entry, where anyone has remembered to. Absence of a marker is
 not evidence an entry still stands.

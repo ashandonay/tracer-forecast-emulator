@@ -29,12 +29,12 @@ def _has_bundles():
 
 
 def test_config_prior_widths_follow_desi_table5():
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     assert cs._DESI_PRIOR_SCALE == {"sigmapar": 2.0, "sigmaper": 1.0, "sigmas": 2.0}
 
 
 def test_fourier_prior_widths_follow_desi_table5():
-    from desilike_emulator.bao import core
+    from tracer_forecast_emulator.bao import core
     import util
     th, hr = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY})
     info = core.build_bao_likelihood(
@@ -47,7 +47,7 @@ def test_fourier_prior_widths_follow_desi_table5():
 
 
 def _lean_info(tracer):
-    from desilike_emulator.bao import config_space as cs, core
+    from tracer_forecast_emulator.bao import config_space as cs, core
     import util
     gen = cs.XiSigmaGenerator(tracer)
     n = util.ntracers(tracer, "dr1")
@@ -63,7 +63,7 @@ def _lean_info(tracer):
 def test_spline_columns_span_desilike_pcs2():
     from desilike.theories.galaxy_clustering import (
         DampedBAOWigglesTracerCorrelationFunctionMultipoles as XiT)
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
 
     gen, info = _lean_info("LRG2")
     b = gen.bundle
@@ -90,14 +90,14 @@ def test_spline_columns_span_desilike_pcs2():
 
 @pytest.mark.skipif(not _has_bundles(), reason="DESI DR1 correlation bundles not available")
 def test_monopole_only_fit_has_no_spline_terms():
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     gen, info = _lean_info("BGS")
     assert cs.pcs2_spline_columns(info["template"], gen.bundle).shape[1] == 0
 
 
 @pytest.mark.slow
 def test_windowed_qiso_fourier_fixes_dbeta():
-    from desilike_emulator.bao import core, windowed_cov as wc
+    from tracer_forecast_emulator.bao import core, windowed_cov as wc
     import util
     if not util.thecov_kernel_path("QSO", 1.0, 0.01, "bao", 0.30).exists():
         pytest.skip("no BAO thecov kernel for QSO")
@@ -111,7 +111,7 @@ def test_windowed_qiso_fourier_fixes_dbeta():
 
 def test_mcmc_canonical_centres_are_table6_post_recon():
     """DESI 2024 III Table 6 post-recon (Sigma_perp, Sigma_par), Table 5 sigma_s = 2."""
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     expected_par = {"BGS": 8.0, "LRG1": 6.0, "LRG2": 6.0, "LRG3_ELG1": 6.0, "ELG2": 6.0, "QSO": 6.0}
     for tracer, par in expected_par.items():
         assert cs._DESI_CANONICAL_CENTERS[tracer] == {"sigmapar": par, "sigmaper": 3.0, "sigmas": 2.0}
@@ -123,7 +123,7 @@ def test_config_mcmc_curvature_matches_fisher():
     """At zero residual the MCMC log-posterior Hessian IS the Fisher matrix, so
     sigma_q from `make_log_prob(bb_basis='desi_pcs2')` must reproduce
     `bundle_fisher_sigmas` -- same broadband, same priors (bao/§125)."""
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     info, native, bundle = cs.build_native_theory_mcmc("LRG2", "qparqper")
     _, cov = cs.gaussxi_cov_on_bundle_grid("LRG2", info, bundle)
     bundle["cov"] = cov

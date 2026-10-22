@@ -88,8 +88,8 @@ def _interp_elementwise(x_tr, K_tr, x_at, log=False):
 
 
 def main() -> int:
-    from desilike_emulator.bao.nsweep_sigma_impact import _geom, _cov_from
-    from desilike_emulator.bao.validate_thecov_survey_lrg2 import _fiducial_multipoles
+    from tracer_forecast_emulator.bao.nsweep_sigma_impact import _geom, _cov_from
+    from tracer_forecast_emulator.bao.validate_thecov_survey_lrg2 import _fiducial_multipoles
     import matplotlib.pyplot as plt
 
     k = np.arange(0.0225, 0.2, 0.005)

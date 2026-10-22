@@ -88,7 +88,7 @@ def _label(tracer: str) -> str:
 def _sweep_worker(task):
     """(tracer, N) -> (tracer, N, [10 target values]).  Top-level for spawn."""
     tracer, N = task
-    from desilike_emulator.shapefit import fourier_space
+    from tracer_forecast_emulator.shapefit import fourier_space
     sample = dict(FID_SAMPLE)
     sample["N_tracers"] = float(N)
     try:
@@ -102,7 +102,7 @@ def _sweep_worker(task):
 
 def run_sweep(tracers, n_points: int, workers: int) -> dict:
     """{tracer: (N array, target array [n_points, 10])} at fixed cosmology."""
-    from desilike_emulator.shapefit import fourier_space
+    from tracer_forecast_emulator.shapefit import fourier_space
 
     grids = {t: np.geomspace(*ntracers_range(t, "dr1"), n_points)
              for t in tracers}

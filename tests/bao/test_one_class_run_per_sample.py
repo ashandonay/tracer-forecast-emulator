@@ -25,7 +25,7 @@ _OM = 0.2235  # away from the DESI fiducial, so its engines are distinguishable
 
 def _sampled_engines(monkeypatch, space, tracer):
     import cosmoprimo.classy as cc
-    from desilike_emulator.bao import core, generate_covar_data as g
+    from tracer_forecast_emulator.bao import core, generate_covar_data as g
 
     sample = {"N_tracers": 2.0e6, "Om": _OM, "hrdrag": 99.0}
     theta, _ = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **sample})

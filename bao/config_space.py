@@ -41,14 +41,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
-from desilike_emulator.bao import core
-from desilike_emulator.fisher_guard import NonPositiveFisher, require_positive_definite  # noqa: F401
+from tracer_forecast_emulator.bao import core
+from tracer_forecast_emulator.fisher_guard import NonPositiveFisher, require_positive_definite  # noqa: F401
 from util import TRACER_CONFIGS, effective_redshift, get_tracer_config
 from desilike.theories.galaxy_clustering import (
     DampedBAOWigglesTracerCorrelationFunctionMultipoles,
     DampedBAOWigglesTracerPowerSpectrumMultipoles,
 )
-from desilike_emulator.bao.fkp_analytic_cov import (NZSlices, _fkp_integrals, P_FKP_DEFAULT,
+from tracer_forecast_emulator.bao.fkp_analytic_cov import (NZSlices, _fkp_integrals, P_FKP_DEFAULT,
                               fkp_p0_for, load_nz_slices)
 from util import tracer_area as _tracer_area
 

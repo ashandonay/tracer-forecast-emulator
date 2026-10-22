@@ -35,8 +35,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 
-from desilike_emulator.shapefit import fourier_space
-from desilike_emulator.shapefit.fourier_space import sf_core
+from tracer_forecast_emulator.shapefit import fourier_space
+from tracer_forecast_emulator.shapefit.fourier_space import sf_core
 from util import (TRACER_TYPE_CHOICES, get_tracer_config, ntracers,
                   ntracers_range, plots_dir, tracer_area)
 

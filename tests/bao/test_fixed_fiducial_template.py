@@ -36,7 +36,7 @@ needs_bundles = pytest.mark.skipif(
 @needs_bundles
 @pytest.mark.parametrize("tracer", ["LRG2", "QSO"])
 def test_fixed_template_equals_old_convention_at_fiducial(tracer):
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     gen = cs.xi_sigma_generator(tracer)
     new = gen.sigma_triplet(fixed_template=True)
     old = gen.sigma_triplet()
@@ -54,7 +54,7 @@ def test_fixed_template_equals_old_convention_at_fiducial(tracer):
 
 @needs_bundles
 def test_fit_recovers_alpha_from_its_own_template():
-    from desilike_emulator.bao import config_space as cs, core
+    from tracer_forecast_emulator.bao import config_space as cs, core
     gen = cs.xi_sigma_generator("LRG2")
     N = gen._N_fid
     import util
@@ -77,7 +77,7 @@ def test_fit_recovers_alpha_from_its_own_template():
 
 @needs_bundles
 def test_worker_returns_fit_diagnostics_off_fiducial():
-    from desilike_emulator.bao import generate_covar_data as g
+    from tracer_forecast_emulator.bao import generate_covar_data as g
     args = g._build_arg_parser().parse_args(
         ["--space", "config", "--tracer-bin", "LRG2", "--cosmo-model", "base", "--fixed-template"])
     worker, make_task = g._backend(args, *g._task_inputs(args))
@@ -105,7 +105,7 @@ def test_save_dataset_splits_extras_with_rows(tmp_path):
 
 
 def test_alpha_box_posterior_limits():
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     box_sd = 0.4 / np.sqrt(12.0)
     # 1D: exact truncated normal; tiny sigma untouched, no information -> box.
     m, c, _ = cs.alpha_box_posterior("qiso", [1.0], np.array([[1 / 0.01 ** 2]]))
@@ -126,7 +126,7 @@ def test_alpha_box_posterior_limits():
 @needs_bundles
 def test_no_detection_is_bounded_by_the_alpha_box():
     """LRG2 at Ω_m = 0.8: the Fisher alone gave σ(D_H/r_d) ~ 1e11."""
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     r = cs.xi_sigma_generator("LRG2").sigma_triplet(Om=0.8, fixed_template=True)
     for k in ("DH", "DM", "DV"):
         frac = r[f"{k}_over_rs"] / r[f"{k}_over_rd_fid"]
@@ -134,7 +134,7 @@ def test_no_detection_is_bounded_by_the_alpha_box():
 
 
 def test_label_default_is_template_at_theta():
-    from desilike_emulator.bao import generate_covar_data as g
+    from tracer_forecast_emulator.bao import generate_covar_data as g
     args = g._build_arg_parser().parse_args(["--space", "config", "--tracer-bin", "LRG2"])
     assert args.fixed_template is False
 
@@ -146,7 +146,7 @@ def test_fourier_fixed_template_equals_labels_at_fiducial(tracer):
     covariance theory directly after the likelihood exists drops the broadband
     pinning and inflates σ 1.5-2x (§127)."""
     import util
-    from desilike_emulator.bao import generate_covar_data as g
+    from tracer_forecast_emulator.bao import generate_covar_data as g
     if not util.thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30).exists():
         pytest.skip(f"no BAO thecov kernel for {tracer}")
     sample = {"N_tracers": float(util.ntracers(tracer, "dr1")), "Om": 0.3152, "hrdrag": 99.0}

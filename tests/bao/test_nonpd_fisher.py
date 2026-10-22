@@ -5,7 +5,7 @@ frame's hand-built one (§133).
 `_regularize_fisher_matrix` used to add a diagonal jitter of |min eigenvalue|,
 and `_cov_q_from_fisher_matrix` fell back to `pinv`. bao/§131 found neither
 had ever fired on a label; they are gone in favour of the guard shared with
-shapefit (`desilike_emulator.fisher_guard`). These pin the refusal, that a
+shapefit (`tracer_forecast_emulator.fisher_guard`). These pin the refusal, that a
 healthy bao-shaped Fisher -- condition number ~1e18 -- still passes, and that
 the label worker turns a refusal into a failed sample. The Fourier tests build
 no likelihood; the config tests build lean templates (a few seconds each).
@@ -29,7 +29,7 @@ if str(_REPO) not in sys.path:
 pytest.importorskip("desilike",
                     reason="needs the emulator env (~/miniconda3/envs/emulator/bin/python)")
 
-from desilike_emulator.bao import fourier_space as fs  # noqa: E402
+from tracer_forecast_emulator.bao import fourier_space as fs  # noqa: E402
 
 NAMES = ["qpar", "qper", "b1", "al0_0", "al2_0"]
 
@@ -43,7 +43,7 @@ def _fisher(min_eig, seed=0):
 
 def test_regularization_and_pinv_are_gone():
     assert not hasattr(fs, "_regularize_fisher_matrix")
-    assert fs.NonPositiveFisher.__module__ == "desilike_emulator.fisher_guard"
+    assert fs.NonPositiveFisher.__module__ == "tracer_forecast_emulator.fisher_guard"
 
 
 @pytest.mark.parametrize("min_eig", [-6.1e-2, -1e-6])
@@ -115,7 +115,7 @@ def _flip_smallest(C, to):
 
 @pytest.fixture(scope="module")
 def config_space():
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     return cs
 
 

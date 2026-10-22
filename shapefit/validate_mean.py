@@ -67,8 +67,8 @@ warnings.filterwarnings("ignore")
 
 import numpy as np
 
-from desilike_emulator.shapefit import fourier_space
-from desilike_emulator.shapefit.fourier_space import sf_core
+from tracer_forecast_emulator.shapefit import fourier_space
+from tracer_forecast_emulator.shapefit.fourier_space import sf_core
 from util import ntracers
 
 TRACERS_ALL = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")

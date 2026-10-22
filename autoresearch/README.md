@@ -51,7 +51,7 @@ removed; it duplicated the production `train.py`.)
 Uses the repo's conda `emulator` env — no `uv`.
 
 ```bash
-cd ~/desilike-emulator/autoresearch
+cd ~/tracer-forecast-emulator/autoresearch
 PY="$HOME/miniconda3/envs/emulator/bin/python"
 
 # EMULATOR_DATA_DIR is REQUIRED in practice: prepare.py's built-in default

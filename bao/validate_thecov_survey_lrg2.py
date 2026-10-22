@@ -61,7 +61,7 @@ sys.path.insert(0, str(_HERE.parent))
 sys.path.insert(0, str(_HERE.parent / "shapefit"))
 warnings.filterwarnings("ignore")
 
-from desilike_emulator.bao import fkp_analytic_cov as fac
+from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
 
 _LSS = Path.home() / "data" / "desi" / "lss_dr1"
 _RANDOM_FILES = [f"LRG_{cap}_{i}_clustering.ran.fits" for cap in ("NGC", "SGC")
@@ -87,13 +87,13 @@ def _fiducial_multipoles(k, theory_name="rept"):
     (sigma(qiso) 0.01363 vs 0.01494), which quietly depressed every ratio quoted
     against DESI's published values. See §107.
     """
-    from desilike_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
     from desilike.theories.galaxy_clustering import (
         ShapeFitPowerSpectrumTemplate,
         KaiserTracerPowerSpectrumMultipoles,
         REPTVelocileptorsTracerPowerSpectrumMultipoles)
     from desilike.theories.primordial_cosmology import get_cosmo
-    from desilike_emulator.bao import config_space as _cs
+    from tracer_forecast_emulator.bao import config_space as _cs
     from util import ntracers, tracer_area
 
     ours = ctd.our_forecast(_TRACER, theory=theory_name)
@@ -239,7 +239,7 @@ def main() -> int:
               "Raise --kmodes before believing any ratio below. **")
 
     print("[5/5] DESI EZmock on the same grid ...", flush=True)
-    from desilike_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
     E = ctd.read_desi_cov(ctd._cov_path(_TRACER, False, False),
                           ours_fc["k_edges"])
     nk = k.size

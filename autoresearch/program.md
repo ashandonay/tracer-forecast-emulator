@@ -1,4 +1,4 @@
-# autoresearch — desilike emulator
+# autoresearch — tracer forecast emulator
 
 Have the LLM search for the best NN architecture for a given emulator **config**
 (BAO/shapefit σ-emulators), on its own git branch, then **promote the winning
@@ -18,7 +18,7 @@ record of how the entry was arrived at.
 Conda `emulator` env (torch + CUDA); no `uv`. Use only packages in that env.
 
 ```bash
-cd ~/desilike-emulator/autoresearch
+cd ~/tracer-forecast-emulator/autoresearch
 PY="$HOME/miniconda3/envs/emulator/bin/python"
 # EMULATOR_DATA_DIR is required: prepare.py's built-in default predates the
 # {data_release}/{cosmo_model}/{space}/{version} layout and no longer resolves.
@@ -124,7 +124,7 @@ auto-edit a `model_config.yaml` or `architectures.py`.
 ## Train + eval the promoted model (production path)
 
 ```bash
-cd ~/desilike-emulator
+cd ~/tracer-forecast-emulator
 PY="$HOME/miniconda3/envs/emulator/bin/python"
 export SCRATCH=$HOME/scratch
 export LD_LIBRARY_PATH=$HOME/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH

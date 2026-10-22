@@ -45,7 +45,7 @@ _TRACER = "LRG2"
 
 @pytest.fixture(scope="module")
 def mod():
-    from desilike_emulator.shapefit import core as sf_core, fourier_space
+    from tracer_forecast_emulator.shapefit import core as sf_core, fourier_space
     return sf_core, fourier_space
 
 
@@ -53,7 +53,7 @@ def mod():
 def fiducial_build(mod):
     """One windowed likelihood at the fiducial cosmology and DR1 density."""
     sf_core, fourier_space = mod
-    from desilike_emulator.shapefit import window_matrix
+    from tracer_forecast_emulator.shapefit import window_matrix
     from util import ntracers, effective_redshift
 
     N = float(ntracers(_TRACER, "dr1"))
@@ -69,7 +69,7 @@ def fiducial_build(mod):
 def test_fiducial_sample_has_one_definition(mod):
     """Three modules used to carry their own copy of the fiducial cosmology."""
     sf_core, _ = mod
-    from desilike_emulator.shapefit import validate_forecast
+    from tracer_forecast_emulator.shapefit import validate_forecast
     import generate_mean_data
 
     assert validate_forecast.FID_SAMPLE is sf_core.FIDUCIAL_SAMPLE
@@ -82,7 +82,7 @@ def test_reduction_jacobian_moves_with_df_and_dm(mod):
     label convention -- it must reduce to the constants it used before §161.
     """
     _, fourier_space = mod
-    from desilike_emulator.shapefit import desi_reference
+    from tracer_forecast_emulator.shapefit import desi_reference
 
     c = desi_reference._SF_DM_COEFF
     f_fid, df, dm = 0.45, 1.3, -0.4
@@ -156,7 +156,7 @@ def test_equals_the_labels_at_the_fiducial(mod, fiducial_build):
     σ are the same numbers. This is the closure the whole analysis rests on.
     """
     sf_core, fourier_space = mod
-    from desilike_emulator.shapefit import window_matrix
+    from tracer_forecast_emulator.shapefit import window_matrix
 
     _, N, _ = fiducial_build
     W = window_matrix.fit_wmatrix(_TRACER)

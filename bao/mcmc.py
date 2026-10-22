@@ -52,8 +52,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
-from desilike_emulator.bao import core
-from desilike_emulator.bao.desi_reference import _recon_sigmas
+from tracer_forecast_emulator.bao import core
+from tracer_forecast_emulator.bao.desi_reference import _recon_sigmas
 from util import (TRACER_CONFIGS, get_tracer_config, tracer_area, chains_dir,
                   effective_redshift)
 
@@ -179,7 +179,7 @@ def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
     template the alphas are measured against. That is the D@MAP + C@fiducial
     configuration by construction here.
     """
-    from desilike_emulator.bao import config_space as M
+    from tracer_forecast_emulator.bao import config_space as M
 
     apmode = "qiso" if tracer in _ISO else "qparqper"
     info, native, bundle = M.build_native_theory_mcmc(tracer, apmode,
@@ -410,7 +410,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
     `dump_fiducial_cov.py` writes on the shapefit side. Incompatible with
     `--cov bundle`, which replaces the covariance itself.
     """
-    from desilike_emulator.bao import core as pc
+    from tracer_forecast_emulator.bao import core as pc
 
     apmode = ("qiso" if tracer in _ISO else "qparqper") if apmode_arg == "auto" else apmode_arg
     out = {}
@@ -441,7 +441,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                     "REPLACES the covariance with M^T cov_xi^-1 M, so a windowed "
                     "Gaussian would be built and then discarded, leaving only "
                     "windowed derivatives -- the half-set core.py refuses.")
-            from desilike_emulator.bao import windowed_cov as _wc
+            from tracer_forecast_emulator.bao import windowed_cov as _wc
             from util import thecov_kernel_path
             _kp = thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30)
             if not _kp.exists():

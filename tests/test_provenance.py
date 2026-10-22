@@ -112,7 +112,7 @@ def test_resolved_call_binds_against_the_real_shapefit_builder():
     """Against the real signature, without calling it: a default added or
     changed in `build_shapefit_likelihood` must show up here."""
     pytest.importorskip("desilike")
-    from desilike_emulator.shapefit import core as sf_core
+    from tracer_forecast_emulator.shapefit import core as sf_core
     got = util.resolved_call(sf_core.build_shapefit_likelihood,
                              {"N_tracers": 1e6, "theta_cosmo": {}, "tracer_bin": "LRG2",
                               "windowed_cov": True},
@@ -171,7 +171,7 @@ def test_both_harnesses_use_the_shared_reporter(tree):
     """No private copy left to drift from the shared one."""
     pytest.importorskip("desilike")
     import importlib
-    rs = importlib.import_module(f"desilike_emulator.{tree}.regress_sigmas")
+    rs = importlib.import_module(f"tracer_forecast_emulator.{tree}.regress_sigmas")
     assert rs.report_provenance is util.report_provenance
     assert rs.resolve_regress_dump is util.resolve_regress_dump
     assert not hasattr(rs, "_report_provenance")

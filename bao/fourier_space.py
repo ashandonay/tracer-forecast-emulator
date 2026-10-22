@@ -42,8 +42,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from desilike.theories.galaxy_clustering import BAOPowerSpectrumTemplate
 
-from desilike_emulator.bao import core
-from desilike_emulator.bao.core import (
+from tracer_forecast_emulator.bao import core
+from tracer_forecast_emulator.bao.core import (
     COSMO_MODELS,
     CONSTRAINTS,
     DEFAULT_PRIORS,
@@ -54,7 +54,7 @@ from desilike_emulator.bao.core import (
     build_bao_likelihood,
     generate_dataset,
 )
-from desilike_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFisher re-exported)
+from tracer_forecast_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFisher re-exported)
     NonPositiveFisher,
     cov_keep_from_fisher,
     fisher_matrix,
@@ -410,7 +410,7 @@ _FID_COSMO: Dict[str, object] = {}
 
 def _fid_cosmology():
     if "cosmo" not in _FID_COSMO:
-        from desilike_emulator.bao.config_space import _FID
+        from tracer_forecast_emulator.bao.config_space import _FID
         theta_fid, hrdrag_fid = _to_bao_cosmo_params({**core.PARAM_DEFAULTS, **_FID})
         _FID_COSMO.update(theta=theta_fid, hrdrag=hrdrag_fid,
                           cosmo=core.get_cosmo(("DESI", dict(theta_fid))))
@@ -438,7 +438,7 @@ def fixed_template_fisher(sample, tracer_bin="LRG2", zrange=None, z_eff=None, ar
     plus chi2_min and alpha_bias_*.
     """
     from scipy.optimize import least_squares
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     import util
 
     N = float(sample["N_tracers"])
@@ -624,7 +624,7 @@ def production_wmatrix(tracer_bin: str, kmax_cov: float, data_release: str = "dr
     wants "what the labels use" cannot end up with a different grid or apmode
     (S128).
     """
-    from desilike_emulator.bao import windowed_cov as _wc
+    from tracer_forecast_emulator.bao import windowed_cov as _wc
     apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
               else "qparqper")
     return _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov), apmode=apmode)
@@ -747,7 +747,7 @@ def _worker_run_fisher_sigma(args_tuple):
         target_vals = _fisher_targets_to_emulator_targets(targets, tracer_bin, data_release)
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"
-        from desilike_emulator.bao.config_space import FIT_DIAGNOSTICS
+        from tracer_forecast_emulator.bao.config_space import FIT_DIAGNOSTICS
         diag = {f"fit_{k}": targets[k] for k in FIT_DIAGNOSTICS if k in targets}
         return sample, target_vals, None, diag
     except Exception:

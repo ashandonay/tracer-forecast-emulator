@@ -62,7 +62,7 @@ def _geom(n_factor):
     property that logs -- `shotnoise` among them -- raises AttributeError.
     """
     import logging
-    from desilike_emulator.bao.validate_thecov_survey_lrg2 import _load_randoms, _ZRANGE
+    from tracer_forecast_emulator.bao.validate_thecov_survey_lrg2 import _load_randoms, _ZRANGE
     with open(_CACHE / f"lrg2_kernels_n{n_factor}.npz", "rb") as f:
         g = pickle.load(f)
     if not hasattr(g, "logger"):
@@ -84,7 +84,7 @@ _COSMO = []
 def _cosmo():
     if not _COSMO:
         from desilike.theories.primordial_cosmology import get_cosmo
-        from desilike_emulator.shapefit import compare_to_desi as ctd
+        from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
         from util import ntracers
         theta = ctd.sf_core._to_shapefit_cosmo_params(
             {**ctd.FID_SAMPLE, "N_tracers": ntracers(_TRACER, "dr1")})
@@ -111,8 +111,8 @@ def _cov_from(geom, P_ells, shotnoise=None):
 
 
 def main() -> int:
-    from desilike_emulator.shapefit import compare_to_desi as ctd
-    from desilike_emulator.bao.validate_thecov_survey_lrg2 import _fiducial_multipoles
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.bao.validate_thecov_survey_lrg2 import _fiducial_multipoles
 
     kmin, kmax, dk = _KLIM
     k = np.arange(kmin + dk / 2, kmax, dk)
@@ -130,8 +130,8 @@ def main() -> int:
     # here so the two very different questions are not confused -- ours-vs-true
     # is the S106 bug (~3.5x in covariance), ff-vs-true is the cost of caching
     # kernels at fiducial (a few percent). They differ by ~100x.
-    from desilike_emulator.bao import fkp_analytic_cov as fac
-    from desilike_emulator.bao import config_space as _cs
+    from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
+    from tracer_forecast_emulator.bao import config_space as _cs
     from util import ntracers, tracer_area
     slices, _ = _cs._nz_slices_nx(
         _TRACER, _cosmo(), tracer_area(_TRACER, "dr1"),

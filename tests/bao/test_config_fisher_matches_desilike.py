@@ -32,7 +32,7 @@ def _desilike_cov_q(gen, info, C):
     from desilike.observables.galaxy_clustering import TracerCorrelationFunctionMultipolesObservable
     from desilike.observables.galaxy_clustering.window import WindowedCorrelationFunctionMultipoles
     from desilike.likelihoods import ObservablesGaussianLikelihood
-    from desilike_emulator.bao.fourier_space import _cov_q_from_fisher_matrix
+    from tracer_forecast_emulator.bao.fourier_space import _cov_q_from_fisher_matrix
 
     b, P, iso = gen.bundle, dict(info["params"]), gen.apmode == "qiso"
     theory = DampedBAOWigglesTracerCorrelationFunctionMultipoles(
@@ -67,7 +67,7 @@ def _desilike_cov_q(gen, info, C):
 @pytest.mark.parametrize("tracer,Om", [("LRG2", 0.3152), ("LRG2", 0.4), ("BGS", 0.25)])
 def test_hand_config_fisher_equals_desilike(tracer, Om):
     import util
-    from desilike_emulator.bao import config_space as cs, core
+    from tracer_forecast_emulator.bao import config_space as cs, core
     gen = cs.xi_sigma_generator(tracer)
     N = gen._N_fid
     th, hr = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **cs._FID, "Om": Om})

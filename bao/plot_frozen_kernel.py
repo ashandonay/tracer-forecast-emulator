@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """BAO-grid frozen-kernel scaling figures.
 
-A thin CLI over `desilike_emulator.plotting.frozen_kernel`, which holds
+A thin CLI over `tracer_forecast_emulator.plotting.frozen_kernel`, which holds
 everything both analyses share. This file supplies only what is BAO-specific:
 its `frozen_kernel_check`, the target labels, and the qiso channel mask.
 
@@ -26,8 +26,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from desilike_emulator.bao import core  # noqa: E402
-from desilike_emulator.bao import frozen_kernel_check as fkc  # noqa: E402
+from tracer_forecast_emulator.bao import core  # noqa: E402
+from tracer_forecast_emulator.bao import frozen_kernel_check as fkc  # noqa: E402
 from plotting import frozen_kernel as fk                # noqa: E402
 from util import NBAR_P0, TRACER_COLORS                 # noqa: E402
 

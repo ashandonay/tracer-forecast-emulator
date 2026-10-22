@@ -1,4 +1,4 @@
-"""The shared Fisher guard (`desilike_emulator.fisher_guard`, bao/§132, shapefit/§171).
+"""The shared Fisher guard (`tracer_forecast_emulator.fisher_guard`, bao/§132, shapefit/§171).
 
 A Gaussian Fisher is J^T P J plus the prior precision, so it can only go
 negative through a data covariance that is not positive definite
@@ -18,7 +18,7 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from desilike_emulator import fisher_guard as fg  # noqa: E402
+from tracer_forecast_emulator import fisher_guard as fg  # noqa: E402
 
 
 def _sym(eigs, seed=0):

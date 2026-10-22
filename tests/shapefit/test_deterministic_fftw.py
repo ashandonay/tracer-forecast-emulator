@@ -31,7 +31,7 @@ pyfftw = pytest.importorskip("pyfftw")
 
 @pytest.fixture(scope="module")
 def arrays():
-    from desilike_emulator.shapefit import core  # noqa: F401  (installs the wrapper)
+    from tracer_forecast_emulator.shapefit import core  # noqa: F401  (installs the wrapper)
     return (pyfftw.empty_aligned(64, dtype="float64"),
             pyfftw.empty_aligned(33, dtype="complex128"))
 
@@ -56,7 +56,7 @@ def test_timing_planners_become_estimate(arrays, requested, expected):
 
 
 def test_reinstalling_does_not_double_wrap(arrays):
-    from desilike_emulator.shapefit import core
+    from tracer_forecast_emulator.shapefit import core
     wrapper = pyfftw.FFTW
     core._deterministic_fftw_plans()
     assert pyfftw.FFTW is wrapper

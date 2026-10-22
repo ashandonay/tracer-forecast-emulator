@@ -75,8 +75,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
-from desilike_emulator.shapefit import fourier_space
-from desilike_emulator.shapefit.fourier_space import sf_core
+from tracer_forecast_emulator.shapefit import fourier_space
+from tracer_forecast_emulator.shapefit.fourier_space import sf_core
 from util import ntracers, record_build_args, regression_provenance, report_provenance, tracer_area, resolve_regress_dump
 
 # Where `compare baseline` looks (util.resolve_regress_dump). Gitignored.

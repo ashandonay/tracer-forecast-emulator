@@ -20,7 +20,7 @@ training labels.
 Run from this directory with the emulator env, as for the pipeline CLIs:
 
 ```bash
-cd ~/desilike-emulator/survey
+cd ~/tracer-forecast-emulator/survey
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
     ~/miniconda3/envs/emulator/bin/python make_desi_nx.py --tracers LRG2 --check
 ```

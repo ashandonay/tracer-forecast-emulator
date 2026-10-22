@@ -200,7 +200,7 @@ def _fkp_integrals_from_randoms(tracer_bin: str, n_factor: float = 1.0,
     I_ij = alpha * sum_randoms NZ^(i-1) WEIGHT_FKP^j WEIGHT -- the integral over
     the ACTUAL selection function rather than over a sky average of it.
     """
-    from desilike_emulator.bao import windowed_cov as _wc
+    from tracer_forecast_emulator.bao import windowed_cov as _wc
     g = _wc._load_geometry(tracer_bin, float(n_factor), float(kernel_kmin),
                            analysis=analysis, **_GEOM_GRID)
     return tuple(float(g.I(ij)) for ij in ("22", "44", "34", "24"))

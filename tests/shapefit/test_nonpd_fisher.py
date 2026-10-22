@@ -4,7 +4,7 @@ The reduction used to add a diagonal jitter of |min eigenvalue| and carry on,
 which turned 1.3% of the LRG2 v4 labels into sigma ~ 1e4 with every rho at +-1.
 §167 refused it on a min/max eigenvalue ratio; §171 moved the test onto the
 cause, the data covariance, in the guard shared with bao
-(`desilike_emulator.fisher_guard`). The fast tests pin the refusal and that the
+(`tracer_forecast_emulator.fisher_guard`). The fast tests pin the refusal and that the
 covar worker turns it into a failed sample (which the generator replaces); the
 slow one rebuilds v4 rows and checks the covariance test still catches them.
 """
@@ -27,7 +27,7 @@ if str(_REPO) not in sys.path:
 pytest.importorskip("desilike",
                     reason="needs the emulator env (~/miniconda3/envs/emulator/bin/python)")
 
-from desilike_emulator.shapefit import fourier_space as fs  # noqa: E402
+from tracer_forecast_emulator.shapefit import fourier_space as fs  # noqa: E402
 
 NAMES = ["qiso", "qap", "df", "dm", "b1p"]
 
@@ -102,7 +102,7 @@ _V4_ROWS = {
 
 def _v4_task(row):
     import argparse
-    from desilike_emulator.shapefit import generate_covar_data as gcd
+    from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
 
     ns = argparse.Namespace(tracer_bin="LRG2", data_release="dr1", zrange=None,
                             z_eff=None, cosmo_model="base", area=None,

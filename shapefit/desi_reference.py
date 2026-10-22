@@ -287,8 +287,8 @@ def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
     `windowed=False` is for the diagnostic series only; it is not the label
     computation.
     """
-    from desilike_emulator.shapefit import core as sf_core
-    from desilike_emulator.shapefit import generate_covar_data as gcd
+    from tracer_forecast_emulator.shapefit import core as sf_core
+    from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
     from util import ntracers
 
     argv = ["--tracer-bin", tracer_bin, "--data-release", data_release,
@@ -313,7 +313,7 @@ def _prod_covar_targets(tracer_bin: str, cosmology=None, windowed: bool = True,
     Mirrors bao's `_prod_fourier_targets`, which likewise returns its fiducial
     distances beside the sigmas.
     """
-    from desilike_emulator.shapefit import fourier_space
+    from tracer_forecast_emulator.shapefit import fourier_space
 
     res = fourier_space.covar_task(_label_task(
         tracer_bin, cosmology=cosmology, windowed=windowed,
