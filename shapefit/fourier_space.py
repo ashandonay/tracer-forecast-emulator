@@ -33,18 +33,18 @@ warnings.filterwarnings("ignore")
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from desilike_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFisher re-exported)
+from tracer_forecast_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFisher re-exported)
     NonPositiveFisher,
     cov_keep_from_fisher,
     fisher_matrix,
 )
-from desilike_emulator.shapefit import desi_reference
+from tracer_forecast_emulator.shapefit import desi_reference
 from util import describe_value, resolved_call
 
 # Robust import of the sibling core module (never a bare `import core`, which
 # is ambiguous once both bao/ and shapefit/ have been put on sys.path).
 try:
-    from desilike_emulator.shapefit import core as sf_core
+    from tracer_forecast_emulator.shapefit import core as sf_core
 except (ImportError, ModuleNotFoundError):
     import importlib.util
 
@@ -67,7 +67,7 @@ _PER_SAMPLE_ARGS = ("N_tracers", "theta_cosmo")
 
 
 # ===========================================================================
-# Fisher reduction: shared with bao (desilike_emulator.fisher_guard, bao/§132,
+# Fisher reduction: shared with bao (tracer_forecast_emulator.fisher_guard, bao/§132,
 # S171).
 # ===========================================================================
 def _cov_keep_from_fisher_matrix(
@@ -393,7 +393,7 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
     (S151), so a caller asking for the label cell should get it.
     """
     if windowed_cov and wmatrix is None:
-        from desilike_emulator.shapefit import window_matrix as _wmx
+        from tracer_forecast_emulator.shapefit import window_matrix as _wmx
         wmatrix = _wmx.fit_wmatrix(tracer_bin)
     call = dict(
         N_tracers=float(sample["N_tracers"]),

@@ -21,11 +21,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
-from desilike_emulator.shapefit import core as sf_core
-from desilike_emulator.shapefit import fourier_space as fs
-from desilike_emulator.shapefit import window_matrix as wmx
-from desilike_emulator.shapefit import frozen_kernel_check as fkc
-from desilike_emulator.shapefit.compare_to_desi import FID_SAMPLE
+from tracer_forecast_emulator.shapefit import core as sf_core
+from tracer_forecast_emulator.shapefit import fourier_space as fs
+from tracer_forecast_emulator.shapefit import window_matrix as wmx
+from tracer_forecast_emulator.shapefit import frozen_kernel_check as fkc
+from tracer_forecast_emulator.shapefit.compare_to_desi import FID_SAMPLE
 from util import get_tracer_config, tracer_area, ntracers
 
 # LRG2 is the only tracer with off-density kernels on the CORRECTED kmin=0.01

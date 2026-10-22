@@ -123,11 +123,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
-from desilike_emulator.shapefit import desi_reference as desi_ref
-from desilike_emulator.shapefit import fourier_space
-from desilike_emulator.shapefit.compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
+from tracer_forecast_emulator.shapefit import desi_reference as desi_ref
+from tracer_forecast_emulator.shapefit import fourier_space
+from tracer_forecast_emulator.shapefit.compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
                              read_desi_cov)
-from desilike_emulator.shapefit.fourier_space import sf_core
+from tracer_forecast_emulator.shapefit.fourier_space import sf_core
 from util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
 from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
                                   MARKER_FISHER, MARKER_MCMC, MS_DESI,
@@ -250,7 +250,7 @@ def _ours_desi_cov(tracer: str, theory: str, source: str = "plain") -> dict | No
             try:
                 W = None
                 if source in ("bundle", "bundle_rot", "bundle_full"):
-                    from desilike_emulator.shapefit.compare_to_desi import (fs_bundle, read_desi_bundle,
+                    from tracer_forecast_emulator.shapefit.compare_to_desi import (fs_bundle, read_desi_bundle,
                                                  rotated_window)
                     # Covariance and window from the SAME bundle: mixing them
                     # pairs a covariance that has absorbed rotation/photo with a
@@ -312,7 +312,7 @@ def _mean_targets(tracer, sample=None):
     f*sigma_r(8s)), and this plot is about the MEAN pipeline.
     """
     if sample is None:
-        from desilike_emulator.shapefit.compare_to_desi import FID_SAMPLE
+        from tracer_forecast_emulator.shapefit.compare_to_desi import FID_SAMPLE
         sample = dict(FID_SAMPLE)
     key = (tracer,) + tuple(sorted((k, round(float(v), 12))
                                    for k, v in sample.items()))
@@ -991,7 +991,7 @@ def _cov_series_targets(name, tracer, theory):
     if name == "labels":
         key = (tracer, theory, "labels")
         if key not in _CACHE:
-            from desilike_emulator.shapefit import desi_reference as _dr
+            from tracer_forecast_emulator.shapefit import desi_reference as _dr
             base_th, _ = _split_theory(theory)
             if base_th != "rept":
                 raise SystemExit(
@@ -1009,7 +1009,7 @@ def _cov_series_targets(name, tracer, theory):
         # grid -- so the two differ in the covariance ALONE.
         key = (tracer, theory, "conv_only")
         if key not in _CACHE:
-            from desilike_emulator.shapefit import window_matrix as wmx
+            from tracer_forecast_emulator.shapefit import window_matrix as wmx
             base_th, _ = _split_theory(theory)
             W = wmx.fit_wmatrix(tracer)
             # The mirror corner: window on the derivatives, none on the
@@ -1026,7 +1026,7 @@ def _cov_series_targets(name, tracer, theory):
     if name == "windowed_conv":
         key = (tracer, theory, "windowed_conv")
         if key not in _CACHE:
-            from desilike_emulator.shapefit import window_matrix as wmx
+            from tracer_forecast_emulator.shapefit import window_matrix as wmx
             base_th, _ = _split_theory(theory)
             # The labels' own window on the fit grid (S162). It used to build
             # the covariance-only corner just to read its k-grid; that grid
@@ -1300,7 +1300,7 @@ def _load_shapefit_mcmc():
 
 def _fisher_targets_from_info(info):
     """(sigma, rho) targets from a built likelihood, in `_cov_series_targets` keys."""
-    from desilike_emulator.shapefit import fourier_space as _fs
+    from tracer_forecast_emulator.shapefit import fourier_space as _fs
     cov_f, _, _ = _fs._sf_fisher_reduction(info, return_full=True)
     s = np.sqrt(np.diag(cov_f))
     R = cov_f / np.outer(s, s)
@@ -1358,7 +1358,7 @@ def _desi_config_targets(name, tracer, theory):
                     return None
                 C = read_desi_cov(path, base["k_edges"])
             else:
-                from desilike_emulator.shapefit.compare_to_desi import (fs_bundle, read_desi_bundle,
+                from tracer_forecast_emulator.shapefit.compare_to_desi import (fs_bundle, read_desi_bundle,
                                              rotated_window)
                 bp = fs_bundle(tracer, "full" if name == "bundle_full" else "hod")
                 C = read_desi_bundle(bp, base["k_edges"])["cov"]
@@ -1367,7 +1367,7 @@ def _desi_config_targets(name, tracer, theory):
         else:
             # thecov series: build OUR covariance at the fiducial first.
             if name == "windowed_conv":
-                from desilike_emulator.shapefit import window_matrix as wmx
+                from tracer_forecast_emulator.shapefit import window_matrix as wmx
                 W = wmx.fit_wmatrix(tracer)
             i_fid = _mcmc.build(tracer, base_th, cosmo="fiducial", wmatrix=W,
                                 windowed_cov=name in ("windowed", "windowed_conv"),

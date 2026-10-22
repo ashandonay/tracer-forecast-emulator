@@ -2,7 +2,7 @@
 
 Both analyses draw the same figures from different numbers. The drawing lives
 here once; each pipeline supplies its own data. This package is
-`desilike_emulator.plotting` (the repo root is the importable package, flat
+`tracer_forecast_emulator.plotting` (the repo root is the importable package, flat
 layout).
 
 **Import rule.** Nothing here may import from `bao/` or `shapefit/`. Both define
@@ -28,7 +28,7 @@ The library functions write to whatever `out_path` the caller gives them; every 
 Run from the analysis directory, in the emulator env:
 
 ```bash
-cd ~/desilike-emulator/bao        # or shapefit/
+cd ~/tracer-forecast-emulator/bao        # or shapefit/
 ~/miniconda3/envs/emulator/bin/python comparison_plots.py forecast
 ```
 

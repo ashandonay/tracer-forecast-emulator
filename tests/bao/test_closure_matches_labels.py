@@ -45,8 +45,8 @@ def _generator_task(space, tracer):
     builds for a base-model sample at DR1's N and the fiducial -- from the
     generator's PURE defaults, so a closure that overrode one would diverge."""
     import util
-    from desilike_emulator.bao import core
-    from desilike_emulator.bao import generate_covar_data as gcd
+    from tracer_forecast_emulator.bao import core
+    from tracer_forecast_emulator.bao import generate_covar_data as gcd
     args = gcd._build_arg_parser().parse_args(
         ["--space", space, "--tracer-bin", tracer])
     zrange, z_eff, param_defaults = gcd._task_inputs(args)
@@ -63,7 +63,7 @@ class _Captured(Exception):
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer):
     import util
-    from desilike_emulator.bao import desi_reference, fourier_space, windowed_cov
+    from tracer_forecast_emulator.bao import desi_reference, fourier_space, windowed_cov
 
     calls = []
 
@@ -98,7 +98,7 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer):
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_config_closure_calls_sigma_triplet_like_the_labels(monkeypatch, tracer):
     import util
-    from desilike_emulator.bao import config_space, desi_reference
+    from tracer_forecast_emulator.bao import config_space, desi_reference
 
     calls = []
 
@@ -127,7 +127,7 @@ def test_config_closure_calls_sigma_triplet_like_the_labels(monkeypatch, tracer)
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_closure_sigma_equals_label_sigma(space, tracer):
     """Semantics: the closure's numbers ARE the labels' at the fiducial."""
-    from desilike_emulator.bao import core, desi_reference
+    from tracer_forecast_emulator.bao import core, desi_reference
     try:
         closure = (desi_reference._prod_fourier_targets(tracer) if space == "fourier"
                    else desi_reference._prod_config_targets(tracer))
@@ -149,7 +149,7 @@ def test_closure_sigma_equals_label_sigma(space, tracer):
 # ---------------------------------------------------------------------------
 def _capture_build(monkeypatch):
     """Stop at the first build_bao_likelihood call and record its kwargs."""
-    from desilike_emulator.bao import core
+    from tracer_forecast_emulator.bao import core
     seen = {}
 
     def _fake(**kw):
@@ -168,7 +168,7 @@ def _derived(tracer):
 
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_fourier_mcmc_derives_z_eff(monkeypatch, tracer):
-    from desilike_emulator.bao import core, mcmc
+    from tracer_forecast_emulator.bao import core, mcmc
     seen = _capture_build(monkeypatch)
     fid = core.FID_COSMOLOGY
     with pytest.raises(_Captured):
@@ -182,7 +182,7 @@ def test_fourier_mcmc_derives_z_eff(monkeypatch, tracer):
 
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_config_mcmc_and_bundle_fisher_derive_z_eff(monkeypatch, tracer):
-    from desilike_emulator.bao import config_space
+    from tracer_forecast_emulator.bao import config_space
     seen = _capture_build(monkeypatch)
     for build in (lambda: config_space.build_native_theory_mcmc(tracer, "qiso"),
                   lambda: config_space.bundle_fisher_sigmas(tracer)):

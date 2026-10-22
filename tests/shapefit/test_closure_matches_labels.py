@@ -62,8 +62,8 @@ def _generator_task(tracer):
     """The task `generate_covar_data --tracer-bin <tracer>` builds for a sample
     at DR1's N and the fiducial -- from the generator's PURE defaults, so a
     closure that overrode one would diverge."""
-    from desilike_emulator.shapefit import core as sf_core
-    from desilike_emulator.shapefit import generate_covar_data as gcd
+    from tracer_forecast_emulator.shapefit import core as sf_core
+    from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
     from util import ntracers
 
     args = gcd._build_arg_parser().parse_args(["--tracer-bin", tracer])
@@ -81,7 +81,7 @@ def _generator_task(tracer):
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_closure_task_is_the_generator_task(tracer):
     """`_label_task` must reproduce the generator's payload element for element."""
-    from desilike_emulator.shapefit import desi_reference as dr
+    from tracer_forecast_emulator.shapefit import desi_reference as dr
 
     closure = dr._label_task(tracer)
     generator = _generator_task(tracer)
@@ -104,7 +104,7 @@ def test_generator_cell_is_what_the_closure_claims(tracer):
     follows them -- deliberately, because such a move redefines what every
     published comparison means.
     """
-    from desilike_emulator.shapefit import desi_reference as dr
+    from tracer_forecast_emulator.shapefit import desi_reference as dr
     from util import ntracers, tracer_area, get_tracer_config
 
     (sample, tracer_bin, zrange, z_eff, param_defaults, area,
@@ -126,8 +126,8 @@ def test_generator_cell_is_what_the_closure_claims(tracer):
 def test_label_task_cosmology_resolves_like_the_mcmc():
     """One resolver for the cosmology, shared with mcmc.cosmology -- so the
     Fisher, the chains and the closure cannot sit at different points."""
-    from desilike_emulator.shapefit import desi_reference as dr
-    from desilike_emulator.shapefit import mcmc as sf_mcmc
+    from tracer_forecast_emulator.shapefit import desi_reference as dr
+    from tracer_forecast_emulator.shapefit import mcmc as sf_mcmc
 
     fid = dr._label_task("LRG2")[0]
     at_map = dr._label_task("LRG2", cosmology="dr1_map")[0]
@@ -147,9 +147,9 @@ def test_closure_targets_equal_label_targets(tracer):
     comparison figure draws -- but it agrees only when the caller passes all
     three arguments, which is the failure this test exists to catch.
     """
-    from desilike_emulator.shapefit import compare_to_desi as ctd
-    from desilike_emulator.shapefit import desi_reference as dr
-    from desilike_emulator.shapefit import fourier_space, window_matrix
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.shapefit import desi_reference as dr
+    from tracer_forecast_emulator.shapefit import fourier_space, window_matrix
 
     from_closure = dr._prod_covar_targets(tracer)
     sample, target_vals, tb = fourier_space._worker_run_fisher_targets(
@@ -173,7 +173,7 @@ def test_builder_refuses_a_half_set_window_pair():
 
     Cheap because it must raise BEFORE any forecast is built.
     """
-    from desilike_emulator.shapefit import core as sf_core
+    from tracer_forecast_emulator.shapefit import core as sf_core
 
     theta = sf_core._to_shapefit_cosmo_params(
         {**sf_core.PARAM_DEFAULTS, **sf_core.FIDUCIAL_SAMPLE})
@@ -190,7 +190,7 @@ def test_builder_refuses_a_half_set_window_pair():
 def test_theory_suffix_names_the_corner_it_builds():
     """The CLI cannot spell the old `+windowed`, which read like the production
     cell while building S149's worst corner."""
-    from desilike_emulator.shapefit import comparison_plots as cp
+    from tracer_forecast_emulator.shapefit import comparison_plots as cp
 
     assert cp._split_theory("rept+windowedcov") == ("rept", True)
     assert cp._split_theory("rept") == ("rept", False)
@@ -206,9 +206,9 @@ def test_half_windowed_is_not_the_production_cell():
     coincide, the warning in comparison_plots.main is wrong and the series
     crossing it belongs to has collapsed.
     """
-    from desilike_emulator.shapefit import compare_to_desi as ctd
-    from desilike_emulator.shapefit import desi_reference as dr
-    from desilike_emulator.shapefit import fourier_space
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.shapefit import desi_reference as dr
+    from tracer_forecast_emulator.shapefit import fourier_space
 
     labels = dr._prod_covar_targets("LRG2")
     half = ctd.our_forecast("LRG2", theory="rept", windowed=True,

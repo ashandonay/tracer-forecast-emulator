@@ -69,20 +69,20 @@ _VGEOM = {"BGS": 0.944, "LRG1": 1.791, "LRG2": 2.775,
 
 def _tracer_spec(tracer):
     """(parent catalogue, zmin, zmax, FKP pivot) for a tracer bin."""
-    from desilike_emulator.bao import fkp_analytic_cov as fac
-    from desilike_emulator.shapefit.compare_to_desi import _DESI_SAMPLE
+    from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
+    from tracer_forecast_emulator.shapefit.compare_to_desi import _DESI_SAMPLE
     m = re.match(r"(.+)_GCcomb_z([\d.]+)-([\d.]+)$", _DESI_SAMPLE[tracer])
     return m.group(1), float(m.group(2)), float(m.group(3)), fac.fkp_p0_for(tracer)
 
 
 def _multipoles_and_slices(tracer, k):
     """Our fiducial P0/P2/P4 (REPT) and the pipeline's n(z) slices."""
-    from desilike_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
     from desilike.theories.galaxy_clustering import (
         ShapeFitPowerSpectrumTemplate,
         REPTVelocileptorsTracerPowerSpectrumMultipoles as _REPT)
     from desilike.theories.primordial_cosmology import get_cosmo
-    from desilike_emulator.bao import config_space as _cs
+    from tracer_forecast_emulator.bao import config_space as _cs
     from util import ntracers, tracer_area
 
     ours = ctd.our_forecast(tracer, theory="rept")
@@ -111,7 +111,7 @@ def _geometry(tracer, n_factor, cosmo, kernel_kmin=_KERNEL_KMIN):
     to the un-suffixed name so the pre-fix numbers stay reproducible; the grid
     check below then warns.
     """
-    from desilike_emulator.bao.thecov_kernels import _load_randoms
+    from tracer_forecast_emulator.bao.thecov_kernels import _load_randoms
     f = _KERNELS / f"kernels_{tracer}_n{n_factor}_kmin{kernel_kmin:g}.npz"
     if not f.exists():
         f = _KERNELS / f"kernels_{tracer}_n{n_factor}.npz"
@@ -132,7 +132,7 @@ def _geometry(tracer, n_factor, cosmo, kernel_kmin=_KERNEL_KMIN):
     # whose first bin thecov miscounts (§110). Those numbers are medians over 36
     # bins and one bin does not move them, so this script stays reproducible --
     # but anything reading its FIRST BIN is reading a corrupted value.
-    from desilike_emulator.bao.thecov_kernels import validate_kernel_grid
+    from tracer_forecast_emulator.bao.thecov_kernels import validate_kernel_grid
     validate_kernel_grid(g, _KLIM[0], _KLIM[1], _KLIM[2], kmodes=5000,
                          label=f.name, strict=False)
     if not hasattr(g, "logger"):
@@ -169,8 +169,8 @@ def main() -> int:
     p.add_argument("--n-factor", default="1.0")
     args = p.parse_args()
 
-    from desilike_emulator.bao import fkp_analytic_cov as fac
-    from desilike_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
 
     kmin, kmax, dk = _KLIM
     k = np.arange(kmin + dk / 2, kmax, dk)

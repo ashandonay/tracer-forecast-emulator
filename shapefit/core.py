@@ -133,7 +133,7 @@ from util import effective_redshift, get_tracer_config, tracer_area
 # Imported as a module (never `import core` — that would self-import when the
 # scripts run with cwd=shapefit/). bao/ stays untouched and regression-frozen.
 try:
-    from desilike_emulator.bao import core as bao_core
+    from tracer_forecast_emulator.bao import core as bao_core
 except (ImportError, ModuleNotFoundError):
     import importlib.util
 
@@ -239,7 +239,7 @@ def resolve_cosmology(spec=None) -> Dict[str, float]:
     if isinstance(spec, dict):
         return dict(spec)
     if spec == "dr1_map":
-        from desilike_emulator.shapefit import desi_reference
+        from tracer_forecast_emulator.shapefit import desi_reference
         return desi_reference.dr1_bestfit_cosmology()
     raise ValueError(f"cosmology must be 'fiducial', 'dr1_map' or a dict, got {spec!r}")
 
@@ -1248,7 +1248,7 @@ def build_shapefit_likelihood(
     # Off by default: it changes the labels, so v4 turns it on deliberately.
     # See theory_error.py for why none of k_NL/p/dk_corr may be tuned.
     if theory_error:
-        from desilike_emulator.shapefit import theory_error as te
+        from tracer_forecast_emulator.shapefit import theory_error as te
         kw = dict(theory_error_kwargs or {})
         k_nl = kw.pop("k_nl", None)
         if k_nl is None:

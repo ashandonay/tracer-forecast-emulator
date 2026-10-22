@@ -31,7 +31,7 @@ import numpy as np  # noqa: E402
 import matplotlib as mpl  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
-from desilike_emulator.shapefit import core as sf_core  # noqa: E402
+from tracer_forecast_emulator.shapefit import core as sf_core  # noqa: E402
 from util import ntracers, tracer_area  # noqa: E402
 
 bao_core = sf_core.bao_core

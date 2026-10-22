@@ -42,7 +42,7 @@ keys them on the name alone, so whichever analysis imported first won and the
 other silently got the wrong module.
 
 It is structurally impossible now: 173 statements across 52 files import as
-`desilike_emulator.<tree>.<module>`, which are distinct `sys.modules` keys.
+`tracer_forecast_emulator.<tree>.<module>`, which are distinct `sys.modules` keys.
 **Write new imports that way.** A bare `import core` in either tree brings the
 hazard back, and it will not announce itself — the failures never named the
 cause:

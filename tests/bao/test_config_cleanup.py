@@ -17,7 +17,7 @@ if str(_ROOT) not in sys.path:
 
 
 def test_config_space_refuses_non_dr1():
-    from desilike_emulator.bao import config_space as cs
+    from tracer_forecast_emulator.bao import config_space as cs
     with pytest.raises(NotImplementedError, match="dr1"):
         cs._require_dr1("dr2", "test")
     cs._require_dr1("dr1", "test")
@@ -25,7 +25,7 @@ def test_config_space_refuses_non_dr1():
 
 
 def test_cli_config_dr2_fails_before_spawning_workers():
-    from desilike_emulator.bao import generate_covar_data as g
+    from tracer_forecast_emulator.bao import generate_covar_data as g
     args = g._build_arg_parser().parse_args(
         ["--space", "config", "--tracer-bin", "LRG2", "--data-release", "dr2"])
     # Not through _task_inputs: tracers.yaml has no dr2 blocks yet, which raises
@@ -35,7 +35,7 @@ def test_cli_config_dr2_fails_before_spawning_workers():
 
 
 def test_fkp_integrals_without_slices_raises_when_no_table():
-    from desilike_emulator.bao import fkp_analytic_cov as f
+    from tracer_forecast_emulator.bao import fkp_analytic_cov as f
     with pytest.raises(ValueError):
         f._fkp_integrals(None)
     with pytest.raises(RuntimeError, match="refusing to fall back"):
@@ -43,6 +43,6 @@ def test_fkp_integrals_without_slices_raises_when_no_table():
 
 
 def test_fkp_integrals_without_slices_uses_the_table():
-    from desilike_emulator.bao import fkp_analytic_cov as f
+    from tracer_forecast_emulator.bao import fkp_analytic_cov as f
     assert f._fkp_integrals(None, tracer_bin="LRG2", n_factor=1.3) == \
         f._fkp_integrals_from_table("LRG2", 1.3)

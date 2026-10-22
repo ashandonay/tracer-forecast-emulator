@@ -59,9 +59,9 @@ _KERNEL_KMIN = 0.01
 def _load_tracer_randoms(tracer, alpha_from_data=True):
     """Randoms catalogue for a tracer bin, at fiducial density."""
     import re
-    from desilike_emulator.bao import fkp_analytic_cov as fac
-    from desilike_emulator.shapefit.compare_to_desi import _DESI_SAMPLE
-    from desilike_emulator.bao.thecov_kernels import _load_randoms
+    from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
+    from tracer_forecast_emulator.shapefit.compare_to_desi import _DESI_SAMPLE
+    from tracer_forecast_emulator.bao.thecov_kernels import _load_randoms
 
     m = re.match(r"(.+)_GCcomb_z([\d.]+)-([\d.]+)$", _DESI_SAMPLE[tracer])
     lss = Path.home() / "data" / "desi" / "lss_dr1"
@@ -123,10 +123,10 @@ def main() -> int:
     # sys.modules['core'], and bao/config_space.py then does `import core` and
     # gets the wrong one (AttributeError on ANISO_EMULATOR_TARGET_NAMES).
     # compare_to_desi already exposes it under a non-colliding name.
-    from desilike_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
     sf_core = ctd.sf_core
-    from desilike_emulator.bao import windowed_cov as wcov
-    from desilike_emulator.bao import window_factor_per_tracer as wf
+    from tracer_forecast_emulator.bao import windowed_cov as wcov
+    from tracer_forecast_emulator.bao import window_factor_per_tracer as wf
     from util import ntracers
 
     k_ext = np.arange(_KERNEL_KMIN + _DK / 2, _KMAX, _DK)

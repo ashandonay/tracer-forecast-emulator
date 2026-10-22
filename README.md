@@ -1,9 +1,11 @@
-# desilike-emulator
+# tracer-forecast-emulator
 
-Neural emulators for DESI forecast errors. Two forecast pipelines compute how
-well DESI constrains cosmology as a function of `(cosmology θ, N_tracers)`, and
-a PyTorch stack learns that mapping so bedcosmo's `num_tracers` experiment can
-evaluate it cheaply inside a likelihood.
+Neural emulators for the forecast errors of a DESI-like survey. Two forecast
+pipelines, anchored to DESI DR1's geometry and n(z), compute how well such a
+survey constrains cosmology as a function of `(cosmology θ, N_tracers)`, and a
+PyTorch stack learns that mapping so bedcosmo's `num_tracers` experiment can
+evaluate it cheaply inside a likelihood. Formerly `desilike-emulator`; the
+package was `desilike_emulator`, and the changelogs keep that name.
 
 ```
 BAO       (θ, N) ──►  σ(D_H/r_d), σ(D_M/r_d), σ(D_V/r_d)
@@ -38,10 +40,10 @@ conda activate emulator
 pip install -e .
 ```
 
-The repo root **is** the package `desilike_emulator` (flat layout — see
+The repo root **is** the package `tracer_forecast_emulator` (flat layout — see
 `pyproject.toml`), so `bao/` and `shapefit/` import as
-`desilike_emulator.bao.<module>` / `desilike_emulator.shapefit.<module>`. Use
-those qualified names in new code: both trees define eleven same-named modules
+`tracer_forecast_emulator.bao.<module>` /
+`tracer_forecast_emulator.shapefit.<module>`. Use those qualified names in new code: both trees define eleven same-named modules
 (`core`, `mcmc`, `fourier_space`, …), and a bare `import core` resolves to
 whichever analysis imported first.
 

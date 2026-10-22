@@ -24,6 +24,10 @@ bao/CHANGELOG.md also numbers §N and the ranges overlap — bao §104 and shape
 §104 are entirely different entries — **always qualify cross-file citations as
 `bao/§104` / `shapefit/§104`.**
 
+**Package name.** Entries before 2026-10-21 call the package `desilike_emulator`
+and the checkout `~/desilike-emulator`; both are now `tracer_forecast_emulator`
+and `~/tracer-forecast-emulator`. Read the old names as the new ones.
+
 **Supersession is marked in-place** as `**SUPERSEDED by §N (date):**` at the top
 of the affected entry, where anyone has remembered to. Absence of a marker is
 not evidence an entry still stands. This file carries 11 `CORRECTION`s, 8

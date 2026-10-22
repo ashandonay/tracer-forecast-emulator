@@ -3,22 +3,22 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "desilike_emulator"
+name = "tracer_forecast_emulator"
 version = "0.1.0"
 description = "Neural emulator utilities and training scripts for num_tracers BAO/shapefit covariances."
 requires-python = ">=3.10"
 
 # Flat repo layout: the top-level directory is the importable package
-# `desilike_emulator` (build_model / decode_emulator_outputs live in util.py).
+# `tracer_forecast_emulator` (build_model / decode_emulator_outputs live in util.py).
 [tool.setuptools]
-packages = ["desilike_emulator", "desilike_emulator.bao",
-            "desilike_emulator.shapefit", "desilike_emulator.plotting"]
+packages = ["tracer_forecast_emulator", "tracer_forecast_emulator.bao",
+            "tracer_forecast_emulator.shapefit", "tracer_forecast_emulator.plotting"]
 
 [tool.setuptools.package-dir]
-desilike_emulator = "."
-"desilike_emulator.bao" = "bao"
-"desilike_emulator.shapefit" = "shapefit"
-"desilike_emulator.plotting" = "plotting"
+tracer_forecast_emulator = "."
+"tracer_forecast_emulator.bao" = "bao"
+"tracer_forecast_emulator.shapefit" = "shapefit"
+"tracer_forecast_emulator.plotting" = "plotting"
 
 # pytest is not needed to run any pipeline -- only `pytest tests/`.
 [project.optional-dependencies]

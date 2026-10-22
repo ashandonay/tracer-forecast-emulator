@@ -35,9 +35,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
-from desilike_emulator.bao import core
-from desilike_emulator.bao import config_space as cc
-from desilike_emulator.bao import desi_reference as desi_ref
+from tracer_forecast_emulator.bao import core
+from tracer_forecast_emulator.bao import config_space as cc
+from tracer_forecast_emulator.bao import desi_reference as desi_ref
 from util import TRACER_CONFIGS, get_tracer_config, plots_dir, tracer_area
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]

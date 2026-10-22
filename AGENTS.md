@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Orientation for agents working in `desilike-emulator`. This file does **not**
+Orientation for agents working in `tracer-forecast-emulator`. This file does **not**
 document the pipelines — the per-directory READMEs do, and they are
 authoritative. This file says where to look, how to run things, what the repo's
 standing rules are, and which traps have already cost real time.
@@ -53,7 +53,7 @@ the pins before generating training data there.
 Run pipeline CLIs from their own directory, with the env's libstdc++ ahead:
 
 ```bash
-cd ~/desilike-emulator/bao        # or shapefit/
+cd ~/tracer-forecast-emulator/bao        # or shapefit/
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
     ~/miniconda3/envs/emulator/bin/python <script>.py [args]
 ```
@@ -74,9 +74,9 @@ the same way at 3.4.30. Set it always.
 on the name, so whichever analysis imported first won and the other silently got
 the wrong module — a class of bug whose symptoms never name the cause.
 
-**Write new cross-module imports as `desilike_emulator.<tree>.<module>.`** The
+**Write new cross-module imports as `tracer_forecast_emulator.<tree>.<module>.`** The
 editable install provides the package (flat layout: repo root *is*
-`desilike_emulator`, see `pyproject.toml`). Each module keeps its `sys.path`
+`tracer_forecast_emulator`, see `pyproject.toml`). Each module keeps its `sys.path`
 bootstrap, so running a CLI with `cwd=bao/` still works. `plotting/` may import
 from neither tree — analysis-specific objects are passed in by the caller.
 

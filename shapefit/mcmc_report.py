@@ -82,8 +82,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
-from desilike_emulator.shapefit import mcmc as mc
-from desilike_emulator.shapefit import fourier_space as fs
+from tracer_forecast_emulator.shapefit import mcmc as mc
+from tracer_forecast_emulator.shapefit import fourier_space as fs
 from util import plots_dir, subset_tag
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]

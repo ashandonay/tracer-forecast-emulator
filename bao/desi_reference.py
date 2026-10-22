@@ -27,8 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
-from desilike_emulator.bao import core
-from desilike_emulator.bao import fourier_space
+from tracer_forecast_emulator.bao import core
+from tracer_forecast_emulator.bao import fourier_space
 from typing import Dict
 
 # ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 
 # DR1's BAO-alone MAP now lives in core, beside the fiducial it must never
 # be confused with; re-exported here because this is where callers look.
-from desilike_emulator.bao.core import (DR1_BESTFIT, DR1_BESTFIT_DERIVED,  # noqa: F401
+from tracer_forecast_emulator.bao.core import (DR1_BESTFIT, DR1_BESTFIT_DERIVED,  # noqa: F401
                   DR1_BESTFIT_CHI2, dr1_bestfit_cosmology)
 
 
@@ -71,7 +71,7 @@ _BAO_RECON_SYST_FILE = {t: f.replace("stat-only", "syst") for t, f in _BAO_RECON
 # the dependency-free `desi_syst` module (importable without desilike), so the
 # bedcosmo runtime can reuse them. Re-exported here so this stays the canonical
 # reference module. Regenerate with `python desi_reference.py --regen-syst`.
-from desilike_emulator.bao.desi_syst import DESI_SYST_INFLATION, _SIGMA_KEYS, apply_desi_syst  # noqa: E402,F401
+from tracer_forecast_emulator.bao.desi_syst import DESI_SYST_INFLATION, _SIGMA_KEYS, apply_desi_syst  # noqa: E402,F401
 
 
 # ---------------------------------------------------------------------------
@@ -126,7 +126,7 @@ def _label_task(tracer, space, cosmology=None, windowed=True,
     `kmax_cov` are overridable for the diagnostic series only; anything but the
     defaults is no longer the label computation.
     """
-    from desilike_emulator.bao import generate_covar_data as gcd
+    from tracer_forecast_emulator.bao import generate_covar_data as gcd
     argv = ["--space", space, "--tracer-bin", tracer, "--data-release", "dr1"]
     if space == "fourier":
         argv += ["--kmax-cov", repr(float(kmax_cov)),
@@ -183,7 +183,7 @@ def _prod_config_targets(tracer, cosmology=None):
     """The same quantities from the config-space label generator
     (`generate_covar_data --space config`, `XiSigmaGenerator.sigma_triplet`:
     Grieb windowed Gaussian ξ-cov on the cached Bessel basis) at DR1's N."""
-    from desilike_emulator.bao import config_space
+    from tracer_forecast_emulator.bao import config_space
     s = config_space.xi_sigma_task(_label_task(tracer, "config",
                                                cosmology=cosmology))
     out = {k: float(s[k]) for k in ("DH_over_rs", "DM_over_rs", "DV_over_rs",

@@ -74,8 +74,8 @@ def _nn_corr(C, nk):
 
 
 def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
-    from desilike_emulator.shapefit import compare_to_desi as ctd
-    from desilike_emulator.bao import window_factor_per_tracer as wf
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.bao import window_factor_per_tracer as wf
 
     ours = ctd.our_forecast(tracer, theory=theory)
     k = ours["k"]
@@ -97,7 +97,7 @@ def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
     # and is silently wrong now that they are 38: thecov would pair fit bin i
     # with kernel row i, i.e. k=0.0225 against the row for k=0.0125, offset by
     # the padding. Nothing errors -- the shapes still work.
-    from desilike_emulator.bao import windowed_cov as wcov
+    from tracer_forecast_emulator.bao import windowed_cov as wcov
     kern_kmin = _KERNEL_KMIN
     dk = wf._KLIM[2]
     k_ext = np.arange(kern_kmin + dk / 2, wf._KLIM[1], dk)
@@ -142,7 +142,7 @@ def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
     # is rank 2 and the nuisance marginalisation absorbs it.
     C_bundle = None
     try:
-        from desilike_emulator.shapefit.compare_to_desi import _FS_BUNDLES, read_desi_bundle
+        from tracer_forecast_emulator.shapefit.compare_to_desi import _FS_BUNDLES, read_desi_bundle
         bp = _FS_BUNDLES.get(tracer)
         if bp is not None:
             C_bundle = read_desi_bundle(bp, ours["k_edges"])["cov"]
@@ -357,7 +357,7 @@ def _plot_targets(res, label, tag, theory="rept"):
     Fisher -- so the two plots answer different questions and both are wanted.
     """
     import matplotlib.pyplot as plt
-    from desilike_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
     from util import plots_dir
 
     names = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar", "sigma_m"]
@@ -365,7 +365,7 @@ def _plot_targets(res, label, tag, theory="rept"):
     n = len(res)
     fig, axes = plt.subplots(n, 3, figsize=(11.5, 3.7 * n), squeeze=False)
     for row, (tracer, r) in enumerate(res.items()):
-        from desilike_emulator.shapefit import fourier_space as fs
+        from tracer_forecast_emulator.shapefit import fourier_space as fs
         cols = {}
         for key in ("ours", "win", "desi"):
             info = ctd.our_forecast(tracer, cov_override=r[key], theory=theory)
@@ -414,7 +414,7 @@ def main() -> int:
                         "The diagnostic, not the shipped configuration.")
     args = p.parse_args()
 
-    from desilike_emulator.shapefit import compare_to_desi as ctd
+    from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
     from util import subset_tag
 
     label = ("rotated+thetacut" if args.rotated

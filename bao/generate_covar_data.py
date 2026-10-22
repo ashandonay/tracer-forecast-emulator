@@ -47,7 +47,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from desilike_emulator.bao.core import (
+from tracer_forecast_emulator.bao.core import (
     CONSTRAINTS,
     COSMO_MODELS,
     DEFAULT_PRIORS,
@@ -215,7 +215,7 @@ def _backend(args, zrange, z_eff, param_defaults):
     per-sample task payload. generate_dataset routes every sample through
     worker_fn(make_task(sample)) in both the serial and parallel paths."""
     if args.space == "fourier":
-        from desilike_emulator.bao import fourier_space
+        from tracer_forecast_emulator.bao import fourier_space
         if args.windowed and args.nz_slices_path:
             # `run_fisher` raises on this pairing, but only once a worker has
             # already been spawned and a sample dispatched -- fail here instead.
@@ -235,7 +235,7 @@ def _backend(args, zrange, z_eff, param_defaults):
             args.kmax_cov, args.fixed_template,
         )
         return fourier_space._worker_run_fisher_sigma, make_task
-    from desilike_emulator.bao import config_space
+    from tracer_forecast_emulator.bao import config_space
     # Fail before any worker spawns: inside the pool every sample would raise and
     # be counted as a failure while the loop keeps drawing.
     config_space._require_dr1(args.data_release, "--space config")

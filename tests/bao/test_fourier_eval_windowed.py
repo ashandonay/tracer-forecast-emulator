@@ -34,7 +34,7 @@ _ROOT = Path(__file__).resolve().parents[2]
 # Repo root only, for `import util`. Deliberately NOT bao/ or shapefit/: those
 # trees hold eleven same-named modules, and putting either on sys.path binds
 # them under bare keys that shadow the other's for the rest of the session.
-# Everything else here goes through desilike_emulator.<tree>.<module>.
+# Everything else here goes through tracer_forecast_emulator.<tree>.<module>.
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
@@ -102,8 +102,8 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
     # bare-name modules are DIFFERENT sys.modules objects, so patching those
     # would patch something the code under test never looks at. No sys.path
     # manipulation is needed at all any more.
-    from desilike_emulator.bao import fourier_space
-    from desilike_emulator.bao import windowed_cov
+    from tracer_forecast_emulator.bao import fourier_space
+    from tracer_forecast_emulator.bao import windowed_cov
 
     seen = {}
 

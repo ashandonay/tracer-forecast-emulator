@@ -17,8 +17,8 @@ from scipy.stats import truncnorm
 import matplotlib.pyplot as plt
 
 try:
-    # Installed as the desilike_emulator package (pip install -e).
-    from desilike_emulator.architectures import ARCHITECTURE_REGISTRY
+    # Installed as the tracer_forecast_emulator package (pip install -e).
+    from tracer_forecast_emulator.architectures import ARCHITECTURE_REGISTRY
 except ModuleNotFoundError:
     # Run as a script from the repo root.
     from architectures import ARCHITECTURE_REGISTRY  # type: ignore[reportMissingImports]
@@ -772,13 +772,13 @@ def fiducial_sample(analysis: str) -> Dict[str, float]:
     equivalent for shapefit. Callers sweep ``N_tracers`` on top of this.
     """
     if analysis == "bao":
-        from desilike_emulator.bao import core as bao_core
+        from tracer_forecast_emulator.bao import core as bao_core
         return {**bao_core.PARAM_DEFAULTS, **bao_core.FID_COSMOLOGY}
     if analysis == "shapefit":
         # Derive omega_cdm from bao's Om/h fiducial so the two analyses sit on
         # the same DESI() point (assert_desi_fiducial), not a hand-copied float.
-        from desilike_emulator.bao import core as bao_core
-        from desilike_emulator.shapefit import core as sf_core
+        from tracer_forecast_emulator.bao import core as bao_core
+        from tracer_forecast_emulator.shapefit import core as sf_core
         h = float(bao_core._H_FID)
         om = float(bao_core.FID_COSMOLOGY["Om"])
         omega_b = float(bao_core._OMEGA_B_FID)
@@ -839,7 +839,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             # windowed-trained models against an unwindowed generator.
             # z_eff stays None -> derived per sample inside the likelihood build.
             def ground_truth_fn(_setup, sample, _tracer=tracer_bin):
-                from desilike_emulator.shapefit import window_matrix as _wmx
+                from tracer_forecast_emulator.shapefit import window_matrix as _wmx
                 wmatrix = _wmx.fit_wmatrix(_tracer)
                 return sf_fs.run_fisher(
                     sample, tracer_bin=_tracer,
@@ -899,7 +899,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         # and a bare `import core` caches bao's under the key "core" for the
         # whole process -- which then hands shapefit's callers the wrong module.
         # get_pipeline serves BOTH analyses, so it is exactly where that bites.
-        from desilike_emulator.bao import core as bao_core
+        from tracer_forecast_emulator.bao import core as bao_core
 
         target_names = list(bao_core.emulator_target_names(tracer_bin, data_release="dr1"))
 
@@ -915,7 +915,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
 
         if quantity == "config":
             # Config-space ξ-covariance σ — the emulator's training-data generator.
-            from desilike_emulator.bao import config_space
+            from tracer_forecast_emulator.bao import config_space
             gen = config_space.XiSigmaGenerator(tracer_bin)  # built once, reused per sample
             def ground_truth_fn(_setup, sample, _gen=gen):
                 cosmo = {k: v for k, v in sample.items() if k != "N_tracers"}
@@ -934,7 +934,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         # different observable -- hence a separate quantity. 'covar' used to BE
         # unwindowed by inheriting run_fisher's default; that default is now the
         # production cell (bao/§129), so it asks for the unwindowed arm by name.
-        from desilike_emulator.bao import fourier_space
+        from tracer_forecast_emulator.bao import fourier_space
         kw = {"tracer_bin": tracer_bin}
         if tracer_bin_cfg:
             # z_eff stays None -> derived per sample, matching the generator
@@ -1947,11 +1947,11 @@ def scale_factors_for(
     """
     if not scale_expressions:
         return None
-    # Package-qualified so consumers that import ``desilike_emulator.util``
+    # Package-qualified so consumers that import ``tracer_forecast_emulator.util``
     # (bedcosmo) resolve the sibling module. The bare name only works when the
     # repo root is on ``sys.path`` (CLI scripts / pytest path hacks).
     try:
-        from desilike_emulator.scale_data import scale_factor_matrix
+        from tracer_forecast_emulator.scale_data import scale_factor_matrix
     except ImportError:  # pragma: no cover
         from scale_data import scale_factor_matrix
 
