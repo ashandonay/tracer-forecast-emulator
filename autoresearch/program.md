@@ -41,7 +41,7 @@ $PY prepare.py    # verify the data loads + print stats
   with lr / restarts / gamma / weight decay / batch / warmup read from the
   analysis's `model_config.yaml` block, `--nn-model`, default `default` where one
   exists), seed-swept, selecting on `--select-metric` (default
-  **phys**, the metric `train.py` deploys on). `--analysis` is inferred from the
+  **sigma**, the metric `train.py` deploys on; called `phys` until 2026-10-26). `--analysis` is inferred from the
   data path. Reliable for excluding
   undercapacity. **NOT reliable for fine ranking between nearby capacities** —
   see *What a ladder can and cannot decide* below. No promotion rests on it alone.
@@ -164,7 +164,7 @@ shapefit equivalents under `shapefit/`).
 
 ## The goal & search guidance
 
-- **Minimize the selection metric** (`--select-metric`, default `phys` — the one
+- **Minimize the selection metric** (`--select-metric`, default `sigma` — the one
   `train.py` deploys on), then apply the **simplicity criterion**: smallest
   architecture at the noise floor wins. "At the noise floor" means indistinguishable
   across >=3 seeds, not merely close on one.
@@ -196,7 +196,8 @@ each bought with a wrong promotion:
    these disagree about which epoch, which architecture and which direction: the
    Fourier `test_mse` bottoms out near epoch 1000 (the low-Om non-detection tail
    dominates the standardized variance) while physical bulk error keeps falling to
-   ~9966. `--select-metric` now defaults to `phys`. **Every table produced before
+   ~9966. `--select-metric` now defaults to `phys` (renamed `sigma` on 2026-10-26, when the
+   covariance score `cov` joined it). **Every table produced before
    this date was selected on `test_mse` and its ORDERING cannot be trusted** —
    `--select-metric test_mse` reproduces them, and is for that purpose only.
 2. **Differences inside the seed scatter are not results.** BAO seed scatter is
@@ -230,9 +231,9 @@ Two further traps found the same day:
   error 40-45%, ~10x the seed scatter). Settling on 10k there was a deliberate
   choice, not convergence -- so compare candidates at the SAME schedule, and say
   which one.
-- **Mean (value) targets have no `phys` metric.** It is defined over `sigma_*`
+- **Mean (value) targets have no `sigma` metric.** It is defined over `sigma_*`
   only. `validate.py`/`screen.py` fall back to test_mse and say so; `train.py`
-  falls back silently and still logs it as a "phys score". In 1 of 51 shapefit
+  falls back silently and still prints it as a "sigma score". In 1 of 51 shapefit
   mean runs that selected a checkpoint 3.4x worse than the run's end -- check a
   mean run's selected epoch against its last.
 

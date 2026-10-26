@@ -10,9 +10,10 @@ defaults to the analysis the data directory belongs to. Fast index-perm loop + f
 math-neutral. Runs the FULL schedule (no early stop) and records each config's best
 checkpoint per (config, seed) for a clean seed-sweep comparison.
 
-Selection uses `--select-metric`, default **phys** -- the same metric train.py picks
+Selection uses `--select-metric`, default **sigma** (called phys until 2026-10-26;
+`phys` is still accepted) -- the same metric train.py picks
 its DEPLOYED checkpoint with. Until 2026-09-16 this harness selected on standardized
-test_mse while production deployed on phys, and on tail-heavy datasets the two rank
+test_mse while production deployed on sigma, and on tail-heavy datasets the two rank
 architectures in DIFFERENT ORDERS: the windowed-Fourier ladder scored its best
 architecture as its worst and a net 3-6x weaker was promoted. `--select-metric
 test_mse` restores the old behaviour for reproducing historical tables only.
@@ -123,15 +124,16 @@ def _decode_context():
                 scale_expressions=scale_expressions)
 
 
-def phys_score(model, ctx, detect_cap):
+def sigma_score(model, ctx, detect_cap):
     """Median |log10(pred/true)| over sigma targets on the detectable subset.
 
-    Mirrors ``train.py:_phys_score`` -- the metric production actually selects its
+    Mirrors the sigma score in ``train.py:_physical_scores`` -- the metric production
+    actually selects its
     DEPLOYED checkpoint on. Returns None when there are no sigma targets, so the
     caller can fall back to the standardized test MSE exactly as train.py does.
 
     This exists because the two used to disagree. Selecting here on the
-    standardized ``test_mse`` while train.py deployed on ``phys`` made this
+    standardized ``test_mse`` while train.py deployed on ``sigma`` made this
     harness rank architectures in the WRONG ORDER on tail-heavy datasets: on the
     windowed Fourier set the test_mse of a 24/6/4 net bottoms out near epoch 1000
     (the low-Om non-detection tail dominates the standardized variance) while its
@@ -202,7 +204,7 @@ FINAL_LR_FRAC = 0.01
 GRAD_CLIP     = 1.0
 BATCH         = 256
 EVAL_EVERY    = None       # None = every 1% of the schedule (see main)
-SELECT_METRIC = "phys"     # matches train.py's --select-metric default
+SELECT_METRIC = "sigma"    # matches train.py's --select-metric default
 DETECT_CAP    = 100.0      # matches train.py's --select-detect-cap default
 
 dev = x_train.device
@@ -299,10 +301,10 @@ def run_params(args, label, n_params, seed, band):
 def run(arch, kw, seed, keep_best=False, ctx=None):
     """Train one config on the faithful schedule; return its best checkpoint.
 
-    Selection follows SELECT_METRIC ('phys' by default, matching train.py). The
+    Selection follows SELECT_METRIC ('sigma' by default, matching train.py). The
     standardized test MSE is always reported alongside, so a run remains
     comparable with the historical tables that were selected on it -- those
-    tables are NOT directly comparable to a 'phys'-selected best, since the two
+    tables are NOT directly comparable to a 'sigma'-selected best, since the two
     metrics can pick different epochs and different winners.
     """
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
@@ -327,8 +329,8 @@ def run(arch, kw, seed, keep_best=False, ctx=None):
         if epoch % EVAL_EVERY == 0:
             mse = evaluate_test_mse(model)
             cur = mse
-            if SELECT_METRIC == "phys":
-                p = phys_score(model, ctx, DETECT_CAP) if ctx is not None else None
+            if SELECT_METRIC == "sigma":
+                p = sigma_score(model, ctx, DETECT_CAP) if ctx is not None else None
                 if p is not None:                    # None = no sigma targets;
                     cur = p                          # fall back to mse, as train.py does
             if cur < best:
@@ -378,15 +380,16 @@ if __name__ == "__main__":
                          "every range. Default util.DEFAULT_BANDS for the analysis "
                          "(bao Om:0.25,0.45; shapefit omega_cdm:0.1,0.2 and "
                          "h:0.6,0.8). 'none' disables.")
-    ap.add_argument("--select-metric", choices=("phys", "test_mse"), default="phys",
+    ap.add_argument("--select-metric", choices=("sigma", "test_mse", "phys"), default="sigma",
                     help="Metric used to pick each run's best checkpoint. Default "
-                         "'phys' MATCHES train.py, so the ladder ranks architectures "
+                         "'sigma' (old name 'phys', still accepted) MATCHES train.py, "
+                         "so the ladder ranks architectures "
                          "the way production will deploy them. 'test_mse' reproduces "
                          "the pre-2026-09-16 behaviour and is kept only for "
                          "reproducing historical tables -- it mis-ranks on tail-heavy "
-                         "datasets (see phys_score's docstring).")
+                         "datasets (see sigma_score's docstring).")
     ap.add_argument("--select-detect-cap", type=float, default=100.0,
-                    help="Upper cap on true sigma for the 'phys' metric; rows above "
+                    help="Upper cap on true sigma for the 'sigma' metric; rows above "
                          "it are the unlearnable non-detection tail. Matches "
                          "train.py --select-detect-cap.")
     ap.add_argument("--analysis", default=None, choices=("bao", "shapefit"),
@@ -444,19 +447,19 @@ if __name__ == "__main__":
         print(f"[config] NOTE: {args.nn_model} sets log_normalize={_blk['log_normalize']} "
               f"but EMULATOR_LOG_NORMALIZE={int(prepare.LOG_NORMALIZE)}; this run is "
               "the OTHER target-space arm from production's.", flush=True)
-    SELECT_METRIC = args.select_metric
+    SELECT_METRIC = "sigma" if args.select_metric == "phys" else args.select_metric
     DETECT_CAP = args.select_detect_cap
     print(f"[schedule] epochs={SCHED_EPOCHS} lr={LR} restarts={N_RESTARTS} gamma={GAMMA} "
           f"wd={WEIGHT_DECAY} batch={BATCH} warmup={WARMUP_FRAC} final_lr={FINAL_LR_FRAC} "
           f"clip={GRAD_CLIP} eval_every={EVAL_EVERY}", flush=True)
     print(f"[select] metric={SELECT_METRIC}"
-          + (f" detect_cap={DETECT_CAP}" if SELECT_METRIC == "phys" else "")
-          + ("  (matches train.py)" if SELECT_METRIC == "phys"
+          + (f" detect_cap={DETECT_CAP}" if SELECT_METRIC == "sigma" else "")
+          + ("  (matches train.py)" if SELECT_METRIC == "sigma"
              else "  (LEGACY -- mis-ranks on tail-heavy data; historical tables only)"),
           flush=True)
-    # 'phys' selection needs the decode context even without --physical reporting.
+    # 'sigma' selection needs the decode context even without --physical reporting.
     _ctx = (_decode_context()
-            if (args.physical or SELECT_METRIC == "phys") else None)
+            if (args.physical or SELECT_METRIC == "sigma") else None)
     _band = []
     if args.physical:
         _band = parse_band(args.band if args.band is not None
@@ -465,12 +468,12 @@ if __name__ == "__main__":
         print(f"[physical] target space: sigma_ "
               f"{'symlog' if _ctx['log_normalize'] else 'raw'}; band {band_label(_band)}",
               flush=True)
-    if SELECT_METRIC == "phys" and _ctx is not None and not any(
+    if SELECT_METRIC == "sigma" and _ctx is not None and not any(
             t.startswith("sigma") for t in _ctx["target_names"]):
-        # train.py falls back the same way but still logs the result as a "phys
+        # train.py falls back the same way but still logs the result as a "sigma
         # score"; name it for what it is, so the tsv and MLflow do not mislabel it.
         SELECT_METRIC = "test_mse"
-        print("[select] NOTE: no sigma_ targets, so 'phys' is undefined here; "
+        print("[select] NOTE: no sigma_ targets, so 'sigma' is undefined here; "
               "selecting on test_mse, as train.py silently does.", flush=True)
 
     # Everything that can reject a config does so before any training.

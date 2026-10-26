@@ -308,15 +308,25 @@ def score_checkpoint(ckpt_path, data_dir, tracer, band=None):
     return full, bsum, meta
 
 
+# The sigma-only score was logged as `phys` until the covariance score joined it.
+_OLD_METRIC_NAMES = {"epoch_sigma_score": "epoch_phys_score",
+                     "epoch_train_sigma_score": "epoch_train_phys_score"}
+
+
 def metric_value(run, key, agg="min"):
     """A run's value for `key`, aggregated over its logged HISTORY.
 
     MLflow's `run.data.metrics` holds only the LAST value logged for a key, and
-    train.py logs `epoch_phys_score` every epoch -- so the default view reports the
+    train.py logs `epoch_sigma_score` every epoch -- so the default view reports the
     FINAL epoch, while the deployed checkpoint is the BEST one. Every metric here is
     an error, so `min` is the meaningful summary; `last` reproduces the raw MLflow
     value and `max` exists for completeness.
+
+    Runs from before 2026-10-26 logged the sigma score as `epoch_phys_score`; a key
+    in `_OLD_METRIC_NAMES` falls back to its old name, so old and new runs share a view.
     """
+    if key not in run.data.metrics and _OLD_METRIC_NAMES.get(key) in run.data.metrics:
+        key = _OLD_METRIC_NAMES[key]
     if agg == "last":
         return run.data.metrics.get(key)
     if key not in run.data.metrics:
@@ -491,7 +501,7 @@ def main():
                              "give --mlflow-exp")
         runs = _load_runs(args.mlflow_exp, args.analysis, args.where,
                           args.include_running)
-        metric = (args.metric or ["epoch_phys_score"])[0]
+        metric = (args.metric or ["epoch_sigma_score"])[0]
         groups = defaultdict(lambda: defaultdict(list))
         for r in runs:
             val = metric_value(r, metric, args.metric_agg)
