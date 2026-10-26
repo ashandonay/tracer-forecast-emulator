@@ -175,7 +175,7 @@ The triangle plots come in two colourings (`--triangle-color`, both by default).
 There is no combined `isclose`-style budget (|Δ| > atol + rtol·|true|): with one
 atol across σ's of different sizes, that budget's strictness depended on σ. The
 split is `util.emulator_per_target_error`'s, the same one the `relerr` shading
-and `train.py`'s phys score use. On the targets triangle a point is red in a panel
+and `train.py`'s sigma score use. On the targets triangle a point is red in a panel
 only if one of that panel's own two targets fails; on the inputs triangle a row
 is red if any target fails.
 
@@ -192,7 +192,7 @@ Both CLIs are `--help`-documented; these are the ones with consequences.
 | `--tracer-bin` | One bin. `BGS LRG1 LRG2 LRG3_ELG1 ELG2 QSO` for bao, `LRG3` in place of `LRG3_ELG1` for ShapeFit (ELG1 is excluded from full shape). `Lya_QSO` exists in the schema but is gated off. Scopes the priors, `zrange` and `z_eff`. |
 | `--nn-model` | Hyperparameter block in `{analysis}/model_config.yaml`. |
 | `--data-dir` | `latest` (highest `v{N}`), a folder name, or an absolute path. |
-| `--select-metric` | `phys` (default) picks the deployed checkpoint on median physical relative error rather than test loss; `--select-detect-cap` excludes the data-starved tail above that σ. `phys` sees only the σ targets; `cov` scores σ and ρ together as one covariance (`util.emulator_covariance_error`, the eigenvalues of C_true⁻¹C_pred, in the same log10-ratio units) and counts rows whose predicted matrix is not positive definite. Both are logged every epoch, on both splits, whichever selects. |
+| `--select-metric` | `sigma` (default) picks the deployed checkpoint on median physical relative error rather than test loss; `--select-detect-cap` excludes the data-starved tail above that σ. `sigma` sees only the σ targets; `cov` scores σ and ρ together as one covariance (`util.emulator_covariance_error`, the eigenvalues of C_true⁻¹C_pred, in the same log10-ratio units) and counts rows whose predicted matrix is not positive definite. Both are logged every epoch, on both splits, whichever selects (`epoch_sigma_score`, `epoch_cov_score`, and `epoch_train_*`). `sigma` was called `phys`, and runs before 2026-10-26 logged it as `epoch_phys_score`; `--select-metric phys` is still accepted. |
 
 **`--nn-model` is effectively required for bao.** `bao/model_config.yaml` has
 neither a `base` key nor a `default` one, so the fall-through

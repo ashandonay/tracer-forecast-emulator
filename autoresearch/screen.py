@@ -3,7 +3,8 @@ Fast architecture-screening driver (NOT the faithful production run).
 
 Trains each given config on a short compressed schedule
 and records its best score, to rank architectures cheaply. The score is the one
-production selects on -- 'phys' (validate.phys_score), or test_mse where there are
+production selects on -- 'sigma' (validate.sigma_score; called phys until 2026-10-26),
+or test_mse where there are
 no sigma_ targets -- not the standardized test MSE it used before 2026-09-25,
 which program.md's rule 1 had already retired from validate.py. Winners get
 re-run faithfully via validate.py (full 10000-epoch schedule + seed sweep).
@@ -29,7 +30,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from prepare import IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_mse
 # One token format for both drivers: validate.py owns the parser.
 from validate import (  # noqa: E402
-    DETECT_CAP, _decode_context, complete_configs, parse_config, phys_score, resolve_arch)
+    DETECT_CAP, _decode_context, complete_configs, parse_config, resolve_arch, sigma_score)
 from util import model_label  # noqa: E402
 
 # --- compressed screening schedule (relative ranking only) ---
@@ -86,7 +87,7 @@ def screen(arch, kw, seed=42, ctx=None):
             torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP)
             opt.step()
         if epoch % EVAL_EVERY == 0:
-            cur = phys_score(model, ctx, DETECT_CAP) if ctx is not None else None
+            cur = sigma_score(model, ctx, DETECT_CAP) if ctx is not None else None
             if cur is None:
                 cur = evaluate_test_mse(model)
             if cur < best: best = cur
@@ -106,7 +107,7 @@ if __name__ == "__main__":
     # Reject bad configs before any training; record defaults as trained.
     configs = complete_configs(args.arch, [parse_config(tok) for tok in args.configs])
     ctx = _decode_context()
-    metric = ("phys" if any(t.startswith("sigma") for t in ctx["target_names"])
+    metric = ("sigma" if any(t.startswith("sigma") for t in ctx["target_names"])
               else "test_mse")
     print(f"[select] metric={metric}", flush=True)
     header = "model\tparams\tbest_score\tmetric\tseconds\tseed\n"

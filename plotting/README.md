@@ -326,7 +326,7 @@ bao_compare_emulators_{tracer}_abs.png
 
 Dashed vertical lines are the per-series medians. The printed "median phys err"
 uses `util.emulator_per_target_error` (relative for `sigma_*`, absolute for
-`rho_*`) — the same physical score `train.py --select-metric phys` and
+`rho_*`) — the same physical score `train.py --select-metric sigma` and
 `eval.py`'s triangle severity use.
 
 ---
