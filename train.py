@@ -25,6 +25,8 @@ try:
         load_scale_expressions,
         unscale_targets,
         transform_emulator_targets_forward,
+        covariance_layout,
+        emulator_covariance_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
         mlflow_tracking_dir as util_mlflow_tracking_dir,
     )
@@ -43,6 +45,8 @@ except ImportError:
         load_scale_expressions,
         unscale_targets,
         transform_emulator_targets_forward,
+        covariance_layout,
+        emulator_covariance_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
         mlflow_tracking_dir as util_mlflow_tracking_dir,
     )
@@ -327,9 +331,10 @@ def _plot_curve(path, train, test, ylabel, title, best_epoch):
 
 
 def plot_training_curves(out_dir, train_losses, test_losses, train_phys, test_phys,
-                         best_epoch, selected_on):
-    """Write loss.png (the MSE losses) and, where there are sigma_ targets,
-    phys_loss.png (the phys error), train and test in the same colours on both.
+                         best_epoch, selected_on, train_cov=None, test_cov=None):
+    """Write loss.png (the MSE losses), where there are sigma_ targets
+    phys_loss.png (the phys error), and where they form a sigma/rho covariance
+    cov_loss.png (the cov error), train and test in the same colours on all.
     Returns the paths written.
 
     The MSE plot alone misleads: on tail-heavy data the test MSE is set by a
@@ -337,7 +342,8 @@ def plot_training_curves(out_dir, train_losses, test_losses, train_phys, test_ph
     it), while the phys error -- a median, so those rows cannot dominate it -- keeps
     improving, and is what picks model_best.pt by default. The dashed line marks the
     saved epoch. With no sigma_ targets (mean emulators) there is no phys error and
-    only loss.png is written.
+    only loss.png is written. The phys error ignores rho; the cov error scores sigma
+    and rho together (util.emulator_covariance_error).
     """
     title = f"NN Training (saved epoch {best_epoch}, selected on {selected_on})"
     paths = [os.path.join(out_dir, "loss.png")]
@@ -346,6 +352,10 @@ def plot_training_curves(out_dir, train_losses, test_losses, train_phys, test_ph
         paths.append(os.path.join(out_dir, "phys_loss.png"))
         _plot_curve(paths[1], train_phys, test_phys,
                     "phys error: median |log10(pred/true)|, sigma_*", title, best_epoch)
+    if test_cov:
+        paths.append(os.path.join(out_dir, "cov_loss.png"))
+        _plot_curve(paths[-1], train_cov, test_cov,
+                    "cov error: median |log10 eig(C_true^-1 C_pred)| / 2", title, best_epoch)
     return paths
 
 
@@ -410,18 +420,21 @@ def main() -> None:
         "--select-metric",
         type=str,
         default="phys",
-        choices=["phys", "test_loss"],
+        choices=["phys", "cov", "test_loss"],
         help="Metric used to pick the deployed best checkpoint. 'phys' (default) = median "
              "|log10(pred/true)| over sigma targets on the detectable subset (true sigma < "
              "--select-detect-cap); robust to the non-detection tail and penalises multiplicative "
-             "bias. 'test_loss' = raw symlog MSE (legacy; can deploy a physically biased checkpoint "
-             "whose symlog loss happens to be lowest).",
+             "bias, but blind to rho. 'cov' = median over the same subset of the covariance error "
+             "(util.emulator_covariance_error): the sigma and rho targets scored together as one "
+             "matrix, in the same log10-ratio units; needs sigma/rho targets. Both are logged "
+             "every epoch whichever selects. 'test_loss' = raw symlog MSE (legacy; can deploy a "
+             "physically biased checkpoint whose symlog loss happens to be lowest).",
     )
     parser.add_argument(
         "--select-detect-cap",
         type=float,
         default=100.0,
-        help="Upper cap on true sigma for the 'phys' selection metric. Samples above this are in "
+        help="Upper cap on true sigma for the 'phys' and 'cov' metrics. Samples above this are in "
              "the data-starved non-detection tail and are excluded from checkpoint selection.",
     )
     parser.add_argument("--seed", type=int, default=0)
@@ -670,10 +683,12 @@ def main() -> None:
 
     train_losses = []
     test_losses = []
-    # phys error per epoch on both splits, for the loss plot's lower panel (the test
-    # one is also what selects model_best.pt by default)
+    # phys and cov error per epoch on both splits, for the error plots (the test
+    # phys is also what selects model_best.pt by default)
     train_phys = []
     test_phys = []
+    train_cov = []
+    test_cov = []
     global_step = 0
     best_score = float("inf")
     best_test_loss = float("inf")
@@ -683,17 +698,29 @@ def main() -> None:
 
     # Indices of sigma_ targets used by the 'phys' selection metric.
     _sigma_target_idx = [j for j, t in enumerate(target_names) if t.startswith("sigma")]
+    # The sigma/rho covariance the 'cov' metric scores; None when the targets are not one.
+    _has_cov = covariance_layout(target_names) is not None
+    if args.select_metric == "cov" and not _has_cov:
+        raise ValueError(f"--select-metric cov needs sigma/rho targets; got {target_names}")
 
-    def _phys_score(model, split="test"):
-        """Median |log10(pred/true)| over sigma targets on the detectable subset.
+    def _physical_scores(model, split="test"):
+        """`(phys, cov, cov_not_pd)` on the detectable subset (true sigma < cap).
 
-        Robust to the non-detection tail (true sigma huge, unlearnable) and, unlike the raw
-        symlog MSE, directly penalises a multiplicative bias in the predicted sigma. Returns
-        None if there are no sigma targets so the caller can fall back to the test loss.
-        `split="train"` scores the training set the same way, for the loss plot only.
+        phys: mean over sigma targets of the median |log10(pred/true)|. Robust to the
+        non-detection tail (true sigma huge, unlearnable) and, unlike the raw symlog MSE,
+        directly penalises a multiplicative bias in the predicted sigma. None if there are
+        no sigma targets so the caller can fall back to the test loss.
+
+        cov: median over rows of `emulator_covariance_error`, the sigma and rho targets
+        scored as one matrix in the same log10-ratio units, over the rows whose every true
+        sigma is below the cap. cov_not_pd: how many of those rows predict a matrix that is not
+        positive definite (they score inf). Both None when the targets are not a
+        covariance.
+
+        `split="train"` scores the training set the same way, for the plots only.
         """
         if not _sigma_target_idx:
-            return None
+            return None, None, None
         x_n = x_train if split == "train" else x_test
         model.eval()
         with torch.no_grad():
@@ -721,9 +748,15 @@ def main() -> None:
                 - np.log10(np.clip(yt[mask], 1e-12, None))
             )
             per_target.append(float(np.median(logratio)))
-        if not per_target:
-            return None
-        return float(np.mean(per_target))
+        phys = float(np.mean(per_target)) if per_target else None
+        if not _has_cov:
+            return phys, None, None
+        rows = (ytrue[:, _sigma_target_idx] < args.select_detect_cap).all(axis=1)
+        err = emulator_covariance_error(yhat[rows], ytrue[rows], target_names)
+        err = err[~np.isnan(err)]
+        if not err.size:
+            return phys, None, None
+        return phys, float(np.median(err)), int(np.isinf(err).sum())
 
     ckpt_dir = os.path.join(artifacts_dir, "checkpoints")
     os.makedirs(ckpt_dir, exist_ok=True)
@@ -826,20 +859,28 @@ def main() -> None:
         # Track best model and early stopping. The selection metric decides which checkpoint
         # is deployed: 'phys' (default) minimises the physical median |log10(pred/true)| so a
         # checkpoint with low symlog MSE but a biased sigma (e.g. an undertrained isotropic
-        # tracer) is not deployed; 'test_loss' is the legacy raw-MSE behaviour.
+        # tracer) is not deployed; 'cov' does the same for the sigma and rho targets taken
+        # together as a covariance; 'test_loss' is the legacy raw-MSE behaviour.
+        phys_score, cov_score, cov_not_pd = _physical_scores(model)
         if args.select_metric == "phys":
-            phys_score = _phys_score(model)
-            if phys_score is not None:
-                mlflow.log_metric("epoch_phys_score", phys_score, step=epoch)
             current_score = phys_score if phys_score is not None else epoch_test_loss
+        elif args.select_metric == "cov":
+            current_score = cov_score if cov_score is not None else epoch_test_loss
         else:
-            phys_score = _phys_score(model)
             current_score = epoch_test_loss
         if phys_score is not None:
-            train_phys_score = _phys_score(model, "train")
+            train_phys_score, train_cov_score, train_cov_not_pd = _physical_scores(model, "train")
+            mlflow.log_metric("epoch_phys_score", phys_score, step=epoch)
             mlflow.log_metric("epoch_train_phys_score", train_phys_score, step=epoch)
             train_phys.append(train_phys_score)
             test_phys.append(phys_score)
+            if cov_score is not None and train_cov_score is not None:
+                mlflow.log_metric("epoch_cov_score", cov_score, step=epoch)
+                mlflow.log_metric("epoch_train_cov_score", train_cov_score, step=epoch)
+                mlflow.log_metric("epoch_cov_not_pd", cov_not_pd, step=epoch)
+                mlflow.log_metric("epoch_train_cov_not_pd", train_cov_not_pd, step=epoch)
+                train_cov.append(train_cov_score)
+                test_cov.append(cov_score)
 
         if current_score < best_score:
             best_score = current_score
@@ -886,7 +927,7 @@ def main() -> None:
     with torch.no_grad():
         yhat_n = model(torch.from_numpy(x_test).to(device)).cpu().numpy()
     # Physical units, so these are comparable against a run trained on the same
-    # data without scaling (see _phys_score).
+    # data without scaling (see _physical_scores).
     yhat = decode_and_unscale(
         yhat_n,
         stats["y_mu"],
@@ -909,11 +950,20 @@ def main() -> None:
         print(f"  {name:10s}  MAE={mae[i]:.6e}  RMSE={rms[i]:.6e}")
         mlflow.log_metric(f"mae_{name}", mae[i])
         mlflow.log_metric(f"rmse_{name}", rms[i])
+    # The saved model's covariance error on its test split, whichever metric chose it.
+    _, best_cov, best_cov_not_pd = _physical_scores(model)
+    if best_cov is not None:
+        print(f"  covariance error: {best_cov:.6e} (median log10 ratio), "
+              f"{best_cov_not_pd} test rows not positive definite")
+        mlflow.log_metric("cov_score", best_cov)
+        mlflow.log_metric("cov_not_pd", best_cov_not_pd)
 
+    selected_on = {"phys": "phys" if test_phys else "test MSE",
+                   "cov": "cov" if test_cov else "test MSE"}.get(args.select_metric, "test MSE")
     for path in plot_training_curves(
             artifacts_dir, train_losses, test_losses,
-            train_phys or None, test_phys or None, best_epoch,
-            selected_on=("phys" if args.select_metric == "phys" and test_phys else "test MSE")):
+            train_phys or None, test_phys or None, best_epoch, selected_on,
+            train_cov=train_cov or None, test_cov=test_cov or None):
         print(f"Saved loss plot to: {path}")
 
     train_params: Dict[str, Any] = {

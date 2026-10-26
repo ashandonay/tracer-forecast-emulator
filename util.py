@@ -1667,6 +1667,94 @@ def emulator_severity(
     return emulator_per_target_error(y_pred, y_true, target_names).max(axis=1)
 
 
+def _sigma_core(name: str) -> str:
+    """`sigma_DH_over_rd` -> `DH`, `sigma_f_sigmar` -> `f_sigmar`: the part a rho name pairs."""
+    core = name[len("sigma_"):]
+    return core[:-len("_over_rd")] if core.endswith("_over_rd") else core
+
+
+def covariance_layout(target_names: List[str]):
+    """Where a target vector keeps its covariance: ``(sigma_cols, rho_cols)``.
+
+    ``rho_cols`` lists ``(col, a, b)`` with ``a < b`` indexing ``sigma_cols``.
+    The rho targets must be the full upper triangle of the sigma targets, in
+    row-major order and named after them (`rho_DH_DM` pairs `sigma_DH_over_rd`
+    with `sigma_DM_over_rd`; `rho_qiso_f_sigmar` pairs `sigma_qiso` with
+    `sigma_f_sigmar`). A single sigma with no rho is a 1x1 covariance (BAO's
+    `sigma_DV_over_rd` tracers).
+
+    Returns ``None`` when the targets are not a covariance: no sigma at all (mean
+    emulators, the legacy `cov_*` contract), or several sigmas with no rho (the
+    early BAO DH/DM/DV layout). Raises ``ValueError`` when rho targets are present
+    but do not match the sigmas, since the matrix built from them would be wrong.
+    """
+    sigma_cols = [j for j, t in enumerate(target_names) if t.startswith("sigma_")]
+    rho_cols = [j for j, t in enumerate(target_names) if t.startswith("rho_")]
+    n = len(sigma_cols)
+    if n == 0 or (n > 1 and not rho_cols):
+        return None
+    cores = [_sigma_core(target_names[j]) for j in sigma_cols]
+    pairs = [(a, b) for a in range(n) for b in range(a + 1, n)]
+    expected = [f"rho_{cores[a]}_{cores[b]}" for a, b in pairs]
+    got = [target_names[j] for j in rho_cols]
+    if got != expected:
+        raise ValueError(
+            f"rho targets {got} are not the upper triangle of the sigma targets "
+            f"{[target_names[j] for j in sigma_cols]} (expected {expected})")
+    return sigma_cols, [(j, a, b) for j, (a, b) in zip(rho_cols, pairs)]
+
+
+def _covariances(y: np.ndarray, layout) -> np.ndarray:
+    """``(N, n, n)`` covariance matrices diag(sigma) R(rho) diag(sigma)."""
+    sigma_cols, rho_cols = layout
+    s = np.asarray(y[:, sigma_cols], dtype=np.float64)
+    R = np.repeat(np.eye(len(sigma_cols))[None], len(y), axis=0)
+    for col, a, b in rho_cols:
+        R[:, a, b] = R[:, b, a] = y[:, col]
+    return s[:, :, None] * R * s[:, None, :]
+
+
+def emulator_covariance_error(
+    y_pred: np.ndarray, y_true: np.ndarray, target_names: List[str]
+) -> np.ndarray:
+    """Per-sample error in the predicted covariance, as a log10 sigma ratio.
+
+    The eigenvalues lambda_i of ``C_true^-1 C_pred`` are the predicted-to-true
+    variance ratios along the principal axes of the error ellipse, so the score
+    is ``mean_i |log10 lambda_i| / 2``: the same units as the sigma-only phys
+    score, which it equals per row when the predicted rho are exact and zero. It
+    counts rho at the weight the covariance gives it -- little where |rho| is
+    small and the sigmas differ, a lot where the true correlation matrix is near
+    singular -- and is invariant to the units of the targets.
+
+    Returns ``(N,)``: ``inf`` where the predicted matrix is not positive definite
+    (it cannot be used as a covariance at all), ``nan`` where the TRUE one is not
+    (no reference to score against). Raises ``ValueError`` if the targets are not
+    a covariance (see ``covariance_layout``).
+    """
+    layout = covariance_layout(target_names)
+    if layout is None:
+        raise ValueError(f"targets {list(target_names)} are not a sigma/rho covariance")
+    C_pred = _covariances(np.asarray(y_pred), layout)
+    C_true = _covariances(np.asarray(y_true), layout)
+    out = np.full(len(C_true), np.nan)
+    finite = lambda C: np.isfinite(C).all(axis=(1, 2))
+    true_pd = finite(C_true)
+    true_pd[true_pd] = np.linalg.eigvalsh(C_true[true_pd])[:, 0] > 0
+    out[true_pd & ~finite(C_pred)] = np.inf
+    rows = true_pd & finite(C_pred)
+    if not rows.any():
+        return out
+    L_inv = np.linalg.inv(np.linalg.cholesky(C_true[rows]))
+    # Congruent to C_pred, so a non-positive lambda means C_pred is not PD.
+    lam = np.linalg.eigvalsh(L_inv @ C_pred[rows] @ np.swapaxes(L_inv, 1, 2))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        score = np.mean(np.abs(np.log10(lam)), axis=1) / 2
+    score[~(lam[:, 0] > 0)] = np.inf
+    out[rows] = score
+    return out
+
+
 # Region of interest for emulator error, per analysis, in each analysis's OWN
 # sampled inputs. bao samples Om directly; shapefit samples the full-shape basis
 # (omega_cdm, omega_b, h, ...) and is judged there rather than on a derived Om --
