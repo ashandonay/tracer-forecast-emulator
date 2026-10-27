@@ -40,7 +40,7 @@ and `~/tracer-forecast-emulator`. Read the old names as the new ones.
 of the affected entry, where anyone has remembered to. Absence of a marker is
 not evidence an entry still stands.
 
-### Index of entries a later one corrects  (14 of them)
+### Index of entries a later one corrects  (15 of them)
 
 Machine-derived: `A -> B` means entry B's body announces a CORRECTION,
 RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
@@ -48,7 +48,7 @@ RETRACTION, REVERSAL or SUPERSEDES naming A. **Read B before acting on A.**
 ```
 §2 -> §37   §13 -> §31   §16d -> §17   §21 -> §22, §23   §22 -> §23
 §22a -> §23   §22b -> §24   §23a -> §24, §25   §28d -> §30   §30 -> §31
-§36 -> §37   §33q -> §125   §131 -> §132, §133   §133 -> §134
+§36 -> §37   §33q -> §125   §127 -> §135   §131 -> §132, §133   §133 -> §134
 ```
 
 This is a keyword scan, so treat it as a prompt to check rather than a verdict:
@@ -7789,3 +7789,145 @@ over X = hinton2017, savgol and the sigma targets, in %.
 - **Ops note.** The first sweep ran 40 spawn workers. Each Fourier worker
   grew to ~7 GB, and the box reached 245 of 251 GB. The rerun used 12
   workers with `maxtasksperchild=5`.
+
+## §135 — the windowed Fourier covariance in DESI's fiducial frame: frozen kernels match rebuilt ones once the BAO model moves its broadband (2026-10-26)
+
+**CORRECTION in part to §127.** Its truth covariance goes through
+`cov_params`, which evaluates the BAO model at the AP remap q'. That model
+moves the BAO wiggles and nothing else, so the remapped covariance carries
+theta's clustering at the wrong amplitude: desilike's `ap_k_mu` computes the
+Jacobian 1/(qpar qper^2) and no BAO model applies it, and without 'move-all'
+the smooth spectrum stays at the observed k. Away from the fiducial the
+cosmic-variance/shot-noise balance of §127's covariance is off by that
+Jacobian, 0.75 at Omega_m 0.5. Its effect on §127's sigmas was not measured.
+
+**Diagnostic only. No label, generator or default changed.** New:
+`bao/fid_frame_check.py`.
+
+### The question
+
+The labels mix frames. The thecov kernels are fiducial geometry while P(k) is
+in theta's coordinates (template at theta, q = 1); §111 measured that at 1-13%
+in sigma against kernels rebuilt at theta. Rebuilding per cosmology costs
+hours to a day per tracer, and `thecov_kernels` can build only at a flat-LCDM
+Omega_m, so every extended model (Omega_k, w0, wa) is out of reach.
+
+In DESI's own frame the frozen kernels are not an approximation. The survey
+laid out with fiducial distances IS the fiducial-kernel geometry, and the
+catalogue density is natively fiducial-frame, so no J(z) is needed. theta
+enters only through its clustering seen in fiducial coordinates, the AP map by
+q' = D_theta/D_fid at z_eff, and q' is defined for any background. This entry
+asks whether that reproduces the rebuilt kernels.
+
+### The fiducial-frame arm
+
+1. The covariance's theory is FULLY AP-mapped: P_obs(k, mu) =
+   P(k', mu') / (qpar qper^2) from theta's P_0,2,4 (`ap_remap_poles`), not
+   through `cov_params`.
+2. The signal carries the same Jacobian. The covariance is passed as
+   C / jac^2, which equals scaling every derivative by jac and also works for
+   qiso bins, where dbeta is fixed and b1 alone cannot scale the Kaiser factor.
+3. Derivatives are taken at q', and sigma(D)/D = sigma_q / q'.
+
+### Four versions, against rebuilt kernels (LRG2, max |sigma/true - 1|)
+
+```
+                                                    Om 0.20     Om 0.50
+v1  cov_params remap (wiggles only), derivs at q'  not kept    9.8%
+v2  full covariance remap                              9.6%     22.0%
+v3  + signal Jacobian                                 21.8%     10.3%
+v4  + 'fog-damping move-all' in BOTH arms              1.3%      2.4%
+production (wiggle-only, frozen kernels)               1.5%      4.5%
+```
+
+v1-v3 had the six-tracer sweep at Omega_m 0.5 between 9% and 27%, worst on
+ELG2. They moved the error around rather than shrinking it, and a stripped
+test isolated why.
+
+### The stripped test: the geometry is sound
+
+The only parameters were (qpar, qper). b1, dbeta, the Sigmas and the broadband
+were held fixed, no window matrix was applied to the mean, and the mean was
+the full AP map of theta's P_ell in both arms. LRG2, fid/true sigma:
+
+```
+Om     k cut     same k in own coords     same TRUE k
+0.20   <= 0.22   1.033  1.040             0.996  1.001
+0.20   <= 0.25   1.048  1.035             1.002  0.991
+0.50   <= 0.22   0.861  0.848             0.979  0.959
+0.50   <= 0.25   0.880  0.867             0.997  0.976
+```
+
+With the same physical k the frames agree to 0.9% at Omega_m 0.2 and 4% at
+0.5. The matching uses q'_iso for an anisotropic map, so part of the 4% is the
+matching. Without it the k-cut alone moves sigma by 3-15%: [0.02, 0.3] in
+fiducial units is [0.02/q', 0.3/q'] in true k.
+
+### Why v1-v3 failed: the wiggle-only AP is not frame-invariant
+
+`DampedBAOWigglesPowerSpectrumMultipoles`, model 'fog-damping', evaluates the
+damped wiggles at (k', mu') but `pksmooth`, the FoG and the Kaiser factor at
+the observed (k, mu). In theta's frame the Fisher is taken at q = 1, where the
+two coincide. At q' they do not: the wiggles ride on pknow(k) instead of
+pknow(k/q'), roughly q'^-1.5 in BAO signal (q'_par 1.12 gives 1.19 against the
+1.21 measured). 'move-all' evaluates all of them at (k', mu'). It is a
+desilike model option, verified in the installed 4cfd6bec source, not a patch.
+
+### Full analysis with 'move-all' in both arms (v4)
+
+```
+                     production   fid, B (full k_obs)   fid, matched true k
+LRG2  Om 0.20  sigma   1.47%          1.30%                1.54%
+               rho     -0.3874        -0.4138              -0.4181   (true -0.3881 / -0.3884 / -0.3706)
+LRG2  Om 0.50  sigma   4.52%          2.38%                2.34%
+               rho     -0.4235        -0.4543              -0.4535   (true -0.4263 / -0.4254 / -0.4233)
+BGS   Om 0.20  sigma   0.12%          0.77%                4.65%   [54 vs 52 bins]
+BGS   Om 0.50  sigma   0.92%          1.60%                0.54%
+```
+
+`production` is scored against a wiggle-only true arm, the fid columns
+against a 'move-all' one.
+
+- **The frames agree within 2.4% on LRG2 and 1.6% on BGS** with the cut in
+  fiducial units (B), with fiducial kernels and no rebuild.
+- **'move-all' costs at most 0.7% in theta's own frame.** It was measured on
+  the true arm, LRG2 and BGS, at Omega_m 0.3152, 0.2 and 0.5.
+- **The k-cut convention nearly vanishes in the full analysis.** B and
+  matched differ by <= 2% on LRG2. BGS's 4.65% matched point has two fewer
+  true bins than fid bins, a bin-quantisation edge, and should not be read as
+  a trend. Marginalising the broadband removes most of the 3-15% the stripped
+  test found.
+- **🔴 rho regresses.** The fid arm's rho is 0.025-0.05 more negative than
+  the true one at every LRG2 point, against production's <= 0.003. Cause not
+  found.
+- **Not better than production here.** These four points are where
+  production's frozen-kernel error is already small: BGS barely moves, and
+  Omega_m 0.2 is close in volume. The case for the fiducial frame is §111's bad
+  region (LRGs -11 to -13% at Omega_m >= 0.8, QSO +19.6% and ELG2 +8.6% at
+  0.5) and every extended model. None of those has been run.
+
+### Not covered
+
+- LRG1, LRG3_ELG1, ELG2 and QSO under v4. Omega_m 0.65-0.95 under v4: the
+  kernels are on disk for BGS, LRG1, LRG2 and LRG3_ELG1. QSO at Omega_m 0.2
+  cannot be scored: `kernels_QSO_n1.0_kmin0.01_kmax0.3_om0.2000.npz` has 19/58
+  rows uncomputed.
+- One dilation per shell. q'(z) varies across a shell, most on BGS (low-z
+  edge) and QSO (wide). A rough numpy estimate, an edge maximum that is not
+  n(z)-weighted, puts the extended prior's tail at several times the spread at
+  the flat points measured here. Splitting a shell into slices with their own
+  q' would measure it in sigma for any background.
+- The true arm is not a perfect reference. It applies DESI's fiducial-frame
+  window matrix to a theta-coordinate mean.
+- `ap_remap_poles` extrapolates P_ell linearly beyond the kernel grid, by up
+  to 0.30 -> 0.35 in k at Omega_m 0.5. The top fit bins rest on it.
+
+### Method notes
+
+- The Fisher is built by hand: J^T C^-1 J over selected bins plus the Gaussian
+  prior precision, J by central differences through the likelihood with every
+  varied parameter pinned. `--null` checks it against desilike's Fisher (4.5e-7
+  on LRG2, 2.5e-7 on BGS) and checks fid == true at the fiducial (4e-13).
+- `~/desilike` is not the installed commit (§134). The AP and model-string
+  reading above was checked against the installed source.
+- **No regression dump.** No label code changed.
