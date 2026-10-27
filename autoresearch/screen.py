@@ -3,8 +3,9 @@ Fast architecture-screening driver (NOT the faithful production run).
 
 Trains each given config on a short compressed schedule
 and records its best score, to rank architectures cheaply. The score is the one
-production selects on -- 'sigma' (validate.sigma_score), or test_mse where there are
-no sigma_ targets -- not the standardized test MSE it used before 2026-09-25,
+production selects on -- 'cov' (validate.cov_score), 'sigma' (validate.sigma_score)
+where the targets are not a sigma/rho covariance, or test_mse where there are no
+sigma_ targets -- not the standardized test MSE it used before 2026-09-25,
 which program.md's rule 1 had already retired from validate.py. Winners get
 re-run faithfully via validate.py (full 10000-epoch schedule + seed sweep).
 
@@ -29,8 +30,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from prepare import IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_mse
 # One token format for both drivers: validate.py owns the parser.
 from validate import (  # noqa: E402
-    DETECT_CAP, _decode_context, complete_configs, parse_config, resolve_arch, sigma_score)
-from util import model_label  # noqa: E402
+    DETECT_CAP, _decode_context, complete_configs, cov_score, parse_config, resolve_arch,
+    sigma_score)
+from util import covariance_layout, model_label  # noqa: E402
 
 # --- compressed screening schedule (relative ranking only) ---
 SCHED_EPOCHS = 1200
@@ -65,7 +67,7 @@ def make_opt(model):
         return torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WEIGHT_DECAY)
 
 
-def screen(arch, kw, seed=42, ctx=None):
+def screen(arch, kw, seed=42, ctx=None, metric="cov"):
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
     model = resolve_arch(arch)(IN_DIM, OUT_DIM, **kw).to(dev)
     n_params = sum(p.numel() for p in model.parameters())
@@ -86,7 +88,8 @@ def screen(arch, kw, seed=42, ctx=None):
             torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP)
             opt.step()
         if epoch % EVAL_EVERY == 0:
-            cur = sigma_score(model, ctx, DETECT_CAP) if ctx is not None else None
+            score = {"cov": cov_score, "sigma": sigma_score}.get(metric)
+            cur = score(model, ctx, DETECT_CAP) if score and ctx is not None else None
             if cur is None:
                 cur = evaluate_test_mse(model)
             if cur < best: best = cur
@@ -106,8 +109,9 @@ if __name__ == "__main__":
     # Reject bad configs before any training; record defaults as trained.
     configs = complete_configs(args.arch, [parse_config(tok) for tok in args.configs])
     ctx = _decode_context()
-    metric = ("sigma" if any(t.startswith("sigma") for t in ctx["target_names"])
-              else "test_mse")
+    names = ctx["target_names"]
+    metric = ("cov" if covariance_layout(names) is not None
+              else "sigma" if any(t.startswith("sigma") for t in names) else "test_mse")
     print(f"[select] metric={metric}", flush=True)
     header = "model\tparams\tbest_score\tmetric\tseconds\tseed\n"
     if os.path.exists(args.out):
@@ -121,7 +125,7 @@ if __name__ == "__main__":
         f.write(header); f.flush()
     for kw in configs:
         label = model_label(args.arch, kw)
-        best, n_params, secs = screen(args.arch, kw, args.seed, ctx)
+        best, n_params, secs = screen(args.arch, kw, args.seed, ctx, metric)
         f.write(f"{label}\t{n_params}\t{best:.6e}\t{metric}\t{secs:.1f}\t{args.seed}\n"); f.flush()
         print(f"[{label}] params={n_params:6d}  best {metric}={best:.3e}  {secs:.0f}s", flush=True)
     f.close()

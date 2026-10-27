@@ -10,7 +10,7 @@ defaults to the analysis the data directory belongs to. Fast index-perm loop + f
 math-neutral. Runs the FULL schedule (no early stop) and records each config's best
 checkpoint per (config, seed) for a clean seed-sweep comparison.
 
-Selection uses `--select-metric`, default **sigma** -- the same metric train.py picks
+Selection uses `--select-metric`, default **cov** -- the same metric train.py picks
 its DEPLOYED checkpoint with. Until 2026-09-16 this harness selected on standardized
 test_mse while production deployed on sigma, and on tail-heavy datasets the two rank
 architectures in DIFFERENT ORDERS: the windowed-Fourier ladder scored its best
@@ -63,6 +63,8 @@ from util import (
     DEFAULT_BANDS,
     band_label,
     band_mask,
+    covariance_layout,
+    emulator_covariance_error,
     emulator_error_summary,
     parse_band,
     git_provenance as _git_provenance,
@@ -123,25 +125,8 @@ def _decode_context():
                 scale_expressions=scale_expressions)
 
 
-def sigma_score(model, ctx, detect_cap):
-    """Median |log10(pred/true)| over sigma targets on the detectable subset.
-
-    Mirrors the sigma score in ``train.py:_physical_scores`` -- the metric production
-    actually selects its DEPLOYED checkpoint on. Returns None when there are no sigma targets, so the
-    caller can fall back to the standardized test MSE exactly as train.py does.
-
-    This exists because the two used to disagree. Selecting here on the
-    standardized ``test_mse`` while train.py deployed on ``sigma`` made this
-    harness rank architectures in the WRONG ORDER on tail-heavy datasets: on the
-    windowed Fourier set the test_mse of a 24/6/4 net bottoms out near epoch 1000
-    (the low-Om non-detection tail dominates the standardized variance) while its
-    physical bulk error keeps falling to ~9966, so the ladder scored the best
-    architecture as the worst and a 6/4/4 net was promoted that production beats
-    by 3-6x. See bao/model_config.yaml:dr1_base_fourier.
-    """
-    idx = [j for j, t in enumerate(ctx["target_names"]) if t.startswith("sigma")]
-    if not idx:
-        return None
+def _physical_test_targets(model, ctx):
+    """`(y_pred, y_true)` on the test split, both in physical units."""
     from prepare import x_test as prepared_x_test
     model.eval()
     with torch.no_grad():
@@ -159,6 +144,49 @@ def sigma_score(model, ctx, detect_cap):
                                  ctx["param_names"], ctx["target_names"])
         y_true = unscale_targets(y_true, ctx["scale_expressions"], ctx["x_test_raw"],
                                  ctx["param_names"], ctx["target_names"])
+    return y_pred, y_true
+
+
+def cov_score(model, ctx, detect_cap):
+    """Median covariance error over the rows whose every true sigma is below the cap.
+
+    Mirrors the cov score in ``train.py:_physical_scores``, the metric production
+    selects its DEPLOYED checkpoint on by default: ``util.emulator_covariance_error``,
+    the sigma and rho targets scored together as one matrix, as a log10 ratio. Returns
+    None when the targets are not a sigma/rho covariance, so the caller can fall back
+    to ``sigma_score`` as train.py does.
+    """
+    names = ctx["target_names"]
+    if covariance_layout(names) is None:
+        return None
+    y_pred, y_true = _physical_test_targets(model, ctx)
+    idx = [j for j, t in enumerate(names) if t.startswith("sigma")]
+    rows = (y_true[:, idx] < detect_cap).all(axis=1)
+    err = emulator_covariance_error(y_pred[rows], y_true[rows], names)
+    err = err[~np.isnan(err)]
+    return float(np.median(err)) if err.size else None
+
+
+def sigma_score(model, ctx, detect_cap):
+    """Median |log10(pred/true)| over sigma targets on the detectable subset.
+
+    Mirrors the sigma score in ``train.py:_physical_scores`` (``--select-metric
+    sigma``); blind to rho. Returns None when there are no sigma targets, so the
+    caller can fall back to the standardized test MSE exactly as train.py does.
+
+    This exists because the two used to disagree. Selecting here on the
+    standardized ``test_mse`` while train.py deployed on ``sigma`` made this
+    harness rank architectures in the WRONG ORDER on tail-heavy datasets: on the
+    windowed Fourier set the test_mse of a 24/6/4 net bottoms out near epoch 1000
+    (the low-Om non-detection tail dominates the standardized variance) while its
+    physical bulk error keeps falling to ~9966, so the ladder scored the best
+    architecture as the worst and a 6/4/4 net was promoted that production beats
+    by 3-6x. See bao/model_config.yaml:dr1_base_fourier.
+    """
+    idx = [j for j, t in enumerate(ctx["target_names"]) if t.startswith("sigma")]
+    if not idx:
+        return None
+    y_pred, y_true = _physical_test_targets(model, ctx)
     per_target = []
     for j in idx:
         yt = y_true[:, j]
@@ -202,7 +230,7 @@ FINAL_LR_FRAC = 0.01
 GRAD_CLIP     = 1.0
 BATCH         = 256
 EVAL_EVERY    = None       # None = every 1% of the schedule (see main)
-SELECT_METRIC = "sigma"    # matches train.py's --select-metric default
+SELECT_METRIC = "cov"      # matches train.py's --select-metric default
 DETECT_CAP    = 100.0      # matches train.py's --select-detect-cap default
 
 dev = x_train.device
@@ -299,11 +327,11 @@ def run_params(args, label, n_params, seed, band):
 def run(arch, kw, seed, keep_best=False, ctx=None):
     """Train one config on the faithful schedule; return its best checkpoint.
 
-    Selection follows SELECT_METRIC ('sigma' by default, matching train.py). The
+    Selection follows SELECT_METRIC ('cov' by default, matching train.py). The
     standardized test MSE is always reported alongside, so a run remains
     comparable with the historical tables that were selected on it -- those
-    tables are NOT directly comparable to a 'sigma'-selected best, since the two
-    metrics can pick different epochs and different winners.
+    tables are NOT directly comparable to a 'cov'- or 'sigma'-selected best, since
+    the metrics can pick different epochs and different winners.
     """
     torch.manual_seed(seed); torch.cuda.manual_seed(seed)
     model = resolve_arch(arch)(IN_DIM, OUT_DIM, **kw).to(dev)
@@ -327,9 +355,10 @@ def run(arch, kw, seed, keep_best=False, ctx=None):
         if epoch % EVAL_EVERY == 0:
             mse = evaluate_test_mse(model)
             cur = mse
-            if SELECT_METRIC == "sigma":
-                p = sigma_score(model, ctx, DETECT_CAP) if ctx is not None else None
-                if p is not None:                    # None = no sigma targets;
+            if SELECT_METRIC in ("cov", "sigma"):
+                score = cov_score if SELECT_METRIC == "cov" else sigma_score
+                p = score(model, ctx, DETECT_CAP) if ctx is not None else None
+                if p is not None:                    # None = nothing to score;
                     cur = p                          # fall back to mse, as train.py does
             if cur < best:
                 best, best_mse, best_epoch = cur, mse, epoch
@@ -378,15 +407,18 @@ if __name__ == "__main__":
                          "every range. Default util.DEFAULT_BANDS for the analysis "
                          "(bao Om:0.25,0.45; shapefit omega_cdm:0.1,0.2 and "
                          "h:0.6,0.8). 'none' disables.")
-    ap.add_argument("--select-metric", choices=("sigma", "test_mse", "phys"), default="sigma",
+    ap.add_argument("--select-metric", choices=("cov", "sigma", "test_mse", "phys"),
+                    default="cov",
                     help="Metric used to pick each run's best checkpoint. Default "
-                         "'sigma' ('phys' is an alias) MATCHES train.py, so the ladder "
-                         "ranks architectures the way production will deploy them. 'test_mse' reproduces "
-                         "the pre-2026-09-16 behaviour and is kept only for "
-                         "reproducing historical tables -- it mis-ranks on tail-heavy "
-                         "datasets (see sigma_score's docstring).")
+                         "'cov' MATCHES train.py, so the ladder ranks architectures the "
+                         "way production will deploy them; it falls back to 'sigma' "
+                         "where the targets are not a sigma/rho covariance, as train.py "
+                         "does. 'sigma' scores the sigma targets alone ('phys' is an "
+                         "alias). 'test_mse' reproduces the pre-2026-09-16 behaviour and "
+                         "is kept only for reproducing historical tables -- it mis-ranks "
+                         "on tail-heavy datasets (see sigma_score's docstring).")
     ap.add_argument("--select-detect-cap", type=float, default=100.0,
-                    help="Upper cap on true sigma for the 'sigma' metric; rows above "
+                    help="Upper cap on true sigma for the 'cov' and 'sigma' metrics; rows above "
                          "it are the unlearnable non-detection tail. Matches "
                          "train.py --select-detect-cap.")
     ap.add_argument("--analysis", default=None, choices=("bao", "shapefit"),
@@ -450,13 +482,14 @@ if __name__ == "__main__":
           f"wd={WEIGHT_DECAY} batch={BATCH} warmup={WARMUP_FRAC} final_lr={FINAL_LR_FRAC} "
           f"clip={GRAD_CLIP} eval_every={EVAL_EVERY}", flush=True)
     print(f"[select] metric={SELECT_METRIC}"
-          + (f" detect_cap={DETECT_CAP}" if SELECT_METRIC == "sigma" else "")
-          + ("  (matches train.py)" if SELECT_METRIC == "sigma"
-             else "  (LEGACY -- mis-ranks on tail-heavy data; historical tables only)"),
+          + (f" detect_cap={DETECT_CAP}" if SELECT_METRIC in ("cov", "sigma") else "")
+          + ({"cov": "  (matches train.py)", "sigma": "  (train.py --select-metric sigma)"}
+             .get(SELECT_METRIC,
+                  "  (LEGACY -- mis-ranks on tail-heavy data; historical tables only)")),
           flush=True)
-    # 'sigma' selection needs the decode context even without --physical reporting.
+    # 'cov' and 'sigma' selection need the decode context even without --physical reporting.
     _ctx = (_decode_context()
-            if (args.physical or SELECT_METRIC == "sigma") else None)
+            if (args.physical or SELECT_METRIC in ("cov", "sigma")) else None)
     _band = []
     if args.physical:
         _band = parse_band(args.band if args.band is not None
@@ -465,13 +498,18 @@ if __name__ == "__main__":
         print(f"[physical] target space: sigma_ "
               f"{'symlog' if _ctx['log_normalize'] else 'raw'}; band {band_label(_band)}",
               flush=True)
+    # train.py falls back the same way; name the metric actually used, so the tsv
+    # and MLflow do not mislabel it.
+    if SELECT_METRIC == "cov" and _ctx is not None and covariance_layout(
+            _ctx["target_names"]) is None:
+        SELECT_METRIC = "sigma"
+        print("[select] NOTE: targets are not a sigma/rho covariance, so 'cov' is "
+              "undefined here; selecting on sigma, as train.py does.", flush=True)
     if SELECT_METRIC == "sigma" and _ctx is not None and not any(
             t.startswith("sigma") for t in _ctx["target_names"]):
-        # train.py falls back the same way but still logs the result as a "sigma
-        # score"; name it for what it is, so the tsv and MLflow do not mislabel it.
         SELECT_METRIC = "test_mse"
         print("[select] NOTE: no sigma_ targets, so 'sigma' is undefined here; "
-              "selecting on test_mse, as train.py silently does.", flush=True)
+              "selecting on test_mse, as train.py does.", flush=True)
 
     # Everything that can reject a config does so before any training.
     configs = [parse_config(tok) for tok in args.configs]

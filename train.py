@@ -339,11 +339,11 @@ def plot_training_curves(out_dir, train_losses, test_losses, train_sigma, test_s
 
     The MSE plot alone misleads: on tail-heavy data the test MSE is set by a
     handful of rows and goes flat early (0.5% of LRG1's v4 test rows carry 94% of
-    it), while the sigma error -- a median, so those rows cannot dominate it -- keeps
-    improving, and is what picks model_best.pt by default. The dashed line marks the
-    saved epoch. With no sigma_ targets (mean emulators) there is no sigma error and
-    only loss.png is written. The sigma error ignores rho; the cov error scores sigma
-    and rho together (util.emulator_covariance_error). Both are in physical units.
+    it), while the cov and sigma errors -- medians, so those rows cannot dominate
+    them -- keep improving, and the cov error is what picks model_best.pt by default.
+    The dashed line marks the saved epoch. The sigma error ignores rho; the cov error
+    scores sigma and rho together (util.emulator_covariance_error). With no sigma_
+    targets (mean emulators) there is neither, and only loss.png is written.
     """
     title = f"NN Training (saved epoch {best_epoch}, selected on {selected_on})"
     paths = [os.path.join(out_dir, "loss.png")]
@@ -419,23 +419,25 @@ def main() -> None:
     parser.add_argument(
         "--select-metric",
         type=str,
-        default="sigma",
-        choices=["sigma", "cov", "test_loss", "phys"],
-        help="Metric used to pick the deployed best checkpoint. 'sigma' (default) = median "
-             "|log10(pred/true)| over sigma targets on the detectable subset (true sigma < "
-             "--select-detect-cap); robust to the non-detection tail and penalises multiplicative "
-             "bias, but blind to rho. 'cov' = median over the same subset of the covariance error "
-             "(util.emulator_covariance_error): the sigma and rho targets scored together as one "
-             "matrix, in the same log10-ratio units; needs sigma/rho targets. Both are logged "
-             "every epoch whichever selects. 'test_loss' = raw symlog MSE (legacy; can deploy a "
-             "physically biased checkpoint whose symlog loss happens to be lowest). 'phys' is an "
-             "alias for 'sigma'.",
+        default="cov",
+        choices=["cov", "sigma", "test_loss", "phys"],
+        help="Metric used to pick the deployed best checkpoint. 'cov' (default) = median over "
+             "the detectable subset (every true sigma < --select-detect-cap) of the covariance "
+             "error (util.emulator_covariance_error): the sigma and rho targets scored together "
+             "as one matrix, as a log10 ratio. 'sigma' = mean over sigma targets of the median "
+             "|log10(pred/true)| on the same subset; blind to rho. Both are robust to the "
+             "non-detection tail, penalise multiplicative bias, and are logged every epoch "
+             "whichever selects. Where the targets are not a sigma/rho covariance, 'cov' falls "
+             "back to 'sigma', and 'sigma' to the test loss where there are no sigma targets; "
+             "the metric actually used is logged as the 'selected_on' param. 'test_loss' = raw "
+             "symlog MSE (legacy; can deploy a physically biased checkpoint whose symlog loss "
+             "happens to be lowest). 'phys' is an alias for 'sigma'.",
     )
     parser.add_argument(
         "--select-detect-cap",
         type=float,
         default=100.0,
-        help="Upper cap on true sigma for the 'sigma' and 'cov' metrics. Samples above this are in "
+        help="Upper cap on true sigma for the 'cov' and 'sigma' metrics. Samples above this are in "
              "the data-starved non-detection tail and are excluded from checkpoint selection.",
     )
     parser.add_argument("--seed", type=int, default=0)
@@ -688,7 +690,7 @@ def main() -> None:
     train_losses = []
     test_losses = []
     # sigma and cov error per epoch on both splits, for the error plots (the test
-    # sigma error is also what selects model_best.pt by default)
+    # cov error is also what selects model_best.pt by default)
     train_sigma = []
     test_sigma = []
     train_cov = []
@@ -702,10 +704,15 @@ def main() -> None:
 
     # Indices of sigma_ targets used by the 'sigma' selection metric.
     _sigma_target_idx = [j for j, t in enumerate(target_names) if t.startswith("sigma")]
-    # The sigma/rho covariance the 'cov' metric scores; None when the targets are not one.
+    # Whether the targets form the sigma/rho covariance the 'cov' metric scores.
     _has_cov = covariance_layout(target_names) is not None
     if args.select_metric == "cov" and not _has_cov:
-        raise ValueError(f"--select-metric cov needs sigma/rho targets; got {target_names}")
+        print(f"Targets {target_names} are not a sigma/rho covariance; selecting on 'sigma'.")
+        args.select_metric = "sigma"
+    if args.select_metric == "sigma" and not _sigma_target_idx:
+        print(f"Targets {target_names} have no sigma_; selecting on the test loss.")
+        args.select_metric = "test_loss"
+    mlflow.log_param("selected_on", args.select_metric)
 
     def _physical_scores(model, split="test"):
         """`(sigma, cov, cov_not_pd)` on the detectable subset (true sigma < cap).
@@ -860,10 +867,10 @@ def main() -> None:
             print(f"epoch={epoch:4d} train_mse={epoch_train_loss:.6e} test_mse={epoch_test_loss:.6e}")
 
         # Track best model and early stopping. The selection metric decides which checkpoint
-        # is deployed: 'sigma' (default) minimises the physical median |log10(pred/true)| so a
-        # checkpoint with low symlog MSE but a biased sigma (e.g. an undertrained isotropic
-        # tracer) is not deployed; 'cov' does the same for the sigma and rho targets taken
-        # together as a covariance; 'test_loss' is the legacy raw-MSE behaviour.
+        # is deployed: 'cov' (default) and 'sigma' minimise a physical median log10 ratio --
+        # of the whole sigma/rho covariance, or of the sigmas alone -- so a checkpoint with
+        # low symlog MSE but a biased sigma (e.g. an undertrained isotropic tracer) is not
+        # deployed; 'test_loss' is the legacy raw-MSE behaviour.
         sigma_score, cov_score, cov_not_pd = _physical_scores(model)
         if args.select_metric == "sigma":
             current_score = sigma_score if sigma_score is not None else epoch_test_loss
@@ -962,8 +969,7 @@ def main() -> None:
         mlflow.log_metric("cov_score", best_cov)
         mlflow.log_metric("cov_not_pd", best_cov_not_pd)
 
-    selected_on = {"sigma": "sigma" if test_sigma else "test MSE",
-                   "cov": "cov" if test_cov else "test MSE"}.get(args.select_metric, "test MSE")
+    selected_on = "test MSE" if args.select_metric == "test_loss" else args.select_metric
     for path in plot_training_curves(
             artifacts_dir, train_losses, test_losses,
             train_sigma or None, test_sigma or None, best_epoch, selected_on,
