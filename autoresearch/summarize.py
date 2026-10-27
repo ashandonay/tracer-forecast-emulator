@@ -317,7 +317,7 @@ def metric_value(run, key, agg="min"):
     """A run's value for `key`, aggregated over its logged HISTORY.
 
     MLflow's `run.data.metrics` holds only the LAST value logged for a key, and
-    train.py logs `epoch_sigma_score` every epoch -- so the default view reports the
+    train.py logs `epoch_cov_score` every epoch -- so the default view reports the
     FINAL epoch, while the deployed checkpoint is the BEST one. Every metric here is
     an error, so `min` is the meaningful summary; `last` reproduces the raw MLflow
     value and `max` exists for completeness. A key in `_OLD_METRIC_NAMES` falls back
@@ -499,7 +499,7 @@ def main():
                              "give --mlflow-exp")
         runs = _load_runs(args.mlflow_exp, args.analysis, args.where,
                           args.include_running)
-        metric = (args.metric or ["epoch_sigma_score"])[0]
+        metric = (args.metric or ["epoch_cov_score"])[0]
         groups = defaultdict(lambda: defaultdict(list))
         for r in runs:
             val = metric_value(r, metric, args.metric_agg)
