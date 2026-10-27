@@ -428,8 +428,8 @@ def main() -> None:
              "(util.emulator_covariance_error): the sigma and rho targets scored together as one "
              "matrix, in the same log10-ratio units; needs sigma/rho targets. Both are logged "
              "every epoch whichever selects. 'test_loss' = raw symlog MSE (legacy; can deploy a "
-             "physically biased checkpoint whose symlog loss happens to be lowest). 'phys' is the "
-             "old name of 'sigma' and is accepted as an alias.",
+             "physically biased checkpoint whose symlog loss happens to be lowest). 'phys' is an "
+             "alias for 'sigma'.",
     )
     parser.add_argument(
         "--select-detect-cap",
@@ -476,9 +476,7 @@ def main() -> None:
     )
     args = parser.parse_args()
     if args.select_metric == "phys":
-        # The sigma-only score was called 'phys' until the covariance score ('cov')
-        # joined it; both are in physical units, so it is now named for what it scores.
-        print("--select-metric phys is the old name of 'sigma'; using 'sigma'.")
+        print("--select-metric phys is an alias for 'sigma'; using 'sigma'.")
         args.select_metric = "sigma"
 
     # Load training config from {analysis}/model_config.yaml. Keys are arbitrary (e.g. scaled_base);
@@ -717,11 +715,10 @@ def main() -> None:
         directly penalises a multiplicative bias in the predicted sigma. None if there are
         no sigma targets so the caller can fall back to the test loss.
 
-        cov: median over rows of `emulator_covariance_error`, the sigma and rho targets
-        scored as one matrix in the same log10-ratio units, over the rows whose every true
-        sigma is below the cap. cov_not_pd: how many of those rows predict a matrix that is not
-        positive definite (they score inf). Both None when the targets are not a
-        covariance.
+        cov: median of `emulator_covariance_error` over the rows whose every true sigma is
+        below the cap -- the sigma and rho targets scored as one matrix, in the same
+        log10-ratio units. cov_not_pd: how many of those rows predict a matrix that is not
+        positive definite (they score inf). Both None when the targets are not a covariance.
 
         `split="train"` scores the training set the same way, for the plots only.
         """
@@ -956,6 +953,7 @@ def main() -> None:
         print(f"  {name:10s}  MAE={mae[i]:.6e}  RMSE={rms[i]:.6e}")
         mlflow.log_metric(f"mae_{name}", mae[i])
         mlflow.log_metric(f"rmse_{name}", rms[i])
+
     # The saved model's covariance error on its test split, whichever metric chose it.
     _, best_cov, best_cov_not_pd = _physical_scores(model)
     if best_cov is not None:

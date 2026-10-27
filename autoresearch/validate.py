@@ -10,8 +10,7 @@ defaults to the analysis the data directory belongs to. Fast index-perm loop + f
 math-neutral. Runs the FULL schedule (no early stop) and records each config's best
 checkpoint per (config, seed) for a clean seed-sweep comparison.
 
-Selection uses `--select-metric`, default **sigma** (called phys until 2026-10-26;
-`phys` is still accepted) -- the same metric train.py picks
+Selection uses `--select-metric`, default **sigma** -- the same metric train.py picks
 its DEPLOYED checkpoint with. Until 2026-09-16 this harness selected on standardized
 test_mse while production deployed on sigma, and on tail-heavy datasets the two rank
 architectures in DIFFERENT ORDERS: the windowed-Fourier ladder scored its best
@@ -128,8 +127,7 @@ def sigma_score(model, ctx, detect_cap):
     """Median |log10(pred/true)| over sigma targets on the detectable subset.
 
     Mirrors the sigma score in ``train.py:_physical_scores`` -- the metric production
-    actually selects its
-    DEPLOYED checkpoint on. Returns None when there are no sigma targets, so the
+    actually selects its DEPLOYED checkpoint on. Returns None when there are no sigma targets, so the
     caller can fall back to the standardized test MSE exactly as train.py does.
 
     This exists because the two used to disagree. Selecting here on the
@@ -382,9 +380,8 @@ if __name__ == "__main__":
                          "h:0.6,0.8). 'none' disables.")
     ap.add_argument("--select-metric", choices=("sigma", "test_mse", "phys"), default="sigma",
                     help="Metric used to pick each run's best checkpoint. Default "
-                         "'sigma' (old name 'phys', still accepted) MATCHES train.py, "
-                         "so the ladder ranks architectures "
-                         "the way production will deploy them. 'test_mse' reproduces "
+                         "'sigma' ('phys' is an alias) MATCHES train.py, so the ladder "
+                         "ranks architectures the way production will deploy them. 'test_mse' reproduces "
                          "the pre-2026-09-16 behaviour and is kept only for "
                          "reproducing historical tables -- it mis-ranks on tail-heavy "
                          "datasets (see sigma_score's docstring).")
