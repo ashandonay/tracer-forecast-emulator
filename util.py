@@ -1685,7 +1685,7 @@ def covariance_layout(target_names: List[str]):
 
     Returns ``None`` when the targets are not a covariance: no sigma at all (mean
     emulators, the legacy `cov_*` contract), or several sigmas with no rho (the
-    early BAO DH/DM/DV layout). Raises ``ValueError`` when rho targets are present
+    three-sigma BAO DH/DM/DV layout). Raises ``ValueError`` when rho targets are present
     but do not match the sigmas, since the matrix built from them would be wrong.
     """
     sigma_cols = [j for j, t in enumerate(target_names) if t.startswith("sigma_")]
@@ -1721,7 +1721,7 @@ def emulator_covariance_error(
 
     The eigenvalues lambda_i of ``C_true^-1 C_pred`` are the predicted-to-true
     variance ratios along the principal axes of the error ellipse, so the score
-    is ``mean_i |log10 lambda_i| / 2``: the same units as the sigma-only phys
+    is ``mean_i |log10 lambda_i| / 2``: the same units as the sigma-only score
     score, which it equals per row when the predicted rho are exact and zero. It
     counts rho at the weight the covariance gives it -- little where |rho| is
     small and the sigmas differ, a lot where the true correlation matrix is near

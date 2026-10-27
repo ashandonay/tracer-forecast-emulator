@@ -3,8 +3,7 @@ Fast architecture-screening driver (NOT the faithful production run).
 
 Trains each given config on a short compressed schedule
 and records its best score, to rank architectures cheaply. The score is the one
-production selects on -- 'sigma' (validate.sigma_score; called phys until 2026-10-26),
-or test_mse where there are
+production selects on -- 'sigma' (validate.sigma_score), or test_mse where there are
 no sigma_ targets -- not the standardized test MSE it used before 2026-09-25,
 which program.md's rule 1 had already retired from validate.py. Winners get
 re-run faithfully via validate.py (full 10000-epoch schedule + seed sweep).

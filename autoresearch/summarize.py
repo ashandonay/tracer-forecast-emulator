@@ -308,7 +308,7 @@ def score_checkpoint(ckpt_path, data_dir, tracer, band=None):
     return full, bsum, meta
 
 
-# The sigma-only score was logged as `phys` until the covariance score joined it.
+# Names older runs logged these metrics under.
 _OLD_METRIC_NAMES = {"epoch_sigma_score": "epoch_phys_score",
                      "epoch_train_sigma_score": "epoch_train_phys_score"}
 
@@ -320,10 +320,8 @@ def metric_value(run, key, agg="min"):
     train.py logs `epoch_sigma_score` every epoch -- so the default view reports the
     FINAL epoch, while the deployed checkpoint is the BEST one. Every metric here is
     an error, so `min` is the meaningful summary; `last` reproduces the raw MLflow
-    value and `max` exists for completeness.
-
-    Runs from before 2026-10-26 logged the sigma score as `epoch_phys_score`; a key
-    in `_OLD_METRIC_NAMES` falls back to its old name, so old and new runs share a view.
+    value and `max` exists for completeness. A key in `_OLD_METRIC_NAMES` falls back
+    to its older name, so old and new runs share a view.
     """
     if key not in run.data.metrics and _OLD_METRIC_NAMES.get(key) in run.data.metrics:
         key = _OLD_METRIC_NAMES[key]

@@ -1,6 +1,6 @@
 """`util.covariance_layout` / `emulator_covariance_error`: the 'cov' selection metric.
 
-The phys score sees only the sigma targets. The covariance error scores sigma and
+The sigma score sees only the sigma targets. The covariance error scores sigma and
 rho together, through the eigenvalues of C_true^-1 C_pred, in the same log10-ratio
 units. These pin that it reduces to the per-row sigma score when rho is exact and
 zero, that rho counts in the way the covariance says it should, that a predicted
