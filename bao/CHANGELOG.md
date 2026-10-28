@@ -8022,6 +8022,112 @@ BGS   Om 0.95     1.001          1.036          1.265           1.23  / 0.056
   reading above was checked against the installed source.
 - **No regression dump.** No label code changed.
 
+## §136 — window kernels in a flat w0waCDM background; the fiducial frame holds at BGS q'_par 1.30 (2026-10-28)
+
+§135 validated the fiducial frame only against kernels rebuilt at a flat-LCDM
+Omega_m, and its only q' > 1 point was Omega_m 0.2 (BGS q'_par 1.05). The
+DR1-tempered base_w_wa prior (T = 2) reaches further on the low-z side, where
+there was no reference at all. This entry makes w0waCDM kernels buildable and
+scores the fiducial frame against them.
+
+### The builder
+
+`thecov_kernels.py --omega-m OM --w0 W0 --wa WA` places the randoms with a flat
+CPL chi(z). At fixed h that is the kernels' whole cosmology dependence, so the
+build is exact. Omega_k is not offered, because thecov's FFT box is Euclidean.
+The density stays the catalogue's fiducial-frame one (S145c), as for
+`--omega-m`. `cosmo` supplies J(z), now with w0/wa, in the true arm of
+`windowed_gaussian_cov`.
+
+- **Naming.** `util.thecov_kernel_path(..., omega_m, w0=, wa=)` appends
+  `_w0{:.4f}_wa{:.4f}` only when w0/wa are given. Flat-LCDM files keep their
+  names. `windowed_cov._load_geometry` (cache key included),
+  `windowed_gaussian_cov(true_w0=, true_wa=)`, `frozen_kernel_check
+  --w0/--wa`, `fid_frame_check --point OM W0 WA` and `audit_kernels` all take
+  the same triple.
+- **⚠ Two Omega_m conventions.** `--omega-m` alone sets omega_cdm = Omega_m h^2
+  - omega_b and keeps DESI()'s massive neutrino on top, so every flat
+  off-fiducial kernel on disk sits at Omega_m + omega_ncdm/h^2. That is 0.2014
+  for a nominal 0.2. The true arm's theory and J(z) use exactly 0.2 (core's
+  convention). The w0wa path clones with `Omega_m=` and matches core exactly.
+  The existing files are left as they are. A 0.0014 shift in Omega_m is far
+  below the §135 effects, but it is not zero.
+- **Fiducial reproduction.** Building the BGS randoms through the w0wa path at
+  DESI's own (Omega_m, -1, 0) gives POSITION, WEIGHT, WEIGHT_FKP and NZ
+  bit-identical to the default path. The kernels themselves cannot be compared
+  bit for bit: thecov draws its k-modes from an unseeded `np.random`, so two
+  builds of the same geometry differ at the Monte-Carlo floor.
+- **Cost on this box** (64 cores, 32 threads per build, two at once): BGS
+  1.25 h and 1.18 h wall time, 16 GB peak each, ~50 s per kernel row. Point A's
+  BGS randoms box is 1.78x the fiducial volume.
+
+### The points
+
+Drawn from `priors/dr1_tempered/base_w_wa_T2.npz` (163794 samples with
+Omega_m > 0.0507), using each sample's own Omega_m. BGS q'_par (z_eff 0.295)
+percentiles are 50/99/99.9/99.99/max = 0.957/1.141/1.212/1.286/1.453.
+
+```
+point  Omega_m   w0       wa       BGS q'_par  q'_per  percentile
+A      0.2088   -2.2418   1.7052   1.3026      1.1769  ~99.99
+B      0.2266   -1.9109   1.5546   1.2118      1.1246  99.9
+```
+
+### BGS against the rebuilt kernels
+
+`fid_frame_check.py --tracers BGS --point ...`, scored as in §135: max
+|sigma/true - 1|. `production` is scored against a wiggle-only true arm, the
+fid columns against a 'move-all' one.
+
+```
+tracer  point  q'_par  q'_per  true sigma(D_V)/D_V  production  fid B   matched
+BGS     A      1.3026  1.1769  0.00826                0.58%      0.37%   5.57%  [53 vs 44 bins]
+BGS     B      1.2118  1.1246  0.01004                0.30%      0.14%   2.16%  [54 vs 46 bins]
+```
+
+`frozen_kernel_check.py --tracers BGS --omega-m OM --w0 W0 --wa WA`:
+
+```
+point  ||dC||/||C|| frozen->true  D_J data  frozen max|sig-1|  frozen+full max|sig-1|
+A      0.326                      2.72      0.58%              20.9%
+B      0.239                      1.40      0.30%              14.2%
+```
+
+- **The fiducial frame holds at BGS q'_par 1.30: 0.37% with the cut in
+  fiducial units.** That is 1.6x further out than any earlier reference, and
+  BAO is well detected there (0.83%).
+- **Production is equally good on BGS.** The w0wa kernels differ from the
+  fiducial ones by 24-33% in the covariance norm, yet production's sigma moves
+  by <= 0.6%. As at every flat point in §135, BGS's sigma is nearly blind to
+  the kernel geometry.
+- **The matched column is a bin-count effect here.** At q'_iso ~1.2 the
+  matched true range ends near k = 0.30/q'_iso, so it keeps 44-46 bins against
+  the fid arm's 53-54, with a different k range on each side. Read B.
+- **The `cosmo=` rescale of frozen kernels (frozen+full: J(z) shot noise
+  plus V_fid/V_new on the cosmic-variance blocks) is badly wrong in this
+  direction:** sigma 14-21% too high, where the unrescaled frozen kernels are
+  within 0.6%. The volume changes by 1.5-1.8x and sigma does not follow it.
+- **Null test** after switching to `core.ap_remap_poles` and
+  `core.fiducial_frame_dilation` (§137): manual/desilike 2.5e-7 (BGS) and
+  4.5e-7 (LRG2), fid/true at the fiducial 3.7e-13 and 2.0e-13. The BGS scores
+  above reproduce to the printed digit across the switch.
+
+### Not covered
+
+- One dilation per shell, as in §135. BGS's q'(z) runs from z = 0.1 to 0.4,
+  and at point A the edges differ from z_eff by more than at any flat point.
+- No typical-prior w0wa point. Only the two tail points were built.
+- Omega_k: not buildable (flat FFT box).
+
+### Method notes
+
+- The editable install maps `tracer_forecast_emulator` to the main checkout,
+  so worktree runs need a `PYTHONPATH` entry pointing the package at the
+  worktree. Without it, `windowed_cov` silently imports the main checkout's
+  `thecov_kernels`.
+- **No regression dump.** No label code changed: every new argument defaults
+  to the existing behaviour.
+
 ## §137 — `build_bao_likelihood(frame='fiducial')`: §135's fiducial-frame forecast as a builder option, default off (2026-10-28)
 
 §136 is reserved for the w0/wa kernel validation that runs alongside this one.
