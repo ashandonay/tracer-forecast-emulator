@@ -99,6 +99,13 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "(BAO kernels are kmin0.01_kmax0.3): the staleness guard responds "
              "to a mismatch by RECOMPUTING, which silently burns hours.")
     p.add_argument(
+        "--frame", choices=["theta", "fiducial"], default="theta",
+        help="--space fourier, windowed only: the coordinates the forecast is made "
+             "in (core.FRAMES, bao/§135). 'fiducial' is DESI's frame, where the "
+             "frozen thecov kernels are exact and the cosmology enters through the "
+             "AP dilation. Needs --save-path: fiducial-frame labels are not the "
+             "'fourier' quantity eval scores against.")
+    p.add_argument(
         "--fixed-template", action="store_true",
         help="Label with the measurement DESI's pipeline would make of each sampled "
              "universe: DESI's fiducial template fitted to the truth, Table 5's α box "
@@ -232,7 +239,7 @@ def _backend(args, zrange, z_eff, param_defaults):
         make_task = lambda s: (  # noqa: E731
             s, args.tracer_bin, zrange, z_eff, param_defaults, args.area,
             args.nz_slices_path, args.data_release, args.windowed,
-            args.kmax_cov, args.fixed_template,
+            args.kmax_cov, args.fixed_template, args.frame,
         )
         return fourier_space._worker_run_fisher_sigma, make_task
     from tracer_forecast_emulator.bao import config_space
@@ -272,6 +279,14 @@ def main() -> None:
         if all(p in model_params for p in spec["params"])
     }
 
+    if args.frame != "theta":
+        # Same σ-triplet contract, different numbers, and nothing downstream reads
+        # the frame: in fourier/ these would be scored as theta-frame labels.
+        if args.space != "fourier" or not args.windowed:
+            raise SystemExit("--frame fiducial needs --space fourier with windowing")
+        if not args.save_path:
+            raise SystemExit("--frame fiducial needs an explicit --save-path, "
+                             "outside the 'fourier' quantity's directory")
     save_path = os.path.abspath(
         args.save_path if args.save_path else
         get_default_save_path(analysis="bao", quantity=args.space,
@@ -302,6 +317,7 @@ def main() -> None:
         cov_desc = (f"WINDOWED (thecov kernels, kmax {args.kmax_cov:g})"
                     if args.windowed else "unwindowed (desilike)")
         print(f"Covariance: {cov_desc}")
+        print(f"Frame: {args.frame}")
     else:
         print("Config space: survey frame (window + area) fixed by the DESI DR1 "
               "bundle; z_eff "
