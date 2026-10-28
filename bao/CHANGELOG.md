@@ -8022,7 +8022,7 @@ BGS   Om 0.95     1.001          1.036          1.265           1.23  / 0.056
   reading above was checked against the installed source.
 - **No regression dump.** No label code changed.
 
-## §136 — window kernels in a flat w0waCDM background; the fiducial frame holds at BGS q'_par 1.30 (2026-10-28)
+## §136 — window kernels in a flat w0waCDM background; the fiducial frame holds at BGS q'_par 1.30 but not at LRG2 1.35 (2026-10-28)
 
 §135 validated the fiducial frame only against kernels rebuilt at a flat-LCDM
 Omega_m, and its only q' > 1 point was Omega_m 0.2 (BGS q'_par 1.05). The
@@ -8095,7 +8095,8 @@ B      0.239                      1.40      0.30%              14.2%
 
 - **The fiducial frame holds at BGS q'_par 1.30: 0.37% with the cut in
   fiducial units.** That is 1.6x further out than any earlier reference, and
-  BAO is well detected there (0.83%).
+  BAO is well detected there (0.83%). It does not carry over to LRG2 at the
+  same point (next subsection).
 - **Production is equally good on BGS.** The w0wa kernels differ from the
   fiducial ones by 24-33% in the covariance norm, yet production's sigma moves
   by <= 0.6%. As at every flat point in §135, BGS's sigma is nearly blind to
@@ -8111,6 +8112,39 @@ B      0.239                      1.40      0.30%              14.2%
   `core.fiducial_frame_dilation` (§137): manual/desilike 2.5e-7 (BGS) and
   4.5e-7 (LRG2), fid/true at the fiducial 3.7e-13 and 2.0e-13. The BGS scores
   above reproduce to the printed digit across the switch.
+
+### LRG2 against the rebuilt kernels: the fiducial frame fails at point A
+
+Point A only. The LRG2 build ran alone at 60 threads: 8 h 59 min wall time,
+5.2 GB peak, ~560 s per kernel row (10.4M randoms in 0.6 < z < 0.8). Scored by
+`fid_frame_check.py --tracers LRG2 --point 0.2088 -2.2418 1.7052` from the
+branch at 5800cf5. Per-parameter columns are sigma/true for (D_par, D_per).
+
+```
+LRG2  point A   q' = (1.3485, 1.2648)   true sigma(D)/D = 0.00935  0.00559
+  production            1.0733  1.0342   rho -0.3906 (true -0.3921)
+  fid, B (full k_obs)   1.2869  1.1670   rho -0.3896 (true -0.3926)
+  fid, matched true k   1.1886  1.0513   rho -0.3871 (true -0.3610)   [106 vs 82 bins]
+
+max|sigma/true - 1|:  production 7.33%   fid B 28.69%   matched 18.86%
+```
+
+- **The fiducial frame over-predicts LRG2's sigma by 29% (D_par) at point A.**
+  BGS at a comparable q'_par was within 0.4%. LRG2's q'_per is also larger
+  (1.26 against BGS's 1.18), so both axes are further out.
+- **Matching the k range removes only part of it.** The matched column still
+  over-predicts by 19% (D_par), with 106 fid bins against 82 true ones.
+- **Production does better than the fiducial frame here, but it does not hold
+  either:** 7.3% on D_par. Unlike BGS, LRG2's sigma does respond to the kernel
+  geometry at this point.
+- rho agrees in every column to within 0.003, except the matched one (0.026).
+- One point, one tracer. Whether the failure grows smoothly with q' or starts
+  at a threshold is not measured. Neither is the cause. Point B was not built
+  for LRG2.
+- **LRG3_ELG1 was abandoned.** Its point-A build ran at ~21 min per row on 48
+  threads (~20 h projected) and was stopped at row 2/58. Its partial checkpoint
+  (`kernels_LRG3_ELG1_n1.0_kmin0.01_kmax0.3_om0.2088_w0-2.2418_wa1.7052.npz`)
+  and log stay in the thecov_kernels scratch directory. Nothing reads them.
 
 ### Not covered
 
