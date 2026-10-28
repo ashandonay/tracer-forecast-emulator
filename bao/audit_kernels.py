@@ -59,7 +59,8 @@ RATES = {
 
 _NAME = re.compile(
     r"kernels_(?P<t>.+?)_n(?P<n>[0-9.]+)_kmin(?P<kmin>[0-9.]+)"
-    r"(?:_kmax(?P<kmax>[0-9.]+))?(?:_om(?P<om>[0-9.]+))?\.npz$")
+    r"(?:_kmax(?P<kmax>[0-9.]+))?(?:_om(?P<om>[0-9.]+))?"
+    r"(?:_w0(?P<w0>-?[0-9.]+)_wa(?P<wa>-?[0-9.]+))?\.npz$")
 # Files that carry no grid in the name at all -- `kernels_<T>_nersc.npz` and
 # friends. They predate the convention S110/util.thecov_kernel_path settled and
 # nothing resolves to them, so they are listed as UNTRACKED rather than silently
@@ -138,6 +139,8 @@ def main() -> int:
         elif r["state"] == "TRUNCATED":
             est = "re-fetch"
         omtxt = f"{om:.4f}" if om else "fid"
+        if r.get("w0"):
+            omtxt += "w"          # flat w0waCDM; w0/wa are in the filename
         done = r.get("rows", 0) - r.get("todo", 0)
         prog = f"{done}/{r.get('rows', '?')}"
         print(f"{r.get('t','?'):<11}{r.get('n','?'):>6}{omtxt:>8}"
@@ -145,7 +148,8 @@ def main() -> int:
               f"{r.get('mb',0):>7.0f}  {r.get('shape',''):<16}{est:>15}")
         rows.append(r)
     n_ok = sum(1 for r in rows if r["state"] == "complete")
-    print(f"\n  complete {n_ok} / {len(rows)} listed")
+    print(f"\n  complete {n_ok} / {len(rows)} listed"
+          f"{'   (Om...w: a flat w0waCDM build)' if any(r.get('w0') for r in rows) else ''}")
     if tot_h:
         print(f"  estimated compute left: {tot_h:.1f} h "
               f"(rates are measured per (tracer, Omega_m); cost rises steeply "

@@ -7,8 +7,8 @@ The labels mix frames: the thecov kernels are DESI-fiducial geometry (randoms
 placed with fiducial distances) while P(k) is in theta's own comoving coordinates
 (template at theta, q = 1). `frozen_kernel_check` measures what that costs against
 kernels rebuilt at theta (§111: 1-13% in sigma). Rebuilding kernels at every
-cosmology is not affordable, and `thecov_kernels` can only build at a flat-LCDM
-Omega_m.
+cosmology is not affordable; `thecov_kernels` builds references at a flat-LCDM
+Omega_m or a flat w0waCDM (Omega_m, w0, wa), not at Omega_k.
 
 The other consistent frame is DESI's own: everything in fiducial coordinates.
 There the frozen kernels are exact -- the observed survey laid out with fiducial
@@ -55,6 +55,7 @@ best reference on disk, not a perfect one.
 Usage (from bao/, emulator env):
     python fid_frame_check.py --null --tracers LRG2 BGS
     python fid_frame_check.py --tracers LRG2 BGS --omega-m 0.20 0.50
+    python fid_frame_check.py --tracers BGS --point 0.2088 -2.2418 1.7052
 """
 from __future__ import annotations
 
@@ -148,12 +149,12 @@ def _model(name):
 # ---------------------------------------------------------------------------
 # the arms
 # ---------------------------------------------------------------------------
-def _setup(tracer, om):
+def _setup(tracer, om, w0=None, wa=None):
     cfg = get_tracer_config(tracer, data_release="dr1")
     apmode = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
     wm = wc.bao_fit_wmatrix(tracer, kmax=KMAX, apmode=apmode)
     sample = {**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY, "Om": float(om),
-              "N_tracers": float(ntracers(tracer, "dr1"))}
+              **fkc._w0wa(w0, wa), "N_tracers": float(ntracers(tracer, "dr1"))}
     theta, hrdrag = core._to_bao_cosmo_params(sample)
     build = dict(tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
                  area=tracer_area(tracer, "dr1"), data_release="dr1",
@@ -165,25 +166,33 @@ def _unit_q(apmode):
     return {"qiso": 1.0} if apmode == "qiso" else {"qpar": 1.0, "qper": 1.0}
 
 
-def production_info(tracer, om):
-    apmode, sample, theta, hrdrag, build = _setup(tracer, om)
+def _is_fiducial(om, w0=None, wa=None):
+    return (abs(om - core.FID_COSMOLOGY["Om"]) < 1e-9
+            and (w0 is None or (w0 == -1.0 and wa == 0.0)))
+
+
+def production_info(tracer, om, w0=None, wa=None):
+    apmode, sample, theta, hrdrag, build = _setup(tracer, om, w0, wa)
     info = fs._build_prod_info(sample["N_tracers"], theta, hrdrag, **build)
     return info, _unit_q(apmode)
 
 
-def true_info(tracer, om, model):
-    apmode, sample, theta, hrdrag, build = _setup(tracer, om)
-    extra = ({} if abs(om - core.FID_COSMOLOGY["Om"]) < 1e-9 else
-             dict(cosmo=core.get_cosmo(("DESI", dict(theta))), true_omega_m=float(om)))
+def true_info(tracer, om, model, w0=None, wa=None):
+    apmode, sample, theta, hrdrag, build = _setup(tracer, om, w0, wa)
+    # `cosmo` is theta's full cosmology, w0/wa included, so the J(z) that puts
+    # the catalogue density in the kernel's frame is the kernel's own (S145c).
+    extra = ({} if _is_fiducial(om, w0, wa) else
+             dict(cosmo=core.get_cosmo(("DESI", dict(theta))), true_omega_m=float(om),
+                  **({} if w0 is None else dict(true_w0=float(w0), true_wa=float(wa)))))
     with _model(model), fkc._spy(extra):
         info = fs._build_prod_info(sample["N_tracers"], theta, hrdrag, **build)
     return info, _unit_q(apmode)
 
 
-def fid_info(tracer, om, model):
+def fid_info(tracer, om, model, w0=None, wa=None):
     """Returns (info, q', anisotropic q'). The covariance's remap is anisotropic
     even for a qiso fit: the field is."""
-    apmode, sample, theta, hrdrag, build = _setup(tracer, om)
+    apmode, sample, theta, hrdrag, build = _setup(tracer, om, w0, wa)
     z_eff = build["z_eff"]
     cosmo_t, remap = _remap(theta, z_eff, apmode)
     _, aniso = _remap(theta, z_eff, "qparqper")
@@ -270,13 +279,14 @@ def _fmt(s, ref, rho, rho_ref):
     return r
 
 
-def compare(tracer, om, model):
-    ip, qp = production_info(tracer, om)
-    it0, qt = true_info(tracer, om, "fog-damping")
+def compare(tracer, om, model, w0=None, wa=None):
+    ip, qp = production_info(tracer, om, w0, wa)
+    it0, qt = true_info(tracer, om, "fog-damping", w0, wa)
     s_p, r_p = frac_sigma(manual_fisher(ip, qp), qp)
     s_t0, r_t0 = frac_sigma(manual_fisher(it0, qt), qt)
-    it, _ = (it0, qt) if model == "fog-damping" else true_info(tracer, om, model)
-    iff, qf, aniso = fid_info(tracer, om, model)
+    it, _ = ((it0, qt) if model == "fog-damping"
+             else true_info(tracer, om, model, w0, wa))
+    iff, qf, aniso = fid_info(tracer, om, model, w0, wa)
 
     n = np.asarray(it["cov_components"]["C_total"]).shape[0]
     kk = _kgrid(n)
@@ -293,7 +303,7 @@ def compare(tracer, om, model):
     s_tm, r_tm = frac_sigma(manual_fisher(it, qt, sel_t), qt)
     s_fm, r_fm = frac_sigma(manual_fisher(iff, qf, sel_f), qf)
 
-    print(f"\n{tracer}  Omega_m = {om:.2f}   q' = ({aniso['qpar']:.4f}, {aniso['qper']:.4f})"
+    print(f"\n{tracer}  {_label(om, w0, wa)}   q' = ({aniso['qpar']:.4f}, {aniso['qper']:.4f})"
           f"   fid model: {model}")
     print(f"  true sigma(D)/D = {'  '.join(f'{x:.5g}' for x in s_t)}")
     print(f"  {'production':<22}{_fmt(s_p, s_t0, r_p, r_t0)}")
@@ -301,7 +311,14 @@ def compare(tracer, om, model):
     print(f"  {'fid, matched true k':<22}{_fmt(s_fm, s_tm, r_fm, r_tm)}"
           f"   [{sel_f.sum()} vs {sel_t.sum()} bins]")
     err = lambda s, ref: float(np.max(np.abs(np.asarray(s) / np.asarray(ref) - 1.0)))
-    return dict(production=err(s_p, s_t0), B=err(s_B, s_t), matched=err(s_fm, s_tm))
+    return dict(production=err(s_p, s_t0), B=err(s_B, s_t), matched=err(s_fm, s_tm),
+                qpar=aniso["qpar"], qper=aniso["qper"], sigma_true=s_t)
+
+
+def _label(om, w0=None, wa=None):
+    if w0 is None:
+        return f"Omega_m = {om:.2f}"
+    return f"Omega_m = {om:.4f}, w0 = {w0:.4f}, wa = {wa:.4f}"
 
 
 def null_test(tracer, model):
@@ -325,7 +342,12 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tracers", nargs="+", default=["LRG2", "BGS"], choices=fkc.TRACERS)
-    ap.add_argument("--omega-m", nargs="+", type=float, default=[0.20, 0.50])
+    ap.add_argument("--omega-m", nargs="+", type=float, default=None,
+                    help="flat-LCDM points (default 0.20 0.50 unless --point)")
+    ap.add_argument("--point", nargs=3, type=float, action="append", default=[],
+                    metavar=("OM", "W0", "WA"),
+                    help="a flat w0waCDM point; repeatable. Scored against "
+                         "kernels built with thecov_kernels --omega-m --w0 --wa")
     ap.add_argument("--model", default="fog-damping move-all",
                     choices=["fog-damping move-all", "fog-damping"],
                     help="desilike model string for the true and fid arms")
@@ -336,22 +358,28 @@ def main() -> int:
         worst = max(null_test(t, args.model) for t in args.tracers)
         return 0 if worst < 1e-5 else 1
 
+    oms = args.omega_m if args.omega_m is not None else ([] if args.point else [0.20, 0.50])
+    points = [(om, None, None) for om in oms] + [tuple(p) for p in args.point]
     rows = []
     for t in args.tracers:
-        for om in args.omega_m:
-            p = thecov_kernel_path(t, 1.0, fkc.KERNEL_KMIN, "bao", KMAX, omega_m=om)
+        for om, w0, wa in points:
+            p = thecov_kernel_path(t, 1.0, fkc.KERNEL_KMIN, "bao", KMAX, omega_m=om,
+                                   w0=w0, wa=wa)
             if not p.exists():
-                print(f"\n{t} Omega_m={om:.2f}: no true kernel ({p.name}), skipped")
+                print(f"\n{t} {_label(om, w0, wa)}: no true kernel ({p.name}), skipped")
                 continue
             try:
-                rows.append((t, om, compare(t, om, args.model)))
+                rows.append((t, om, w0, wa, compare(t, om, args.model, w0, wa)))
             except RuntimeError as e:   # partial kernel checkpoints raise here
-                print(f"\n{t} Omega_m={om:.2f}: skipped -- {e}")
+                print(f"\n{t} {_label(om, w0, wa)}: skipped -- {e}")
 
     print("\nSUMMARY  max|sigma/true - 1|")
-    print(f"  {'tracer':<11}{'Om':>5}{'production':>12}{'fid B':>10}{'matched':>10}")
-    for t, om, r in rows:
-        print(f"  {t:<11}{om:>5.2f}{r['production']:>12.2%}{r['B']:>10.2%}{r['matched']:>10.2%}")
+    print(f"  {'tracer':<11}{'Om':>7}{'w0':>8}{'wa':>8}{'qpar':>8}{'qper':>8}"
+          f"{'production':>12}{'fid B':>10}{'matched':>10}")
+    for t, om, w0, wa, r in rows:
+        w0s, was = ("--", "--") if w0 is None else (f"{w0:.3f}", f"{wa:.3f}")
+        print(f"  {t:<11}{om:>7.4f}{w0s:>8}{was:>8}{r['qpar']:>8.4f}{r['qper']:>8.4f}"
+              f"{r['production']:>12.2%}{r['B']:>10.2%}{r['matched']:>10.2%}")
     return 0
 
 
