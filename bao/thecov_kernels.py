@@ -41,8 +41,44 @@ def _is_combined_parent(parent):
     return "+" in str(parent)
 
 
+def _kernel_cosmology(omega_m=None, w0=None, wa=None):
+    """The cosmology whose chi(z) places the randoms. `DESI()` when all are None.
+
+    Two conventions, kept apart by the filename (`util.thecov_kernel_path`):
+
+    * `omega_m` alone (S145) sets omega_cdm = Omega_m h^2 - omega_b, leaving
+      DESI()'s massive neutrino on top, so the realised Omega_m is the requested
+      one plus omega_ncdm/h^2 (0.2 -> 0.2014). Every flat-LCDM off-fiducial
+      kernel on disk was built this way, so it stays.
+    * with `w0`/`wa` the clone sets Omega_m itself, neutrinos included -- the
+      same cosmology `core._to_bao_cosmo_params` hands `get_cosmo`, so the
+      kernel sits exactly where the true arm's J(z) and theory do.
+
+    Flat w0waCDM changes nothing but chi(z) at fixed h, so this is the full
+    cosmology dependence and the build is exact. Omega_k is not offered:
+    thecov's FFT box is Euclidean, and curvature would bend the angular
+    placement as well as the radial one.
+    """
+    from cosmoprimo.fiducial import DESI
+    cosmo = DESI()
+    if w0 is not None or wa is not None:
+        if omega_m is None or w0 is None or wa is None:
+            raise ValueError("a w0wa kernel needs --omega-m, --w0 and --wa "
+                             f"together; got {omega_m}, {w0}, {wa}")
+        cosmo = cosmo.clone(Omega_m=float(omega_m), w0_fld=float(w0),
+                            wa_fld=float(wa))
+        print(f"  cosmology: flat w0waCDM, Omega_m = {float(omega_m):.4f}, "
+              f"w0 = {float(w0):.4f}, wa = {float(wa):.4f}", flush=True)
+    elif omega_m is not None:
+        _h = cosmo["h"]
+        cosmo = cosmo.clone(omega_cdm=float(omega_m) * _h * _h - cosmo["omega_b"])
+        print(f"  cosmology: Omega_m = {float(omega_m):.4f} "
+              f"(fiducial 0.3152)", flush=True)
+    return cosmo
+
+
 def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data,
-                  omega_m=None):
+                  omega_m=None, w0=None, wa=None):
     """Randoms in the bin as a mockfactory Catalog, plus alpha.
 
     `n_factor` scales n(z) the way N_tracers does and RECOMPUTES
@@ -52,25 +88,13 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     """
     import fitsio
     from mockfactory import Catalog
-    from cosmoprimo.fiducial import DESI
 
     # S145. This single call is the ENTIRE cosmology dependence of the kernels:
     # it is what turns the randoms' redshifts into comoving positions, and the
     # window, the I integrals and the mode counting all follow from those
-    # positions. `omega_m=None` keeps DESI's fiducial and reproduces every
-    # kernel already on disk.
-    #
-    # Only Omega_m, because in Mpc/h units chi(z) depends on Omega_m alone for
-    # flat LCDM -- so the kernel family is ONE-dimensional and a small table can
-    # span it. The training box also carries w0/wa (core.py DEFAULT_PRIORS),
-    # which this does NOT cover: it is a scoping tool for measuring how badly
-    # frozen fiducial kernels behave off-fiducial, not yet a production knob.
-    cosmo = DESI()
-    if omega_m is not None:
-        _h = cosmo["h"]
-        cosmo = cosmo.clone(omega_cdm=float(omega_m) * _h * _h - cosmo["omega_b"])
-        print(f"  cosmology: Omega_m = {float(omega_m):.4f} "
-              f"(fiducial 0.3152)", flush=True)
+    # positions. All None keeps DESI's fiducial and reproduces every kernel
+    # already on disk.
+    cosmo = _kernel_cosmology(omega_m, w0, wa)
     files = [f"{parent}_{cap}_{i}_clustering.ran.fits"
              for cap in ("NGC", "SGC") for i in (0, 1)]
     cols = ["RA", "DEC", "Z", "WEIGHT", "NX", "WEIGHT_FKP"]
@@ -227,6 +251,14 @@ def main() -> int:
                         "`cosmo=`; reading a kernel directly does not, and "
                         "that omission is exactly what invalidated the first "
                         "round of S145a/S145b measurements.")
+    p.add_argument("--w0", type=float, default=None,
+                   help="CPL w0 for a flat w0waCDM build; needs --omega-m and "
+                        "--wa. Sets Omega_m with neutrinos included, unlike "
+                        "--omega-m alone (see `_kernel_cosmology`). The same "
+                        "S145c caveat holds: positions move, the density "
+                        "stays in the fiducial frame.")
+    p.add_argument("--wa", type=float, default=None,
+                   help="CPL wa; see --w0")
     p.add_argument("--lss-dir", required=True,
                    help="directory of *_clustering.{ran,dat}.fits")
     p.add_argument("--out", required=True)
@@ -280,11 +312,15 @@ def main() -> int:
             f"fit's own kmin puts that bin inside the fit range "
             f"(CHANGELOG S110). Use --kmin {args.fit_kmin - 2 * args.dk:g}.")
 
+    if (args.w0 is None) != (args.wa is None) or (
+            args.w0 is not None and args.omega_m is None):
+        raise SystemExit("--w0 and --wa go together, and with --omega-m")
+
     t0 = time.time()
     print(f"[{args.label} n={args.n_factor}] loading randoms ...", flush=True)
     cat, alpha = _load_randoms(args.lss_dir, args.parent, args.zmin, args.zmax,
                                args.fkp_p0, args.n_factor, alpha_from_data=True,
-                               omega_m=args.omega_m)
+                               omega_m=args.omega_m, w0=args.w0, wa=args.wa)
 
     import thecov.geometry as tg
     print(f"[{args.label} n={args.n_factor}] SurveyGeometry "

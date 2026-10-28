@@ -146,7 +146,12 @@ def _cov_to_sigma_triplet_dv(targets):
     return float(np.asarray(fs._cov_to_sigma_triplet(targets))[2])
 
 
-def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None):
+def _w0wa(w0, wa):
+    """The sample's dark-energy entries: empty for flat LCDM."""
+    return {} if w0 is None else {"w0": float(w0), "wa": float(wa)}
+
+
+def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None, w0=None, wa=None):
     """One arm: returns (data cov, sigma triplet, rho, pk_ext, target cov).
 
     `cap_out`, if given, is updated with the raw spy capture -- `ells` in
@@ -158,6 +163,7 @@ def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None):
     apmode = ("qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper")
     wm = wc.bao_fit_wmatrix(tracer, kmax=KMAX_COV, apmode=apmode)
     sample = {**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY, "Om": float(om),
+              **_w0wa(w0, wa),
               "N_tracers": float(ntracers(tracer, "dr1")) * float(n_factor)}
     with _spy(extra) as cap:
         targets = fs.run_fisher(
@@ -174,20 +180,27 @@ def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None):
             _rho(targets), cap["pk"], _target_cov(targets, apmode))
 
 
-def compare(tracer, om, n_factor=1.0):
-    """frozen / frozen+full / true at one (tracer, Omega_m)."""
+def compare(tracer, om, n_factor=1.0, w0=None, wa=None):
+    """frozen / frozen+full / true at one (tracer, Omega_m[, w0, wa])."""
     theta, _ = core._to_bao_cosmo_params(
-        {**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY, "Om": float(om)})
+        {**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY, "Om": float(om),
+         **_w0wa(w0, wa)})
+    # The one cosmology for the sample, the true kernel's file AND its J(z):
+    # the true arm's density correction comes from `cosmo`, so a w0wa kernel
+    # scored with a flat-LCDM `cosmo` would repeat S145c in the w0wa direction.
     cosmo = core.get_cosmo(("DESI", dict(theta)))
 
     arms = {
         "frozen":      dict(cosmo=None),
         "frozen+full": dict(cosmo=cosmo),
-        "true":        dict(cosmo=cosmo, true_omega_m=float(om)),
+        "true":        dict(cosmo=cosmo, true_omega_m=float(om),
+                            **({} if w0 is None else
+                               dict(true_w0=float(w0), true_wa=float(wa)))),
     }
     out = {}
     for name, extra in arms.items():
-        C, sig, rho, pk, Ct = run_arm(tracer, om, extra, n_factor=n_factor)
+        C, sig, rho, pk, Ct = run_arm(tracer, om, extra, n_factor=n_factor,
+                                      w0=w0, wa=wa)
         out[name] = dict(C=C, sigma=sig, rho=rho, pk=pk, Ctgt=Ct)
 
     # The theory must be identical across arms; only the kernels may differ.
@@ -286,14 +299,15 @@ def _self_test(tracer):
     return 0 if ok else 1
 
 
-def _list_kernels(oms):
+def _list_kernels(oms, w0=None, wa=None):
     print(f"{'tracer':<11}{'fiducial':>10}" + "".join(f"{f'Om={o:g}':>10}" for o in oms))
     for t in TRACERS:
         row = f"{t:<11}"
         p = thecov_kernel_path(t, 1.0, KERNEL_KMIN, "bao", KMAX_COV)
         row += f"{'yes' if p.exists() else '-':>10}"
         for o in oms:
-            q = thecov_kernel_path(t, 1.0, KERNEL_KMIN, "bao", KMAX_COV, omega_m=o)
+            q = thecov_kernel_path(t, 1.0, KERNEL_KMIN, "bao", KMAX_COV, omega_m=o,
+                                   w0=w0, wa=wa)
             row += f"{'yes' if q.exists() else '-':>10}"
         print(row)
 
@@ -304,6 +318,10 @@ def main() -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tracers", nargs="+", default=["LRG2"], choices=TRACERS)
     ap.add_argument("--omega-m", nargs="+", type=float, default=[0.20, 0.50])
+    ap.add_argument("--w0", type=float, default=None,
+                    help="CPL w0 applied at every --omega-m (flat w0waCDM "
+                         "kernels); needs --wa")
+    ap.add_argument("--wa", type=float, default=None)
     ap.add_argument("--n-factor", type=float, default=1.0,
                     help="density relative to DR1. The cosmology axis is what "
                          "this measures, so the default holds N fixed; vary it "
@@ -314,9 +332,11 @@ def main() -> int:
     ap.add_argument("--list", action="store_true",
                     help="which kernels are on disk")
     args = ap.parse_args()
+    if (args.w0 is None) != (args.wa is None):
+        ap.error("--w0 and --wa go together")
 
     if args.list:
-        _list_kernels(args.omega_m)
+        _list_kernels(args.omega_m, args.w0, args.wa)
         return 0
     if args.self_test:
         return _self_test(args.tracers[0])
@@ -325,13 +345,14 @@ def main() -> int:
     for t in args.tracers:
         for om in args.omega_m:
             p = thecov_kernel_path(t, 1.0, KERNEL_KMIN, "bao", KMAX_COV,
-                                   omega_m=om)
+                                   omega_m=om, w0=args.w0, wa=args.wa)
             if not p.exists():
                 print(f"\n{t} Omega_m={om:.4f}: no true kernel ({p.name}) -- "
                       f"skipping. Build it with scripts/joblist_bao_om.tsv.")
                 rc = max(rc, 2)
                 continue
-            _report(t, om, compare(t, om, n_factor=args.n_factor))
+            _report(t, om, compare(t, om, n_factor=args.n_factor,
+                                   w0=args.w0, wa=args.wa))
     return rc
 
 

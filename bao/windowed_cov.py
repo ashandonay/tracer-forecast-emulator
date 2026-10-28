@@ -108,8 +108,11 @@ _BAO_SAMPLE = {
 
 def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
                    fit_kmin: float, kmax: float, dk: float,
-                   analysis: str = "shapefit", omega_m=None):
-    """Cached SurveyGeometry with randoms reattached and the grid verified."""
+                   analysis: str = "shapefit", omega_m=None, w0=None, wa=None):
+    """Cached SurveyGeometry with randoms reattached and the grid verified.
+
+    `omega_m` alone resolves a flat-LCDM kernel; with `w0`/`wa` a flat w0waCDM
+    one (`util.thecov_kernel_path` keeps the two apart)."""
     # `analysis` and the GRID belong in the key. Without them a second request
     # for the same tracer from a different analysis or kmax is served the first
     # cached geometry -- which produced a false "identical covariance" result
@@ -130,7 +133,8 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     # be able to fake.
     key = (tracer_bin, float(n_factor), float(kernel_kmin), str(analysis),
            float(fit_kmin), float(kmax), float(dk),
-           None if omega_m is None else float(omega_m))
+           None if omega_m is None else float(omega_m),
+           None if w0 is None else float(w0), None if wa is None else float(wa))
     if key in _GEOM_CACHE:
         return _GEOM_CACHE[key]
 
@@ -145,11 +149,12 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     from tracer_forecast_emulator.bao.thecov_kernels import _load_randoms, validate_kernel_grid
 
     path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis, kmax,
-                              omega_m)
+                              omega_m, w0=w0, wa=wa)
     if not path.exists():
         raise FileNotFoundError(
             f"no window kernels for {tracer_bin} at N={n_factor}"
-            f"{'' if omega_m is None else f', Omega_m={float(omega_m):.4f}'} on "
+            f"{'' if omega_m is None else f', Omega_m={float(omega_m):.4f}'}"
+            f"{'' if w0 is None else f', w0={float(w0):.4f}, wa={float(wa):.4f}'} on "
             f"the kmin={kernel_kmin} grid: {path}. Generate them with "
             f"scripts/nersc_thecov_kernels.sh -- they are a data dependency, "
             f"not something this can compute on demand. Cost is NOT uniform: "
@@ -548,6 +553,8 @@ def windowed_gaussian_cov(
     n_factor: float = 1.0,
     frame_fixed: bool = True,
     true_omega_m=None,
+    true_w0=None,
+    true_wa=None,
     analysis: str = "shapefit",
     desi_shot_norm: bool = True,
     cosmo=None,
@@ -582,11 +589,17 @@ def windowed_gaussian_cov(
     ⚠ This fixes the SHOT NOISE only. Two cosmology dependencies remain:
       * terms 0-8 (W22xW22) are cosmic variance and carry the GEOMETRY, which
         deforms radially as chi(z) moves. No block rescale reaches that; it
-        needs kernels rebuilt at the new cosmology (`thecov_kernels` hardcodes
-        `DESI()`, so that is not yet buildable).
+        needs kernels rebuilt at the new cosmology (`thecov_kernels --omega-m`,
+        with `--w0 --wa` for flat w0waCDM; hours per tracer, so a validation
+        reference rather than a per-sample option).
       * `_desi_shot_renorm`'s A_mesh is a mesh normalisation over the randoms'
         FIDUCIAL positions. Applying the Jacobian to its I22 but not to A_mesh
         would be a half-fix, so it is deliberately left alone -- see S145.
+
+    `true_omega_m` loads kernels BUILT at that cosmology instead -- flat LCDM,
+    or flat w0waCDM with `true_w0`/`true_wa`. Their density is still the
+    catalogue's fiducial-frame one, so `cosmo` must be the same cosmology: its
+    J(z) is what puts the density in the kernels' frame (S145c).
 
     `desi_shot_norm` puts thecov's FKP shot noise on DESI's normalisation via
     `pk_renorm` (§133). Leave it on: with it off the covariance carries a shot
@@ -622,7 +635,7 @@ def windowed_gaussian_cov(
         # where the true arm differed from the frozen one in density as well as
         # geometry and inflated every number by 2-5x.
         g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
-                           analysis, omega_m=true_omega_m)
+                           analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo,
                              n_ref=n_factor, geom_n_factor=n_factor)
         if abs(r - 1.0) < 1e-12:
@@ -650,7 +663,7 @@ def windowed_gaussian_cov(
         # variance dominated) looked subtly off, QSO (<nP0> 0.165, shot-noise
         # dominated) came back 7x worse, which is what exposed it.
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
-                           analysis, omega_m=true_omega_m)
+                           analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
         if abs(r - 1.0) < 1e-12:
             g.WinKernel = g._winkernel_fid

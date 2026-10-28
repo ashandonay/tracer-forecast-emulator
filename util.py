@@ -1381,7 +1381,9 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
                        kernel_kmin: float = 0.01,
                        analysis: str = "shapefit",
                        kmax: float = 0.2,
-                       omega_m: float | None = None) -> Path:
+                       omega_m: float | None = None,
+                       w0: float | None = None,
+                       wa: float | None = None) -> Path:
     """Path of one cached kernel set.
 
     The kernel-grid kmin is IN THE FILENAME and is correctness-critical, not
@@ -1427,6 +1429,17 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
     # approximation against itself and report zero error. Fiducial requests keep
     # the existing names exactly, so nothing on disk moves -- and in particular
     # the multi-N sweep, which is the only per-density validation set there is.
+    # w0/wa (CPL) add their own suffix, and only when given: a flat-LCDM
+    # `omega_m` request keeps its name, and so its file. The two are built with
+    # different Omega_m conventions (see `thecov_kernels._kernel_cosmology`), so
+    # `omega_m=0.2` and `omega_m=0.2, w0=-1, wa=0` are different files on
+    # purpose rather than aliases.
+    if w0 is not None or wa is not None:
+        if omega_m is None or w0 is None or wa is None:
+            raise ValueError("w0wa kernels need omega_m, w0 and wa together; "
+                             f"got omega_m={omega_m}, w0={w0}, wa={wa}")
+        return d / (f"{stem}_kmax{float(kmax):g}_om{float(omega_m):.4f}"
+                    f"_w0{float(w0):.4f}_wa{float(wa):.4f}.npz")
     if omega_m is not None:
         return d / f"{stem}_kmax{float(kmax):g}_om{float(omega_m):.4f}.npz"
     canonical = d / f"{stem}_kmax{float(kmax):g}.npz"
