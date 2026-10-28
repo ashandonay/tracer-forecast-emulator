@@ -8021,3 +8021,69 @@ BGS   Om 0.95     1.001          1.036          1.265           1.23  / 0.056
 - `~/desilike` is not the installed commit (§134). The AP and model-string
   reading above was checked against the installed source.
 - **No regression dump.** No label code changed.
+
+## §137 — `build_bao_likelihood(frame='fiducial')`: §135's fiducial-frame forecast as a builder option, default off (2026-10-28)
+
+§136 is reserved for the w0/wa kernel validation that runs alongside this one.
+
+**No label, default or dataset changed.** `frame` defaults to `'theta'`, and
+the regression dump with it is bit-identical to the same commit without the
+change (all 1024 arrays). The only new entry is the recorded build argument
+`frame='theta'`, which `compare` flags as a configuration difference.
+
+### What `frame='fiducial'` does (core.FRAMES)
+
+It is §135's v4 arm, moved from monkeypatches in `fid_frame_check.py` into the
+builder:
+
+1. Both the observable's theory and the covariance's use 'fog-damping
+   move-all' (`core._BAO_MODEL`), and so does the broadband-pinning reference.
+2. The template is still theta's. The q's are centred on q' = D_theta/D_fid at
+   z_eff (`core.fiducial_frame_dilation`, qiso = qpar^1/3 qper^2/3), so the
+   Fisher is taken at q'. They are returned as `info['frame_q']`.
+3. The covariance's P_0,2,4 is evaluated at q = 1 and fully AP-mapped into
+   fiducial coordinates (`core.ap_remap_poles`), then the windowed covariance is
+   multiplied by (qpar qper^2)^2, i.e. divided by jac^2.
+4. `fourier_space.get_bao_fisher_covariance` divides the Jacobian to D/r_d by
+   q': sigma(D)/D = sigma_q / q'.
+
+It refuses the unwindowed and lean paths, `cov_params`, Lya_QSO, the
+sliced-n(z) path and `fixed_template`. `run_fisher(frame=...)` and the
+generator task carry it. `generate_covar_data.py --frame fiducial` requires an
+explicit `--save-path`: eval has no fiducial-frame quantity yet, and labels
+written to `fourier/` would be scored as theta-frame ones.
+
+### Checks
+
+```
+flag vs fid_frame_check's v4 arm, sigma(D)/D - 1     rho flag / arm
+LRG2  Om 0.20   -3.1e-07  -5.1e-07                -0.41380 / -0.41380
+LRG2  Om 0.50   -2.5e-07  -4.1e-07                -0.45431 / -0.45431
+BGS   Om 0.50   -6.2e-07
+QSO   Om 0.50   +1.6e-07
+```
+
+The residual is desilike's Fisher against the arm's hand-built one, the same
+size as §135's null (4.5e-7). At the fiducial the flag differs from theta's
+frame by -0.36% in sigma_DH on LRG2. That is 'move-all' against
+'fog-damping', the cost §135 measured at <= 0.7%; the remap is the identity
+there.
+
+`tests/bao/test_fiducial_frame.py`:
+- the remap is the identity at q = 1 and exact for a linear spectrum under
+  isotropic dilation;
+- q' = 1 at the fiducial;
+- the flag refuses the paths it does not cover.
+
+### Not done
+
+- The generator and eval have no fiducial-frame quantity. That is the
+  decision to take before any labels are generated this way.
+- The closure test still runs the theta-frame generator only.
+- `fid_frame_check.py` keeps its own copies of the remap and dilation;
+  deduplicate them once §136 lands.
+- **The stored baseline is stale.** `compare baseline` resolves to
+  `baseline_main_673b3d2` (2026-09-23), which predates label-code commits,
+  §130's volumes among them: the Fourier covariances differ by up to 1.7x
+  relative. It was not used here (the comparison above is pristine against
+  flag-off on this commit), but it needs re-taking on clean main.

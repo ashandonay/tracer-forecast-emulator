@@ -164,6 +164,7 @@ def get_bao_fisher_covariance(
     wmatrix=None,
     windowed_cov: bool = False,
     kernel_kmin: float = 0.01,
+    frame: str = "theta",
 ) -> Dict[str, float]:
     """Compute the 2x2 BAO covariance matrix from a single-bin Fisher forecast.
 
@@ -189,7 +190,7 @@ def get_bao_fisher_covariance(
         windowed_cov=windowed_cov, wmatrix=wmatrix, kmax_cov=kmax_cov,
         resolution=resolution, tracer_config=tracer_config,
         override_sigmas=override_sigmas, n_iter=n_iter, include_fog=include_fog,
-        float_sigma_bao=float_sigma_bao, kernel_kmin=kernel_kmin,
+        float_sigma_bao=float_sigma_bao, kernel_kmin=kernel_kmin, frame=frame,
     )
 
     F_q = _q_fisher_from_bao_likelihood_info(info)
@@ -204,13 +205,18 @@ def get_bao_fisher_covariance(
     DH_over_rd_fid, DM_over_rd_fid, _DV_over_rd_fid = core.fid_over_rd(
         template, info["rd"] * core._H_FID)
 
+    # In the fiducial frame the q's are centred on q' (core.FRAMES), where the model
+    # is theta's universe, so a fractional error is sigma_q / q'. Theta's frame has
+    # q = 1 and this is the identity.
+    frame_q = info.get("frame_q") or {}
     if apmode == "qiso":
         # qiso scales DH and DM by the same dilation, so J = [DH_fid; DM_fid] and
         # cov_phys = J·Var(qiso)·Jᵀ is rank-1 (fully correlated). _cov_to_sigma_triplet
         # then gives σ(DV/rd) = √Var(qiso)·(DV/rd)_fid — the direct isotropic error.
-        J = np.array([[DH_over_rd_fid], [DM_over_rd_fid]])
+        J = np.array([[DH_over_rd_fid], [DM_over_rd_fid]]) / frame_q.get("qiso", 1.0)
     else:
-        J = np.diag([DH_over_rd_fid, DM_over_rd_fid])
+        J = np.diag([DH_over_rd_fid / frame_q.get("qpar", 1.0),
+                     DM_over_rd_fid / frame_q.get("qper", 1.0)])
     cov_phys = J @ cov_q @ J.T
 
     upper_tri_vals = cov_phys[_TRIU_I, _TRIU_J]
@@ -344,6 +350,7 @@ def run_fisher(
     wmatrix=None,
     windowed_cov: bool = True,
     kernel_kmin: float = 0.01,
+    frame: str = "theta",
 ) -> Dict[str, float]:
     """Convert a sample dict (with N_tracers + cosmo params) to Fisher covariance elements.
 
@@ -363,6 +370,8 @@ def run_fisher(
     area = _resolve_area(area, tracer_bin, data_release)
 
     if nz_slices_path is not None:
+        if frame != "theta":
+            raise NotImplementedError("the sliced-n(z) path is theta-frame only")
         if windowed_cov or wmatrix is not None:
             raise NotImplementedError(
                 "the sliced-n(z) path has no windowing support; passing "
@@ -400,6 +409,7 @@ def run_fisher(
         wmatrix=wmatrix,
         windowed_cov=windowed_cov,
         kernel_kmin=kernel_kmin,
+        frame=frame,
     )
 
 
@@ -700,6 +710,7 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
     (sample, tracer_bin, zrange, z_eff, param_defaults, area, nz_slices_path,
      data_release, windowed, kmax_cov) = args_tuple[:10]
     fixed_template = bool(args_tuple[10]) if len(args_tuple) > 10 else False
+    frame = str(args_tuple[11]) if len(args_tuple) > 11 else "theta"
     # S106. Without this the generator emitted UNWINDOWED labels: the
     # payload carried no windowing and `run_fisher` defaults it off, so
     # `--space fourier` produced the arm S101 measured well short of DESI
@@ -713,6 +724,8 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
     if fixed_template:
         if not windowed or nz_slices_path is not None:
             raise NotImplementedError("fixed_template needs the windowed, unsliced path")
+        if frame != "theta":
+            raise NotImplementedError("fixed_template is its own frame (bao/§127)")
         return fixed_template_fisher(
             {**(param_defaults or {}), **sample}, tracer_bin=tracer_bin, zrange=zrange,
             z_eff=z_eff, area=area, data_release=data_release, wmatrix=wmatrix,
@@ -733,6 +746,7 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
         windowed_cov=bool(windowed),
         wmatrix=wmatrix,
         kmax_cov=kmax_cov,
+        frame=frame,
     )
 
 

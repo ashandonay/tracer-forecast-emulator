@@ -1793,6 +1793,74 @@ def _cov_to_array(obj) -> np.ndarray:
 LABEL_KMAX_COV = 0.30
 
 
+# The coordinate frame `build_bao_likelihood` forecasts in (bao/§135).
+#   theta     the data in the sampled cosmology's own coordinates, q = 1. The
+#             thecov kernels are fiducial geometry, so away from the fiducial
+#             the windowed covariance mixes frames (§111: 1-13% in sigma).
+#   fiducial  the data in DESI's fiducial coordinates, as DESI lays them out.
+#             The frozen kernels are exact there; theta enters through the AP
+#             dilation q' = D_theta / D_fid at z_eff, defined for any background.
+FRAMES = ("theta", "fiducial")
+
+# The BAO model per frame. 'fog-damping' moves only the wiggles under AP and
+# keeps the smooth spectrum, FoG and Kaiser factor at the observed (k, mu): exact
+# at q = 1, but at q' it rescales the BAO signal by ~q'^-1.5, so the fiducial
+# frame needs 'move-all', which maps all of them (§135; <= 0.7% in theta's own
+# frame).
+_BAO_MODEL = {"theta": "fog-damping", "fiducial": "fog-damping move-all"}
+
+_FID_COSMO_CACHE: Dict[str, object] = {}
+
+
+def _fiducial_cosmo():
+    """DESI's fiducial Cosmology, one instance per process (one CLASS run)."""
+    if "cosmo" not in _FID_COSMO_CACHE:
+        theta_fid, _ = _to_bao_cosmo_params({**PARAM_DEFAULTS, **FID_COSMOLOGY})
+        _FID_COSMO_CACHE["cosmo"] = get_cosmo(("DESI", dict(theta_fid)))
+    return _FID_COSMO_CACHE["cosmo"]
+
+
+def fiducial_frame_dilation(cosmo, z_eff: float) -> Tuple[float, float]:
+    """(q'_par, q'_per) = (D_H, D_M) of `cosmo` over DESI's fiducial at z_eff, in
+    the h^-1 Mpc units desilike's template uses. Curvature and w0/wa enter through
+    the background alone."""
+    fid = _fiducial_cosmo()
+    qpar = float(fid.efunc(z_eff) / cosmo.efunc(z_eff))
+    qper = float(cosmo.comoving_angular_distance(z_eff)
+                 / fid.comoving_angular_distance(z_eff))
+    return qpar, qper
+
+
+def ap_remap_poles(k, poles, qpar, qper, nmu=64):
+    """P_0,2,4 in theta's coordinates -> the same field seen in coordinates
+    dilated by (qpar, qper): P_obs(k, mu) = P(k', mu') / (qpar qper^2), with
+    (k', mu') from desilike's own `ap_k_mu`.
+
+    The FULL map, Jacobian included. Evaluating a BAO model at q' (`cov_params`)
+    is not this: desilike computes the Jacobian there and no BAO model applies
+    it, and 'fog-damping' moves only the wiggles (§135).
+
+    Linear extrapolation beyond the grid's ends: k' leaves it by up to ~1/q'.
+    Holding P constant there instead moves the marginalised sigma by <= 0.8% at
+    Omega_m 0.95 (§135).
+    """
+    from scipy.interpolate import interp1d
+    from scipy.special import eval_legendre
+    from desilike.theories.galaxy_clustering.base import ap_k_mu
+
+    poles = np.asarray(poles, dtype=np.float64)
+    mu, wmu = np.polynomial.legendre.leggauss(2 * nmu)
+    keep = mu >= 0
+    mu, wmu = mu[keep], wmu[keep]
+    jac, kap, muap = (np.asarray(a, dtype=np.float64)
+                      for a in ap_k_mu(np.asarray(k), mu, qpar=qpar, qper=qper))
+    ells = (0, 2, 4)
+    f = [interp1d(k, p, kind="linear", fill_value="extrapolate") for p in poles]
+    pkmu = sum(f[i](kap) * eval_legendre(ell, muap) for i, ell in enumerate(ells)) * jac
+    return np.array([(2 * ell + 1) * (pkmu * eval_legendre(ell, mu) * wmu).sum(axis=-1)
+                     for ell in ells])
+
+
 def build_bao_likelihood(
     N_tracers: float,
     theta_cosmo: Dict[str, float],
@@ -1817,9 +1885,14 @@ def build_bao_likelihood(
     cov_override: np.ndarray | None = None,
     cosmo=None,
     cov_params: Dict[str, float] | None = None,
+    frame: str = "theta",
 ) -> Dict:
     """Build the BAO Gaussian likelihood and return it with the fiducial-value bookkeeping
     needed by downstream consumers (Fisher, MCMC, profile likelihood).
+
+    `frame` picks the coordinates the data are forecast in (see `FRAMES`).
+    'fiducial' needs the windowed covariance: it is what makes the frozen kernels
+    exact. Its q's are centred on q', so sigma(D)/D = sigma_q / q' (`frame_q`).
 
     The FKP-effective covariance volume is always applied for standard
     galaxy tracers: the geometric V_shell footprint is replaced with an
@@ -1845,6 +1918,21 @@ def build_bao_likelihood(
     if area is None:
         from util import tracer_area as _tracer_area_lookup
         area = float(_tracer_area_lookup(tracer_bin, data_release))
+
+    if frame not in FRAMES:
+        raise ValueError(f"frame={frame!r}; expected one of {FRAMES}")
+    if frame == "fiducial":
+        # The remap acts on the windowed covariance's theory; the unwindowed and
+        # lean paths have no such step, and cov_params is the wiggle-only remap
+        # this replaces (§135).
+        if not windowed_cov or lean or cov_params is not None:
+            raise ValueError(
+                "frame='fiducial' needs windowed_cov=True, lean=False and no "
+                f"cov_params (got windowed_cov={windowed_cov}, lean={lean}, "
+                f"cov_params={cov_params})")
+        if tracer_bin == "Lya_QSO":
+            raise NotImplementedError("frame='fiducial' is not built for Lya_QSO")
+    _bao_model = _BAO_MODEL[frame]
 
     # Load tracer-specific configuration from tracers.yaml
     # (bias, smoothing scale, z-bin, fiducial number-density range, etc.)
@@ -2278,6 +2366,17 @@ def build_bao_likelihood(
         with_now="wallish2018",
     )
 
+    # The template stays theta's (its `fiducial` is theta's Cosmology). In the
+    # fiducial frame the data are that field seen in DESI's coordinates, which is
+    # the template at the AP dilation q' = D_theta / D_fid, so the q's are
+    # centred there: the Fisher is taken at q', and sigma(D)/D = sigma_q / q'.
+    frame_q = None
+    if frame == "fiducial":
+        _qpar_f, _qper_f = fiducial_frame_dilation(cosmo, z)
+        frame_q = ({"qiso": _qpar_f ** (1.0 / 3.0) * _qper_f ** (2.0 / 3.0)}
+                   if apmode == "qiso" else {"qpar": _qpar_f, "qper": _qper_f})
+        params.update(frame_q)
+
 
     if lean:
         # Config-space σ-generator path (config_space.py): only the fiducial
@@ -2325,7 +2424,7 @@ def build_bao_likelihood(
             template=template,
             mode="recsym",
             smoothing_radius=float(cfg["smoothing_scale"]),
-            model="fog-damping",
+            model=_bao_model,
             **bb_kwargs,
         )
 
@@ -2407,24 +2506,39 @@ def build_bao_likelihood(
         _k_ext = np.arange(kernel_kmin + _dk / 2.0, _kmax, _dk)
         _theory_ext = DampedBAOWigglesTracerPowerSpectrumMultipoles(
             template=template, k=_k_ext, ells=(0, 2, 4), mode="recsym",
-            smoothing_radius=float(cfg["smoothing_scale"]), model="fog-damping",
+            smoothing_radius=float(cfg["smoothing_scale"]), model=_bao_model,
         )
         # `cov_params` (default none) evaluates the covariance's theory at extra
         # parameter values, e.g. the AP remap of a truth into DESI's fiducial
         # frame (bao/§127). It has to happen HERE, before the likelihood exists:
         # evaluating any calculator of this pipeline directly afterwards makes it a
         # new pipeline root and drops the broadband pinning and priors set below.
-        _theory_ext(**{k: v for k, v in {**params, **(cov_params or {})}.items()
+        # In the fiducial frame the covariance's theory is theta's own field
+        # (q = 1), mapped into fiducial coordinates in full below, not the
+        # model at q'.
+        _cov_eval = {**params, **(cov_params or {}),
+                     **({q: 1.0 for q in frame_q} if frame_q else {})}
+        _theory_ext(**{k: v for k, v in _cov_eval.items()
                        if k in {str(q) for q in _theory_ext.all_params}})
+        _pk_cov = np.asarray(_theory_ext.power)
+        if frame == "fiducial":
+            _pk_cov = ap_remap_poles(_k_ext, _pk_cov, _qpar_f, _qper_f)
         # n_factor is this design point's density relative to DR1: the frozen
         # kernels carry DR1's shot noise otherwise (S122, worth -67% on QSO at
         # its sparse edge).
         C_gauss_arr = np.asarray(_wc.windowed_gaussian_cov(
-            tracer_bin, np.asarray(_theory_ext.power),
+            tracer_bin, _pk_cov,
             ells=tuple(int(l) for l in observable.ells),
             fit_kmin=kmin_eff, kmax=_kmax, dk=_dk, kernel_kmin=kernel_kmin,
             n_factor=_nz_scale_factor(tracer_bin, N_tracers, data_release),
             analysis="bao"))
+        if frame == "fiducial":
+            # The data in fiducial coordinates are jac * (the model at q'), with
+            # jac = 1/(qpar qper^2) the AP Jacobian no BAO model applies. Scaling
+            # the covariance by 1/jac^2 is scaling every derivative by jac, and
+            # unlike rescaling b1 it also holds for qiso bins, whose dbeta is
+            # fixed (§135).
+            C_gauss_arr = C_gauss_arr * (_qpar_f * _qper_f ** 2) ** 2
         C_gauss_arr = 0.5 * (C_gauss_arr + C_gauss_arr.T)
     else:
         nbar_for_footprint = float(tracer_settings["nbar_for_footprint"])
@@ -2680,7 +2794,7 @@ def build_bao_likelihood(
             template=template, k=_k_fit, ells=tuple(sorted(klim)),
             **({} if is_lya else dict(mode="recsym",
                                       smoothing_radius=float(cfg["smoothing_scale"]))),
-            model="fog-damping", **bb_kwargs,
+            model=_bao_model, **bb_kwargs,
         )
         _keep = {str(q) for q in _ref_theory.all_params if str(q)[:2] in ("al", "bl")}
         _fixed = []
@@ -2763,6 +2877,10 @@ def build_bao_likelihood(
         # this closes that asymmetry and lets the regression harness record it
         # directly instead of only through everything downstream.
         "z_eff": float(z),
+        "frame": frame,
+        # The q's the Fisher is centred on in the fiducial frame (None in
+        # theta's, where they are 1): sigma(D)/D = sigma_q / q'.
+        "frame_q": frame_q,
     }
 
 
