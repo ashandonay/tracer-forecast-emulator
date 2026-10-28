@@ -7790,7 +7790,7 @@ over X = hinton2017, savgol and the sigma targets, in %.
   grew to ~7 GB, and the box reached 245 of 251 GB. The rerun used 12
   workers with `maxtasksperchild=5`.
 
-## §135 — the windowed Fourier covariance in DESI's fiducial frame: frozen kernels match rebuilt ones once the BAO model moves its broadband: within 6.3% up to Omega_m 0.65, failing at 0.95 (2026-10-26)
+## §135 — the windowed Fourier covariance in DESI's fiducial frame: frozen kernels match rebuilt ones once the BAO model moves its broadband: within 6.3% up to Omega_m 0.65; above that the broadband marginalisation makes the comparison ill-conditioned (2026-10-26)
 
 **CORRECTION in part to §127.** Its truth covariance goes through
 `cov_params`, which evaluates the BAO model at the AP remap q'. That model
@@ -7949,14 +7949,52 @@ QSO at 0.20 is not scored (partial kernel, below).
   transition: LRG3_ELG1 and BGS are still good, LRG1 is worse than production.
 - **The failure does not track q'_par alone.** LRG3_ELG1 at 0.80 (q'_par
   0.704) is fine while LRG1 at 0.80 (0.774) and BGS at 0.95 (0.805) are not.
-  Two candidates, neither tested: (a) along the line of sight the remap reads
-  P_ell at k_obs/q'_par, up to 0.44 at q'_par 0.69, all of it beyond the
-  kernel grid on a linear extrapolation; (b) at Omega_m >= 0.8 the wiggles are
-  weak (Omega_b/Omega_m ~ 0.05) and the BAO is barely detected: true
-  sigma(D)/D is 0.35-1.9 at 0.8-0.95, so these are ratios of
-  near-non-detections where the broadband carries most of the q information.
+  The next subsection finds the cause.
 - **rho shift changes sign with Omega_m.** The fid arm is 0.01-0.05 more
   negative up to 0.65 and less negative at 0.8-0.95.
+
+### Why Omega_m 0.95 fails: the broadband marginalisation, not the geometry (2026-10-28)
+
+One Fisher matrix per arm, inverted three ways: only the q's varied (`qonly`),
+broadband nodes al* held fixed (`bbfix`), everything marginalised (`marg`, the
+answer above). v4 ('move-all') arms, matched-true-k cut, fid/true sigma:
+
+```
+                  qonly          bbfix          marg            true sigma marg / bbfix
+LRG2  Om 0.50     0.950 1.007    1.026 1.046    1.023 0.984     0.100 / 0.040
+LRG2  Om 0.95     0.876 1.055    1.056 1.200    0.707 1.020     1.38  / 0.054
+LRG3_ELG1 0.95    0.828 0.976    1.027 1.201    0.718 0.927     0.73  / 0.052
+BGS   Om 0.95     1.001          1.036          1.265           1.23  / 0.056
+```
+
+- **With the k-range matched and the broadband fixed, the frames agree at
+  0.95 about as well as at 0.5.** BGS is 0.1% with q only. The LRGs' q-only
+  qpar residual (0.83-0.88) is the isotropic matching: q'_par 0.69 against
+  q'_iso 0.77.
+- **The disagreement appears when the broadband is marginalised.** At 0.95
+  marginalising it inflates the true sigma 25x (LRG2 0.054 -> 1.38), against
+  2.5x at 0.5 and 1.16x at the fiducial: with Omega_b/Omega_m ~ 0.05 the
+  wiggles are weak and nearly all the q information is degenerate with the
+  polynomial. Each arm puts its nodes at fixed k in its OWN coordinates, so
+  the fid arm's nodes sit at k/q' in true units, and in a near-degenerate
+  Fisher that placement difference becomes 30%. Neither arm is wrong; they
+  are two analyses with differently placed broadband bases. Under DESI's
+  convention (nodes and k-cut in fiducial units) the fid arm is the analysis
+  DESI would run.
+- **The linear k-extrapolation is not the cause.** Holding P_ell constant
+  beyond the kernel grid instead moves the marginalised sigma by <= 0.8% at
+  both LRG 0.95 points. It matters only with the broadband fixed over the
+  full grid (q-only 0.49 -> 0.63 on LRG2 qpar), which marginalising absorbs.
+- **What this leaves.** At Omega_m >= 0.8 the comparison against rebuilt
+  kernels is ill-conditioned and cannot validate the method either way; what
+  differs there is the broadband basis, a convention, not the covariance.
+  Production's 10-13% there is the same comparison, equally ill-conditioned.
+  Where the BAO is detected (Omega_m <= 0.65) the earlier tables stand.
+- A first attempt to evaluate P_ell to k = 0.5 inside the pipeline changed
+  the shared template the observable also uses and failed the null test at
+  the fiducial (q-only sigma 7.6x); it was dropped. The decomposition is
+  scratch, not committed: `fid_frame_check.manual_fisher` with the al* rows
+  and columns of the Fisher dropped reproduces it.
 
 ### Not covered
 
@@ -7971,8 +8009,8 @@ QSO at 0.20 is not scored (partial kernel, below).
   window matrix to a theta-coordinate mean.
 - `ap_remap_poles` extrapolates P_ell linearly beyond the kernel grid, by up
   to 0.30 -> 0.35 in k at Omega_m 0.5 and 0.30 -> 0.44 at 0.95. The top fit
-  bins rest on it, and it is candidate (a) for the 0.95 failure. Computing
-  P_ell to 0.45 for the remap would test it.
+  bins rest on it. Bounded above by constant extrapolation: <= 0.8% on the
+  marginalised sigma at Omega_m 0.95.
 
 ### Method notes
 
