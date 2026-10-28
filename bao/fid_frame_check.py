@@ -90,41 +90,11 @@ FIT_KMIN = 0.02
 # the remap
 # ---------------------------------------------------------------------------
 def _remap(theta, z_eff, apmode):
-    """q' = D_theta / D_fid at z_eff, as desilike's template computes D_H, D_M."""
+    """q' = D_theta / D_fid at z_eff (`core.fiducial_frame_dilation`), as the
+    fit's q dict."""
     ct = core.get_cosmo(("DESI", dict(theta)))
-    cf = fs._fid_cosmology()["cosmo"]
-    dh = float(cf.efunc(z_eff) / ct.efunc(z_eff))
-    dm = float(ct.comoving_angular_distance(z_eff) / cf.comoving_angular_distance(z_eff))
-    return ct, cs._q_params(apmode, dh, dm)
-
-
-def ap_remap_poles(k, poles, qpar, qper, nmu=64):
-    """P_0,2,4 in theta's coordinates -> the same field seen in fiducial coordinates.
-
-    The FULL AP map, P_obs(k, mu) = P(k', mu') / (qpar qper^2) with k', mu' from
-    desilike's own `ap_k_mu`. `cov_params` cannot do this: it evaluates the BAO
-    model at q', which moves the wiggles and nothing else (§135), so the
-    covariance's cosmic-variance/shot-noise balance came out wrong by the
-    Jacobian.
-
-    Linear extrapolation in k beyond the kernel grid's ends: k' leaves it by up to
-    ~1/q' (0.30 -> 0.35 at Omega_m 0.5), so the top fit bins rest on it.
-    """
-    from scipy.interpolate import interp1d
-    from scipy.special import eval_legendre
-    from desilike.theories.galaxy_clustering.base import ap_k_mu
-
-    poles = np.asarray(poles, dtype=np.float64)
-    mu, wmu = np.polynomial.legendre.leggauss(2 * nmu)
-    keep = mu >= 0
-    mu, wmu = mu[keep], wmu[keep]
-    jac, kap, muap = (np.asarray(a, dtype=np.float64)
-                      for a in ap_k_mu(np.asarray(k), mu, qpar=qpar, qper=qper))
-    ells = (0, 2, 4)
-    f = [interp1d(k, p, kind="linear", fill_value="extrapolate") for p in poles]
-    pkmu = sum(f[i](kap) * eval_legendre(ell, muap) for i, ell in enumerate(ells)) * jac
-    return np.array([(2 * ell + 1) * (pkmu * eval_legendre(ell, mu) * wmu).sum(axis=-1)
-                     for ell in ells])
+    qpar, qper = core.fiducial_frame_dilation(ct, z_eff)
+    return ct, cs._q_params(apmode, qpar, qper)
 
 
 @contextlib.contextmanager
@@ -200,7 +170,7 @@ def fid_info(tracer, om, model, w0=None, wa=None):
 
     def patched(tracer_bin, pk_ext, ells, **kw):
         k_ext = np.arange(kw["kernel_kmin"] + kw["dk"] / 2.0, kw["kmax"], kw["dk"])
-        return orig(tracer_bin, ap_remap_poles(k_ext, pk_ext, aniso["qpar"], aniso["qper"]),
+        return orig(tracer_bin, core.ap_remap_poles(k_ext, pk_ext, aniso["qpar"], aniso["qper"]),
                     ells, **kw)
 
     with _model(model):
