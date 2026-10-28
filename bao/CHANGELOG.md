@@ -7790,7 +7790,7 @@ over X = hinton2017, savgol and the sigma targets, in %.
   grew to ~7 GB, and the box reached 245 of 251 GB. The rerun used 12
   workers with `maxtasksperchild=5`.
 
-## §135 — the windowed Fourier covariance in DESI's fiducial frame: frozen kernels match rebuilt ones once the BAO model moves its broadband (2026-10-26)
+## §135 — the windowed Fourier covariance in DESI's fiducial frame: frozen kernels match rebuilt ones once the BAO model moves its broadband: within 6.3% up to Omega_m 0.65, failing at 0.95 (2026-10-26)
 
 **CORRECTION in part to §127.** Its truth covariance goes through
 `cov_params`, which evaluates the BAO model at the AP remap q'. That model
@@ -7900,18 +7900,68 @@ against a 'move-all' one.
 - **🔴 rho regresses.** The fid arm's rho is 0.025-0.05 more negative than
   the true one at every LRG2 point, against production's <= 0.003. Cause not
   found.
-- **Not better than production here.** These four points are where
-  production's frozen-kernel error is already small: BGS barely moves, and
-  Omega_m 0.2 is close in volume. The case for the fiducial frame is §111's bad
-  region (LRGs -11 to -13% at Omega_m >= 0.8, QSO +19.6% and ELG2 +8.6% at
-  0.5) and every extended model. None of those has been run.
+- **Not better than production at these four points.** Production's
+  frozen-kernel error is already small there: BGS barely moves, and Omega_m
+  0.2 is close in volume. The sweep below covers §111's bad region.
+
+### All tracers, and Omega_m 0.65-0.95 (v4, 2026-10-28)
+
+Same script, same scoring: max |sigma/true - 1| over the bin's sigmas;
+rho shift is fid B minus its true arm (2D bins only). q'_par is the
+line-of-sight dilation at z_eff.
+
+```
+tracer      Om    q'_par   production   fid B    matched   rho shift
+LRG1        0.20  1.090      1.14%      0.85%     1.81%    -0.015
+LRG1        0.50  0.893      4.46%      0.62%     2.40%    -0.023
+LRG3_ELG1   0.20  1.148      1.43%      5.58%     5.41%    -0.029
+LRG3_ELG1   0.50  0.849      4.56%      2.38%     1.43%    -0.039
+ELG2        0.20  1.183      4.23%      6.29%     6.04%    -0.029
+ELG2        0.50  0.828      8.62%      3.57%     2.71%    -0.039
+QSO         0.50  0.822     19.63%      3.52%     3.27%      --
+BGS         0.65  0.882      2.41%      3.40%     3.30%      --
+BGS         0.80  0.841      3.44%      0.08%     2.67%      --
+BGS         0.95  0.805      4.25%     14.08%    26.51%      --
+LRG1        0.65  0.827      7.82%      3.49%     4.86%    -0.009
+LRG1        0.80  0.774     10.13%     14.93%    18.60%    +0.088
+LRG1        0.95  0.730     10.66%     22.33%    23.07%    +0.128
+LRG2        0.65  0.793      8.34%      1.42%     5.36%    -0.027
+LRG2        0.80  0.734     10.62%     10.51%    13.63%    +0.049
+LRG2        0.95  0.687     11.55%     33.08%    29.29%    +0.150
+LRG3_ELG1   0.65  0.767      8.02%      2.53%     5.83%    -0.054
+LRG3_ELG1   0.80  0.704     11.06%      6.36%     6.54%    +0.004
+LRG3_ELG1   0.95  0.655     12.87%     37.38%    28.18%    +0.117
+```
+
+QSO at 0.20 is not scored (partial kernel, below).
+
+- **Omega_m 0.5 and 0.65: the fiducial frame beats production on every
+  tracer but BGS.** QSO goes from 19.6% to 3.5% and ELG2 from 8.6% to 3.6%;
+  the LRGs at 0.65 from 8% to 1.4-3.5%. BGS is within 1% of production at
+  both.
+- **Omega_m 0.2: worse on the high-z bins.** LRG3_ELG1 and ELG2 over-predict
+  sigma by 5.6% and 6.3% (production 1.4% and 4.2%), the same in the matched
+  column, so the k-cut is not the cause. q' > 1 there; no extrapolation is
+  involved at the top of the grid. Cause not found.
+- **🔴 Omega_m 0.95: it fails, on every tracer.** 14-37% against
+  production's 4-13%. The LRGs under-predict sigma_qpar (0.63-0.78) and rho
+  moves 0.12-0.15 towards zero; BGS over-predicts (1.14). Omega_m 0.8 is the
+  transition: LRG3_ELG1 and BGS are still good, LRG1 is worse than production.
+- **The failure does not track q'_par alone.** LRG3_ELG1 at 0.80 (q'_par
+  0.704) is fine while LRG1 at 0.80 (0.774) and BGS at 0.95 (0.805) are not.
+  Two candidates, neither tested: (a) along the line of sight the remap reads
+  P_ell at k_obs/q'_par, up to 0.44 at q'_par 0.69, all of it beyond the
+  kernel grid on a linear extrapolation; (b) at Omega_m >= 0.8 the wiggles are
+  weak (Omega_b/Omega_m ~ 0.05) and the BAO is barely detected: true
+  sigma(D)/D is 0.35-1.9 at 0.8-0.95, so these are ratios of
+  near-non-detections where the broadband carries most of the q information.
+- **rho shift changes sign with Omega_m.** The fid arm is 0.01-0.05 more
+  negative up to 0.65 and less negative at 0.8-0.95.
 
 ### Not covered
 
-- LRG1, LRG3_ELG1, ELG2 and QSO under v4. Omega_m 0.65-0.95 under v4: the
-  kernels are on disk for BGS, LRG1, LRG2 and LRG3_ELG1. QSO at Omega_m 0.2
-  cannot be scored: `kernels_QSO_n1.0_kmin0.01_kmax0.3_om0.2000.npz` has 19/58
-  rows uncomputed.
+- QSO at Omega_m 0.2: `kernels_QSO_n1.0_kmin0.01_kmax0.3_om0.2000.npz` has
+  19/58 rows uncomputed. ELG2 and QSO above 0.5: no kernels on disk.
 - One dilation per shell. q'(z) varies across a shell, most on BGS (low-z
   edge) and QSO (wide). A rough numpy estimate, an edge maximum that is not
   n(z)-weighted, puts the extended prior's tail at several times the spread at
@@ -7920,7 +7970,9 @@ against a 'move-all' one.
 - The true arm is not a perfect reference. It applies DESI's fiducial-frame
   window matrix to a theta-coordinate mean.
 - `ap_remap_poles` extrapolates P_ell linearly beyond the kernel grid, by up
-  to 0.30 -> 0.35 in k at Omega_m 0.5. The top fit bins rest on it.
+  to 0.30 -> 0.35 in k at Omega_m 0.5 and 0.30 -> 0.44 at 0.95. The top fit
+  bins rest on it, and it is candidate (a) for the 0.95 failure. Computing
+  P_ell to 0.45 for the remap would test it.
 
 ### Method notes
 
