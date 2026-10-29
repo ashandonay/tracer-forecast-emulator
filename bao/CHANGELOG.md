@@ -8184,8 +8184,8 @@ Omega_m 0.95.
   arm.** The true arm cuts and places nodes in theta's units; DESI does both
   in fiducial units, which is what the fid arm does. A reference that runs
   DESI's convention against the rebuilt kernels (cut and nodes mapped to
-  fiducial units) is the comparison that would validate the method. It was
-  not built.
+  fiducial units) is the comparison that would validate the method. Built in
+  the next subsection.
 - **The Omega_m 0.2 high-z over-prediction is different.** It survives q-only
   with the k range matched: 4.1% on LRG3_ELG1, 5.9% on ELG2, both D_par. That
   is the covariance, not a convention. Their shells are wide (0.8-1.1 and
@@ -8193,6 +8193,66 @@ Omega_m 0.95.
 - **rho:** the -0.03 offset at Omega_m 0.2 is -0.01 with only the q's varied,
   so most of it comes with the nuisances. At LRG2 point A rho moves by
   <= 0.003 in the marg and q-only rows.
+
+### A DESI-convention reference: the remap holds; the tail residual is the broadband (2026-10-29)
+
+The reference is the true arm (kernels rebuilt at theta, theta's coordinates)
+with DESI's two fiducial-unit choices carried into theta's units through
+q'_iso = qpar^(1/3) qper^(2/3):
+
+- fit range: only bins lying inside [0.02/q'_iso, 0.3/q'_iso] in true k;
+- pcs broadband nodes: kp -> kp/q'_iso (kp = 2 pi / rs_drag, 0.057-0.059
+  here), and core's support-test grid (0.001-0.35) divided by q'_iso, so the
+  pinning picks the nodes DESI's convolution grid would.
+
+The covariance, window and every other input are the true arm's. Each tracer
+was run in both fit modes; the mode DESI does not use for that tracer
+(BGS anisotropic, LRG2 isotropic) is a diagnostic only. Only q'_iso > 1 is
+possible: below 1 the mapped range passes the rebuilt kernels' kmax 0.3.
+Null test: at the fiducial, reference = true = fid to every printed digit,
+BGS and LRG2, both modes.
+
+Columns are fid/reference for (D_par, D_per), or D_V for isotropic fits:
+
+```
+                                q'_par  bins fid/ref  bb fixed         bb marg          drho (marg)
+BGS   iso    Om 0.2             1.053    56/53        0.989            0.987
+BGS   iso    point B            1.212    56/48        0.989            0.963
+BGS   iso    point A            1.303    56/45        0.981            0.925
+LRG2  aniso  Om 0.2             1.120   112/102       0.999  0.987     0.997  0.986      -0.024
+LRG2  aniso  point A            1.349   112/84        0.983  0.977     0.935  0.818      -0.003
+-- diagnostic fit modes --
+BGS   aniso  Om 0.2             1.053   112/106       0.993  0.988     0.987  0.990      -0.003
+BGS   aniso  point B            1.212   112/96        1.021  0.985     0.969  0.999      -0.025
+BGS   aniso  point A            1.303   112/90        1.016  0.975     1.064  0.920      -0.010
+LRG2  iso    Om 0.2             1.120    56/51        0.988            0.975
+LRG2  iso    point A            1.349    56/42        0.980            0.869
+```
+
+- **With the broadband fixed, the fiducial frame matches the reference to
+  2.1% at every point and in both fit modes, out to q'_par 1.35.** The remap,
+  the covariance and the fiducial-unit k-cut are validated there, on the
+  axis (w0/wa, q' > 1) §135 could not reach.
+- **Marginalised: within 2.5% at Omega_m 0.2; 4-18% low at the w0wa tail
+  points** (point A is ~99.99th percentile of base_w_wa's BGS q'_par, B
+  99.9th). The residual appears only with the broadband marginalised.
+- **The reference's broadband mapping is approximate there, so the tail
+  residual is not yet assigned.** A single q'_iso cannot map per-multipole
+  nodes under an anisotropic dilation, which mixes l = 0 and 2; the largest
+  residuals are where q'_par/q'_per is largest (LRG2 point A, 1.066),
+  including LRG2's isotropic fit. Whether the residual is the fiducial
+  frame's or the reference's is open.
+- **The convention outweighs the frame error.** At LRG2 point A the
+  theta-units reference (the old true arm) gives sigma 0.70-0.73x the
+  DESI-convention one. Most of the 29% in the LRG2 subsection above was that
+  difference. Which convention the labels encode is the larger decision.
+- **rho:** the -0.024 offset at LRG2 Omega_m 0.2 survives against this
+  reference; at point A it is -0.003.
+- A first run of this reference divided every `k=` argument of the BAO
+  theory by q'_iso, including the covariance's own P(k) grid (`_theory_ext`).
+  That moved the covariance by 45% and inflated sigma by 25-45%; caught by
+  comparing the reference and true builds term by term, and fixed by
+  rescaling only the 0.001-0.35 support grid. The table above is the rerun.
 
 ### Not covered
 
