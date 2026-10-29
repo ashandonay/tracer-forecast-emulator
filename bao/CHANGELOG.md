@@ -8146,6 +8146,54 @@ max|sigma/true - 1|:  production 7.33%   fid B 28.69%   matched 18.86%
   (`kernels_LRG3_ELG1_n1.0_kmin0.01_kmax0.3_om0.2088_w0-2.2418_wa1.7052.npz`)
   and log stay in the thecov_kernels scratch directory. Nothing reads them.
 
+### Why LRG2 fails at point A: the analysis convention, not the remap (2026-10-29)
+
+§135's decomposition (one Fisher per arm; sigma_q with everything
+marginalised, with the broadband nodes `al*` fixed, and with only the q's
+varied; full k range and the true arm's range matched in fiducial units) run
+at LRG2 point A, and at the two Omega_m 0.2 bins that over-predict by 5-6%
+for comparison. Columns are fid/true for (D_par, D_per).
+
+```
+                        LRG2 point A       LRG3_ELG1 Om 0.2   ELG2 Om 0.2
+q'                      (1.349, 1.265)     (1.148, 1.073)     (1.183, 1.093)
+full     marg           1.287  1.167       1.056  1.040       1.063  1.055
+full     bbfix          0.970  1.019       1.030  1.027       1.037  1.033
+full     qonly          1.195  1.145       1.076  1.055       1.086  1.061
+matched  marg           1.189  1.051       1.054  1.000       1.060  1.056
+matched  bbfix          0.950  0.972       1.014  1.025       1.031  1.032
+matched  qonly          0.990  0.984       1.041  1.023       1.059  1.035
+```
+
+The constant-extrapolation remap gives the same digits in every row, as at
+Omega_m 0.95.
+
+- **At LRG2 point A the remap holds: q-only with the k range matched agrees
+  to 1.0% / 1.6%.** The geometry argument survives q'_par 1.35.
+- **The 29% is two conventions, both in fiducial units.** The k-cut alone is
+  +20% on D_par (full against matched, q-only): [0.02, 0.3] in fiducial units
+  ends at 0.3/1.35 = 0.22 in true k. Marginalising the broadband adds the
+  rest (matched marg 1.19 against matched q-only 0.99). It costs the fid arm
+  1.44x and the true arm 1.15x, which fits §135's node-placement mechanism:
+  the fid arm's nodes sit at k/q' in true units, denser per physical k when
+  q' > 1. The node count was not checked directly.
+- **CORRECTION to §135's "the k-cut convention nearly vanishes in the full
+  analysis" (B and matched within 2% on LRG2):** that held at Omega_m 0.2/0.5.
+  At q'_par 1.35 B and matched differ by 8% (1.287 against 1.189).
+- **So the reference is the wrong analysis for this question, not the fid
+  arm.** The true arm cuts and places nodes in theta's units; DESI does both
+  in fiducial units, which is what the fid arm does. A reference that runs
+  DESI's convention against the rebuilt kernels (cut and nodes mapped to
+  fiducial units) is the comparison that would validate the method. It was
+  not built.
+- **The Omega_m 0.2 high-z over-prediction is different.** It survives q-only
+  with the k range matched: 4.1% on LRG3_ELG1, 5.9% on ELG2, both D_par. That
+  is the covariance, not a convention. Their shells are wide (0.8-1.1 and
+  1.1-1.6), so one dilation per shell is the first candidate; not tested.
+- **rho:** the -0.03 offset at Omega_m 0.2 is -0.01 with only the q's varied,
+  so most of it comes with the nuisances. At LRG2 point A rho moves by
+  <= 0.003 in the marg and q-only rows.
+
 ### Not covered
 
 - One dilation per shell, as in §135. BGS's q'(z) runs from z = 0.1 to 0.4,
