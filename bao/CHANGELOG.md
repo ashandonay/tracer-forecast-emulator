@@ -8254,6 +8254,67 @@ LRG2  iso    point A            1.349    56/42        0.980            0.869
   comparing the reference and true builds term by term, and fixed by
   rescaling only the 0.001-0.35 support grid. The table above is the rerun.
 
+### The exact-broadband reference: the tail residual is not the node mapping (2026-10-29)
+
+The previous reference mapped the nodes with one q'_iso. This one defines
+the broadband in fiducial coordinates and carries it into theta's exactly:
+each of the fid arm's own varied pcs basis vectors (desilike's
+`broadband_matrix`) goes through `core.ap_remap_poles(k, b, 1/qpar, 1/qper)`,
+times jac = 1/(qpar qper^2) (the amplitude the fid arm's C/jac^2 gives its
+broadband), then through the true arm's window, with the fid arm's al*
+priors (Gaussian, so the normalisation matters). The physical columns are
+finite differences of the true arm; the fit range is the q'_iso cut as
+before. The remap round trip on a single pcs node is exact to 2e-3, from the
+l <= 4 truncation. Null test: at the fiducial, reference = fid arm to every
+printed digit, LRG2 anisotropic and BGS isotropic. Production is scored
+against the same reference.
+
+fid/reference and production/reference, everything marginalised:
+
+```
+                         q'_par   fid/ref          prod/ref         drho fid
+BGS   iso    Om 0.2      1.053    0.987            0.994
+BGS   iso    point B     1.212    0.966            0.970
+BGS   iso    point A     1.303    0.932            0.943
+LRG2  aniso  Om 0.2      1.120    0.989  0.986     0.992  0.991     -0.020
+LRG2  aniso  point A     1.349    0.915  0.828     0.764  0.734     +0.000
+-- diagnostic fit modes --
+BGS   aniso  Om 0.2      1.053    0.987  0.988     0.999  0.989     -0.003
+BGS   aniso  point B     1.212    0.976  0.984     0.993  0.945     -0.032
+BGS   aniso  point A     1.303    1.016  0.968     0.923  0.929     -0.013
+LRG2  iso    Om 0.2      1.120    0.969            0.993
+LRG2  iso    point A     1.349    0.876            0.748
+```
+
+Broadband fixed, the fid rows are those of the previous table (the
+broadband plays no part there). Production's broadband-fixed ratios (3-4x)
+are not comparable: its wiggle-only 'fog-damping' model takes no AP
+information from the smooth spectrum, which 'move-all' does once the
+broadband is pinned.
+
+- **The exact node mapping changes LRG2 point A by <= 2%.** The single-q'_iso
+  approximation was not the residual. It does fix BGS's diagnostic
+  anisotropic fit at point A (1.064/0.920 -> 1.016/0.968).
+- **So with the broadband marginalised the fiducial frame under-predicts
+  sigma at the w0wa tail:** BGS 3.4% at point B (99.9th percentile of
+  base_w_wa's BGS q'_par), 6.8% at point A (~99.99th); LRG2 8.5% / 17%
+  (D_par / D_per) at point A. Within 1.4% at Omega_m 0.2 on the fits DESI
+  uses.
+- **Production is no better and is worse on LRG2:** 5.7% (BGS) and 24% / 27%
+  (LRG2) low at point A against the same reference.
+- **What the reference still shares with the fid arm, or approximates:**
+  (1) the window: every arm uses DESI's fiducial-geometry window matrix
+  (`bao_fit_wmatrix`), which the true arm applies in theta's coordinates,
+  where theta's own survey window differs; the rebuilt kernels give the
+  covariance only. (2) the fit range: in theta's coordinates DESI's
+  fiducial-unit cut is mu-dependent, and this cut is isotropic. Both matter
+  little with the broadband fixed (2.1%), and both act on the broadband's
+  degeneracy with the q's through the edge bins and the nodes that leak in
+  through the window from above kmax. Neither was isolated, so the residual
+  is not yet assigned between them and the fiducial frame.
+- LRG2 has no point-B kernels, so nothing measures LRG2 between Omega_m 0.2
+  (q'_par 1.12) and point A (1.35).
+
 ### Not covered
 
 - One dilation per shell, as in §135. BGS's q'(z) runs from z = 0.1 to 0.4,
