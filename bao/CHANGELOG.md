@@ -8315,10 +8315,148 @@ broadband is pinned.
 - LRG2 has no point-B kernels, so nothing measures LRG2 between Omega_m 0.2
   (q'_par 1.12) and point A (1.35).
 
+### The theta-window reference: the tail residual was the reference's window (2026-10-29)
+
+The exact-broadband reference above paired theta-placed kernels (its
+covariance) with DESI's fiducial-geometry window matrix. Here the window is
+rebuilt from the same randoms: `shapefit/window_matrix.build_window` with
+`thecov_kernels._load_randoms` given theta's (Omega_m, w0, wa), the call
+that places the randoms for the rebuilt kernels. Covariance and window now
+come from one set of positions. Everything else is as in the previous
+subsection. New points:
+
+- **LRG2 point B.** Kernels at (0.2266, -1.9109, 1.5546), with q' = (1.250, 1.187).
+- **The q' < 1 edge, at Omega_m 0.5.** BGS q' = (0.929, 0.964), LRG2
+  (0.869, 0.928).
+  - The fiducial-unit cut reaches 0.3/q'_iso ~ 0.33 in theta's k, so the
+    true arm there runs on kernels rebuilt out to kmax 0.36. Building them
+    took BGS 0.7 h and LRG2 2.7 h.
+  - The fid arm and its cut stay at 0.3.
+  - In the base prior, Omega_m 0.5 is past the tempered prior's q' < 1 edge.
+- **LRG1, LRG3_ELG1 and ELG2 at Omega_m 0.2.**
+
+fid/reference, everything marginalised. The fiducial-window column is the
+previous subsection's, and the Omega_m 0.5 entries in it are this run's:
+
+```
+                            q'_par   fid/ref, fid window   fid/ref, theta window   prod/ref, theta window   drho fid
+BGS        iso    Om 0.5    0.929    1.017                  1.003                   1.017
+BGS        iso    Om 0.2    1.053    0.987                  0.998                   1.006
+BGS        iso    point B   1.212    0.966                  1.003                   1.007
+BGS        iso    point A   1.303    0.932                  0.980                   0.991
+LRG2       aniso  Om 0.5    0.869    1.078  1.054           1.034  1.037            0.970  1.036            -0.028
+LRG2       aniso  Om 0.2    1.120    0.989  0.986           1.029  1.003            1.032  1.009            -0.021
+LRG2       aniso  point B   1.250    0.930  0.897           1.016  1.006            1.044  1.020            -0.013
+LRG2       aniso  point A   1.349    0.915  0.828           1.021  0.944            0.853  0.838            -0.008
+LRG1       aniso  Om 0.2    1.090    --                     1.006  1.002            1.027  1.015            -0.014
+LRG3_ELG1  aniso  Om 0.2    1.148    --                     1.037  1.014            0.997  0.986            -0.032
+ELG2       aniso  Om 0.2    1.183    --                     1.056  1.042            0.969  0.949            -0.026
+-- diagnostic fit modes --
+BGS        aniso  Om 0.2    1.053    0.987  0.988           1.002  0.996            1.013  0.997
+BGS        aniso  point B   1.212    0.976  0.984           1.020  1.014            1.037  0.974
+BGS        aniso  point A   1.303    1.016  0.968           1.077  1.018            0.979  0.977
+LRG2       iso    Om 0.5    0.869    1.028                  1.003                   1.004
+LRG2       iso    Om 0.2    1.120    0.969                  0.992                   1.016
+LRG2       iso    point B   1.250    0.910                  0.988                   1.033
+LRG2       iso    point A   1.349    0.876                  0.952                   0.813
+```
+
+**Cut bracket.** In theta's k, DESI's fiducial-unit cut depends on mu. As a
+bracket, the reference's own sigma was recomputed with the cut mapped by
+q'_par and by q'_per instead of q'_iso:
+
+| Point | Cut by q'_par | Cut by q'_per |
+|---|---|---|
+| LRG2 aniso, point A | 1.090 / 1.037 | 0.960 / 0.948 |
+| LRG2 iso, point A | 1.068 | 0.946 |
+| BGS iso, point A | 1.055 | 0.984 |
+| LRG2 aniso, point B | 1.034 / 1.021 | 0.972 / 0.998 |
+| Omega_m 0.5, all | within 0.4% | within 0.4% |
+
+- **CORRECTION to the exact-broadband subsection above.** It concluded "with
+  the broadband marginalised the fiducial frame under-predicts sigma at the
+  w0wa tail" (BGS 3.4% / 6.8%, LRG2 8.5% / 17% at point A). That residual
+  was mostly the reference's own window mismatch.
+  - With theta's window, BGS is within 2.0% at every point.
+  - LRG2 is within 2.1% at point B and 5.6% at point A, in DESI's fit modes.
+  - The worst case at point A is LRG2's D_per (0.944) and isotropic fit
+    (0.952). Both lie inside the reference's own cut bracket there (0.95-1.09),
+    so the reference cannot separate them from the truth.
+  - The same correction applies to this section's heading ("does not hold at
+    LRG2 1.35").
+- **The q' < 1 edge holds.**
+  - BGS 1.003 and LRG2 isotropic 1.003.
+  - LRG2 anisotropic 1.034 / 1.037.
+  - The BAO is barely detected there (marginalised sigma 9.9% / 4.2% on
+    LRG2's D_par / D_per), and fid/ref with only the q's varied is
+    0.958 / 1.011.
+- **Production against the same reference.**
+  - Within 4.4% everywhere except LRG2 point A, where it is 15-19% low
+    (0.853 / 0.838; isotropic 0.813).
+  - At point A the fiducial frame is the better of the two by a wide margin.
+  - At the high-z Omega_m 0.2 points, production is the closer one (ELG2
+    0.969 / 0.949 against the fid frame's 1.056 / 1.042).
+- **Open: LRG3_ELG1 and ELG2 at Omega_m 0.2, 3.7% and 5.6% high on D_par.**
+  - The cut bracket there is <= 2.3%.
+  - Smearing (below) is < 1%.
+  - The gap survives with only the q's varied: ELG2 1.058 / 1.035,
+    LRG3_ELG1 1.036 / 1.020.
+  - So it is neither the broadband nor the cut. It sits in the remapped
+    model or covariance at the highest-z, largest-q'_par flat points, and is
+    not yet assigned.
+- **rho.** The fiducial frame's rho runs 0.01-0.03 below the reference at
+  every flat point (-0.014 to -0.032), and is closer at the w0wa points.
+- **LRG2 point B against the old theta-units true arm** (`fid_frame_check`):
+  production 1.053 / 1.027, fid frame 1.027 / 1.015. That arm is not DESI's
+  convention (previous subsections), so the table above is the one to use.
+
+### Single-dilation smearing (2026-10-29)
+
+The fid frame remaps theta's spectrum with one q'(z_eff) per shell. What
+DESI measures in fiducial coordinates is the pair-weighted average over the
+shell, where q'(z) varies.
+
+- **The smeared model** is
+  m_s(q) = sum_i w_i (jac_i / jac_eff) m_fid(q r_i), with r_i = q'(z_i) / q'(z_eff),
+  over 12 slices.
+- **The slice weights** w_i are each slice's share of the FKP normalisation,
+  sum over randoms of n (WEIGHT WEIGHT_FKP)^2, with n = (1/WEIGHT_FKP - 1)/P0.
+- **The approximation.** Only the dilation varies across slices: growth,
+  bias and the covariance stay at z_eff.
+- **Null test.** At the fiducial the ratio is 1.0000.
+
+Smeared/single sigma, marginalised, by tracer and point:
+
+```
+                      q'_par range       smeared/single
+BGS   iso   Om 0.2    1.020-1.070        1.011
+BGS   iso   point B   1.112-1.235        1.062
+BGS   iso   point A   1.158-1.335        1.114
+LRG2  aniso Om 0.2    1.106-1.132        1.006  1.003
+LRG2  aniso point B   1.247-1.251        0.999  1.001
+LRG2  aniso point A   1.342-1.353        1.000  1.000
+LRG1  aniso Om 0.2    1.073-1.103        1.008  1.004
+LRG3_ELG1   Om 0.2    1.134-1.164        1.007  1.004
+ELG2  aniso Om 0.2    1.168-1.200        1.006  1.003
+```
+
+- **Only BGS at the w0wa tail is affected.** There a single dilation
+  under-predicts sigma by 6% at point B and 11% at point A.
+  - Only BGS has a wide enough shell: z 0.1-0.4, with q'_par spanning 0.18
+    at A.
+  - With only the q's varied the ratio is <= 0.5% everywhere: smearing
+    damps the BAO against the broadband rather than moving it.
+- **Both frames share it.** Production and the fiducial frame each use one
+  q' per shell. It is a property of DESI's fiducial-coordinate measurement,
+  not of the remap.
+  - Modelling it would need a per-slice q'.
+  - Not done: below point B it is <= 1%.
+- **It does not explain the high-z Omega_m 0.2 residual** (0.3-0.8% there).
+
 ### Not covered
 
-- One dilation per shell, as in §135. BGS's q'(z) runs from z = 0.1 to 0.4,
-  and at point A the edges differ from z_eff by more than at any flat point.
+- **One dilation per shell, as in §135.** Measured in the smearing
+  subsection above; it matters only for BGS at the w0wa tail.
 - No typical-prior w0wa point. Only the two tail points were built.
 - Omega_k: not buildable (flat FFT box).
 
@@ -8330,6 +8468,19 @@ broadband is pinned.
   `thecov_kernels`.
 - **No regression dump.** No label code changed: every new argument defaults
   to the existing behaviour.
+- **The reference scripts live outside the repo**, in the scratch tree under
+  `emulator/bao/fid_frame_ref/`. That tree holds `exact_ref.py` (with
+  `--theta-window` and `--kmax-true`), `theta_window.py`, `smear.py`, and
+  their outputs.
+  - The theta-placed windows are `win_<tracer>_om<...>[_w0<...>_wa<...>].npy`,
+    next to DESI's in `shapefit/window_matrices/`.
+  - The Omega_m 0.5 kernels are `kernels_{BGS,LRG2}_n1.0_kmin0.01_kmax0.36_om0.5000.npz`.
+- **desilike warns "Covariance matrix is not positive definite"** in some of
+  these runs.
+  - Runs: LRG2 at Omega_m 0.5 (complex eigenvalues, so an asymmetric
+    matrix), and LRG1, LRG3_ELG1 and ELG2 at 0.2.
+  - Which arm's matrix it is was not traced. Every sigma above is finite and
+    the null tests pass.
 
 ## §137 — `build_bao_likelihood(frame='fiducial')`: §135's fiducial-frame forecast as a builder option, default off (2026-10-28)
 
