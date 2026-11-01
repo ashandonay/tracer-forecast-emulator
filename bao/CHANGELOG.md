@@ -8453,12 +8453,190 @@ ELG2  aniso Om 0.2    1.168-1.200        1.006  1.003
   - Not done: below point B it is <= 1%.
 - **It does not explain the high-z Omega_m 0.2 residual** (0.3-0.8% there).
 
+### The high-z Omega_m 0.2 residual: what it is not, and where it sits (2026-10-30)
+
+The theta-window subsection left LRG3_ELG1 and ELG2 at Omega_m 0.2 open:
+the fid frame is high by 3.7% and 5.6% on D_par, and the gap survives with
+only the q's varied. Each test below changes one piece in every arm and
+re-scores ELG2 (and LRG2 as the control) at Omega_m 0.2, theta window. The
+numbers are fid/ref with only the q's varied, the column the gap lives in;
+as built that is ELG2 1.058 / 1.035, LRG2 1.005 / 0.990.
+
+| Test | What changes | ELG2 | LRG2 |
+|---|---|---|---|
+| Kernel sampling noise | fiducial kernels at 1000 modes/shell against the 5000-mode build | sigma moves -0.4% / +0.15% | -- |
+| No-wiggle covariance | `cov_params` sigmapar = sigmaper = 1e3, every arm; the model keeps its wiggles | 1.058 / 1.034 | 1.005 / 0.990 |
+| Finer remap | `ap_remap_poles` with 4x the mu points and cubic interpolation | 1.057 / 1.034 | 1.005 / 0.990 |
+| Density x0.3 / x10 / x1000 | `_nz_scale_factor` scaled in every arm | 1.046 / 1.025, 1.042 / 0.997, 1.044 / 0.967 | 1.008 / 0.996, 1.005 / 0.978, 1.006 / 0.974 |
+| Fiducial window in the reference | DESI's window instead of the theta-placed one | 1.050 / 1.031 | 0.999 / 0.987 |
+
+- **Not kernel noise.** At 1000 modes the build differs from the 5000-mode
+  one by 1-3% rms per bin, as Monte Carlo predicts, and sigma by <= 0.4%
+  (ELG2) and <= 0.05% (BGS). The 5000-mode build's own noise is about 0.16%.
+- **Not the covariance's wiggles, and not the remap's numerics.** Both move
+  the gap by <= 0.1%.
+- **Not shot noise.** ELG2's D_par gap stays at 4.2-5.8% from x0.3 to
+  x1000, i.e. into the sample-variance limit. D_per does move with
+  density (1.025 to 0.967), so part of that component's offset does
+  depend on the noise level.
+- **The window carries < 1 point of it** (ELG2 D_par 1.058 to 1.050).
+- **Not the derivatives.** `deriv_swap.py` takes each arm's windowed
+  q-derivatives explicitly. Dilations compose, so desilike's move-all model
+  at q'd is theta's model at d carried into fiducial coordinates,
+  m_fid(q'd) = R_q'[m_theta(d)] / jac.
+  - Model check: desilike's d m_fid / d log q matches the carried theta
+    derivative to <= 3e-4 rms.
+  - Theta's derivatives carried into the fid arm (fid window, fid C) give
+    the fid arm's sigma to 1e-4: ELG2 1.0578 / 1.0346.
+  - The fid arm's derivatives carried back into theta's coordinates and
+    pushed through the reference's window and covariance give the
+    reference's sigma: ELG2 1.0008 / 1.0004, LRG2 1.0002 / 1.0002.
+  - So the two arms differentiate the same function. The gap is the
+    window plus covariance each arm divides by, and with the window < 1
+    point, it is the covariance.
+- **Kernel swap, as a scale.** The reference rebuilt on the frozen
+  fiducial kernels moves its sigma by about +-8% at ELG2: fid/ref
+  1.097 / 1.084 with the kernels as built, 0.917 / 0.893 with
+  `windowed_cov`'s r/v cosmology rescale. LRG2: 1.006 / 0.994 and
+  0.940 / 0.920. Neither substitute is the fid arm's construction (the
+  fiducial kernels in fiducial coordinates with theta's spectrum
+  remapped), so this sizes how much kernel placement moves sigma at high z;
+  it does not assign the gap.
+
+**Where it sits.** The remainder is the difference between two
+covariances: the frozen fiducial kernels with theta's spectrum carried in
+by one dilation q'(z_eff) (fid arm), and kernels rebuilt from randoms placed
+at theta (reference). For a thick high-z shell the second is not a single
+dilation of the first. ELG2's q'_par runs 1.168-1.200 across z 1.1-1.6. The
+model-side analogue, single-dilation smearing, is < 1% there, but the
+covariance-side version was not computed.
+
+**Which arm is right is open.** DESI measures in fiducial coordinates from
+randoms placed with the fiducial cosmology, so the fiducial kernels are the
+geometry its estimator actually sees. The reference's theta-placed kernels
+are exact for a measurement made in theta's coordinates, and become DESI's
+only through the remap. The reference is the closer construction to
+"rebuild everything at theta", which is why it is used as the reference
+here, but at the 4-6% level it is not established that it is the better
+model of DESI's measurement.
+
+### Omega_k: a bracketed reference at BGS (2026-10-30)
+
+**CORRECTION to "Not covered" below**, which said Omega_k is not
+buildable. Not exactly, because thecov's FFT box is Euclidean, but it can
+be bracketed. `ok_build.py` (scratch) places the randoms at radius chi(z):
+radial separations are then right and transverse ones off by D_M/chi. Or at
+radius D_M(z): transverse right, radial off by dD_M/dchi. The two
+references' spread is the reference's own uncertainty.
+- **Cosmology.** `DESI().clone(Omega_m, Omega_k)` with the neutrinos
+  inside Omega_m, as `core._to_bao_cosmo_params` hands `get_cosmo`.
+- **The true arm's J(z)** uses the curved volume element D_M^2 dchi for
+  either placement (`ok_ref.py`).
+- **Points.** From 3000 draws of the base_omegak T = 4 prior (Omega_k
+  spans +-0.30, correlation with Omega_m -0.58), the two BGS q'_par
+  extremes:
+  - C = (0.2966, -0.2275): closed, q' (1.071, 1.032), the 99.9th
+    percentile.
+  - D = (0.3143, +0.2870): open, q' (0.936, 0.969), the 0.1th percentile;
+    true arm on kmax 0.36 kernels.
+- **Why BGS only.** D_M/chi is <= 0.4% over BGS's shell in that prior,
+  1.6% at LRG2 and 4% at ELG2. Only at BGS is the bracket tighter than the
+  effect being scored.
+
+BGS, isotropic, marginalised, theta window, 1000 modes:
+
+| Point | Placement | sigma_ref | fid/ref | prod/ref |
+|---|---|---|---|---|
+| C | chi | 0.02276 | 1.000 | 1.048 |
+| C | D_M | 0.02294 | 0.992 | 1.039 |
+| D | chi | 0.02006 | 0.995 | 1.043 |
+| D | D_M | 0.01984 | 1.006 | 1.054 |
+
+- The placements differ by 0.8% (C) and 1.1% (D) in sigma_ref.
+- The fid frame sits inside the bracket at both points (within 0.8%).
+- Production is 4-5% high at both, outside it.
+- LRG2 and higher-z Omega_k points were not built: there the placement
+  spread is expected to be of the order of the effect.
+
+### The validation grid: old against new across tracers and cosmologies (2026-10-31)
+
+Every cell scores production ("old": frozen fiducial kernels, theta frame,
+q = 1, 'fog-damping') and the fiducial frame ("new": frozen fiducial
+kernels, theta's covariance spectrum remapped, 'fog-damping move-all' at
+q') against the theta-window reference of the subsection above.
+- **Points.** Flat Omega_m 0.5 and 0.2, and w0wa points B
+  (0.2266, -1.9109, 1.5546) and A (0.2088, -2.2418, 1.7052).
+- **Kernels.** Validation kernels new to this grid are built at 1000
+  modes/shell (`..._kmodes1000.npz`): ELG2 and LRG3_ELG1 at A and B, and
+  at Omega_m 0.5 to kmax 0.36. Their noise is <= 0.4% (the high-z
+  residual subsection). Production kernels stay at 5000. The 5000-mode LRG3_ELG1
+  point-A file was a 1/58-row stub and is not used.
+- **Omega_m 0.5 is scored on kmax 0.36 reference kernels** at every tracer,
+  so the full fiducial-unit cut is covered and new needs no matched-k
+  column.
+- **Build times** at 30 threads, two at a time:
+
+  | Build | Time |
+  |---|---|
+  | ELG2 A | 15.8 h |
+  | ELG2 B | 11.8 h |
+  | ELG2 Omega_m 0.5 to kmax 0.36 | 6.8 h |
+  | LRG3_ELG1 A | 8.7 h |
+  | LRG3_ELG1 B | 7.2 h |
+  | LRG3_ELG1 Omega_m 0.5 | 4.0 h |
+  | BGS, each | about 0.5 h |
+
+sigma/sigma_ref, everything marginalised, old -> new. Isotropic (BGS) or
+D_par / D_per:
+
+```
+            q'_par   BGS              LRG2                       LRG3_ELG1                  ELG2
+Om 0.5      0.83-0.93  1.017 -> 1.003   0.970/1.035 -> 1.033/1.037  0.967/1.036 -> 1.020/1.013  1.066/1.121 -> 1.013/0.991
+Om 0.2      1.05-1.18  1.006 -> 0.998   1.032/1.009 -> 1.029/1.003  0.997/0.986 -> 1.037/1.014  0.969/0.949 -> 1.056/1.042
+point B     1.21-1.25  1.007 -> 1.003   1.044/1.020 -> 1.016/1.006  1.013/1.019 -> 1.037/1.054  0.944/0.924 -> 1.041/1.054
+point A     1.30-1.35  0.991 -> 0.980   0.853/0.837 -> 1.021/0.944  0.830/0.847 -> 1.018/1.025  0.852/0.834 -> 1.025/1.039
+```
+
+- **New is within 5.6% in every cell.** The worst cases are ELG2
+  Omega_m 0.2 D_par (1.056) and LRG2 point A D_per (0.944). The latter lies
+  inside that point's cut bracket (0.95-1.09).
+- **Old fails at large dilation.** At point A it is 15-17% low at all three
+  tracers above BGS. At Omega_m 0.5 it is 12% high on ELG2 D_per.
+- **Near the fiducial old is sometimes better.**
+  - At LRG3_ELG1, Omega_m 0.2 and point B, old is within 1.9% where new
+    is 1.4-5.4% high.
+  - At ELG2 Omega_m 0.2 the two are comparable: old is off by up to 5.1%,
+    new by up to 5.6%.
+  - At LRG2 new is the closer one at every point.
+- **New runs high at LRG3_ELG1 and ELG2**, by 1.3-5.6% in every cell but
+  ELG2 Omega_m 0.5. This is the high-z residual subsection's gap, and it
+  is not confined to Omega_m 0.2.
+- **BGS: both within 2%**, as before. At low z the frozen-kernel error is
+  small and the remap neither helps nor hurts.
+- **Net.** Across the tempered prior's tail, the fiducial frame bounds the
+  error at about 6%, against production's 17%. At Omega_m 0.2
+  (q'_par <= 1.18), production is comparable or better at LRG3_ELG1 and
+  ELG2. Neither method is within 2% at high z.
+
+**Supersedes the "Open" bullet of the theta-window subsection** (LRG3_ELG1
+and ELG2 at Omega_m 0.2). The residual is now localised to the covariance
+(the high-z residual subsection). It is not resolved, and it is seen at every
+high-z point, not only Omega_m 0.2.
+
+The grid table comes from `score_grid.py`, which appends to
+`grid_results.jsonl`; `plot_grid.py` draws `grid.png` from it. Both are in
+the scratch tree.
+
 ### Not covered
 
 - **One dilation per shell, as in §135.** Measured in the smearing
   subsection above; it matters only for BGS at the w0wa tail.
 - No typical-prior w0wa point. Only the two tail points were built.
-- Omega_k: not buildable (flat FFT box).
+- Omega_k: no exact reference (flat FFT box). Bracketed at BGS only (the
+  Omega_k subsection above); LRG2 and higher z are not built.
+- **The covariance-side single-dilation effect** at high z (the
+  residual subsection) was not computed, and which arm better models
+  DESI's fiducial-coordinate estimator is not settled.
 
 ### Method notes
 
@@ -8475,6 +8653,16 @@ ELG2  aniso Om 0.2    1.168-1.200        1.006  1.003
   - The theta-placed windows are `win_<tracer>_om<...>[_w0<...>_wa<...>].npy`,
     next to DESI's in `shapefit/window_matrices/`.
   - The Omega_m 0.5 kernels are `kernels_{BGS,LRG2}_n1.0_kmin0.01_kmax0.36_om0.5000.npz`.
+- **Scripts added to the scratch tree since the theta-window subsection:**
+  - `noise_cmp.py` (kernel noise, 1000 vs 5000 modes);
+  - `variant_ref.py` (no-wiggle covariance, finer remap);
+  - `density_ref.py`, `kswap_ref.py` and `deriv_swap.py`;
+  - `ok_build.py` and `ok_ref.py` (Omega_k bracket);
+  - `score_grid.py` and `plot_grid.py` (the grid).
+
+  Validation kernels at 1000 modes carry a `_kmodes1000` suffix. The
+  Omega_k ones are `kernels_BGS_..._om<OM>_ok<+OK>_{chi,dm}_kmodes1000.npz`,
+  with windows `win_BGS_..._{chi,dm}.npy`.
 - **desilike warns "Covariance matrix is not positive definite"** in some of
   these runs.
   - Runs: LRG2 at Omega_m 0.5 (complex eigenvalues, so an asymmetric
