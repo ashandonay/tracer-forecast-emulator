@@ -51,6 +51,7 @@ from tracer_forecast_emulator.bao.core import (
     CONSTRAINTS,
     COSMO_MODELS,
     DEFAULT_PRIORS,
+    FOURIER_QUANTITY,
     PARAM_DEFAULTS,
     emulator_target_names,
     generate_dataset,
@@ -103,9 +104,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="--space fourier, windowed only: the coordinates the forecast is made "
              "in (core.COORDS, bao/§135). 'fiducial' forecasts theta in DESI's "
              "fiducial coordinates, where the frozen thecov kernels are exact, with "
-             "theta's spectrum AP-remapped in; the cosmology still varies. Needs "
-             "--save-path: these labels are not the 'fourier' quantity eval "
-             "scores against.")
+             "theta's spectrum AP-remapped in; the cosmology still varies. "
+             "Written under the 'fourier_fidcoords' quantity "
+             "(core.FOURIER_QUANTITY), which train/eval select by --quantity.")
     p.add_argument(
         "--fixed-template", action="store_true",
         help="Label with the measurement DESI's pipeline would make of each sampled "
@@ -280,17 +281,15 @@ def main() -> None:
         if all(p in model_params for p in spec["params"])
     }
 
-    if args.coords != "theta":
-        # Same σ-triplet contract, different numbers, and nothing downstream reads
-        # the coordinates: in fourier/ these would be scored as theta labels.
-        if args.space != "fourier" or not args.windowed:
-            raise SystemExit("--coords fiducial needs --space fourier with windowing")
-        if not args.save_path:
-            raise SystemExit("--coords fiducial needs an explicit --save-path, "
-                             "outside the 'fourier' quantity's directory")
+    if args.coords != "theta" and (args.space != "fourier" or not args.windowed):
+        raise SystemExit("--coords fiducial needs --space fourier with windowing")
+    # Same σ-triplet contract, different numbers: each coordinate system is its
+    # own quantity, so the two never share a version directory.
+    quantity = (FOURIER_QUANTITY[args.coords] if args.space == "fourier"
+                else args.space)
     save_path = os.path.abspath(
         args.save_path if args.save_path else
-        get_default_save_path(analysis="bao", quantity=args.space,
+        get_default_save_path(analysis="bao", quantity=quantity,
                               cosmo_model=cosmo_model, data_release=args.data_release)
     )
 

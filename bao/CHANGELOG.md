@@ -8951,19 +8951,44 @@ one unpushed commit.
   theta, and the labels vary with it. At theta = fid the data vector and
   covariance are the same in both coordinates; sigma differs only by the
   model switch (-0.36% on LRG2 sigma_DH, above).
-- **On disk the key must survive.** A directory named `fiducial/` would read
-  as fiducial-cosmology labels; use `coords-fiducial/` (or record the key
-  some other way) when the layout is decided.
 - **What did not change.** Nothing but names. `coords='fiducial'` reproduces
   the Checks table's LRG2 Omega_m 0.2 rho.
 - §135-§137 above keep "fiducial frame" where they describe the
   coordinates. `fiducial_frame_dilation` keeps its name.
 
+### Fiducial-coords labels are their own quantity: `fourier_fidcoords` (2026-11-01)
+
+`generate_covar_data.py --space fourier --coords fiducial` writes to
+`training_data/{release}/{cosmo_model}/fourier_fidcoords/vN`
+(`core.FOURIER_QUANTITY = {"theta": "fourier", "fiducial":
+"fourier_fidcoords"}`), and no longer needs `--save-path`.
+`util.get_pipeline("bao", "fourier_fidcoords")` scores with `coords='fiducial'`.
+train and eval need no change: both already key the data path, the recorded
+quantity and the ground truth on `--quantity`, and `deploy_checkpoint_path`
+mirrors it under `models/`.
+- **Why a quantity, not a subdirectory.** It is the same split as config vs
+  fourier: one sigma-triplet contract, different numbers, and nothing raises
+  when one is scored against the other. The quantity is the one key the
+  generator, train, eval, the deploy path and bedcosmo's `emulators.yaml`
+  already share, so versions number independently with no new plumbing.
+  A `fourier/coords-{theta,fiducial}/` layout would have needed a coords
+  argument in all of them and a move of every existing `fourier/v*`
+  dataset and model; under this one `fourier` keeps meaning theta
+  coordinates and nothing moves.
+- **The name says coordinates.** A bare `fiducial` segment would read as
+  labels at the fiducial cosmology.
+- **Closure.** `desi_reference._prod_fourier_targets(coords=...)` builds the
+  generator's task with `--coords`, and
+  `test_fourier_closure_calls_run_fisher_like_the_labels` runs for both
+  coordinate systems; the eval wiring test asserts `coords` per quantity.
+- bedcosmo has no entry for it yet; whether its `emulator_space` accepts the
+  value is unchecked.
+
 ### Not done
 
-- The generator and eval have no fiducial-coords quantity. That is the
-  decision to take before any labels are generated this way.
-- The closure test still runs the theta-frame generator only.
+- No `fourier_fidcoords` labels exist. Whether to generate them is the
+  open decision.
+- The slow closure-equals-labels check runs theta coordinates only.
 - `fid_frame_check.py` keeps its own copies of the remap and dilation;
   deduplicate them once §136 lands.
 - **The stored baseline is stale.** `compare baseline` resolves to

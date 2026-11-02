@@ -885,10 +885,10 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         return priors, target_names, ground_truth_fn, None
 
     elif analysis == "bao":
-        if quantity not in ("config", "covar", "fourier"):
+        if quantity not in ("config", "covar", "fourier", "fourier_fidcoords"):
             raise ValueError(
                 f"Unknown quantity for bao: {quantity!r} "
-                "(expected 'config', 'covar' or 'fourier')"
+                "(expected 'config', 'covar', 'fourier' or 'fourier_fidcoords')"
             )
         if not tracer_bin:
             raise ValueError(
@@ -924,12 +924,14 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
                 return dict(zip(target_names, vals))
             return priors, target_names, ground_truth_fn, gen
 
-        # Fourier-space Fisher σ, in two flavours that are NOT interchangeable:
+        # Fourier-space Fisher σ, in three flavours that are NOT interchangeable:
         #   'covar'   -- desilike's UNWINDOWED forecast.
         #   'fourier' -- the windowed thecov forecast, matching the labels
         #                `generate_covar_data.py --space fourier --windowed`
         #                writes (and the directory it writes them to, since the
         #                generator uses --space as the quantity segment).
+        #   'fourier_fidcoords' -- the same in DESI's fiducial coordinates
+        #                (`--coords fiducial`, core.FOURIER_QUANTITY).
         # Scoring a windowed-trained model under 'covar' compares it to a
         # different observable -- hence a separate quantity. 'covar' used to BE
         # unwindowed by inheriting run_fisher's default; that default is now the
@@ -952,11 +954,13 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         # cosmo model actually varies still wins.
         kw["param_defaults"] = dict(bao_core.PARAM_DEFAULTS)
         kw["windowed_cov"] = False          # 'covar' is the unwindowed quantity
-        if quantity == "fourier":
+        _coords = {q: c for c, q in bao_core.FOURIER_QUANTITY.items()}
+        if quantity in _coords:
             # The production cell: the label worker's window at the labels'
             # kmax, from their single definitions (bao/§129) rather than a
             # re-derived apmode and a literal 0.30.
             kw.update(
+                coords=_coords[quantity],
                 windowed_cov=True,
                 wmatrix=fourier_space.production_wmatrix(
                     tracer_bin, bao_core.LABEL_KMAX_COV, "dr1"),

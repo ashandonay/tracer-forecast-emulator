@@ -132,7 +132,8 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
 
     expected_apmode = EXPECTED_APMODE[tracer]
 
-    for quantity, expect_window in (("fourier", True), ("covar", False)):
+    for quantity, expect_window in (("fourier", True), ("fourier_fidcoords", True),
+                                    ("covar", False)):
         wm_calls.clear()          # per-quantity, else 'fourier' leaks into 'covar'
         _, _, ground_truth_fn, _ = util.get_pipeline(
             "bao", quantity, tracer_bin=tracer,
@@ -157,6 +158,11 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
                 f"the wrong apmode builds a window whose output half has no "
                 f"data vector to land on")
             assert wm_kw.get("kmax") == pytest.approx(EXPECTED_KMAX_COV)
+            # Stated, not read from core.FOURIER_QUANTITY: the directory names
+            # are on disk and in bedcosmo's emulators.yaml.
+            expect_coords = {"fourier": "theta", "fourier_fidcoords": "fiducial"}
+            assert seen.get("coords") == expect_coords[quantity], (
+                f"'{quantity}' must score in {expect_coords[quantity]} coordinates")
         else:
             assert not wm_calls, "'covar' must not build a window at all"
             # `is False`, not falsy: run_fisher now DEFAULTS to the windowed

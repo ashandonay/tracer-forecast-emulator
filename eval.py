@@ -658,7 +658,9 @@ def main() -> None:
         help="Ground-truth quantity. If omitted, resolved from the checkpoint's recorded "
              "'quantity', else the per-analysis default (bao -> 'config', the emulator's "
              "training generator; shapefit -> 'covar'). For bao: 'config' (config-space "
-             "XiSigmaGenerator, matches training) or 'covar' (Fourier-space Fisher). For "
+             "XiSigmaGenerator), 'fourier' / 'fourier_fidcoords' (windowed Fourier "
+             "Fisher in theta's / DESI's fiducial coordinates) or 'covar' "
+             "(unwindowed Fourier Fisher). For "
              "shapefit: 'covar' or 'mean'. Pass explicitly only to override.",
     )
     parser.add_argument(
