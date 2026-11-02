@@ -205,7 +205,7 @@ def get_bao_fisher_covariance(
     DH_over_rd_fid, DM_over_rd_fid, _DV_over_rd_fid = core.fid_over_rd(
         template, info["rd"] * core._H_FID)
 
-    # In the fiducial frame the q's are centred on q' (core.FRAMES), where the model
+    # In the remap frame the q's are centred on q' (core.FRAMES), where the model
     # is theta's universe, so a fractional error is sigma_q / q'. Theta's frame has
     # q = 1 and this is the identity.
     frame_q = info.get("frame_q") or {}

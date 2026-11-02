@@ -99,11 +99,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "(BAO kernels are kmin0.01_kmax0.3): the staleness guard responds "
              "to a mismatch by RECOMPUTING, which silently burns hours.")
     p.add_argument(
-        "--frame", choices=["theta", "fiducial"], default="theta",
+        "--frame", choices=["theta", "remap"], default="theta",
         help="--space fourier, windowed only: the coordinates the forecast is made "
-             "in (core.FRAMES, bao/§135). 'fiducial' is DESI's frame, where the "
-             "frozen thecov kernels are exact and the cosmology enters through the "
-             "AP dilation. Needs --save-path: fiducial-frame labels are not the "
+             "in (core.FRAMES, bao/§135). 'remap' forecasts in DESI's fiducial "
+             "coordinates, where the frozen thecov kernels are exact, with theta's "
+             "spectrum AP-remapped in. Needs --save-path: remap labels are not the "
              "'fourier' quantity eval scores against.")
     p.add_argument(
         "--fixed-template", action="store_true",
@@ -283,9 +283,9 @@ def main() -> None:
         # Same σ-triplet contract, different numbers, and nothing downstream reads
         # the frame: in fourier/ these would be scored as theta-frame labels.
         if args.space != "fourier" or not args.windowed:
-            raise SystemExit("--frame fiducial needs --space fourier with windowing")
+            raise SystemExit("--frame remap needs --space fourier with windowing")
         if not args.save_path:
-            raise SystemExit("--frame fiducial needs an explicit --save-path, "
+            raise SystemExit("--frame remap needs an explicit --save-path, "
                              "outside the 'fourier' quantity's directory")
     save_path = os.path.abspath(
         args.save_path if args.save_path else
