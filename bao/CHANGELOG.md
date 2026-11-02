@@ -9074,3 +9074,56 @@ D_per 0.941). Rows in scratch `grid_results_wig.jsonl` (`wig_grid.py`).
   §130's volumes among them: the Fourier covariances differ by up to 1.7x
   relative. It was not used here (the comparison above is pristine against
   flag-off on this commit), but it needs re-taking on clean main.
+
+## §138 — The BAO model is 'fog-damping', not DESI DR1's 'standard'; the two agree once the damping sits in the same place (2026-11-02)
+
+A comment in `build_bao_likelihood` said 'fog-damping' was the model "used in
+DESI Y1 BAO (Moon+23, Ross+24)". DESI 2024 III (arXiv:2404.03000, §4.3.1,
+Eq. 5) has P = B(k,mu) P_nw(k) + C(k,mu) P_w(k') + D(k): FoG only in B, the
+wiggles damped by a Gaussian in Sigma_par/Sigma_perp, FoG "dropped here due
+to its high correlation in fits with the damping parameters", and the
+dilation applied to the BAO component only. That is desilike's 'standard'
+branch (`DampedBAOWigglesPowerSpectrumMultipoles`, "Chen 2023"). The comment
+is corrected; the model is unchanged. Both models leave the smooth part
+undilated, so §137's fixed-smooth construction is unaffected.
+
+The damping lives in different places. DESI's Sigma_par is mock-calibrated,
+so it already contains the FoG and redshift-error smearing of the wiggles.
+Ours (`_sigma_nl_post_from_recon`) is recon theory alone, and the velocity
+dispersion and redshift error go into Sigma_s (`sigma_v_sq_total =
+sigma_v_sq_eff + z_err^2`). Under 'fog-damping' that Lorentzian damps the
+wiggles too; a bare switch to 'standard' drops it from them.
+
+### Measured
+
+sigma / sigma_fog-damping, all six DR1 tracers at fid, T, Omega_m 0.2/0.5, A,
+B, theta and fiducial coords (every theory in the build swapped, covariance
+included). 'standard + fold' is 'standard' with the wiggles' Sigma_par^2 +
+2 Sigma_s^2, the Gaussian matching (1 + x^2/2)^-2 ~ exp(-x^2) at small x;
+the fiducial-coords arm holds its smooth part at q' as §137's class does.
+
+```
+tracer      bare 'standard'   'standard' + fold
+BGS         0.95-0.99         1.000-1.004
+LRG1/LRG2   0.95-0.99         0.991-1.004
+LRG3_ELG1   0.88-0.99         0.995-1.009
+ELG2        0.97-1.00         0.995-1.010
+QSO         0.76-0.83         1.010-1.028
+```
+
+The cosmology dependence, sigma(point)/sigma(fid) in fiducial coords, agrees
+between 'fog-damping' and the fold to <= 1.2%. Checks: the reimplemented
+'standard' reproduces desilike's to 1e-13; theta = fiducial coords at the
+fiducial to 1e-13 in every arm.
+
+### Decision
+
+Kept 'fog-damping'. The fold is our mapping, not DESI's calibrated Sigma_par,
+so switching would match Eq. 5 in form only; the galaxy tracers do not move
+and QSO's ~2% (Lorentzian vs Gaussian smearing of a mostly Gaussian redshift
+error) is not resolvable without mocks. The config frame also uses
+'fog-damping' (`config_space.py`), so a switch belongs in both frames at
+once, with a 'standard' fixed-smooth form and a new regression baseline.
+Revisit if DESI's own Sigma values or priors are adopted.
+
+Scratch: `fid_frame_ref/model_cmp.py`, rows in `model_cmp.jsonl`.
