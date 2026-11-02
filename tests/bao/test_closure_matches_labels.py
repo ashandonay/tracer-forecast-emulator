@@ -40,15 +40,16 @@ _TARGET_KEY = {"sigma_DH_over_rd": "DH_over_rs", "sigma_DM_over_rd": "DM_over_rs
                "sigma_DV_over_rd": "DV_over_rs", "rho_DH_DM": "rho_DH_DM"}
 
 
-def _generator_task(space, tracer):
+def _generator_task(space, tracer, *extra):
     """The task `generate_covar_data --space <space> --tracer-bin <tracer>`
     builds for a base-model sample at DR1's N and the fiducial -- from the
-    generator's PURE defaults, so a closure that overrode one would diverge."""
+    generator's PURE defaults, so a closure that overrode one would diverge.
+    `extra` is further CLI arguments, e.g. ("--coords", "fiducial")."""
     import util
     from tracer_forecast_emulator.bao import core
     from tracer_forecast_emulator.bao import generate_covar_data as gcd
     args = gcd._build_arg_parser().parse_args(
-        ["--space", space, "--tracer-bin", tracer])
+        ["--space", space, "--tracer-bin", tracer, *extra])
     zrange, z_eff, param_defaults = gcd._task_inputs(args)
     worker, make_task = gcd._backend(args, zrange, z_eff, param_defaults)
     sample = {"N_tracers": float(util.ntracers(tracer, "dr1")),
@@ -60,8 +61,9 @@ class _Captured(Exception):
     """Stop at the compute boundary -- the arguments are the whole point."""
 
 
+@pytest.mark.parametrize("coords", ["theta", "fiducial"])
 @pytest.mark.parametrize("tracer", TRACERS)
-def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer):
+def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, coords):
     import util
     from tracer_forecast_emulator.bao import desi_reference, fourier_space, windowed_cov
 
@@ -80,8 +82,9 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer):
                         lambda *a, **k: Path(__file__))
 
     with pytest.raises(_Captured):
-        desi_reference._prod_fourier_targets(tracer)
-    worker, task = _generator_task("fourier", tracer)
+        desi_reference._prod_fourier_targets(tracer, coords=coords)
+    extra = () if coords == "theta" else ("--coords", coords)
+    worker, task = _generator_task("fourier", tracer, *extra)
     _, _, tb = worker(task)[:3]
     assert tb is not None and "_Captured" in tb, tb
 
@@ -92,6 +95,7 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer):
     assert kw_clo["windowed_cov"] is True and kw_clo["wmatrix"] is sentinel, (
         "the Fourier labels are windowed; so must the closure be")
     assert kw_clo["kmax_cov"] == pytest.approx(EXPECTED_KMAX_COV)
+    assert kw_clo["coords"] == coords
     assert s_clo["N_tracers"] == pytest.approx(util.ntracers(tracer, "dr1"))
 
 

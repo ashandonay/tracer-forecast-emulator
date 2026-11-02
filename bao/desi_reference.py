@@ -117,7 +117,7 @@ _LABEL_KMAX_COV = core.LABEL_KMAX_COV   # the labels' kmax; one definition, in c
 
 
 def _label_task(tracer, space, cosmology=None, windowed=True,
-                kmax_cov=_LABEL_KMAX_COV):
+                kmax_cov=_LABEL_KMAX_COV, coords="theta"):
     """The generator's task tuple for one sample at DR1's N and `cosmology`.
 
     Built through `generate_covar_data`'s own argument resolution, so any
@@ -130,7 +130,8 @@ def _label_task(tracer, space, cosmology=None, windowed=True,
     argv = ["--space", space, "--tracer-bin", tracer, "--data-release", "dr1"]
     if space == "fourier":
         argv += ["--kmax-cov", repr(float(kmax_cov)),
-                 "--windowed" if windowed else "--no-windowed"]
+                 "--windowed" if windowed else "--no-windowed",
+                 "--coords", coords]
     args = gcd._build_arg_parser().parse_args(argv)
     zrange, z_eff, param_defaults = gcd._task_inputs(args)
     _, make_task = gcd._backend(args, zrange, z_eff, param_defaults)
@@ -140,9 +141,10 @@ def _label_task(tracer, space, cosmology=None, windowed=True,
 
 
 def _prod_fourier_targets(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
-                        cosmology=None):
+                        cosmology=None, coords="theta"):
     """σ(DH/rd), σ(DM/rd), σ(DV/rd), ρ and the fiducial D/rd from the Fourier
-    label generator (`generate_covar_data --space fourier`) at DR1's N.
+    label generator (`generate_covar_data --space fourier --coords <coords>`)
+    at DR1's N. `coords='fiducial'` is the 'fourier_fidcoords' quantity.
 
     Windowed by default, as the labels are: thecov kernels for the covariance
     and the pypower wmatrix for the derivatives, at kmax 0.30. `windowed=False`
@@ -165,7 +167,7 @@ def _prod_fourier_targets(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
                 f"(ANALYSIS/KMAX are environment variables, not flags -- extra "
                 f"arguments go straight to sbatch).")
     task = _label_task(tracer, "fourier", cosmology=cosmology,
-                       windowed=windowed, kmax_cov=kmax_cov)
+                       windowed=windowed, kmax_cov=kmax_cov, coords=coords)
     res = fourier_space.fisher_sigma_task(task)
     sig_DH, sig_DM, sig_DV = fourier_space._cov_to_sigma_triplet(res)
     # rho as the label carries it (clipped): the worker's own projection. A qiso

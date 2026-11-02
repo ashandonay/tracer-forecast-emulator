@@ -1806,6 +1806,12 @@ LABEL_KMAX_COV = 0.30
 #             `emulator_covariance: fiducial` is that).
 COORDS = ("theta", "fiducial")
 
+# The emulator quantity each coordinate system's windowed Fourier labels are
+# stored under (training_data/.../{quantity}/vN) and scored against. Same
+# sigma-triplet contract, different numbers, so they are separate quantities,
+# as config and fourier are.
+FOURIER_QUANTITY = {"theta": "fourier", "fiducial": "fourier_fidcoords"}
+
 # The BAO model per coordinate system. 'fog-damping' moves only the wiggles
 # under AP and keeps the smooth spectrum, FoG and Kaiser factor at the observed
 # (k, mu): exact at q = 1, but at q' it rescales the BAO signal by ~q'^-1.5, so
