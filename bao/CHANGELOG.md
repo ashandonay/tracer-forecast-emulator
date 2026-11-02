@@ -8730,6 +8730,97 @@ are past the 99.9th.
   identified.
 - Production is 15-17% low at A.
 
+### The reference's FKP weights: the large-dilation residual was the reference (2026-11-01)
+
+**CORRECTION to the hexadecapole subsection** above: its "large-dilation
+residual" and its "Net" bullet for the w0wa tail. It also corrects every
+"true" or reference arm that passes `cosmo` with `true_omega_m`, i.e.
+§135's true arm, every reference in this entry, and shapefit/§145a-c
+(including §145a's measurement that gated Tier 1 off).
+
+**The error.** Kernels rebuilt at theta carry the catalogue's density, which
+is fiducial-frame, so the reference applies J(z) = dV_fid/dV_theta through
+`windowed_cov._shotnoise_ratio(cosmo=...)`. That branch put J into the FKP
+weights as well as the density: w_FKP = 1/(1 + NX N J P0), with P0 still in
+fiducial units.
+- A galaxy's weight is a number in the catalogue. A cosmology change
+  relabels the same galaxies, so their weights do not change.
+- n P0 is frame-invariant anyway: n_theta = J n_fid, and a power spectrum in
+  volume units goes as P_theta = P_fid / J, the same Jacobian as the AP
+  remap's 1/(qpar qper^2). Putting J into n alone mixes frames.
+- `n_factor` is different and stays in the weights: a denser survey is
+  reweighted for its own density.
+
+**Fix** (`_i22_over_i12`, used by both branches): J multiplies NZ in I22,
+and the weights are taken at NX N. The fiducial path is bit-identical: its
+branch passes J = 1, which multiplies exactly. Production never passes
+`cosmo` to the windowed covariance, so no label moves. Test:
+`test_cosmology_moves_the_density_not_the_weights`. A uniform J must scale
+I22/I12 by exactly J; the old formula misses that by 24% at J = 0.47.
+
+**How much r moves**, recomputed -> fixed weights, per point (mean J; J
+range over the shell's randoms):
+
+| Tracer | Omega_m 0.5 | Omega_m 0.2 | T | B | A |
+|---|---|---|---|---|---|
+| ELG2 | -6.1% (1.50; 1.45-1.54) | +5.0% (0.71; 0.68-0.73) | +2.9% (0.83) | +8.5% (0.56) | +11.0% (0.47; 0.46-0.47) |
+| LRG3_ELG1 | -5.0% (1.41; 1.37-1.45) | +4.5% (0.76; 0.73-0.78) | +3.1% (0.84) | +10.4% (0.56) | +14.2% (0.46) |
+| LRG2 | -0.6% (1.34) | +0.5% (0.80) | -- | +1.3% (0.57) | +1.9% (0.46) |
+| BGS | -0.3% (1.16; 1.06-1.21) | +0.1% (0.90) | -- | +0.5% (0.66; 0.61-0.82) | +0.6% (0.57; 0.51-0.76) |
+
+The shift is largest where J is far from 1 and the tracer is sparse, which
+is where the residual sat; the dense bins barely move. J(z) is applied per
+random inside the ratio, so its spread across a shell (widest at BGS,
+0.51-0.76 at A) is integrated, not approximated. What stays approximate is
+applying the one resulting r to whole kernel blocks.
+
+**The grid against the corrected reference** (`fkpw_ref.py`, which patched
+the same fix in at runtime; `grid_fkpw.png`). The in-repo fix, unpatched,
+reproduces its ELG2 and LRG2 point-A rows to every printed digit. sigma/sigma_ref,
+marginalised, old -> new, D_par / D_per (BGS isotropic, monopole only):
+
+```
+l = 0, 2, 4
+          BGS              LRG2                       LRG3_ELG1                  ELG2
+Om 0.5    1.018 -> 1.005   1.942/1.287 -> 0.983/1.009  2.258/1.465 -> 0.989/1.006  1.423/1.426 -> 0.999/1.004
+Om 0.2    1.005 -> 0.998   1.037/1.016 -> 1.002/0.991  0.988/0.983 -> 0.986/0.985  0.958/0.934 -> 0.987/0.991
+T         --               --                          1.018/0.991 -> 0.988/0.986  1.017/0.990 -> 1.000/0.998
+B         1.004 -> 1.001   1.073/1.009 -> 0.996/0.987  1.004/0.968 -> 0.981/0.989  0.961/0.916 -> 0.990/0.997
+A         0.989 -> 0.978   0.957/0.907 -> 1.015/0.970  0.882/0.853 -> 0.972/0.988  0.899/0.838 -> 0.979/0.985
+
+l = 0, 2 (DESI's data vector)
+Om 0.5    1.018 -> 1.005   0.971/1.038 -> 1.035/1.039  0.984/1.064 -> 1.038/1.039  1.107/1.177 -> 1.052/1.040
+Om 0.2    1.005 -> 0.998   1.030/1.007 -> 1.027/1.001  0.977/0.964 -> 1.016/0.992  0.939/0.917 -> 1.023/1.007
+T         --               --                          0.989/1.002 -> 0.977/0.986  0.970/0.951 -> 1.000/0.999
+B         1.004 -> 1.001   1.038/1.014 -> 1.011/1.000  0.966/0.962 -> 0.989/0.995  0.897/0.871 -> 0.988/0.994
+A         0.989 -> 0.978   0.848/0.831 -> 1.015/0.937  0.791/0.792 -> 0.970/0.958  0.803/0.779 -> 0.967/0.970
+```
+
+- **l = 0, 2, 4: new is within 2% in every cell but point A**, where it is
+  1.5-3% low (LRG2 D_per 0.970, LRG3_ELG1 D_par 0.972, BGS 0.978, ELG2
+  0.979). A is past the 99.9th percentile. Its remainder is not assigned.
+- **l = 0, 2: what is left is the truncation.** Omega_m 0.5 is 3.5-5.2%
+  high, LRG2 point A D_per is 0.937, and A is 3-4% low at high z.
+- **Omega_m 0.2 was both.** ELG2 D_par at l = 0, 2 goes 1.056 -> 1.023 with
+  the weights fixed, and at l = 0, 2, 4 from 1.017 -> 0.987. The hexadecapole
+  subsection's attribution of all of it to truncation is too strong.
+- **Old is worse than the grid above recorded.** At A it is 10-22% low on
+  every tracer above BGS. At B it is 9-13% low on ELG2. At Omega_m 0.5,
+  ELG2 D_per is 18% high (l = 0, 2).
+- **Net, superseding both earlier "Net" bullets.** Against a reference
+  rebuilt at theta, the fiducial frame is within 2% across the prior's body
+  and its 99.9th-percentile tail at l = 0, 2, 4, and within 3% at point A.
+  Production is off by up to 22%.
+
+**Affected elsewhere, not re-measured here:**
+- shapefit/§145a's Tier-1 measurement (frozen + Tier 1 against true-Omega_m
+  kernels, LRG2). Both its Tier-1 arm and its true arm used the old ratio, which at Omega_m
+  0.2-0.5 is off by 0.5% (LRG2) to 3-6% (sparse bins). The gating may well
+  survive, but it rests on that measurement.
+- §135's true-arm numbers, and the earlier subsections of this entry, which
+  all scored against such a reference. Their direction at large dilation
+  was toward "fid frame too high".
+
 ### Not covered
 
 - **One dilation per shell, as in §135.** Measured in the smearing
@@ -8737,9 +8828,9 @@ are past the 99.9th.
 - Typical-prior w0wa: one point (T), at LRG3_ELG1 and ELG2 only.
 - Omega_k: no exact reference (flat FFT box). Bracketed at BGS only (the
   Omega_k subsection above); LRG2 and higher z are not built.
-- **The large-dilation noise-term residual** (the hexadecapole subsection)
-  is not identified. Which arm better models DESI's fiducial-coordinate
-  estimator there is not settled.
+- **Point A's 1.5-3% low** (l = 0, 2, 4) is not assigned.
+- **The l = 0, 2 frame question** is settled by inference only (the l = 4
+  argument); there is no independent reference without mocks.
 
 ### Method notes
 
@@ -8765,6 +8856,9 @@ are past the 99.9th.
   - `ell4_ref.py`, `ell4_grid.py` and `dens4_grid.py` (l = 4, density at
     l = 4; rows in `grid_results_{ell4,dens4}.jsonl`);
   - `shot_renorm_probe.py`;
+  - `fkpw_ref.py` and `fkpw_driver.sh` (the grid against the fixed-weight
+    reference; rows in `grid_results_fkpw.jsonl`), and `plot_grid_ell4.py`
+    (`grid_ell4.png`, or `grid_fkpw.png` with `--fkpw`);
   - `T_score.py` and `tierT_driver.sh` (point T; rows in
     `grid_results_T.jsonl`).
   - `cov_cmp.py` maps the reference's binned covariance into fiducial bins.
@@ -8835,9 +8929,28 @@ there.
 - q' = 1 at the fiducial;
 - the flag refuses the paths it does not cover.
 
+### Renamed: `frame='remap'` (2026-11-01)
+
+The frame value `'fiducial'` is now `'remap'` (`core.FRAMES = ("theta",
+"remap")`, `generate_covar_data.py --frame remap`, and
+`tests/bao/test_remap_frame.py`).
+- **Why.** "Fiducial" read as "held at the fiducial cosmology". That is
+  bedcosmo's `emulator_covariance: fiducial`, an inference-time choice of
+  which theta the covariance is evaluated at. This flag is a label-time
+  method: every theta is forecast in DESI's fiducial coordinates with its
+  spectrum AP-remapped in, and the labels still vary with theta. The two
+  are independent. At theta = fid the remap is the identity, so a
+  cosmology-independent emulator does not need to choose a frame.
+- **What did not change.** Nothing but the string. `frame='remap'`
+  reproduces the Checks table's LRG2 Omega_m 0.2 rho (-0.41379).
+- §135-§137 above keep "fiducial frame" where they describe the
+  coordinates, which is still what they are.
+- `fiducial_frame_dilation` keeps its name. It returns q' to DESI's
+  fiducial coordinates.
+
 ### Not done
 
-- The generator and eval have no fiducial-frame quantity. That is the
+- The generator and eval have no remap-frame quantity. That is the
   decision to take before any labels are generated this way.
 - The closure test still runs the theta-frame generator only.
 - `fid_frame_check.py` keeps its own copies of the remap and dilation;
