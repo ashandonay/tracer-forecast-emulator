@@ -2449,8 +2449,15 @@ def build_bao_likelihood(
     #     Lyα QSO is pre-recon so mode='' (no reconstruction template).
     #   - smoothing_radius per tracer from tracers.yaml (15 h^-1 Mpc for
     #     galaxy/ELG, 30 h^-1 Mpc for QSO).
-    #   - model='fog-damping' : Beutler+17 model with FoG damping applied to
-    #     the wiggle part, used in DESI Y1 BAO (Moon+23, Ross+24).
+    #   - model='fog-damping' : Beutler+17 model, FoG applied to the wiggles as
+    #     well as the smooth part. DESI DR1's BAO model (DESI 2024 III Eq. 5)
+    #     is desilike's 'standard': FoG on the smooth part only, with the
+    #     wiggles' FoG and redshift-error damping inside its mock-calibrated
+    #     Sigma_par. Our Sigma_par is recon theory alone and Sigma_s carries
+    #     the velocity dispersion and redshift error, so 'fog-damping' puts
+    #     that damping on the wiggles. With it folded into 'standard''s
+    #     Sigma_par the two agree closely (bao/§138). Both models leave the
+    #     smooth part undilated.
     # BB basis: broadband='pcs' matches DESI Adame+24 §4.3.1 (BAO baseline).
     # 'pcs' is a B-spline of order 3 (M_4 kernel) with compact support per node,
     # placed at k-nodes spaced by kp = 2π/r_drag. Unlike the polynomial 'power'
