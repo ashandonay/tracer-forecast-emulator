@@ -42,6 +42,9 @@ from desilike.theories.galaxy_clustering import (
     BAOPowerSpectrumTemplate,
     DampedBAOWigglesTracerPowerSpectrumMultipoles,
 )
+from desilike.theories.galaxy_clustering.bao import (
+    DampedBAOWigglesPowerSpectrumMultipoles,
+)
 from desilike.theories.primordial_cosmology import get_cosmo
 
 from util import (
@@ -1812,13 +1815,6 @@ COORDS = ("theta", "fiducial")
 # as config and fourier are.
 FOURIER_QUANTITY = {"theta": "fourier", "fiducial": "fourier_fidcoords"}
 
-# The BAO model per coordinate system. 'fog-damping' moves only the wiggles
-# under AP and keeps the smooth spectrum, FoG and Kaiser factor at the observed
-# (k, mu): exact at q = 1, but at q' it rescales the BAO signal by ~q'^-1.5, so
-# fiducial coordinates need 'move-all', which maps all of them (§135; <= 0.7% in
-# theta's own coordinates).
-_BAO_MODEL = {"theta": "fog-damping", "fiducial": "fog-damping move-all"}
-
 _FID_COSMO_CACHE: Dict[str, object] = {}
 
 
@@ -1869,6 +1865,52 @@ def ap_remap_poles(k, poles, qpar, qper, nmu=64):
     pkmu = sum(f[i](kap) * eval_legendre(ell, muap) for i, ell in enumerate(ells)) * jac
     return np.array([(2 * ell + 1) * (pkmu * eval_legendre(ell, mu) * wmu).sum(axis=-1)
                      for ell in ells])
+
+
+class FixedSmoothBAOWigglesPowerSpectrumMultipoles(DampedBAOWigglesPowerSpectrumMultipoles):
+    """desilike's 'fog-damping' model with its smooth part held at a fixed AP
+    dilation `smooth_q` = (qpar', qper') instead of the observed (k, mu).
+
+    The q's still move the damped wiggles, so the AP information is the BAO
+    feature's alone, as in 'fog-damping'. In fiducial coordinates the data are
+    theta's whole field dilated by q', so the smooth part (no-wiggle spectrum,
+    Kaiser factor, FoG) has to sit there for the model to match them at q':
+    'fog-damping' leaves it at the observed k and rescales the BAO signal by
+    ~q'^-1.5, and 'move-all' matches the mean but lets the q's take AP
+    information from the broadband too (§135, §137). At smooth_q = (1, 1) this
+    is 'fog-damping' exactly.
+
+    Passed to `DampedBAOWigglesTracerPowerSpectrumMultipoles` as its `pt`, so
+    the broadband, window and parameters stay desilike's.
+    """
+
+    def initialize(self, *args, smooth_q=(1.0, 1.0), **kwargs):
+        super().initialize(*args, **kwargs)
+        if self.model != "fog-damping":
+            raise ValueError(f"model={self.model!r}; only 'fog-damping' has a fixed-smooth form")
+        self.smooth_q = (float(smooth_q[0]), float(smooth_q[1]))
+
+    def calculate(self, b1=1., dbeta=1., sigmas=0., sigmapar=9., sigmaper=6.):
+        # desilike's 'fog-damping' branch, with the smooth part's (k, mu) mapped
+        # by smooth_q rather than left at the observed values.
+        from desilike.jax import numpy as jnp
+        from desilike.theories.galaxy_clustering.base import ap_k_mu
+        from desilike.theories.galaxy_clustering.bao import _interp
+        super(DampedBAOWigglesPowerSpectrumMultipoles, self).calculate()
+        f = dbeta * self.template.f
+        _, kap, muap = self.template.ap_k_mu(self.k, self.mu)
+        pknowap = _interp(self.template, "pknow_dd", kap)
+        pkap = _interp(self.template, "pk_dd", kap)
+        sigma_nl2 = kap**2 * (sigmapar**2 * muap**2 + sigmaper**2 * (1. - muap**2))
+        damped_wiggles = (pkap - pknowap) / pknowap * jnp.exp(-sigma_nl2 / 2.)
+        _, k, mu = ap_k_mu(self.k, self.mu, qpar=self.smooth_q[0], qper=self.smooth_q[1])
+        pknow = _interp(self.template, "pknow_dd", k)
+        fog = 1. / (1. + (sigmas * k * mu)**2 / 2.)**2.
+        sk = 0.
+        if self.mode == "reciso":
+            sk = jnp.exp(-1. / 2. * (k * self.smoothing_radius)**2)
+        pksmooth = (b1 + f * mu**2 * (1 - sk))**2 * pknow
+        self.power = self.to_poles(pksmooth * fog * (1. + damped_wiggles))
 
 
 def build_bao_likelihood(
@@ -1942,7 +1984,6 @@ def build_bao_likelihood(
                 f"cov_params={cov_params})")
         if tracer_bin == "Lya_QSO":
             raise NotImplementedError("coords='fiducial' is not built for Lya_QSO")
-    _bao_model = _BAO_MODEL[coords]
 
     # Load tracer-specific configuration from tracers.yaml
     # (bias, smoothing scale, z-bin, fiducial number-density range, etc.)
@@ -2430,11 +2471,18 @@ def build_bao_likelihood(
             **bb_kwargs,
         )
     else:
+        # In fiducial coordinates the smooth part sits at q' and only the
+        # wiggles move with the q's (FixedSmoothBAOWigglesPowerSpectrumMultipoles).
+        pt = ({} if coords_q is None else dict(
+            pt=FixedSmoothBAOWigglesPowerSpectrumMultipoles(smooth_q=(
+                (coords_q["qiso"],) * 2 if apmode == "qiso"
+                else (coords_q["qpar"], coords_q["qper"])))))
         theory = DampedBAOWigglesTracerPowerSpectrumMultipoles(
             template=template,
             mode="recsym",
             smoothing_radius=float(cfg["smoothing_scale"]),
-            model=_bao_model,
+            model="fog-damping",
+            **pt,
             **bb_kwargs,
         )
 
@@ -2516,7 +2564,7 @@ def build_bao_likelihood(
         _k_ext = np.arange(kernel_kmin + _dk / 2.0, _kmax, _dk)
         _theory_ext = DampedBAOWigglesTracerPowerSpectrumMultipoles(
             template=template, k=_k_ext, ells=(0, 2, 4), mode="recsym",
-            smoothing_radius=float(cfg["smoothing_scale"]), model=_bao_model,
+            smoothing_radius=float(cfg["smoothing_scale"]), model="fog-damping",
         )
         # `cov_params` (default none) evaluates the covariance's theory at extra
         # parameter values, e.g. the AP remap of a truth into DESI's fiducial
@@ -2804,7 +2852,7 @@ def build_bao_likelihood(
             template=template, k=_k_fit, ells=tuple(sorted(klim)),
             **({} if is_lya else dict(mode="recsym",
                                       smoothing_radius=float(cfg["smoothing_scale"]))),
-            model=_bao_model, **bb_kwargs,
+            model="fog-damping", **bb_kwargs,
         )
         _keep = {str(q) for q in _ref_theory.all_params if str(q)[:2] in ("al", "bl")}
         _fixed = []
