@@ -50,3 +50,52 @@ def test_fiducial_coords_refuse_paths_they_do_not_cover(kwargs):
     call = {"coords": "fiducial", **kwargs}
     with pytest.raises(ValueError, match="coords"):
         core.build_bao_likelihood(1e6, theta, hrdrag, tracer_bin="LRG2", **call)
+
+
+def _bao_theory(model, **kw):
+    from desilike.theories.galaxy_clustering import (
+        BAOPowerSpectrumTemplate, DampedBAOWigglesTracerPowerSpectrumMultipoles)
+    theta, _ = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY})
+    template = BAOPowerSpectrumTemplate(z=0.7, fiducial=core.get_cosmo(("DESI", dict(theta))),
+                                        apmode="qparqper", with_now="wallish2018")
+    return DampedBAOWigglesTracerPowerSpectrumMultipoles(
+        template=template, k=K, ells=(0, 2, 4), mode="recsym", smoothing_radius=15.0,
+        model=model, broadband="pcs", **kw)
+
+
+_AT = dict(qpar=1.06, qper=0.97, b1=2.0, dbeta=1.1, sigmas=2.0, sigmapar=6.0, sigmaper=3.0)
+
+
+def test_fixed_smooth_at_unit_dilation_is_fog_damping():
+    fs = _bao_theory("fog-damping",
+                     pt=core.FixedSmoothBAOWigglesPowerSpectrumMultipoles(smooth_q=(1.0, 1.0)))
+    ref = _bao_theory("fog-damping")
+    fs(**_AT), ref(**_AT)
+    np.testing.assert_array_equal(np.asarray(fs.power), np.asarray(ref.power))
+
+
+def test_fixed_smooth_at_q_prime_has_move_all_mean():
+    q = (_AT["qpar"], _AT["qper"])
+    fs = _bao_theory("fog-damping",
+                     pt=core.FixedSmoothBAOWigglesPowerSpectrumMultipoles(smooth_q=q))
+    ref = _bao_theory("fog-damping move-all")
+    fs(**_AT), ref(**_AT)
+    np.testing.assert_allclose(np.asarray(fs.power), np.asarray(ref.power), rtol=1e-12, atol=1e-9)
+
+
+def test_fixed_smooth_q_moves_only_the_wiggles():
+    """Away from smooth_q the smooth part must stay put: with no wiggles in the
+    template, changing q changes nothing."""
+    from desilike.theories.galaxy_clustering import (
+        BAOPowerSpectrumTemplate, DampedBAOWigglesTracerPowerSpectrumMultipoles)
+    theta, _ = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY})
+    template = BAOPowerSpectrumTemplate(z=0.7, fiducial=core.get_cosmo(("DESI", dict(theta))),
+                                        apmode="qparqper", with_now="wallish2018", only_now=True)
+    th = DampedBAOWigglesTracerPowerSpectrumMultipoles(
+        template=template, k=K, ells=(0, 2, 4), mode="recsym", smoothing_radius=15.0,
+        model="fog-damping", broadband="pcs",
+        pt=core.FixedSmoothBAOWigglesPowerSpectrumMultipoles(smooth_q=(1.06, 0.97)))
+    th(**_AT)
+    a = np.asarray(th.power).copy()
+    th(**{**_AT, "qpar": 0.95, "qper": 1.04})
+    np.testing.assert_array_equal(np.asarray(th.power), a)

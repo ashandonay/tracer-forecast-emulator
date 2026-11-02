@@ -7892,6 +7892,8 @@ against a 'move-all' one.
   fiducial units (B), with fiducial kernels and no rebuild.
 - **'move-all' costs at most 0.7% in theta's own frame.** It was measured on
   the true arm, LRG2 and BGS, at Omega_m 0.3152, 0.2 and 0.5.
+  CORRECTION (§137, "The fiducial-coords model"): QSO 2.05% and ELG2 0.75% at
+  the fiducial; the labels no longer use 'move-all' for the observable.
 - **The k-cut convention nearly vanishes in the full analysis.** B and
   matched differ by <= 2% on LRG2. BGS's 4.65% matched point has two fewer
   true bins than fid bins, a bin-quantisation edge, and should not be read as
@@ -8892,6 +8894,8 @@ builder:
 
 1. Both the observable's theory and the covariance's use 'fog-damping
    move-all' (`core._BAO_MODEL`), and so does the broadband-pinning reference.
+   SUPERSEDED: the observable now holds its smooth part at q' (below, "The
+   fiducial-coords model").
 2. The template is still theta's. The q's are centred on q' = D_theta/D_fid at
    z_eff (`core.fiducial_frame_dilation`, qiso = qpar^1/3 qper^2/3), so the
    Fisher is taken at q'. They are returned as `info['frame_q']`.
@@ -8983,6 +8987,80 @@ mirrors it under `models/`.
   coordinate systems; the eval wiring test asserts `coords` per quantity.
 - bedcosmo has no entry for it yet; whether its `emulator_space` accepts the
   value is unchecked.
+
+### The fiducial-coords model: smooth part fixed at q', wiggles move (2026-11-02)
+
+SUPERSEDES the model in "What `frame='fiducial'` does" item 1 above
+('fog-damping move-all' for the observable). CORRECTION to §135's "'move-all'
+costs at most 0.7% in theta's own frame": that was measured on LRG2 and BGS
+only; at the fiducial and DR1 N it is 0.3-0.4% on BGS/LRG1/LRG2/LRG3_ELG1,
+0.7-0.75% on ELG2 and **2.05% on QSO**.
+
+The observable in fiducial coordinates is now
+`core.FixedSmoothBAOWigglesPowerSpectrumMultipoles`: desilike's 'fog-damping'
+with the smooth part (no-wiggle spectrum, Kaiser factor, FoG) evaluated at the
+fixed dilation q' and the damped wiggles at the current q. It is a subclass in
+this repo, passed to `DampedBAOWigglesTracerPowerSpectrumMultipoles` through
+desilike's own `pt=` argument; desilike is not modified. `_BAO_MODEL` is
+gone: every theory is built with 'fog-damping', and fiducial coordinates add
+the fixed-smooth `pt`. The covariance theory is evaluated at q = 1, where the
+two models are identical, so it did not change.
+
+**Why.** Three ways to model theta's universe in DESI's coordinates were
+compared on QSO, ELG2 and LRG2 (and A/B/T on all five tracers):
+
+- 'move-all' (previous): the mean matches the remapped data, but the q's also
+  move the broadband, so the forecast takes AP information from the smooth
+  shape that DESI's model deliberately does not use. It sits below DESI's
+  model by 0.3-1.4% on LRG2/ELG2/LRG3_ELG1 and 1.6-3.9% on QSO (growing with
+  Omega_m), and is not 'fog-damping' at q' = 1.
+- 'fog-damping' fitted to the remapped truth, Fisher at the best fit (the
+  pseudo-true parameters of a misspecified model): DESI's model, but with
+  theta's template the smooth part is in the wrong place, and b1/dbeta absorb
+  it -- QSO b1 2.0 -> 3.96 at Omega_m 0.2 (q' 1.13), 4.57 at point A; dbeta to
+  1.3-1.55. DESI's flat bounds (b1 <= 4, dbeta <= 1.3) bind at the q' > 1 tail
+  and then set the answer (QSO A: -11% with the bound, +2.8% without). The
+  nuisances stop meaning bias and RSD.
+- Fixed smooth (adopted): DESI's information choice (AP from the wiggles only)
+  on a model whose mean matches the data at q' (= 'move-all''s mean), so no fit
+  and no prior question; the nuisances stay at theta's values. At q' = 1 it is
+  'fog-damping' exactly. Same cost per label as 'move-all'.
+
+All three agree on the coordinate effect itself (5-25% against theta). Over
+Omega_m 0.20-0.50 on QSO and ELG2 the fixed-smooth sigma is smooth and
+monotonic, as are the other two. Scripts: scratch `moveall_vs_fit.py`,
+`wiggle_only.py`, `nobounds.py`; rows in `scan_om.jsonl`, `scan_AB.jsonl`,
+`scan_nobounds.jsonl`, `wiggle_scan.jsonl`.
+
+**Checks.**
+- At the fiducial with DR1 N, `coords='fiducial'` equals theta to <= 3e-13 on
+  all six tracers (it was -0.3% to -2.05% with 'move-all'). Theta's closure
+  values are bit-identical to before the change.
+- The in-core build reproduces the scratch prototype exactly at every point
+  checked (LRG2, QSO, ELG2, BGS; fid, Omega_m 0.2/0.35/0.5, T, A, B).
+- `tests/bao/test_fiducial_coords.py`: at smooth_q = (1, 1) it is bit-identical
+  to 'fog-damping'; at q' its mean equals 'move-all''s to 1e-12; with a
+  no-wiggle template, changing q changes nothing.
+
+**Geometry re-validated** against the theta-window reference (kernels and window
+rebuilt at theta, theta coordinates, q = 1) with production's 'fog-damping' as
+the reference model, fixed FKP weights. sigma/sigma_ref, marginalised,
+l = 0, 2, 4 (BGS isotropic, others D_par/D_per):
+
+```
+point   BGS    LRG2         LRG3_ELG1    ELG2        | production (theta coords)
+Om0.5   1.005  1.003/1.014  0.998/1.008  1.010/1.010 | 0.93-1.15
+Om0.2   0.998  1.001/0.991  0.986/0.986  0.986/0.991 | 0.92-1.03
+T        -          -       0.987/0.987  1.001/0.997 | 0.95-1.00
+B       1.001  0.994/0.986  0.978/0.988  0.988/0.995 | 0.87-1.05
+A       0.977  1.013/0.971  0.965/0.986  0.974/0.980 | 0.79-0.99
+```
+
+|drho| <= 0.015. Within 2.2% everywhere except point A (2-3.5% low), the same
+pattern as the 'move-all'-against-'move-all' grid it replaces (cells move by
+<= 0.02; LRG2 Omega_m 0.5 D_par 0.983 -> 1.003). At l = 0, 2 the remainder is
+the frame-dependent truncation as before (Omega_m 0.5/0.2 2-4% high, LRG2 A
+D_per 0.941). Rows in scratch `grid_results_wig.jsonl` (`wig_grid.py`).
 
 ### Not done
 
