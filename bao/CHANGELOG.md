@@ -8929,28 +8929,39 @@ there.
 - q' = 1 at the fiducial;
 - the flag refuses the paths it does not cover.
 
-### Renamed: `frame='remap'` (2026-11-01)
+### Renamed: `frame='fiducial'` → `coords='fiducial'` (2026-11-01)
 
-The frame value `'fiducial'` is now `'remap'` (`core.FRAMES = ("theta",
-"remap")`, `generate_covar_data.py --frame remap`, and
-`tests/bao/test_remap_frame.py`).
-- **Why.** "Fiducial" read as "held at the fiducial cosmology". That is
-  bedcosmo's `emulator_covariance: fiducial`, an inference-time choice of
-  which theta the covariance is evaluated at. This flag is a label-time
-  method: every theta is forecast in DESI's fiducial coordinates with its
-  spectrum AP-remapped in, and the labels still vary with theta. The two
-  are independent. At theta = fid the remap is the identity, so a
-  cosmology-independent emulator does not need to choose a frame.
-- **What did not change.** Nothing but the string. `frame='remap'`
-  reproduces the Checks table's LRG2 Omega_m 0.2 rho (-0.41379).
+The keyword is now `coords`, with values `'theta'` (default) and
+`'fiducial'`: `core.COORDS`, `build_bao_likelihood(coords=...)`,
+`run_fisher(coords=...)`, `info['coords']` / `info['coords_q']` (was
+`frame_q`), `generate_covar_data.py --coords fiducial`, and
+`tests/bao/test_fiducial_coords.py`. An intermediate `frame='remap'` lived for
+one unpushed commit.
+- **Why not `frame`.** bao already uses "frame" for config vs Fourier
+  (`mcmc.py --space`, `comparison_plots.py`, AGENTS.md) and for the
+  "frame-fixed" kernels. A third meaning on the same word was a trap.
+- **Why not `remap` or `ap_remap`.** The switch is more than the remap. It
+  also changes the BAO model ('move-all'), centres the Fisher at q' and
+  scales the covariance by (qpar qper^2)^2; all four follow from forecasting
+  in DESI's coordinates, and none is valid alone. A name for one step
+  undersells the others.
+- **Not bedcosmo's `fiducial`.** bedcosmo's `emulator_covariance: fiducial`
+  holds the cosmology at the fiducial at inference time. `coords='fiducial'`
+  is a label-time choice of coordinates: every theta is still forecast at
+  theta, and the labels vary with it. At theta = fid the data vector and
+  covariance are the same in both coordinates; sigma differs only by the
+  model switch (-0.36% on LRG2 sigma_DH, above).
+- **On disk the key must survive.** A directory named `fiducial/` would read
+  as fiducial-cosmology labels; use `coords-fiducial/` (or record the key
+  some other way) when the layout is decided.
+- **What did not change.** Nothing but names. `coords='fiducial'` reproduces
+  the Checks table's LRG2 Omega_m 0.2 rho.
 - §135-§137 above keep "fiducial frame" where they describe the
-  coordinates, which is still what they are.
-- `fiducial_frame_dilation` keeps its name. It returns q' to DESI's
-  fiducial coordinates.
+  coordinates. `fiducial_frame_dilation` keeps its name.
 
 ### Not done
 
-- The generator and eval have no remap-frame quantity. That is the
+- The generator and eval have no fiducial-coords quantity. That is the
   decision to take before any labels are generated this way.
 - The closure test still runs the theta-frame generator only.
 - `fid_frame_check.py` keeps its own copies of the remap and dilation;

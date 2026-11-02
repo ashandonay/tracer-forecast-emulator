@@ -1,4 +1,4 @@
-"""The remap frame of `build_bao_likelihood` (bao/§135, §137): the forecast in
+"""`build_bao_likelihood(coords='fiducial')` (bao/§135, §137): the forecast in
 DESI's fiducial coordinates with theta's spectrum AP-remapped in.
 
 The pieces are checked against closed forms; that the assembled forecast equals
@@ -44,9 +44,9 @@ def test_dilation_is_one_at_the_fiducial():
     assert abs(qpar - 1) < 1e-10 and abs(qper - 1) < 1e-10
 
 
-@pytest.mark.parametrize("kwargs", [dict(windowed_cov=False), dict(frame="neither")])
-def test_remap_frame_refuses_paths_it_does_not_cover(kwargs):
+@pytest.mark.parametrize("kwargs", [dict(windowed_cov=False), dict(coords="neither")])
+def test_fiducial_coords_refuse_paths_they_do_not_cover(kwargs):
     theta, hrdrag = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY})
-    call = {"frame": "remap", **kwargs}
-    with pytest.raises(ValueError, match="frame"):
+    call = {"coords": "fiducial", **kwargs}
+    with pytest.raises(ValueError, match="coords"):
         core.build_bao_likelihood(1e6, theta, hrdrag, tracer_bin="LRG2", **call)

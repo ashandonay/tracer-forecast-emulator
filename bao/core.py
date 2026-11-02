@@ -1793,23 +1793,25 @@ def _cov_to_array(obj) -> np.ndarray:
 LABEL_KMAX_COV = 0.30
 
 
-# The coordinate frame `build_bao_likelihood` forecasts in (bao/§135).
+# The coordinates `build_bao_likelihood` forecasts in (bao/§135).
 #   theta     the data in the sampled cosmology's own coordinates, q = 1. The
 #             thecov kernels are fiducial geometry, so away from the fiducial
-#             the windowed covariance mixes frames (§111: 1-13% in sigma).
-#   remap     the data in DESI's fiducial coordinates, as DESI lays them out.
+#             the windowed covariance mixes coordinate systems (§111: 1-13% in
+#             sigma).
+#   fiducial  the data in DESI's fiducial coordinates, as DESI lays them out.
 #             The frozen kernels are exact there; theta's spectrum is AP-remapped
 #             in by the dilation q' = D_theta / D_fid at z_eff, defined for any
-#             background. Named for the method: it is not a cosmology held at
-#             the fiducial (bedcosmo's `emulator_covariance: fiducial` is that).
-FRAMES = ("theta", "remap")
+#             background. The cosmology is still theta: this is not a
+#             cosmology held at the fiducial (bedcosmo's
+#             `emulator_covariance: fiducial` is that).
+COORDS = ("theta", "fiducial")
 
-# The BAO model per frame. 'fog-damping' moves only the wiggles under AP and
-# keeps the smooth spectrum, FoG and Kaiser factor at the observed (k, mu): exact
-# at q = 1, but at q' it rescales the BAO signal by ~q'^-1.5, so the remap
-# frame needs 'move-all', which maps all of them (§135; <= 0.7% in theta's own
-# frame).
-_BAO_MODEL = {"theta": "fog-damping", "remap": "fog-damping move-all"}
+# The BAO model per coordinate system. 'fog-damping' moves only the wiggles
+# under AP and keeps the smooth spectrum, FoG and Kaiser factor at the observed
+# (k, mu): exact at q = 1, but at q' it rescales the BAO signal by ~q'^-1.5, so
+# fiducial coordinates need 'move-all', which maps all of them (§135; <= 0.7% in
+# theta's own coordinates).
+_BAO_MODEL = {"theta": "fog-damping", "fiducial": "fog-damping move-all"}
 
 _FID_COSMO_CACHE: Dict[str, object] = {}
 
@@ -1887,14 +1889,14 @@ def build_bao_likelihood(
     cov_override: np.ndarray | None = None,
     cosmo=None,
     cov_params: Dict[str, float] | None = None,
-    frame: str = "theta",
+    coords: str = "theta",
 ) -> Dict:
     """Build the BAO Gaussian likelihood and return it with the fiducial-value bookkeeping
     needed by downstream consumers (Fisher, MCMC, profile likelihood).
 
-    `frame` picks the coordinates the data are forecast in (see `FRAMES`).
-    'remap' needs the windowed covariance: it is what makes the frozen kernels
-    exact. Its q's are centred on q', so sigma(D)/D = sigma_q / q' (`frame_q`).
+    `coords` picks the coordinates the data are forecast in (see `COORDS`).
+    'fiducial' needs the windowed covariance: it is what makes the frozen kernels
+    exact. Its q's are centred on q', so sigma(D)/D = sigma_q / q' (`coords_q`).
 
     The FKP-effective covariance volume is always applied for standard
     galaxy tracers: the geometric V_shell footprint is replaced with an
@@ -1921,20 +1923,20 @@ def build_bao_likelihood(
         from util import tracer_area as _tracer_area_lookup
         area = float(_tracer_area_lookup(tracer_bin, data_release))
 
-    if frame not in FRAMES:
-        raise ValueError(f"frame={frame!r}; expected one of {FRAMES}")
-    if frame == "remap":
+    if coords not in COORDS:
+        raise ValueError(f"coords={coords!r}; expected one of {COORDS}")
+    if coords == "fiducial":
         # The remap acts on the windowed covariance's theory; the unwindowed and
         # lean paths have no such step, and cov_params is the wiggle-only remap
         # this replaces (§135).
         if not windowed_cov or lean or cov_params is not None:
             raise ValueError(
-                "frame='remap' needs windowed_cov=True, lean=False and no "
+                "coords='fiducial' needs windowed_cov=True, lean=False and no "
                 f"cov_params (got windowed_cov={windowed_cov}, lean={lean}, "
                 f"cov_params={cov_params})")
         if tracer_bin == "Lya_QSO":
-            raise NotImplementedError("frame='remap' is not built for Lya_QSO")
-    _bao_model = _BAO_MODEL[frame]
+            raise NotImplementedError("coords='fiducial' is not built for Lya_QSO")
+    _bao_model = _BAO_MODEL[coords]
 
     # Load tracer-specific configuration from tracers.yaml
     # (bias, smoothing scale, z-bin, fiducial number-density range, etc.)
@@ -2368,16 +2370,16 @@ def build_bao_likelihood(
         with_now="wallish2018",
     )
 
-    # The template stays theta's (its `fiducial` is theta's Cosmology). In the
-    # remap frame the data are that field seen in DESI's coordinates, which is
+    # The template stays theta's (its `fiducial` is theta's Cosmology). In
+    # fiducial coordinates the data are that field as DESI lays it out, which is
     # the template at the AP dilation q' = D_theta / D_fid, so the q's are
     # centred there: the Fisher is taken at q', and sigma(D)/D = sigma_q / q'.
-    frame_q = None
-    if frame == "remap":
+    coords_q = None
+    if coords == "fiducial":
         _qpar_f, _qper_f = fiducial_frame_dilation(cosmo, z)
-        frame_q = ({"qiso": _qpar_f ** (1.0 / 3.0) * _qper_f ** (2.0 / 3.0)}
-                   if apmode == "qiso" else {"qpar": _qpar_f, "qper": _qper_f})
-        params.update(frame_q)
+        coords_q = ({"qiso": _qpar_f ** (1.0 / 3.0) * _qper_f ** (2.0 / 3.0)}
+                    if apmode == "qiso" else {"qpar": _qpar_f, "qper": _qper_f})
+        params.update(coords_q)
 
 
     if lean:
@@ -2515,15 +2517,15 @@ def build_bao_likelihood(
         # frame (bao/§127). It has to happen HERE, before the likelihood exists:
         # evaluating any calculator of this pipeline directly afterwards makes it a
         # new pipeline root and drops the broadband pinning and priors set below.
-        # In the remap frame the covariance's theory is theta's own field
+        # In fiducial coordinates the covariance's theory is theta's own field
         # (q = 1), mapped into fiducial coordinates in full below, not the
         # model at q'.
         _cov_eval = {**params, **(cov_params or {}),
-                     **({q: 1.0 for q in frame_q} if frame_q else {})}
+                     **({q: 1.0 for q in coords_q} if coords_q else {})}
         _theory_ext(**{k: v for k, v in _cov_eval.items()
                        if k in {str(q) for q in _theory_ext.all_params}})
         _pk_cov = np.asarray(_theory_ext.power)
-        if frame == "remap":
+        if coords == "fiducial":
             _pk_cov = ap_remap_poles(_k_ext, _pk_cov, _qpar_f, _qper_f)
         # n_factor is this design point's density relative to DR1: the frozen
         # kernels carry DR1's shot noise otherwise (S122, worth -67% on QSO at
@@ -2534,7 +2536,7 @@ def build_bao_likelihood(
             fit_kmin=kmin_eff, kmax=_kmax, dk=_dk, kernel_kmin=kernel_kmin,
             n_factor=_nz_scale_factor(tracer_bin, N_tracers, data_release),
             analysis="bao"))
-        if frame == "remap":
+        if coords == "fiducial":
             # The data in fiducial coordinates are jac * (the model at q'), with
             # jac = 1/(qpar qper^2) the AP Jacobian no BAO model applies. Scaling
             # the covariance by 1/jac^2 is scaling every derivative by jac, and
@@ -2879,10 +2881,10 @@ def build_bao_likelihood(
         # this closes that asymmetry and lets the regression harness record it
         # directly instead of only through everything downstream.
         "z_eff": float(z),
-        "frame": frame,
-        # The q's the Fisher is centred on in the remap frame (None in
+        "coords": coords,
+        # The q's the Fisher is centred on in fiducial coordinates (None in
         # theta's, where they are 1): sigma(D)/D = sigma_q / q'.
-        "frame_q": frame_q,
+        "coords_q": coords_q,
     }
 
 
