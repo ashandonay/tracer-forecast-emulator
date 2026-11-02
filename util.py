@@ -690,10 +690,14 @@ def save_dataset(
     name: str = "",
     version: int | None = None,
     extras: Dict[str, np.ndarray] | None = None,
+    metadata: Dict | None = None,
 ) -> str:
     """`extras`: optional per-row arrays (e.g. the BAO fixed-template fit's
     `fit_chi2_min`) saved beside x/y under their own names, split with the same
-    rows. Loaders reading only x/y ignore them."""
+    rows. Loaders reading only x/y ignore them.
+
+    `metadata`: optional JSON-serialisable dict written beside the splits as
+    `{name}_meta.json` (e.g. where the cosmology samples came from)."""
     if target_names is None:
         target_names = TARGET_NAMES
     if version is None:
@@ -719,6 +723,9 @@ def save_dataset(
             target_names=np.array(target_names),
             **{k: v[idx] for k, v in extras.items()},
         )
+    if metadata:
+        with open(f"{versioned_path}/{prefix}meta.json", "w") as fh:
+            json.dump(metadata, fh, indent=2)
     print(f"Saved {prefix}train/test files to: {versioned_path} (version {version})")
     return versioned_path
 
