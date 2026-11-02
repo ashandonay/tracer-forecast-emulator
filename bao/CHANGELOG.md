@@ -8627,16 +8627,119 @@ The grid table comes from `score_grid.py`, which appends to
 `grid_results.jsonl`; `plot_grid.py` draws `grid.png` from it. Both are in
 the scratch tree.
 
+### The hexadecapole test, and the residual at large dilation (2026-11-01)
+
+**Why l = 4.** The new arm fits l = 0, 2 in fiducial mu, as DESI does. The
+reference fits l = 0, 2 in theta's mu. Under an anisotropic q' these are
+different data vectors: each truncation drops different information, so
+the two can disagree even if both covariances are right. Observing l = 0,
+2, 4 in every arm makes the comparison insensitive to where the truncation
+falls.
+- `ell4_ref.py` (scratch) wraps the observable so `klim[4] = klim[2]` and
+  builds every window matrix with `projsout` (0, 2, 4). The covariance
+  follows `observable.ells`; thecov already computes the l = 4 blocks.
+- No broadband is added for l = 4, in any arm.
+- **This is a diagnostic only.** The pipeline keeps l = 0, 2, DESI's data
+  vector. Nothing here proposes l = 4 for labels.
+
+sigma/sigma_ref, new arm, marginalised, D_par / D_per (theta window, same
+reference kernels as the grid):
+
+| Cell | q'_par / q'_per | l = 0, 2 | l = 0, 2, 4 |
+|---|---|---|---|
+| LRG2 Omega_m 0.2 | 1.059 | 1.029 / 1.003 | 1.003 / 0.993 |
+| LRG3_ELG1 Omega_m 0.2 | 1.070 | 1.037 / 1.014 | 1.005 / 1.008 |
+| ELG2 Omega_m 0.2 | 1.082 | 1.056 / 1.042 | 1.017 / 1.025 |
+| LRG2 B | 1.053 | 1.016 / 1.006 | 1.001 / 0.992 |
+| LRG3_ELG1 B | 1.035 | 1.037 / 1.054 | 1.028 / 1.046 |
+| ELG2 B | 1.012 | 1.041 / 1.054 | 1.042 / 1.056 |
+| LRG2 A | 1.066 | 1.021 / 0.944 | 1.021 / 0.978 |
+| LRG3_ELG1 A | 1.039 | 1.018 / 1.025 | 1.024 / 1.058 |
+| ELG2 A | 1.008 | 1.025 / 1.039 | 1.042 / 1.055 |
+
+- **Omega_m 0.2: the gap is the truncation.** With l = 4 every tracer is
+  within 2.5%, and LRG2's rho offset goes from -0.021 to -0.001. The
+  covariances agree once both arms see the same information.
+- **Omega_m 0.5 with l = 4:** new is 0.963-1.014 (marginalised and q-only).
+  Production at l = 0, 2, 4 blows up there (1.28-2.21); not investigated,
+  and not relevant to labels, which never observe l = 4.
+- **Points A and B: l = 4 does not help.** LRG3_ELG1 and ELG2 stay 2.4-5.8%
+  high. This is a second residual. It tracks the size of the dilation, not
+  its anisotropy: q'_par / q'_per there is 1.008-1.039, against
+  1.059-1.082 at Omega_m 0.2.
+
+**CORRECTION to "Where it sits" in the high-z residual subsection**, which
+put the Omega_m 0.2 remainder in the difference between the frozen and the
+theta-placed kernels for a thick shell. At Omega_m 0.2 it is the l = 0, 2
+truncation in two different mu frames. The deriv_swap conclusion (the arms
+differentiate the same function) stands.
+
+**The large-dilation residual.** Tests at point A, l = 0, 2, 4, q-only:
+- **Not shell thickness.** Across the shell, q' varies by only 0.1-0.8% at
+  A and B, yet that is where the residual is largest. This narrows the
+  "covariance-side single-dilation" item in "Not covered" below: a thick-
+  shell effect cannot carry it.
+- **It sits in the noise terms.** Density scaled in every arm
+  (`dens4_grid.py`):
+
+  | Tracer | x0.3 | x1 | x1000 |
+  |---|---|---|---|
+  | ELG2 | 1.036 / 1.028 | 1.066 / 1.062 | 0.985 / 0.976 |
+  | LRG3_ELG1 | 1.055 / 1.056 | 1.061 / 1.062 | 0.996 / 0.973 |
+  | LRG2 | 0.994 / 0.990 | 0.992 / 0.980 | 0.993 / 0.959 |
+
+  In the sample-variance limit the D_par gap is gone at both high-z tracers.
+  The marginalised column is not used at x1000: there the broadband
+  marginalisation is ill-conditioned (LRG2 D_par 1.74).
+- **Not `_desi_shot_renorm`.** Its factor s is identical in both arms (ELG2
+  1.54485, LRG2 1.73825, LRG3_ELG1 1.65516). The reference geometry
+  reattaches fiducial-placed randoms, and s is frame-invariant when the
+  cells move with the coordinates (`shot_renorm_probe.py`).
+- **Untested candidates:** the reference's scalar J rescale of its noise
+  blocks (`_nz_jacobian`), and the FKP weights carried by theta-placed
+  kernels.
+
+**Point T: a typical-prior w0wa cosmology.** (Omega_m, w0, wa) =
+(0.2866, -1.1540, -0.2046). For ELG2, q' = (1.076, 1.059) and q'_iso is
+1.065. In a 4000-draw scan of the w0wa prior, ELG2's q'_iso percentiles
+16/50/84/97.7/99.9 are 0.923/0.978/1.042/1.117/1.203. T therefore lies
+between the 84th and 97.7th; Omega_m 0.2 is near the 97.7th; and B and A
+are past the 99.9th.
+- **Kernels:** ELG2 and LRG3_ELG1 only, 1000 modes/shell, 30 threads, two at a
+  time. ELG2 took 6.9 h and LRG3_ELG1 4.9 h. Each has a theta window.
+
+| Tracer | l | old (production) | new (fiducial frame) |
+|---|---|---|---|
+| ELG2 | 0, 2 | 0.988 / 0.971 | 1.019 / 1.021 |
+| ELG2 | 0, 2, 4 | 1.035 / 1.010 | 1.018 / 1.019 |
+| LRG3_ELG1 | 0, 2 | 1.002 / 1.019 | 0.990 / 1.003 |
+| LRG3_ELG1 | 0, 2, 4 | 1.031 / 1.007 | 1.000 / 1.003 |
+
+- New is within 2.1% at both tracers and both truncations, with
+  |drho| <= 0.002. Old is within 3.5%, with drho down to -0.052 (ELG2, l = 0,
+  2, 4).
+- ELG2's +2% has the residual's sign and about half its point-A size, at
+  about a third of its q'_iso - 1. That fits a term that grows with the
+  dilation.
+
+**Net, superseding the grid's "Net" bullet for the high-z cells.**
+- In the body of the prior (T), new is within 2%.
+- At Omega_m 0.2 it is within 2.5% once truncation is controlled.
+- In the far w0wa tail (A, B; past the 99.9th percentile) LRG3_ELG1 and
+  ELG2 remain 2-6% high through a noise-term residual that is not yet
+  identified.
+- Production is 15-17% low at A.
+
 ### Not covered
 
 - **One dilation per shell, as in §135.** Measured in the smearing
   subsection above; it matters only for BGS at the w0wa tail.
-- No typical-prior w0wa point. Only the two tail points were built.
+- Typical-prior w0wa: one point (T), at LRG3_ELG1 and ELG2 only.
 - Omega_k: no exact reference (flat FFT box). Bracketed at BGS only (the
   Omega_k subsection above); LRG2 and higher z are not built.
-- **The covariance-side single-dilation effect** at high z (the
-  residual subsection) was not computed, and which arm better models
-  DESI's fiducial-coordinate estimator is not settled.
+- **The large-dilation noise-term residual** (the hexadecapole subsection)
+  is not identified. Which arm better models DESI's fiducial-coordinate
+  estimator there is not settled.
 
 ### Method notes
 
@@ -8658,7 +8761,16 @@ the scratch tree.
   - `variant_ref.py` (no-wiggle covariance, finer remap);
   - `density_ref.py`, `kswap_ref.py` and `deriv_swap.py`;
   - `ok_build.py` and `ok_ref.py` (Omega_k bracket);
-  - `score_grid.py` and `plot_grid.py` (the grid).
+  - `score_grid.py` and `plot_grid.py` (the grid);
+  - `ell4_ref.py`, `ell4_grid.py` and `dens4_grid.py` (l = 4, density at
+    l = 4; rows in `grid_results_{ell4,dens4}.jsonl`);
+  - `shot_renorm_probe.py`;
+  - `T_score.py` and `tierT_driver.sh` (point T; rows in
+    `grid_results_T.jsonl`).
+  - `cov_cmp.py` maps the reference's binned covariance into fiducial bins.
+    It is not a valid test: the pointwise remap cannot carry a binned
+    covariance, since fiducial bins are dk/q' wide and ellipsoidal in
+    theta's k. Its output should not be cited.
 
   Validation kernels at 1000 modes carry a `_kmodes1000` suffix. The
   Omega_k ones are `kernels_BGS_..._om<OM>_ok<+OK>_{chi,dm}_kmodes1000.npz`,
