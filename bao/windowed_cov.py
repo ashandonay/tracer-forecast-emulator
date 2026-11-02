@@ -432,32 +432,38 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
         g._nx_hist_gnf = float(geom_n_factor)
     nx, w, p0 = g._nx_hist
 
-    def _i22_over_i12(N: float) -> float:
-        t = w / (1.0 + nx * N * p0) ** 2
-        return N * float((nx * t).sum()) / float(t.sum())
-
     if cosmo is None:
-        return _i22_over_i12(n_ref) / _i22_over_i12(n_factor)
+        return _i22_over_i12(nx, w, p0, n_ref) / _i22_over_i12(nx, w, p0, n_factor)
 
     # S145. A cosmology rescales NZ by dV_fid/dV_new(z), so the density is no
     # longer a single multiplier and the 1-D compression above cannot express
-    # it. Same algebra, one dimension up:
-    #     NZ = NX * n_factor * J(z),  I22/I12 = sum(NZ t) / sum(t)
-    # with t = w / (1 + NZ P0)^2 and w_FKP recomputed at the design density.
-    # J = 1 reduces to the branch above exactly (checked in the tests).
+    # it. Same algebra, one dimension up, with J(z) in the density but not in
+    # the weights (`_i22_over_i12`). J = 1 reduces to the branch above exactly
+    # (checked in the tests).
     #
     # The REFERENCE is (n_ref, J=1): the state the kernels on disk were built
     # in, and r rescales away from it. n_ref is 1 for the frozen paths and
     # n_factor for the joint corner (S107).
     nx2, z2, w2, p02 = _nxz_hist(g, tracer_bin, geom_n_factor=geom_n_factor)
     jz = _nz_jacobian(z2, cosmo)
+    return (_i22_over_i12(nx2, w2, p02, n_ref)
+            / _i22_over_i12(nx2, w2, p02, n_factor, jz))
 
-    def _ratio(N: float, j) -> float:
-        nz = nx2 * N * j
-        t = w2 / (1.0 + nz * p02) ** 2
-        return float((nz * t).sum()) / float(t.sum())
 
-    return _ratio(n_ref, 1.0) / _ratio(n_factor, jz)
+def _i22_over_i12(nx, w, p0: float, n_factor: float, jz=1.0) -> float:
+    """I22/I12 over compressed randoms (NX, WEIGHT) at density n_factor.
+
+        I22/I12 = sum(NZ t) / sum(t),  t = w w_FKP^2,  NZ = NX n_factor J(z)
+
+    `n_factor` enters the FKP weight, w_FKP = 1/(1 + NX n_factor P0): a denser
+    survey is weighted for its own density. J(z) does not (bao/§136). A
+    cosmology change relabels the same galaxies; their weights are numbers in
+    the catalogue, and n P0 is frame-invariant anyway (n gains J, a power
+    spectrum in volume units loses it). Putting J into w_FKP with P0 unchanged
+    would mix frames: at q'_iso 1.29 it moves r by up to 14% on the sparse bins.
+    """
+    t = w / (1.0 + nx * n_factor * p0) ** 2
+    return n_factor * float((nx * jz * t).sum()) / float(t.sum())
 
 
 _NORM_CELL = 10.0   # Mpc/h, FIXED by DESI 2024 II Eq. (10.5)

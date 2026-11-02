@@ -81,22 +81,28 @@ def test_jacobian_varies_across_a_redshift_range():
         "if this ever becomes flat a scalar rescale would suffice")
 
 
+def _randoms():
+    rng = np.random.default_rng(0)
+    return rng.uniform(1e-5, 4e-4, 500), rng.uniform(0.5, 1.5, 500), 1e4
+
+
 def test_ratio_reduces_to_the_1d_form_when_j_is_one():
     """The 2-D branch with J=1 must reproduce the 1-D algebra it generalises."""
-    rng = np.random.default_rng(0)
-    nx = rng.uniform(1e-5, 4e-4, 500)
-    w = rng.uniform(0.5, 1.5, 500)
-    p0, N = 1e4, 0.7
+    wc = _load_bao("windowed_cov")
+    nx, w, p0 = _randoms()
+    N = 0.7
+    t = w / (1.0 + nx * N * p0) ** 2
+    one_d = N * float((nx * t).sum()) / float(t.sum())
+    assert wc._i22_over_i12(nx, w, p0, N) == one_d
+    assert wc._i22_over_i12(nx, w, p0, N, np.ones_like(nx)) == pytest.approx(one_d, rel=1e-12)
 
-    def one_d(n):
-        t = w / (1.0 + nx * n * p0) ** 2
-        return n * float((nx * t).sum()) / float(t.sum())
 
-    def two_d(n, j):
-        nz = nx * n * j
-        t = w / (1.0 + nz * p0) ** 2
-        return float((nz * t).sum()) / float(t.sum())
-
-    assert two_d(N, 1.0) == pytest.approx(one_d(N), rel=1e-12)
-    assert (one_d(1.0) / one_d(N)) == pytest.approx(
-        two_d(1.0, 1.0) / two_d(N, 1.0), rel=1e-12)
+def test_cosmology_moves_the_density_not_the_weights():
+    """bao/§136. A uniform J is a pure relabelling: the galaxies, and so their
+    FKP weights, are unchanged, and I22/I12 scales by exactly J. Putting J
+    into w_FKP with P0 left in fiducial units breaks this."""
+    wc = _load_bao("windowed_cov")
+    nx, w, p0 = _randoms()
+    for N, j in ((1.0, 0.47), (0.7, 1.5)):
+        base = wc._i22_over_i12(nx, w, p0, N)
+        assert wc._i22_over_i12(nx, w, p0, N, np.full_like(nx, j)) == pytest.approx(j * base, rel=1e-12)
