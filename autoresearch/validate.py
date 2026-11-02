@@ -432,6 +432,10 @@ if __name__ == "__main__":
                          "whose numbers might be quoted later.")
     ap.add_argument("--arch", default="ResNetRegressor",
                     help="Model class in model.py that the config tokens build.")
+    ap.add_argument("--save-pred", default=None, metavar="DIR",
+                    help="Save each run's best-epoch test predictions (physical units, "
+                         "unscaled) to DIR/<label>_s<seed>.npz, for offline stratified "
+                         "statistics. Implies keeping the best state.")
     ap.add_argument("--seeds", type=int, nargs="+", default=[0],
                     help="Seeds to run each config at (every config x every seed).")
     ap.add_argument("configs", nargs="+", metavar="KEY=VALUE[,KEY=VALUE...]",
@@ -544,11 +548,18 @@ if __name__ == "__main__":
     for kw, seed in ((kw, seed) for kw in configs for seed in args.seeds):
         label = model_label(args.arch, kw)
         best, best_mse, be, n_params, secs, model = run(
-            args.arch, kw, seed, keep_best=args.physical, ctx=_ctx)
+            args.arch, kw, seed, keep_best=args.physical or bool(args.save_pred), ctx=_ctx)
         f.write(f"{label}\t{seed}\t{n_params}\t{best:.6e}\t"
                 f"{SELECT_METRIC}\t{best_mse:.6e}\t{be}\t{secs:.1f}\n"); f.flush()
         print(f"DONE [{label} s{seed}] params={n_params} best={best:.3e}@{be} "
               f"({SELECT_METRIC}; mse {best_mse:.3e}) {secs:.0f}s", flush=True)
+
+        if args.save_pred and _ctx is not None:
+            os.makedirs(args.save_pred, exist_ok=True)
+            _yp, _yt = _physical_test_targets(model, _ctx)
+            np.savez(os.path.join(args.save_pred, f"{label}_s{seed}.npz"), y_pred=_yp,
+                     y_true=_yt, x=_ctx["x_test_raw"], param_names=_ctx["param_names"],
+                     target_names=_ctx["target_names"], best_epoch=be)
 
         full = band = None
         if args.physical:
