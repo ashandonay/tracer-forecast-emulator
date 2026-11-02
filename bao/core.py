@@ -913,14 +913,112 @@ def _sample_constrained_pair(
     return out
 
 
+class CosmoSampleSource:
+    """Cosmology rows taken from a file of prior samples instead of the box.
+
+    The file is an .npz with `samples` (N, D) and a JSON `metadata` string whose
+    `param_names` name the D columns, as bedcosmo's tempered DR1 prior chains are
+    written (`bedcosmo.num_tracers.prior`). Its columns must be exactly the
+    cosmology parameters the model varies.
+
+    Rows are consumed in a seeded permutation, so no file row is used twice. A
+    fraction `uniform_fraction` of the rows is instead drawn uniformly over the
+    samples' box (rejecting rows that fail `constraints`), to keep the prior's
+    tails covered; `from_samples` in each row records which it was. The box is
+    the samples' [box_quantile, 1 - box_quantile] range per parameter; 0 is
+    their full extent, which a long chain sets by a few extreme draws.
+    """
+
+    def __init__(self, path, param_names, seed, uniform_fraction=0.0, constraints=None,
+                 box_quantile=0.0):
+        import hashlib
+        import json as _json
+        path = Path(path).expanduser().resolve()
+        with np.load(path, allow_pickle=False) as z:
+            samples = np.asarray(z["samples"], dtype=np.float64)
+            meta = _json.loads(str(z["metadata"]))
+        names = list(meta["param_names"])
+        if sorted(names) != sorted(param_names):
+            raise ValueError(f"{path} has columns {names}; the model varies {list(param_names)}")
+        if not 0.0 <= uniform_fraction < 1.0:
+            raise ValueError(f"uniform_fraction must be in [0, 1), got {uniform_fraction}")
+        if not 0.0 <= box_quantile < 0.5:
+            raise ValueError(f"box_quantile must be in [0, 0.5), got {box_quantile}")
+        self.param_names = names
+        self.samples = samples
+        self.uniform_fraction = float(uniform_fraction)
+        self.constraints = constraints or {}
+        self.low = np.quantile(samples, box_quantile, axis=0)
+        self.high = np.quantile(samples, 1.0 - box_quantile, axis=0)
+        self._rng = np.random.default_rng(seed)
+        self._order = self._rng.permutation(len(samples))
+        self._next = 0
+        self.provenance = {
+            "path": str(path),
+            "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            "n_rows": len(samples),
+            "uniform_fraction": self.uniform_fraction,
+            "box_quantile": float(box_quantile),
+            "bounding_box": {p: [float(lo), float(hi)]
+                             for p, lo, hi in zip(names, self.low, self.high)},
+            "seed": seed,
+            "source_metadata": meta,
+        }
+
+    def _passes(self, row):
+        for spec in self.constraints.values():
+            s = sum(row[p] for p in spec["params"])
+            if spec.get("lower") is not None and not s > spec["lower"]:
+                return False
+            if spec.get("upper") is not None and not s < spec["upper"]:
+                return False
+        return True
+
+    def _uniform_row(self):
+        while True:
+            row = dict(zip(self.param_names,
+                           self._rng.uniform(self.low, self.high).tolist()))
+            if self._passes(row):
+                return row
+
+    def draw(self, n):
+        rows = []
+        for _ in range(n):
+            if self._rng.random() < self.uniform_fraction:
+                row = self._uniform_row()
+                row["from_samples"] = 0.0
+            else:
+                if self._next >= len(self._order):
+                    raise RuntimeError(
+                        f"all {len(self._order)} cosmology samples used; "
+                        "the file is too small for this run")
+                row = dict(zip(self.param_names,
+                               self.samples[self._order[self._next]].tolist()))
+                self._next += 1
+                row["from_samples"] = 1.0
+            rows.append(row)
+        return rows
+
+
 def _constrained_samples(
     priors: Dict[str, Dict[str, float]],
     constraints: Dict[str, Dict],
     n_samples: int,
     seed: int,
     sigma_clip: float = 4.0,
+    cosmo_source: CosmoSampleSource | None = None,
 ) -> List[Dict[str, float]]:
-    """Draw samples with LHS for unconstrained params and rejection for constrained pairs."""
+    """Draw samples with LHS for unconstrained params and rejection for constrained pairs.
+
+    With `cosmo_source`, the cosmology parameters come from it and only the
+    remaining priors (N_tracers) are drawn here.
+    """
+    if cosmo_source is not None:
+        rest = {k: v for k, v in priors.items() if k not in cosmo_source.param_names}
+        lhs_draws = (latin_hypercube_samples(rest, n_samples=n_samples, seed=seed,
+                                             sigma_clip=sigma_clip)
+                     if rest else [{}] * n_samples)
+        return [{**d, **c} for d, c in zip(lhs_draws, cosmo_source.draw(n_samples))]
     rng = np.random.default_rng(seed)
 
     constrained_keys: set = set()
@@ -2986,6 +3084,7 @@ def generate_dataset(
     make_task=None,
     maxtasksperchild: int | None = None,
     diagnostics: Dict[str, List[float]] | None = None,
+    cosmo_source: CosmoSampleSource | None = None,
 ) -> Tuple[List[str], np.ndarray, np.ndarray]:
     """Draw constrained LHS samples and run `worker_fn` on each until `n_samples`
     succeed; returns (param_names, X, y).
@@ -2994,6 +3093,10 @@ def generate_dataset(
     X/y, from workers that return a 4th element {name: float} (the config
     fixed-template fit's chi2_min and alpha bias, bao/§127). Workers returning
     3-tuples are unaffected.
+
+    `cosmo_source`: take the cosmology parameters from a sample file instead of
+    the box (`CosmoSampleSource`); `diagnostics['from_cosmo_samples']` then
+    records, per row, whether it came from the file (1) or the uniform part (0).
     """
     if constraints is None:
         constraints = CONSTRAINTS
@@ -3004,6 +3107,8 @@ def generate_dataset(
         if diagnostics is not None and extra:
             for k, v in extra.items():
                 diagnostics.setdefault(k, []).append(float(v))
+        if diagnostics is not None and "from_samples" in sample:
+            diagnostics.setdefault("from_cosmo_samples", []).append(sample["from_samples"])
 
     # Pluggable backend (space-agnostic engine). The caller supplies the
     # per-sample compute: fourier_space._worker_run_fisher[_sigma] or
@@ -3069,6 +3174,7 @@ def generate_dataset(
                 n_samples=draw_count,
                 seed=lhs_seed,
                 sigma_clip=sigma_clip,
+                cosmo_source=cosmo_source,
             )
             lhs_seed += 1
 
@@ -3118,6 +3224,7 @@ def generate_dataset(
                 n_samples=batch_size,
                 seed=lhs_seed,
                 sigma_clip=sigma_clip,
+                cosmo_source=cosmo_source,
             )
             lhs_seed += 1
 

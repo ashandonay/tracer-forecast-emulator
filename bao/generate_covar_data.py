@@ -50,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tracer_forecast_emulator.bao.core import (
     CONSTRAINTS,
     COSMO_MODELS,
+    CosmoSampleSource,
     DEFAULT_PRIORS,
     FOURIER_QUANTITY,
     PARAM_DEFAULTS,
@@ -186,6 +187,26 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Cosmology model determining which params are varied (default: base).",
     )
     p.add_argument(
+        "--cosmo-samples", type=str, default=None, metavar="NPZ",
+        help="Draw the cosmology parameters from this file of prior samples "
+             "(an .npz with `samples` and a JSON `metadata` naming its "
+             "`param_names`, e.g. bedcosmo's tempered DR1 prior chains) instead "
+             "of the prior box. N_tracers is still drawn from its box. Its path, "
+             "sha256 and metadata are written to {name}_meta.json.",
+    )
+    p.add_argument(
+        "--cosmo-uniform-fraction", type=float, default=0.0,
+        help="With --cosmo-samples: the fraction of rows drawn uniformly over "
+             "the samples' bounding box instead, so the prior's tails stay "
+             "covered. Recorded per row as `from_cosmo_samples`.",
+    )
+    p.add_argument(
+        "--cosmo-uniform-quantile", type=float, default=0.0,
+        help="With --cosmo-uniform-fraction: the uniform box is the samples' "
+             "[q, 1-q] quantile range per parameter (default 0: their full "
+             "extent, set by a few extreme chain draws).",
+    )
+    p.add_argument(
         "--area", type=float, default=None,
         help="Effective survey area in deg^2 (fourier only; config is fixed by "
              "the DR1 bundle footprint). Default: resolved PER TRACER from "
@@ -295,6 +316,15 @@ def main() -> None:
 
     worker_fn, make_task = _backend(args, zrange, z_eff, param_defaults)
 
+    cosmo_source = None
+    if args.cosmo_samples:
+        cosmo_source = CosmoSampleSource(
+            args.cosmo_samples, model_params, seed=args.seed,
+            uniform_fraction=args.cosmo_uniform_fraction, constraints=constraints,
+            box_quantile=args.cosmo_uniform_quantile)
+    elif args.cosmo_uniform_fraction:
+        raise SystemExit("--cosmo-uniform-fraction needs --cosmo-samples")
+
     target_names = emulator_target_names(args.tracer_bin, args.data_release)
 
     print(f"Space: {args.space}")
@@ -306,6 +336,11 @@ def main() -> None:
     print(f"N_tracers prior: [{priors['N_tracers']['low']:.3g}, "
           f"{priors['N_tracers']['high']:.3g}]")
     print("Using priors:", priors)
+    if cosmo_source is not None:
+        print(f"Cosmology from samples: {cosmo_source.provenance['path']} "
+              f"({cosmo_source.provenance['n_rows']} rows, "
+              f"{cosmo_source.uniform_fraction:.0%} uniform over "
+              f"{cosmo_source.provenance['bounding_box']})")
     print(f"Active constraints: {list(constraints.keys())}")
     if args.space == "fourier":
         print(f"Redshift range: {zrange}, z_eff = "
@@ -345,6 +380,7 @@ def main() -> None:
             worker_fn=worker_fn,
             make_task=make_task,
             diagnostics=diagnostics,
+            cosmo_source=cosmo_source,
         )
         print(f"Generated dataset with shape X={X.shape}, y={y.shape}")
         save_dataset(
@@ -357,6 +393,8 @@ def main() -> None:
             name=args.name if args.name is not None else args.tracer_bin,
             version=args.version,
             extras=diagnostics,
+            metadata=({"cosmo_samples": cosmo_source.provenance}
+                      if cosmo_source is not None else None),
         )
     except Exception:
         traceback.print_exc()
