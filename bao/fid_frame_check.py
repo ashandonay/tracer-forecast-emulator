@@ -40,12 +40,23 @@ information differently, and l = 4 removes that from the comparison
 (bao/§136). The hexadecapole gets no broadband of its own. Isotropic (qiso)
 bins fit the monopole alone, so l is moot there.
 
+CURVATURE
+---------
+thecov's FFT box is Euclidean, so a curved theta has no exact reference. Its
+points (C, D) are scored once per placement of the randoms, at radius chi(z)
+or D_M(z) (`thecov_kernels._kernel_cosmology`); the two references bracket the
+curved geometry, and their spread is the reference's own uncertainty. The
+bracket is tight only where D_M/chi stays near 1 across the shell, which in the
+tempered base_omegak prior is BGS (<= 0.4%; 1.6% at LRG2, 4% at ELG2).
+
 INPUTS
 ------
-Per (tracer, point) the reference needs two builds, both data dependencies:
-- kernels: `thecov_kernels.py --omega-m OM [--w0 W0 --wa WA]` (hours per point;
-  a complete `_kmodes1000` build is preferred over the standard name, which for
-  some points is a partial 5000-mode checkpoint);
+Per (tracer, point[, placement]) the reference needs two builds, both data
+dependencies:
+- kernels: `thecov_kernels.py --omega-m OM [--w0 W0 --wa WA | --omega-k OK
+  --placement chi|dm]` (hours per point; a complete `_kmodes1000` build is
+  preferred over the standard name, which for some points is a partial
+  5000-mode checkpoint);
 - the window: `fid_frame_check.py build-window` (minutes).
 `list` shows what is on disk; `score` skips what is missing.
 
@@ -54,6 +65,7 @@ Usage (from bao/, emulator env):
     python fid_frame_check.py null --tracers LRG2 BGS
     python fid_frame_check.py build-window --points A --tracers LRG2
     python fid_frame_check.py score --points Om0.2 A --tracers LRG2 ELG2
+    python fid_frame_check.py score --points C D --tracers BGS
     python fid_frame_check.py plot
 """
 from __future__ import annotations
@@ -69,6 +81,7 @@ import json
 import pickle
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -91,35 +104,68 @@ FIT_KMIN = 0.02
 # A reference at q'_iso < 1 needs kernels past 0.30: the fiducial-unit cut
 # reaches 0.30 / q'_iso in theta's k.
 KMAX_LONG = 0.36
+PLACEMENTS = ("chi", "dm")
+
+
+class Point(NamedTuple):
+    om: float
+    w0: float | None = None
+    wa: float | None = None
+    ok: float | None = None
+
+    @property
+    def curved(self):
+        return self.ok is not None
+
+    def label(self):
+        s = f"Omega_m = {self.om:.4f}"
+        if self.w0 is not None:
+            s += f", w0 = {self.w0:.4f}, wa = {self.wa:.4f}"
+        if self.ok is not None:
+            s += f", Omega_k = {self.ok:+.4f}"
+        return s
+
 
 # The validation points (bao/§135-§137). B and A are draws from the DR1-tempered
 # base_w_wa prior (T = 2) at its 99.9th and ~99.99th percentile in BGS q'_par;
-# T is a typical draw from it.
+# T is a typical draw from it. C and D are the BGS q'_par extremes of 3000 draws
+# from the base_omegak prior (T = 4): closed at the 99.9th percentile, open at
+# the 0.1th.
 POINTS = {
-    "Om0.5": (0.5, None, None),
-    "Om0.2": (0.2, None, None),
-    "T": (0.2866, -1.1540, -0.2046),
-    "B": (0.2266, -1.9109, 1.5546),
-    "A": (0.2088, -2.2418, 1.7052),
+    "Om0.5": Point(0.5),
+    "Om0.2": Point(0.2),
+    "T": Point(0.2866, -1.1540, -0.2046),
+    "B": Point(0.2266, -1.9109, 1.5546),
+    "A": Point(0.2088, -2.2418, 1.7052),
+    "C": Point(0.2966, ok=-0.2275),
+    "D": Point(0.3143, ok=0.2870),
 }
 GRID_TRACERS = ["BGS", "LRG2", "LRG3_ELG1", "ELG2"]
 ELL_SETS = {"02": (0, 2), "024": (0, 2, 4)}
 
 
 def _parse_point(spec):
-    """A POINTS name, or OM[:W0:WA]."""
+    """A POINTS name, OM, OM:W0:WA, or OM:ok=OK."""
     if spec in POINTS:
         return spec, POINTS[spec]
-    v = [float(x) for x in spec.split(":")]
-    if len(v) not in (1, 3):
-        raise argparse.ArgumentTypeError(f"{spec!r}: a name in {list(POINTS)} or OM[:W0:WA]")
-    return spec, (v[0], None, None) if len(v) == 1 else tuple(v)
+    parts = spec.split(":")
+    try:
+        if len(parts) == 2 and parts[1].startswith("ok="):
+            return spec, Point(float(parts[0]), ok=float(parts[1][3:]))
+        v = [float(x) for x in parts]
+    except ValueError:
+        v = []
+    if len(v) == 1:
+        return spec, Point(v[0])
+    if len(v) == 3:
+        return spec, Point(*v)
+    raise argparse.ArgumentTypeError(
+        f"{spec!r}: a name in {list(POINTS)}, OM, OM:W0:WA or OM:ok=OK")
 
 
-def _label(om, w0=None, wa=None):
-    if w0 is None:
-        return f"Omega_m = {om:.4f}"
-    return f"Omega_m = {om:.4f}, w0 = {w0:.4f}, wa = {wa:.4f}"
+def _placements(pt, wanted):
+    """The placements a point is scored at: each of `wanted` if curved, else one."""
+    return list(wanted) if pt.curved else [None]
 
 
 # ---------------------------------------------------------------------------
@@ -135,10 +181,11 @@ def _kernels_complete(path):
     return W is not None and np.ndim(W) == 4 and not np.isnan(np.asarray(W)[:, 0, 0, 0]).any()
 
 
-def reference_kernels(tracer, om, w0, wa, qiso):
+def reference_kernels(tracer, pt, qiso, placement=None):
     """(path, kmax) of the reference kernels for this point, or (None, None)."""
     for kmax in ((KMAX_LONG, KMAX) if qiso < 1 else (KMAX,)):
-        std = thecov_kernel_path(tracer, 1.0, fkc.KERNEL_KMIN, "bao", kmax, om, w0=w0, wa=wa)
+        std = thecov_kernel_path(tracer, 1.0, fkc.KERNEL_KMIN, "bao", kmax, pt.om,
+                                 w0=pt.w0, wa=pt.wa, omega_k=pt.ok, placement=placement)
         for p in (std.with_name(std.stem + "_kmodes1000.npz"), std):
             if _kernels_complete(p):
                 return p, kmax
@@ -169,21 +216,27 @@ def _kernel_file(chosen):
         wc._GEOM_CACHE.clear()
 
 
-def theta_window_path(tracer, om, w0=None, wa=None):
+def theta_window_path(tracer, pt, placement=None):
     """DESI's window file name with the point appended, beside DESI's own."""
     p = wmod.window_path(tracer)
-    tag = f"om{om:.4f}" + ("" if w0 is None else f"_w0{w0:.4f}_wa{wa:.4f}")
+    tag = f"om{pt.om:.4f}"
+    if pt.w0 is not None:
+        tag += f"_w0{pt.w0:.4f}_wa{pt.wa:.4f}"
+    if pt.ok is not None:
+        tag += f"_ok{pt.ok:+.4f}_{placement}"
     return p.parent / f"{p.stem}_{tag}.npy"
 
 
-def build_theta_window(tracer, om, w0=None, wa=None):
+def build_theta_window(tracer, pt, placement=None):
     """`window_matrix.build_window` with the randoms placed at theta's distances,
     the same placement as the rebuilt kernels (`thecov_kernels._load_randoms`)."""
-    out = theta_window_path(tracer, om, w0, wa)
+    out = theta_window_path(tracer, pt, placement)
     orig = tk._load_randoms
+    where = {"omega_m": pt.om, "w0": pt.w0, "wa": pt.wa, "omega_k": pt.ok,
+             "placement": placement}
 
     def placed(*a, **kw):
-        return orig(*a, **{**kw, "omega_m": om, "w0": w0, "wa": wa})
+        return orig(*a, **{**kw, **where})
 
     tk._load_randoms = placed
     try:
@@ -199,9 +252,9 @@ def _clear_window_caches():
 
 
 @contextlib.contextmanager
-def _theta_window(tracer, om, w0, wa):
+def _theta_window(tracer, pt, placement):
     """Every read of `tracer`'s window inside resolves to the theta-placed one."""
-    path = theta_window_path(tracer, om, w0, wa)
+    path = theta_window_path(tracer, pt, placement)
     orig = wmod.window_path
     wmod.window_path = lambda t: path if t == tracer else orig(t)
     _clear_window_caches()
@@ -246,12 +299,13 @@ def _observed_ells(ells):
 # ---------------------------------------------------------------------------
 # the arms
 # ---------------------------------------------------------------------------
-def _setup(tracer, om, w0=None, wa=None, kmax=KMAX):
+def _setup(tracer, pt, kmax=KMAX):
     cfg = get_tracer_config(tracer, data_release="dr1")
     apmode = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
     wm = wc.bao_fit_wmatrix(tracer, kmax=kmax, apmode=apmode)
-    sample = {**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY, "Om": float(om),
-              **fkc._w0wa(w0, wa), "N_tracers": float(ntracers(tracer, "dr1"))}
+    sample = {**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY, "Om": float(pt.om),
+              **fkc._w0wa(pt.w0, pt.wa), **({} if pt.ok is None else {"Ok": float(pt.ok)}),
+              "N_tracers": float(ntracers(tracer, "dr1"))}
     theta, hrdrag = core._to_bao_cosmo_params(sample)
     build = dict(tracer_bin=tracer, zrange=cfg["zrange"], z_eff=float(cfg["z_eff"]),
                  area=tracer_area(tracer, "dr1"), data_release="dr1",
@@ -263,39 +317,43 @@ def _unit_q(apmode):
     return {"qiso": 1.0} if apmode == "qiso" else {"qpar": 1.0, "qper": 1.0}
 
 
-def _is_fiducial(om, w0=None, wa=None):
-    return (abs(om - core.FID_COSMOLOGY["Om"]) < 1e-9
-            and (w0 is None or (w0 == -1.0 and wa == 0.0)))
+def _is_fiducial(pt):
+    return (abs(pt.om - core.FID_COSMOLOGY["Om"]) < 1e-9
+            and (pt.w0 is None or (pt.w0 == -1.0 and pt.wa == 0.0))
+            and not pt.ok)
 
 
-def dilation(tracer, om, w0=None, wa=None):
+def dilation(tracer, pt):
     """(q'_par, q'_per) at the tracer's z_eff (`core.fiducial_frame_dilation`)."""
-    _, _, theta, _, build = _setup(tracer, om, w0, wa)
+    _, _, theta, _, build = _setup(tracer, pt)
     return core.fiducial_frame_dilation(core.get_cosmo(("DESI", dict(theta))), build["z_eff"])
 
 
-def production_info(tracer, om, w0=None, wa=None):
-    apmode, sample, theta, hrdrag, build = _setup(tracer, om, w0, wa)
+def production_info(tracer, pt):
+    apmode, sample, theta, hrdrag, build = _setup(tracer, pt)
     info = fs._build_prod_info(sample["N_tracers"], theta, hrdrag, **build)
     return info, _unit_q(apmode)
 
 
-def fiducial_info(tracer, om, w0=None, wa=None):
+def fiducial_info(tracer, pt):
     """`coords='fiducial'` as the labels build it; the fit's q's are centred on q'."""
-    _, sample, theta, hrdrag, build = _setup(tracer, om, w0, wa)
+    _, sample, theta, hrdrag, build = _setup(tracer, pt)
     info = fs._build_prod_info(sample["N_tracers"], theta, hrdrag, coords="fiducial", **build)
     return info, dict(info["coords_q"])
 
 
-def reference_info(tracer, om, w0, wa, kernels, kmax):
+def reference_info(tracer, pt, kernels, kmax, placement=None):
     """Kernels and window rebuilt at theta, theta coordinates, q = 1."""
-    with _kernel_file(kernels), _theta_window(tracer, om, w0, wa):
-        apmode, sample, theta, hrdrag, build = _setup(tracer, om, w0, wa, kmax)
-        # `cosmo` is theta's full cosmology, w0/wa included, so the J(z) that puts
-        # the catalogue density in the kernel's frame is the kernel's own (S145c).
-        extra = ({} if _is_fiducial(om, w0, wa) else
-                 dict(cosmo=core.get_cosmo(("DESI", dict(theta))), true_omega_m=float(om),
-                      **({} if w0 is None else dict(true_w0=float(w0), true_wa=float(wa)))))
+    with _kernel_file(kernels), _theta_window(tracer, pt, placement):
+        apmode, sample, theta, hrdrag, build = _setup(tracer, pt, kmax)
+        # `cosmo` is theta's full cosmology, w0/wa/Omega_k included, so the J(z)
+        # that puts the catalogue density in the kernel's frame is the kernel's
+        # own (S145c), with the curved volume element where Omega_k != 0.
+        extra = {} if _is_fiducial(pt) else dict(
+            cosmo=core.get_cosmo(("DESI", dict(theta))), true_omega_m=float(pt.om),
+            **({} if pt.w0 is None else dict(true_w0=float(pt.w0), true_wa=float(pt.wa))),
+            **({} if pt.ok is None else dict(true_omega_k=float(pt.ok),
+                                             true_placement=placement)))
         with fkc._spy(extra):
             info = fs._build_prod_info(sample["N_tracers"], theta, hrdrag, **build)
     return info, _unit_q(apmode)
@@ -383,23 +441,35 @@ def _broadband_basis(info):
 _MODES = {"marg": lambda n: True, "qonly": lambda n: False}
 
 
-def score(tracer, point, ells=(0, 2, 4)):
-    """One (tracer, point) row: sigma/sigma_ref per arm, marginalised and with
-    only the q's varied, plus the reference's own sigma and rho."""
-    name, (om, w0, wa) = point
-    qpar, qper = dilation(tracer, om, w0, wa)
-    qiso = qpar ** (1 / 3) * qper ** (2 / 3)
-    kernels, kmax_ref = reference_kernels(tracer, om, w0, wa, qiso)
+def _missing(tracer, name, pt, placement, qiso):
+    kernels, _ = reference_kernels(tracer, pt, qiso, placement)
+    where = pt.label() + ("" if placement is None else f" ({placement})")
     if kernels is None:
-        raise FileNotFoundError(f"no complete reference kernels for {tracer} {_label(om, w0, wa)}")
-    if not theta_window_path(tracer, om, w0, wa).exists():
-        raise FileNotFoundError(f"no theta window for {tracer} {_label(om, w0, wa)}: run "
-                                f"build-window --points {name} --tracers {tracer}")
+        return f"no complete reference kernels for {tracer} {where}"
+    if not theta_window_path(tracer, pt, placement).exists():
+        return (f"no theta window for {tracer} {where}: run build-window --points {name} "
+                f"--tracers {tracer}" + ("" if placement is None else f" --placement {placement}"))
+    return None
+
+
+def score(tracer, point, ells=(0, 2, 4), placement=None):
+    """One (tracer, point[, placement]) row: sigma/sigma_ref per arm,
+    marginalised and with only the q's varied, plus the reference's own sigma
+    and rho."""
+    name, pt = point
+    if pt.curved and placement not in PLACEMENTS:
+        raise ValueError(f"{name} is curved: placement must be one of {PLACEMENTS}")
+    qpar, qper = dilation(tracer, pt)
+    qiso = qpar ** (1 / 3) * qper ** (2 / 3)
+    why = _missing(tracer, name, pt, placement, qiso)
+    if why:
+        raise FileNotFoundError(why)
+    kernels, kmax_ref = reference_kernels(tracer, pt, qiso, placement)
 
     with _observed_ells(ells):
-        ref, q_ref = reference_info(tracer, om, w0, wa, kernels, kmax_ref)
-        fid, q_fid = fiducial_info(tracer, om, w0, wa)
-        prod, q_prod = production_info(tracer, om, w0, wa)
+        ref, q_ref = reference_info(tracer, pt, kernels, kmax_ref, placement)
+        fid, q_fid = fiducial_info(tracer, pt)
+        prod, q_prod = production_info(tracer, pt)
 
         # Reference columns: physical parameters by finite differences of the
         # rebuilt likelihood; broadband = the fid arm's basis carried into theta's
@@ -428,7 +498,8 @@ def score(tracer, point, ells=(0, 2, 4)):
 
         sel = cut(qiso)
         F_ref = fisher(J_ref, C_ref, prior_ref, sel)
-        out = {"tracer": tracer, "point": name, "om": om, "w0": w0, "wa": wa,
+        out = {"tracer": tracer, "point": name, "om": pt.om, "w0": pt.w0, "wa": pt.wa,
+               "ok": pt.ok, "placement": placement,
                "apmode": "qiso" if "qiso" in q_ref else "qparqper", "ells": list(ells),
                "qpar": qpar, "qper": qper, "kernels": kernels.name, "kmax_ref": kmax_ref,
                "ref_bins": int(sel.sum())}
@@ -461,8 +532,12 @@ def score(tracer, point, ells=(0, 2, 4)):
     return out
 
 
+def _row_label(r):
+    return r["point"] + ("" if r.get("placement") is None else f" ({r['placement']})")
+
+
 def _print_row(r):
-    print(f"\n{r['tracer']} {r['point']} l={tuple(r['ells'])}  q' = ({r['qpar']:.4f}, "
+    print(f"\n{r['tracer']} {_row_label(r)} l={tuple(r['ells'])}  q' = ({r['qpar']:.4f}, "
           f"{r['qper']:.4f})  ref bins {r['ref_bins']}, fidM bins {r['fidM_bins']}, "
           f"kernels {r['kernels']}", flush=True)
     for mode in _MODES:
@@ -482,15 +557,15 @@ def default_results_path():
 def null_test(tracer):
     """At the fiducial: the hand-built Fisher equals desilike's, and the fid arm
     equals production (q' = 1, and the fixed-smooth model is 'fog-damping')."""
-    om = core.FID_COSMOLOGY["Om"]
-    ip, qp = production_info(tracer, om)
+    pt = Point(core.FID_COSMOLOGY["Om"])
+    ip, qp = production_info(tracer, pt)
     J, names, prior = jacobian(ip, qp)
     C = np.asarray(ip["likelihood"].covariance, dtype=np.float64)
     F = fisher(J, C, prior, np.ones(J.shape[0], bool))
     mine = np.sqrt(np.diag(fs._cov_q_from_fisher_matrix(F, names, bao_internal=list(qp))))
     desi = np.sqrt(np.diag(np.linalg.inv(fs._q_fisher_from_bao_likelihood_info(ip))))
     s_p = frac_sigma(F, names, qp)[0]
-    i_f, q_f = fiducial_info(tracer, om)
+    i_f, q_f = fiducial_info(tracer, pt)
     J, names, prior = jacobian(i_f, q_f)
     C = np.asarray(i_f["likelihood"].covariance, dtype=np.float64)
     s_f = frac_sigma(fisher(J, C, prior, np.ones(J.shape[0], bool)), names, q_f)[0]
@@ -506,23 +581,24 @@ def null_test(tracer):
 def plot(rows, out):
     """sigma/sigma_ref, old (prod) against new (fid, or fidM where the reference
     could not reach the fid arm's k range), one panel per tracer, l = 0, 2 on
-    top and l = 0, 2, 4 below."""
+    top and l = 0, 2, 4 below. A curved point appears once per placement."""
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
 
     last = {}
     for r in rows:
-        last[(r["tracer"], r["point"], tuple(r["ells"]))] = r
+        last[(r["tracer"], _row_label(r), tuple(r["ells"]))] = r
     tracers = [t for t in GRID_TRACERS if any(k[0] == t for k in last)] + sorted(
         {k[0] for k in last} - set(GRID_TRACERS))
-    points = [p for p in POINTS if any(k[1] == p for k in last)] + sorted(
-        {k[1] for k in last} - set(POINTS))
+    order = [n + s for n in POINTS for s in ("", " (chi)", " (dm)")]
+    labels = {k[1] for k in last}
+    points = [p for p in order if p in labels] + sorted(labels - set(order))
     old_c, new_c, ink, muted, band = "#2a78d6", "#eb6834", "#1f1f1e", "#6b6a64", "#e6e5e0"
     ylo, yhi = 0.76, 1.20
     plt.rcParams.update({"font.size": 10, "axes.edgecolor": muted, "axes.labelcolor": ink,
                          "xtick.color": muted, "ytick.color": muted, "text.color": ink})
-    fig, axes = plt.subplots(2, len(tracers), figsize=(4.3 * len(tracers), 9), sharey=True,
-                             squeeze=False)
+    width = max(12.0, max(4.3, 0.9 * len(points)) * len(tracers))
+    fig, axes = plt.subplots(2, len(tracers), figsize=(width, 9), sharey=True, squeeze=False)
     for row_axes, ells, rlab in zip(axes, ((0, 2), (0, 2, 4)),
                                     ("l = 0, 2 (DESI's data vector)",
                                      "l = 0, 2, 4 (truncation-insensitive)")):
@@ -577,8 +653,9 @@ def plot(rows, out):
          Line2D([], [], ls="", marker="^", ms=8, color=muted, label="off scale (value written)")]
     fig.legend(handles=h, loc="lower center", ncol=3, frameon=False, fontsize=9,
                bbox_to_anchor=(0.5, -0.005))
-    fig.suptitle("BAO fiducial coordinates against references rebuilt at θ "
-                 "(kernels and window from randoms placed at θ); band ±2%", fontsize=11)
+    fig.suptitle("BAO fiducial coordinates against references rebuilt at θ; band ±2%\n"
+                 "kernels and window from randoms placed at θ; a curved point once per "
+                 "placement of the randoms (chi or D_M)", fontsize=11)
     fig.tight_layout(rect=(0, 0.07, 1, 0.96))
     fig.savefig(out, dpi=150, facecolor="#fcfcfb")
     return out
@@ -596,7 +673,11 @@ def main() -> int:
         p.add_argument("--tracers", nargs="+", default=GRID_TRACERS, choices=fkc.TRACERS)
         p.add_argument("--points", nargs="+", type=_parse_point,
                        default=[(n, v) for n, v in POINTS.items()],
-                       help=f"names in {list(POINTS)} or OM[:W0:WA] (default: all named)")
+                       help=f"names in {list(POINTS)}, OM, OM:W0:WA or OM:ok=OK "
+                            f"(default: all named)")
+        p.add_argument("--placement", nargs="+", choices=PLACEMENTS, default=list(PLACEMENTS),
+                       help="curved points only: where the reference's randoms sit "
+                            "(default both, the bracket)")
         if ells:
             p.add_argument("--ells", nargs="+", choices=list(ELL_SETS), default=list(ELL_SETS),
                            help="multipole sets to score (default both)")
@@ -628,20 +709,23 @@ def main() -> int:
         return 0
 
     if args.cmd == "list":
-        print(f"{'tracer':<11}{'point':<8}{'q_par':>7}{'q_per':>7}  {'window':<8}reference kernels")
+        print(f"{'tracer':<11}{'point':<11}{'q_par':>7}{'q_per':>7}  {'window':<8}reference kernels")
         for t in args.tracers:
-            for name, (om, w0, wa) in args.points:
-                qpar, qper = dilation(t, om, w0, wa)
-                path, _ = reference_kernels(t, om, w0, wa, qpar ** (1 / 3) * qper ** (2 / 3))
-                win = "yes" if theta_window_path(t, om, w0, wa).exists() else "-"
-                print(f"{t:<11}{name:<8}{qpar:>7.3f}{qper:>7.3f}  {win:<8}"
-                      f"{path.name if path else '-'}")
+            for name, pt in args.points:
+                qpar, qper = dilation(t, pt)
+                for pl in _placements(pt, args.placement):
+                    path, _ = reference_kernels(t, pt, qpar ** (1 / 3) * qper ** (2 / 3), pl)
+                    win = "yes" if theta_window_path(t, pt, pl).exists() else "-"
+                    lab = name + ("" if pl is None else f" ({pl})")
+                    print(f"{t:<11}{lab:<11}{qpar:>7.3f}{qper:>7.3f}  {win:<8}"
+                          f"{path.name if path else '-'}")
         return 0
 
     if args.cmd == "build-window":
         for t in args.tracers:
-            for name, (om, w0, wa) in args.points:
-                print(f"{t} {name}: {build_theta_window(t, om, w0, wa)}", flush=True)
+            for name, pt in args.points:
+                for pl in _placements(pt, args.placement):
+                    print(f"{t} {name}: {build_theta_window(t, pt, pl)}", flush=True)
         return 0
 
     out = args.out or default_results_path()
@@ -649,16 +733,17 @@ def main() -> int:
     for t in args.tracers:
         for name, pt in args.points:
             iso = core.is_iso_tracer_bin(t, "dr1")
-            for key in (["024"] if iso else args.ells):   # qiso: monopole only
-                try:
-                    r = score(t, (name, pt), ELL_SETS[key])
-                except FileNotFoundError as e:
-                    print(f"\nSKIP {t} {name}: {e}", flush=True)
-                    rc = 2
-                    break
-                _print_row(r)
-                with open(out, "a") as f:
-                    f.write(json.dumps(r) + "\n")
+            for pl in _placements(pt, args.placement):
+                for key in (["024"] if iso else args.ells):   # qiso: monopole only
+                    try:
+                        r = score(t, (name, pt), ELL_SETS[key], pl)
+                    except FileNotFoundError as e:
+                        print(f"\nSKIP {t} {name}: {e}", flush=True)
+                        rc = 2
+                        break
+                    _print_row(r)
+                    with open(out, "a") as f:
+                        f.write(json.dumps(r) + "\n")
     print(f"\nrows appended to {out}")
     return rc
 

@@ -108,11 +108,13 @@ _BAO_SAMPLE = {
 
 def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
                    fit_kmin: float, kmax: float, dk: float,
-                   analysis: str = "shapefit", omega_m=None, w0=None, wa=None):
+                   analysis: str = "shapefit", omega_m=None, w0=None, wa=None,
+                   omega_k=None, placement=None):
     """Cached SurveyGeometry with randoms reattached and the grid verified.
 
     `omega_m` alone resolves a flat-LCDM kernel; with `w0`/`wa` a flat w0waCDM
-    one (`util.thecov_kernel_path` keeps the two apart)."""
+    one; with `omega_k` and `placement` a curved one (`util.thecov_kernel_path`
+    keeps them apart)."""
     # `analysis` and the GRID belong in the key. Without them a second request
     # for the same tracer from a different analysis or kmax is served the first
     # cached geometry -- which produced a false "identical covariance" result
@@ -134,7 +136,8 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     key = (tracer_bin, float(n_factor), float(kernel_kmin), str(analysis),
            float(fit_kmin), float(kmax), float(dk),
            None if omega_m is None else float(omega_m),
-           None if w0 is None else float(w0), None if wa is None else float(wa))
+           None if w0 is None else float(w0), None if wa is None else float(wa),
+           None if omega_k is None else float(omega_k), placement)
     if key in _GEOM_CACHE:
         return _GEOM_CACHE[key]
 
@@ -149,12 +152,13 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     from tracer_forecast_emulator.bao.thecov_kernels import _load_randoms, validate_kernel_grid
 
     path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis, kmax,
-                              omega_m, w0=w0, wa=wa)
+                              omega_m, w0=w0, wa=wa, omega_k=omega_k, placement=placement)
     if not path.exists():
         raise FileNotFoundError(
             f"no window kernels for {tracer_bin} at N={n_factor}"
             f"{'' if omega_m is None else f', Omega_m={float(omega_m):.4f}'}"
-            f"{'' if w0 is None else f', w0={float(w0):.4f}, wa={float(wa):.4f}'} on "
+            f"{'' if w0 is None else f', w0={float(w0):.4f}, wa={float(wa):.4f}'}"
+            f"{'' if omega_k is None else f', Omega_k={float(omega_k):+.4f} ({placement})'} on "
             f"the kmin={kernel_kmin} grid: {path}. Generate them with "
             f"scripts/nersc_thecov_kernels.sh -- they are a data dependency, "
             f"not something this can compute on demand. Cost is NOT uniform: "
@@ -266,26 +270,30 @@ def _nz_jacobian(z, cosmo):
     galaxies in another cosmology fill a different comoving volume, so
 
         n_new(z) = n_fid(z) * (dV_fid/dz) / (dV_new/dz),
-        dV/dz proportional to chi^2 dchi/dz,
+        dV/dz proportional to D_M^2 dchi/dz,
 
     which is what this returns. It is NOT a scalar: the ratio varies across a
     tracer's own z range, and across tracers it spans 1.23 (BGS) to 2.28 (QSO)
     at Omega_m = 0.1. That z dependence is exactly why `n_factor`'s machinery
     cannot absorb a cosmology change -- see `_shotnoise_ratio`.
 
-    Written as (chi_f/chi_n)^2 * (dchi_f/dchi_n) so the chi^2 -> 0 limit at
-    z = 0 stays finite instead of going 0/0.
+    Written as (D_M,f/D_M,n)^2 * (dchi_f/dchi_n) so the D_M^2 -> 0 limit at
+    z = 0 stays finite instead of going 0/0. D_M is chi in a flat background;
+    cosmoprimo computes the two separately (they agree to ~2e-7), so a flat
+    cosmology uses chi and gives exactly what it always has.
     """
     from cosmoprimo.fiducial import DESI
     zg = np.linspace(1e-4, 5.0, 5001)
 
-    def _chi_dchi(c):
+    def _dm_dchi(c):
         chi = np.asarray(c.comoving_radial_distance(zg), dtype=np.float64)
-        return chi, np.gradient(chi, zg)
+        dm = (chi if c["Omega_k"] == 0 else
+              np.asarray(c.comoving_angular_distance(zg), dtype=np.float64))
+        return dm, np.gradient(chi, zg)
 
-    chi_f, dchi_f = _chi_dchi(DESI())
-    chi_n, dchi_n = _chi_dchi(cosmo)
-    jac = (chi_f / chi_n) ** 2 * (dchi_f / dchi_n)
+    dm_f, dchi_f = _dm_dchi(DESI())
+    dm_n, dchi_n = _dm_dchi(cosmo)
+    jac = (dm_f / dm_n) ** 2 * (dchi_f / dchi_n)
     return np.interp(np.asarray(z, dtype=np.float64), zg, jac)
 
 
@@ -561,6 +569,8 @@ def windowed_gaussian_cov(
     true_omega_m=None,
     true_w0=None,
     true_wa=None,
+    true_omega_k=None,
+    true_placement=None,
     analysis: str = "shapefit",
     desi_shot_norm: bool = True,
     cosmo=None,
@@ -603,7 +613,9 @@ def windowed_gaussian_cov(
         would be a half-fix, so it is deliberately left alone -- see S145.
 
     `true_omega_m` loads kernels BUILT at that cosmology instead -- flat LCDM,
-    or flat w0waCDM with `true_w0`/`true_wa`. Their density is still the
+    flat w0waCDM with `true_w0`/`true_wa`, or curved with `true_omega_k` and
+    `true_placement` (the radius the randoms were placed at: thecov's box is
+    Euclidean, see `thecov_kernels._kernel_cosmology`). Their density is still the
     catalogue's fiducial-frame one, so `cosmo` must be the same cosmology: its
     J(z) is what puts the density in the kernels' frame (S145c).
 
@@ -641,7 +653,8 @@ def windowed_gaussian_cov(
         # where the true arm differed from the frozen one in density as well as
         # geometry and inflated every number by 2-5x.
         g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
-                           analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa)
+                           analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa,
+                           omega_k=true_omega_k, placement=true_placement)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo,
                              n_ref=n_factor, geom_n_factor=n_factor)
         if abs(r - 1.0) < 1e-12:
@@ -669,7 +682,8 @@ def windowed_gaussian_cov(
         # variance dominated) looked subtly off, QSO (<nP0> 0.165, shot-noise
         # dominated) came back 7x worse, which is what exposed it.
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
-                           analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa)
+                           analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa,
+                           omega_k=true_omega_k, placement=true_placement)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
         if abs(r - 1.0) < 1e-12:
             g.WinKernel = g._winkernel_fid

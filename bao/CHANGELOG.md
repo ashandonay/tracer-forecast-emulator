@@ -9224,3 +9224,49 @@ none was taken.
 
 **Not done.** No dataset is regenerated for this alone; the next generation of
 each picks it up.
+
+## §141 — the Omega_k bracket re-scored with the fixed-smooth model, and buildable from the repo (2026-11-03)
+
+SUPERSEDES the Omega_k table in §136 ("Omega_k: a bracketed reference at
+BGS"). That was scored before §137's fixed-smooth model ('move-all' in both
+the fid arm and the reference) and before §136's FKP-weight fix, and §137's
+re-validation grid left C and D out. Its q-only column was also off: the
+reference's q-only sigma came out 10x below the marginalised one (0.0022 vs
+0.0228 at C), which no later scoring reproduces.
+
+**Now in the repo** (the scratch `ok_build.py` / `ok_ref.py` redirects are no
+longer needed):
+- `thecov_kernels.py --omega-m OM --omega-k OK --placement chi|dm` builds a
+  curved reference (`_kernel_cosmology`, `_PlacedCosmology`), named
+  `..._om<OM>_ok<+OK>_<placement>.npz` by `util.thecov_kernel_path(omega_k=,
+  placement=)`: the names the C/D kernels on disk already carry.
+- `windowed_gaussian_cov(true_omega_k=, true_placement=)` resolves them.
+- `windowed_cov._nz_jacobian` uses the curved volume element D_M^2 dchi.
+  A flat cosmology keeps the chi form bit for bit (cosmoprimo's D_M and chi
+  differ by ~2e-7 in flat space), so no flat reference moves: BGS Omega_m 0.2
+  re-scores identically to `grid_results_wig.jsonl`.
+- `fid_frame_check.py` has the points C and D and `--placement chi dm`
+  (default both); a curved point is scored and plotted once per placement.
+
+**BGS, l = 0, 2, 4 (BGS fits the monopole), marginalised:**
+
+```
+point   placement  q'             sigma_ref  fid/ref  prod/ref   (§136: fid, prod)
+C       chi        (1.071, 1.032) 0.022905   1.0007   1.0411     (1.000, 1.048)
+C       dm                        0.023094   0.9925   1.0326     (0.992, 1.039)
+D       chi        (0.936, 0.969) 0.020154   0.9968   1.0376     (0.995, 1.043)
+D       dm                        0.019938   1.0076   1.0488     (1.006, 1.054)
+```
+
+- The placements differ by 0.8% (C) and 1.1% (D) in sigma_ref, as before.
+- The fiducial-coords sigma lies inside the bracket at both points:
+  0.022921 in [0.022905, 0.023094] at C, 0.020089 in [0.019938, 0.020154]
+  at D.
+- Production stays 3.3-4.9% high, outside it.
+- The model change moved fid by <= 0.3%, production by up to 0.7%.
+
+**Still BGS only.** D_M/chi reaches 1.6% over LRG2's shell and 4% over ELG2's
+in the base_omegak prior, about the size of the effect being scored, so the
+bracket says nothing there. Beyond BGS, Omega_k rests on the argument that it
+enters fiducial coordinates only through D_M and D_H at z_eff, like w0/wa,
+whose grid holds to q'_par 1.35.
