@@ -41,10 +41,22 @@ def _is_combined_parent(parent):
     return "+" in str(parent)
 
 
-def _kernel_cosmology(omega_m=None, w0=None, wa=None):
+class _PlacedCosmology:
+    """A curved cosmology seen through the one distance `_load_randoms` reads:
+    `comoving_radial_distance` returns the placement radius, chi or D_M."""
+
+    def __init__(self, cosmo, placement):
+        self.cosmo, self.placement = cosmo, placement
+
+    def comoving_radial_distance(self, z):
+        return (self.cosmo.comoving_radial_distance(z) if self.placement == "chi"
+                else self.cosmo.comoving_angular_distance(z))
+
+
+def _kernel_cosmology(omega_m=None, w0=None, wa=None, omega_k=None, placement=None):
     """The cosmology whose chi(z) places the randoms. `DESI()` when all are None.
 
-    Two conventions, kept apart by the filename (`util.thecov_kernel_path`):
+    Three conventions, kept apart by the filename (`util.thecov_kernel_path`):
 
     * `omega_m` alone (S145) sets omega_cdm = Omega_m h^2 - omega_b, leaving
       DESI()'s massive neutrino on top, so the realised Omega_m is the requested
@@ -54,13 +66,29 @@ def _kernel_cosmology(omega_m=None, w0=None, wa=None):
       same cosmology `core._to_bao_cosmo_params` hands `get_cosmo`, so the
       kernel sits exactly where the true arm's J(z) and theory do.
 
+    * with `omega_k` the clone sets Omega_m and Omega_k, neutrinos inside
+      Omega_m, as for w0wa. thecov's FFT box is Euclidean, so a curved survey
+      has no exact placement: `placement='chi'` puts the randoms at radius
+      chi(z) (radial separations right, transverse ones off by D_M/chi),
+      `placement='dm'` at D_M(z) (transverse right, radial off by dD_M/dchi).
+      The two kernels bracket the curved geometry (bao/§136); neither is it.
+
     Flat w0waCDM changes nothing but chi(z) at fixed h, so this is the full
-    cosmology dependence and the build is exact. Omega_k is not offered:
-    thecov's FFT box is Euclidean, and curvature would bend the angular
-    placement as well as the radial one.
+    cosmology dependence and the build is exact.
     """
     from cosmoprimo.fiducial import DESI
     cosmo = DESI()
+    if omega_k is not None or placement is not None:
+        if omega_m is None or omega_k is None or placement not in ("chi", "dm") \
+                or w0 is not None or wa is not None:
+            raise ValueError("a curved kernel needs --omega-m, --omega-k and "
+                             "--placement chi|dm, without --w0/--wa; got "
+                             f"{omega_m}, {omega_k}, {placement!r}, {w0}, {wa}")
+        cosmo = cosmo.clone(Omega_m=float(omega_m), Omega_k=float(omega_k))
+        print(f"  cosmology: Omega_m = {float(omega_m):.4f}, Omega_k = "
+              f"{float(omega_k):+.4f}, randoms at radius "
+              f"{'chi' if placement == 'chi' else 'D_M'}", flush=True)
+        return _PlacedCosmology(cosmo, placement)
     if w0 is not None or wa is not None:
         if omega_m is None or w0 is None or wa is None:
             raise ValueError("a w0wa kernel needs --omega-m, --w0 and --wa "
@@ -78,7 +106,7 @@ def _kernel_cosmology(omega_m=None, w0=None, wa=None):
 
 
 def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data,
-                  omega_m=None, w0=None, wa=None):
+                  omega_m=None, w0=None, wa=None, omega_k=None, placement=None):
     """Randoms in the bin as a mockfactory Catalog, plus alpha.
 
     `n_factor` scales n(z) the way N_tracers does and RECOMPUTES
@@ -94,7 +122,7 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     # window, the I integrals and the mode counting all follow from those
     # positions. All None keeps DESI's fiducial and reproduces every kernel
     # already on disk.
-    cosmo = _kernel_cosmology(omega_m, w0, wa)
+    cosmo = _kernel_cosmology(omega_m, w0, wa, omega_k, placement)
     files = [f"{parent}_{cap}_{i}_clustering.ran.fits"
              for cap in ("NGC", "SGC") for i in (0, 1)]
     cols = ["RA", "DEC", "Z", "WEIGHT", "NX", "WEIGHT_FKP"]
@@ -259,6 +287,14 @@ def main() -> int:
                         "stays in the fiducial frame.")
     p.add_argument("--wa", type=float, default=None,
                    help="CPL wa; see --w0")
+    p.add_argument("--omega-k", type=float, default=None,
+                   help="Curvature for a curved build; needs --omega-m and "
+                        "--placement, not --w0/--wa. Sets Omega_m with "
+                        "neutrinos included, as --w0 does.")
+    p.add_argument("--placement", choices=["chi", "dm"], default=None,
+                   help="With --omega-k: place the randoms at radius chi(z) or "
+                        "D_M(z). The box is Euclidean, so each is one side of a "
+                        "bracket on the curved geometry (see `_kernel_cosmology`).")
     p.add_argument("--lss-dir", required=True,
                    help="directory of *_clustering.{ran,dat}.fits")
     p.add_argument("--out", required=True)
@@ -315,12 +351,17 @@ def main() -> int:
     if (args.w0 is None) != (args.wa is None) or (
             args.w0 is not None and args.omega_m is None):
         raise SystemExit("--w0 and --wa go together, and with --omega-m")
+    if (args.omega_k is None) != (args.placement is None) or (
+            args.omega_k is not None and (args.omega_m is None or args.w0 is not None)):
+        raise SystemExit("--omega-k and --placement go together, with --omega-m "
+                         "and without --w0/--wa")
 
     t0 = time.time()
     print(f"[{args.label} n={args.n_factor}] loading randoms ...", flush=True)
     cat, alpha = _load_randoms(args.lss_dir, args.parent, args.zmin, args.zmax,
                                args.fkp_p0, args.n_factor, alpha_from_data=True,
-                               omega_m=args.omega_m, w0=args.w0, wa=args.wa)
+                               omega_m=args.omega_m, w0=args.w0, wa=args.wa,
+                               omega_k=args.omega_k, placement=args.placement)
 
     import thecov.geometry as tg
     print(f"[{args.label} n={args.n_factor}] SurveyGeometry "

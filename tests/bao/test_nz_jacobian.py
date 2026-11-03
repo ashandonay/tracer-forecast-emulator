@@ -106,3 +106,40 @@ def test_cosmology_moves_the_density_not_the_weights():
     for N, j in ((1.0, 0.47), (0.7, 1.5)):
         base = wc._i22_over_i12(nx, w, p0, N)
         assert wc._i22_over_i12(nx, w, p0, N, np.full_like(nx, j)) == pytest.approx(j * base, rel=1e-12)
+
+
+def test_flat_jacobian_is_the_chi_form_exactly():
+    """D_M = chi in a flat background, but cosmoprimo computes the two
+    separately (~2e-7 apart); a flat cosmology must keep the chi form bit for
+    bit, or every flat rebuilt-kernel reference moves."""
+    wc = _load_bao("windowed_cov")
+    from cosmoprimo.fiducial import DESI
+    c = DESI().clone(Omega_m=0.2088, w0_fld=-2.2418, wa_fld=1.7052)
+    zg = np.linspace(1e-4, 5.0, 5001)
+
+    def chi_dchi(cc):
+        chi = np.asarray(cc.comoving_radial_distance(zg), dtype=np.float64)
+        return chi, np.gradient(chi, zg)
+
+    (cf, df), (cn, dn) = chi_dchi(DESI()), chi_dchi(c)
+    z = np.linspace(0.1, 2.1, 41)
+    assert np.array_equal(wc._nz_jacobian(z, c),
+                          np.interp(z, zg, (cf / cn) ** 2 * (df / dn)))
+
+
+def test_curved_jacobian_matches_the_curved_volume_ratio():
+    """With Omega_k the volume element is D_M^2 dchi (bao/§140's Omega_k
+    references), not chi^2 dchi."""
+    wc = _load_bao("windowed_cov")
+    from cosmoprimo.fiducial import DESI
+    c, closed = DESI(), DESI().clone(Omega_m=0.2966, Omega_k=-0.2275)
+    zg = np.linspace(0.1, 0.4, 2001)       # BGS
+
+    def dVdz(cc):
+        chi = np.asarray(cc.comoving_radial_distance(zg))
+        return np.asarray(cc.comoving_angular_distance(zg)) ** 2 * np.gradient(chi, zg)
+
+    direct = np.trapz(dVdz(c), zg) / np.trapz(dVdz(closed), zg)
+    j = wc._nz_jacobian(zg, closed)
+    weighted = np.trapz(j * dVdz(closed), zg) / np.trapz(dVdz(closed), zg)
+    assert weighted == pytest.approx(direct, rel=1e-5)

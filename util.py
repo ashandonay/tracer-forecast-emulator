@@ -1394,7 +1394,9 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
                        kmax: float = 0.2,
                        omega_m: float | None = None,
                        w0: float | None = None,
-                       wa: float | None = None) -> Path:
+                       wa: float | None = None,
+                       omega_k: float | None = None,
+                       placement: str | None = None) -> Path:
     """Path of one cached kernel set.
 
     The kernel-grid kmin is IN THE FILENAME and is correctness-critical, not
@@ -1445,6 +1447,18 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
     # different Omega_m conventions (see `thecov_kernels._kernel_cosmology`), so
     # `omega_m=0.2` and `omega_m=0.2, w0=-1, wa=0` are different files on
     # purpose rather than aliases.
+    # omega_k (curved) adds its own suffix with the radius the randoms were
+    # placed at, chi or D_M (`thecov_kernels._kernel_cosmology`): a curved
+    # survey has no exact placement in a Euclidean box, so each is one side of
+    # a bracket rather than the kernel.
+    if omega_k is not None or placement is not None:
+        if omega_m is None or omega_k is None or placement not in ("chi", "dm") \
+                or w0 is not None or wa is not None:
+            raise ValueError("curved kernels need omega_m, omega_k and placement "
+                             f"'chi' or 'dm', without w0/wa; got omega_m={omega_m}, "
+                             f"omega_k={omega_k}, placement={placement!r}, w0={w0}, wa={wa}")
+        return d / (f"{stem}_kmax{float(kmax):g}_om{float(omega_m):.4f}"
+                    f"_ok{float(omega_k):+.4f}_{placement}.npz")
     if w0 is not None or wa is not None:
         if omega_m is None or w0 is None or wa is None:
             raise ValueError("w0wa kernels need omega_m, w0 and wa together; "
