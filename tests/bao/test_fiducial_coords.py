@@ -1,9 +1,9 @@
 """`build_bao_likelihood(coords='fiducial')` (bao/§135, §137): the forecast in
 DESI's fiducial coordinates with theta's spectrum AP-remapped in.
 
-The pieces are checked against closed forms; that the assembled forecast equals
-`fid_frame_check.py`'s validated arm (to 6e-7) is recorded in bao/§137, since it
-needs the thecov kernels at an off-fiducial point.
+The pieces are checked against closed forms. The assembled forecast is scored
+against references rebuilt at theta by `fid_frame_check.py score` (bao/§137,
+§139), which needs thecov kernels and windows at off-fiducial points.
 """
 import sys
 from pathlib import Path

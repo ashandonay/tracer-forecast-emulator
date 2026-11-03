@@ -43,7 +43,7 @@ emulator_vs_desi.py      trained emulator's σ against the DESI reference
 
 Diagnostics and one-off validators not listed above — `audit_kernels.py`,
 `axis_scan.py`, `compare_training_sets.py`, `dump_fiducial_cov.py`,
-`frozen_kernel_check.py`, `plot_frozen_kernel.py`, `i_integral_audit.py`,
+`fid_frame_check.py`, `frozen_kernel_check.py`, `plot_frozen_kernel.py`, `i_integral_audit.py`,
 `kernel_interp_test.py`, `nsweep_sigma_impact.py`,
 `regress_report.py`, `validate_thecov_lrg2.py`,
 `validate_thecov_survey_lrg2.py`, `verify_syst_inflation.py`,
