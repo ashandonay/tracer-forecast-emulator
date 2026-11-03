@@ -14,14 +14,16 @@ import torch.nn.functional as F
 
 
 class _ResBlock(nn.Module):
-    def __init__(self, width: int, dropout: float = 0.0, expand: int = 4):
+    def __init__(self, width: int, dropout: float = 0.0, expand: int = 4,
+                 norm: str = "none"):
         super().__init__()
+        self.norm = nn.LayerNorm(width) if norm == "layer" else nn.Identity()
         self.fc1 = nn.Linear(width, width * expand)
         self.fc2 = nn.Linear(width * expand, width)
         self.drop = nn.Dropout(dropout) if dropout > 0 else nn.Identity()
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        h = F.silu(self.fc1(x))
+        h = F.silu(self.fc1(self.norm(x)))
         h = self.drop(h)
         h = self.fc2(h)
         return x + h
@@ -38,6 +40,7 @@ class ResNetRegressor(nn.Module):
               are counted -- "depth" would be ambiguous, hence the name.
     expand    each block widens the stream by this factor for its nonlinearity
               (an inverted residual: 24 -> 96 -> 24 at width 24, expand 4).
+    norm      'none' (default) or 'layer': pre-norm LayerNorm on each block's input.
     """
 
     def __init__(
@@ -48,11 +51,12 @@ class ResNetRegressor(nn.Module):
         n_blocks: int,
         dropout: float = 0.0,
         expand: int = 4,
+        norm: str = "none",
     ):
         super().__init__()
         self.proj_in = nn.Linear(in_dim, width)
         self.blocks = nn.ModuleList(
-            [_ResBlock(width, dropout, expand) for _ in range(n_blocks)]
+            [_ResBlock(width, dropout, expand, norm) for _ in range(n_blocks)]
         )
         self.proj_out = nn.Linear(width, out_dim)
 

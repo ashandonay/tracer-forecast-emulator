@@ -193,3 +193,41 @@ dr1_base_fourier:
   lr_restarts: 10
   lr_gamma: 0.85
   grad_clip: 1.0
+
+# SEARCH-BRANCH ONLY: production-confirmation entry for autoresearch E3.
+ar_owa_fid_w64:
+  architecture: resnet
+  model:
+    width: 64
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
+  log_normalize: true
+  lr: 1.0e-3
+  final_lr_frac: 0.01
+  weight_decay: 1.0e-5
+  batch_size: 256
+  warmup_fraction: 0.05
+  scheduler_type: lambda
+  lr_restarts: 10
+  lr_gamma: 0.85
+  grad_clip: 1.0
+
+# SEARCH-BRANCH ONLY: production-confirmation entry for autoresearch E3.
+ar_owa_fid_w96:
+  architecture: resnet
+  model:
+    width: 96
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
+  log_normalize: true
+  lr: 1.0e-3
+  final_lr_frac: 0.01
+  weight_decay: 1.0e-5
+  batch_size: 256
+  warmup_fraction: 0.05
+  scheduler_type: lambda
+  lr_restarts: 10
+  lr_gamma: 0.85
+  grad_clip: 1.0
