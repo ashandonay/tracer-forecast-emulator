@@ -265,3 +265,11 @@ the entry means retraining all six tracers at 2× the cost while base trains on 
 other GPU. Production confirmation of 48 @ 20000 on LRG2 launched 00:05 on GPU 1
 (`ar_owa_fid_w48`, exp `ar_owa_fidcoords_confirm`, run `w48_e20k`).
 
+### Final decision (2026-11-03)
+
+96/6/4 @ 10000 stays primary; the 48 @ 20000 alternative is on hold (recorded in the
+YAML comment, commit 10b6307 on `bao-owa-fidcoords-arch`). Its LRG2 production
+confirmation was stopped at epoch 6200/20000 by request, so **48 @ 20000 has NO
+production result** — only the validate.py seed sweep above. Re-opening it means
+re-running that confirmation from scratch, then retraining all six tracers.
+
