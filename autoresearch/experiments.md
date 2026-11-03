@@ -223,3 +223,45 @@ as on earlier campaigns.
 Six tracers launched 22:20 on GPU 1: `submit_train.sh --local --parallel 6 --gpu 1`,
 MLflow exp `bao_base_omegak_w_wa_fourier_fidcoords_v1_hrdrag_scaled`.
 
+## E5 — Production, all six tracers (96/6/4, 10000 epochs; 2026-11-02 22:20 → 23:50)
+
+MLflow exp `bao_base_omegak_w_wa_fourier_fidcoords_v1_hrdrag_scaled`, GPU 1, six in
+parallel, ~85 min. train.py's own post-training eval: 0 non-PD test rows on every
+tracer, generator drift ≤0.001% on 40 re-labelled rows (labels are current). Test
+split, physical units (σ relative %, ρ absolute); bulk = Om 0.25–0.45 ∩ tempered rows.
+
+| tracer | target | cov | band p50 | band p90 | **bulk p90** | full p90 | uniform-rows p90 | ρ band p90 | best ep |
+|---|---|---|---|---|---|---|---|---|---|
+| BGS | σ_DV | 9.53e-5 | 0.016 | 0.098 | **0.041** | 0.234 | 1.02 | — | 9987 |
+| LRG1 | σ_DH | 1.07e-4 | 0.020 | 0.133 | **0.052** | 0.293 | 1.79 | 3e-4 | 9931 |
+| | σ_DM | | 0.015 | 0.118 | **0.037** | 0.213 | 1.19 | | |
+| LRG2 | σ_DH | 8.52e-5 | 0.014 | 0.098 | **0.037** | 0.207 | 1.98 | 2e-4 | 9988 |
+| | σ_DM | | 0.013 | 0.094 | **0.036** | 0.187 | 1.47 | | |
+| LRG3_ELG1 | σ_DH | 9.03e-5 | 0.015 | 0.093 | **0.041** | 0.168 | 1.35 | 2e-4 | 9983 |
+| | σ_DM | | 0.016 | 0.099 | **0.038** | 0.169 | 1.21 | | |
+| ELG2 | σ_DH | 8.70e-5 | 0.014 | 0.072 | **0.037** | 0.136 | 1.12 | 1e-4 | 9983 |
+| | σ_DM | | 0.016 | 0.076 | **0.042** | 0.152 | 1.03 | | |
+| QSO | σ_DV | 1.29e-4 | 0.026 | 0.098 | **0.067** | 0.144 | 0.68 | — | 9976 |
+
+Bulk p90 0.04–0.07% on every tracer; LRG2 (the search tracer) is not an outlier,
+so the LRG2-only search transferred.
+
+## E3c (cont.) — 48 at 20000 epochs, all three seeds: it beats the promoted entry
+
+| validate.py, LRG2, 3 seeds | cov | σ_DH bulk p90 | σ_DM bulk p90 | σ_DH band p90 | σ_DH unif p90 | σ_DM unif p90 |
+|---|---|---|---|---|---|---|
+| 96,6,4 @ 10000 (promoted) | 1.03e-4 ± 0.12 | 0.043 | 0.043 | 0.112 | 2.14 | 1.56 |
+| 96,6,4 @ 20000 | 1.01e-4 ± 0.12 | 0.043 | 0.043 | — | 1.82 | — |
+| **48,6,4 @ 20000** | **9.47e-5 ± 0.04** | **0.039** | **0.039** | **0.080** | **1.57** | **1.14** |
+
+48 at 2× epochs is better than 96 on EVERY column, bulk and tail, with a third of
+the seed spread, at ¼ the parameters. The cov gap (8%) is under one std of 96's
+spread, but the tail gap (1.57 vs 2.14, 27%) is ~6 std, and every column agrees.
+This is program.md's capacity/rate confound in the flesh: at 10000 epochs the ladder
+measured convergence speed, and the large net won by converging faster.
+
+Not promoted tonight: program.md rule 3 needs production confirmation, and swapping
+the entry means retraining all six tracers at 2× the cost while base trains on the
+other GPU. Production confirmation of 48 @ 20000 on LRG2 launched 00:05 on GPU 1
+(`ar_owa_fid_w48`, exp `ar_owa_fidcoords_confirm`, run `w48_e20k`).
+
