@@ -9127,3 +9127,51 @@ once, with a 'standard' fixed-smooth form and a new regression baseline.
 Revisit if DESI's own Sigma values or priors are adopted.
 
 Scratch: `fid_frame_ref/model_cmp.py`, rows in `model_cmp.jsonl`.
+
+## §139 — `fid_frame_check.py` is the fiducial-coords validation tool; the grid moves into the repo (2026-11-02)
+
+SUPERSEDES the `fid_frame_check.py` CLI and arms of §135/§136 (`--omega-m`,
+`--point`, `--model`, the monkeypatched `fid` arm with its 'fog-damping
+move-all' default, which §137's fixed-smooth model replaced). Commands quoted
+in §135/§136 no longer run as written.
+
+The §137 grid (`grid_results_wig.jsonl`, the old-vs-new scatter) was produced
+by about a dozen scratch scripts in `fid_frame_ref/` (`wig_grid.py`,
+`score_grid.py`, `ell4_ref.py`, `exact_ref.py`, `desi_ref.py`, `decompose.py`,
+`theta_window.py`, `plot_grid_ell4.py`) that imported each other and the old
+`fid_frame_check` as a library. They are folded into one tool:
+
+```
+python fid_frame_check.py list                          # which reference inputs exist
+python fid_frame_check.py build-window --points A --tracers LRG2
+python fid_frame_check.py score [--points ...] [--tracers ...] [--ells 02 024]
+python fid_frame_check.py plot                          # plots/bao_fid_coords_validation.png
+python fid_frame_check.py null --tracers LRG2 BGS
+```
+
+- **Arms.** `prod` (theta coordinates, fiducial kernels and window: the
+  `fourier` labels), `fid` (`coords='fiducial'` built by core, as the
+  `fourier_fidcoords` labels are), `fidM` (fid cut to the reference's true-k
+  range) and `ref`: kernels and window rebuilt at theta, theta coordinates,
+  q = 1, 'fog-damping', the fit range [0.02, 0.30] / q'_iso in true k, and
+  the fid arm's broadband carried into theta's coordinates exactly (§136).
+- **Points.** The named Omega_m 0.5 / 0.2, T, B, A of §135-§137, or
+  `OM[:W0:WA]`. Reference kernels prefer a complete `_kmodes1000` build, and
+  kmax 0.36 when q'_iso < 1, as the scratch grid did.
+- **l sets.** l = 0, 2 and, with the hexadecapole added to every arm, l = 0, 2, 4
+  (§136). qiso bins score once (monopole only).
+- **What is still a patch.** The l = 4 data vector, the theta-placed window and
+  the `_kmodes1000` kernel redirect are context managers inside the tool, each
+  restored on exit. Production code is unchanged.
+- Rows append to `<bao logs>/fid_frame_check.jsonl`; `plot` takes the last row
+  per (tracer, point, l set).
+
+**Reproduces the scratch grid exactly.** BGS Omega_m 0.2 (qiso), ELG2 T at
+l = 0, 2, 4 (a `_kmodes1000` file) and LRG2 Omega_m 0.5 at l = 0, 2 (kmax 0.36
+reference): every sigma ratio, rho difference, bin count and kernel file is
+identical to the `grid_results_wig.jsonl` row (max relative difference 0).
+The rest of the grid was not re-scored.
+
+The other `fid_frame_ref/` scripts (model and noise probes, `cov_cmp.py`,
+`nobounds.py`, ...) stay in scratch: their results are recorded in §135-§138
+and nothing reruns them.
