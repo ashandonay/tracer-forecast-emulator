@@ -220,9 +220,10 @@ dr1_base_fourier:
 # Om-only default band (util.DEFAULT_BANDS) mixes the two populations and is flat across
 # the whole ladder, so it cannot separate architectures on this dataset.
 #
-# OPEN: 48/6/4 at 20000 epochs matched 96 at 10000 on one seed (cov 9.5e-5). If it
-# holds over seeds, a 4x smaller net at 2x the steps is the alternative; see the
-# search branch's experiments.md.
+# ON HOLD: 48/6/4 at 20000 epochs beat 96 at 10000 in validate.py on 3 seeds, on every
+# column (cov 9.5e-5 vs 1.03e-4; sigma_DH uniform-row p90 1.57% vs 2.14%), at 1/4 the
+# parameters and 2x the training time. Not production-confirmed; 96 at 10000 stays
+# primary. See the search branch's experiments.md before re-opening.
 #
 # OPERATIONAL, needed to use this entry correctly:
 # - log_normalize MUST stay true (base_omegak_w_wa's dynamic range).
