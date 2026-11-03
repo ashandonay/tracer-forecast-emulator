@@ -9175,3 +9175,52 @@ The rest of the grid was not re-scored.
 The other `fid_frame_ref/` scripts (model and noise probes, `cov_cmp.py`,
 `nobounds.py`, ...) stay in scratch: their results are recorded in §135-§138
 and nothing reruns them.
+
+## §140 — generated datasets were not Latin hypercubes; one `InputSampler` for the box and prior-sample paths (2026-11-03)
+
+**CORRECTION** to every multi-worker dataset since the repo began (bao `fourier`
+and `config`, shapefit `covar` and `mean`, and the `fourier_fidcoords` v1 sets
+generated on 2026-11-02): `generate_dataset` was documented as drawing Latin-hypercube samples,
+and the draws were not stratified. The labels are correct; only where the
+training points sit is affected.
+
+**Cause.** The parallel path drew `min(max(2 r, batch), 3 r)` rows for the `r`
+still needed, submitted them all, and stopped at `n_samples` accepted. What
+was kept is roughly the first half of a 2n-point hypercube, which is close to
+a random subset of its strata. The serial path drew 64-row hypercubes and was
+stratified only at that coarse level.
+
+**Measured** (per-bin count std over 100 equal bins; 20k rows, mean 200):
+
+```
+true 20k Latin hypercube                       0.0
+first 20k rows of a 40k Latin hypercube       10.3
+iid uniform                                    14.5
+base_omegak_w_wa fourier_fidcoords v1, N_tr   10.4
+base fourier v3, N_tr / Om / hrdrag           10.7 / 12.9 / 10.1
+```
+
+**Fix.** Each round draws one batch of exactly the rows still needed and runs
+all of it, so the accepted set is the first batch's hypercube less its
+failures plus smaller batches replacing them. `batch_size` and the
+generators' `--batch-size` flags did nothing after that and are removed. The
+oversampling also consumed twice the prior-sample rows a run kept.
+
+**One sampler.** `core.InputSampler` replaces `CosmoSampleSource` and
+`_constrained_samples`: the prior box (one hypercube over the unconstrained
+priors, constrained pairs by rejection, as before) or a prior-sample file
+(§137's `--cosmo-samples`), with N_tracers by hypercube in both.
+`generate_dataset(sampler=...)` takes one; by default it builds the box
+sampler from `priors`, `constraints` and `seed`, and a box batch is the same
+draw `_constrained_samples` made at that seed.
+
+**Checks.** `tests/bao/test_input_sampler.py`: every batch is a hypercube in
+N_tracers (and in the free box parameters); with no failures the dataset IS
+the first batch's hypercube; with failures the rounds draw exactly n plus the
+failure count. A 4-worker LRG2 smoke run: with prior samples, 24 rows in 24
+distinct N_tracers strata; in the box, 2 forecast failures and 26 tasks run
+(24 + 2 replacements). Regression dumps do not go through the sampler, so
+none was taken.
+
+**Not done.** No dataset is regenerated for this alone; the next generation of
+each picks it up.

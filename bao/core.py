@@ -913,33 +913,55 @@ def _sample_constrained_pair(
     return out
 
 
-class CosmoSampleSource:
-    """Cosmology rows taken from a file of prior samples instead of the box.
+class InputSampler:
+    """The label generator's inputs, drawn one stratified batch at a time.
 
-    The file is an .npz with `samples` (N, D) and a JSON `metadata` string whose
-    `param_names` name the D columns, as bedcosmo's tempered DR1 prior chains are
-    written (`bedcosmo.num_tracers.prior`). Its columns must be exactly the
-    cosmology parameters the model varies.
+    Two ways to draw the cosmology:
 
-    Rows are consumed in a seeded permutation, so no file row is used twice. A
-    fraction `uniform_fraction` of the rows is instead drawn uniformly over the
-    samples' box (rejecting rows that fail `constraints`), to keep the prior's
-    tails covered; `from_samples` in each row records which it was. The box is
-    the samples' [box_quantile, 1 - box_quantile] range per parameter; 0 is
-    their full extent, which a long chain sets by a few extreme draws.
+    * the prior box (default): every prior outside a constraint from one Latin
+      hypercube; each constrained pair (`constraints`, e.g. Omega_m + Omega_k)
+      uniform over its box, rejecting draws that break the sum.
+    * a prior-sample file (`samples_path`): an .npz with `samples` (N, D) and a
+      JSON `metadata` whose `param_names` name the D columns, as bedcosmo's
+      tempered DR1 prior chains are written (`bedcosmo.num_tracers.prior`). Its
+      columns must be exactly the cosmology parameters in `priors`. Rows are
+      consumed in a seeded permutation, so no file row is used twice. A fraction
+      `uniform_fraction` is instead drawn uniformly over the samples'
+      [box_quantile, 1 - box_quantile] range per parameter (0 is their full
+      extent, which a long chain sets by a few extreme draws), rejecting draws
+      that break `constraints`, to keep the prior's tails covered; each row's
+      `from_samples` records which it was.
+
+    N_tracers, and any other prior the cosmology does not cover, comes from a
+    Latin hypercube in both. `draw(n)` is one batch whose hypercube has exactly
+    n strata, so each batch is stratified on its own; batch k is seeded
+    `seed + k`.
     """
 
-    def __init__(self, path, param_names, seed, uniform_fraction=0.0, constraints=None,
-                 box_quantile=0.0):
+    def __init__(self, priors, constraints=None, seed=0, sigma_clip=4.0,
+                 samples_path=None, uniform_fraction=0.0, box_quantile=0.0):
+        self.priors = dict(priors)
+        self.constraints = dict(constraints or {})
+        self.seed = int(seed)
+        self.sigma_clip = float(sigma_clip)
+        self._batch = 0
+        self.from_samples = samples_path is not None
+        self.provenance = None
+        if not self.from_samples:
+            if uniform_fraction or box_quantile:
+                raise ValueError("uniform_fraction and box_quantile need samples_path")
+            return
+
         import hashlib
         import json as _json
-        path = Path(path).expanduser().resolve()
+        path = Path(samples_path).expanduser().resolve()
         with np.load(path, allow_pickle=False) as z:
             samples = np.asarray(z["samples"], dtype=np.float64)
             meta = _json.loads(str(z["metadata"]))
         names = list(meta["param_names"])
-        if sorted(names) != sorted(param_names):
-            raise ValueError(f"{path} has columns {names}; the model varies {list(param_names)}")
+        cosmo = [p for p in self.priors if p != "N_tracers"]
+        if sorted(names) != sorted(cosmo):
+            raise ValueError(f"{path} has columns {names}; the model varies {cosmo}")
         if not 0.0 <= uniform_fraction < 1.0:
             raise ValueError(f"uniform_fraction must be in [0, 1), got {uniform_fraction}")
         if not 0.0 <= box_quantile < 0.5:
@@ -947,10 +969,9 @@ class CosmoSampleSource:
         self.param_names = names
         self.samples = samples
         self.uniform_fraction = float(uniform_fraction)
-        self.constraints = constraints or {}
         self.low = np.quantile(samples, box_quantile, axis=0)
         self.high = np.quantile(samples, 1.0 - box_quantile, axis=0)
-        self._rng = np.random.default_rng(seed)
+        self._rng = np.random.default_rng(self.seed)
         self._order = self._rng.permutation(len(samples))
         self._next = 0
         self.provenance = {
@@ -961,9 +982,38 @@ class CosmoSampleSource:
             "box_quantile": float(box_quantile),
             "bounding_box": {p: [float(lo), float(hi)]
                              for p, lo, hi in zip(names, self.low, self.high)},
-            "seed": seed,
+            "seed": self.seed,
             "source_metadata": meta,
         }
+
+    def draw(self, n):
+        """One batch of n input rows."""
+        seed = self.seed + self._batch
+        self._batch += 1
+        if not self.from_samples:
+            return self._box_rows(n, seed)
+        rest = {k: v for k, v in self.priors.items() if k not in self.param_names}
+        lhs = (latin_hypercube_samples(rest, n_samples=n, seed=seed,
+                                       sigma_clip=self.sigma_clip)
+               if rest else [{}] * n)
+        return [{**d, **c} for d, c in zip(lhs, self._sample_rows(n))]
+
+    def _box_rows(self, n, seed):
+        rng = np.random.default_rng(seed)
+        constrained = {p for spec in self.constraints.values() for p in spec["params"]}
+        free = {k: v for k, v in self.priors.items() if k not in constrained}
+        rows = (latin_hypercube_samples(free, n_samples=n, seed=seed,
+                                        sigma_clip=self.sigma_clip)
+                if free else [{} for _ in range(n)])
+        for spec in self.constraints.values():
+            p1, p2 = spec["params"]
+            pair = _sample_constrained_pair(
+                low1=self.priors[p1]["low"], high1=self.priors[p1]["high"],
+                low2=self.priors[p2]["low"], high2=self.priors[p2]["high"],
+                n=n, rng=rng, sum_lower=spec.get("lower"), sum_upper=spec.get("upper"))
+            for row, (v1, v2) in zip(rows, pair):
+                row[p1], row[p2] = float(v1), float(v2)
+        return rows
 
     def _passes(self, row):
         for spec in self.constraints.values():
@@ -981,7 +1031,7 @@ class CosmoSampleSource:
             if self._passes(row):
                 return row
 
-    def draw(self, n):
+    def _sample_rows(self, n):
         rows = []
         for _ in range(n):
             if self._rng.random() < self.uniform_fraction:
@@ -998,62 +1048,6 @@ class CosmoSampleSource:
                 row["from_samples"] = 1.0
             rows.append(row)
         return rows
-
-
-def _constrained_samples(
-    priors: Dict[str, Dict[str, float]],
-    constraints: Dict[str, Dict],
-    n_samples: int,
-    seed: int,
-    sigma_clip: float = 4.0,
-    cosmo_source: CosmoSampleSource | None = None,
-) -> List[Dict[str, float]]:
-    """Draw samples with LHS for unconstrained params and rejection for constrained pairs.
-
-    With `cosmo_source`, the cosmology parameters come from it and only the
-    remaining priors (N_tracers) are drawn here.
-    """
-    if cosmo_source is not None:
-        rest = {k: v for k, v in priors.items() if k not in cosmo_source.param_names}
-        lhs_draws = (latin_hypercube_samples(rest, n_samples=n_samples, seed=seed,
-                                             sigma_clip=sigma_clip)
-                     if rest else [{}] * n_samples)
-        return [{**d, **c} for d, c in zip(lhs_draws, cosmo_source.draw(n_samples))]
-    rng = np.random.default_rng(seed)
-
-    constrained_keys: set = set()
-    for spec in constraints.values():
-        constrained_keys.update(spec["params"])
-
-    unconstrained_priors = {k: v for k, v in priors.items() if k not in constrained_keys}
-    if unconstrained_priors:
-        lhs_draws = latin_hypercube_samples(
-            unconstrained_priors, n_samples=n_samples, seed=seed, sigma_clip=sigma_clip,
-        )
-    else:
-        lhs_draws = [{}] * n_samples
-
-    pair_samples: Dict[str, np.ndarray] = {}
-    for _, cspec in constraints.items():
-        p1, p2 = cspec["params"]
-        pair = _sample_constrained_pair(
-            low1=priors[p1]["low"], high1=priors[p1]["high"],
-            low2=priors[p2]["low"], high2=priors[p2]["high"],
-            n=n_samples,
-            rng=rng,
-            sum_lower=cspec.get("lower"),
-            sum_upper=cspec.get("upper"),
-        )
-        pair_samples[p1] = pair[:, 0]
-        pair_samples[p2] = pair[:, 1]
-
-    rows: List[Dict[str, float]] = []
-    for i in range(n_samples):
-        row = dict(lhs_draws[i])
-        for k, arr in pair_samples.items():
-            row[k] = float(arr[i])
-        rows.append(row)
-    return rows
 
 
 def _load_nz_slices(nz_slices_path: str | Path) -> pd.DataFrame:
@@ -3072,7 +3066,6 @@ def generate_dataset(
     tracer_bin: str = "LRG2",
     zrange: Tuple[float, float] | None = None,
     z_eff: float | None = None,
-    batch_size: int = 64,
     seed: int = 0,
     sigma_clip: float = 4.0,
     workers: int = 1,
@@ -3084,22 +3077,33 @@ def generate_dataset(
     make_task=None,
     maxtasksperchild: int | None = None,
     diagnostics: Dict[str, List[float]] | None = None,
-    cosmo_source: CosmoSampleSource | None = None,
+    sampler: InputSampler | None = None,
 ) -> Tuple[List[str], np.ndarray, np.ndarray]:
-    """Draw constrained LHS samples and run `worker_fn` on each until `n_samples`
-    succeed; returns (param_names, X, y).
+    """Draw inputs and run `worker_fn` on each until `n_samples` succeed;
+    returns (param_names, X, y).
+
+    Each round draws one batch of exactly the rows still needed and runs all of
+    it, so the accepted set is the first batch's Latin hypercube less its
+    failures, plus smaller batches that replace them. Drawing more and stopping
+    at `n_samples` would keep an arbitrary subset of the strata, and with it
+    little of the stratification.
 
     `diagnostics`: optional dict filled with one list per key, row-aligned with
     X/y, from workers that return a 4th element {name: float} (the config
     fixed-template fit's chi2_min and alpha bias, bao/§127). Workers returning
     3-tuples are unaffected.
 
-    `cosmo_source`: take the cosmology parameters from a sample file instead of
-    the box (`CosmoSampleSource`); `diagnostics['from_cosmo_samples']` then
-    records, per row, whether it came from the file (1) or the uniform part (0).
+    `sampler`: where the inputs come from (`InputSampler`); by default the prior
+    box over `priors` with `constraints`, seeded by `seed`. With a prior-sample
+    file, `diagnostics['from_cosmo_samples']` records per row whether it came
+    from the file (1) or the uniform part (0).
     """
     if constraints is None:
         constraints = CONSTRAINTS
+    if sampler is None:
+        sampler = InputSampler(priors, constraints, seed=seed, sigma_clip=sigma_clip)
+    elif set(sampler.priors) != set(priors):
+        raise ValueError(f"sampler draws {sorted(sampler.priors)}; priors are {sorted(priors)}")
 
     def _accept(sample, target_vals, extra):
         param_rows.append([sample[p] for p in param_names])
@@ -3132,7 +3136,6 @@ def generate_dataset(
 
     total_attempts = 0
     failed = 0
-    lhs_seed = seed
     printed_exception = False
 
     if workers > 1:
@@ -3166,18 +3169,7 @@ def generate_dataset(
         t_start = _time.perf_counter()
 
         while len(param_rows) < n_samples:
-            remaining = n_samples - len(param_rows)
-            draw_count = min(max(remaining * 2, batch_size), remaining * 3)
-            draws = _constrained_samples(
-                priors,
-                constraints=constraints,
-                n_samples=draw_count,
-                seed=lhs_seed,
-                sigma_clip=sigma_clip,
-                cosmo_source=cosmo_source,
-            )
-            lhs_seed += 1
-
+            draws = sampler.draw(n_samples - len(param_rows))
             tasks = [make_task(s) for s in draws]
             for result in pool.imap_unordered(worker_fn, tasks):
                 sample, target_vals, tb_str = result[:3]
@@ -3205,9 +3197,6 @@ def generate_dataset(
                         end="", flush=True,
                     )
 
-                if accepted >= n_samples:
-                    break
-
         pool.terminate()
         pool.join()
         elapsed = _time.perf_counter() - t_start
@@ -3218,16 +3207,7 @@ def generate_dataset(
 
     else:
         while len(param_rows) < n_samples:
-            draws = _constrained_samples(
-                priors,
-                constraints=constraints,
-                n_samples=batch_size,
-                seed=lhs_seed,
-                sigma_clip=sigma_clip,
-                cosmo_source=cosmo_source,
-            )
-            lhs_seed += 1
-
+            draws = sampler.draw(n_samples - len(param_rows))
             for sample_in in draws:
                 total_attempts += 1
                 result = worker_fn(make_task(sample_in))
@@ -3252,9 +3232,6 @@ def generate_dataset(
                         f"failed {failed}, attempts {total_attempts}, "
                         f"acceptance={100.0 * rate:.2f}%"
                     )
-
-                if len(param_rows) >= n_samples:
-                    break
 
     X = np.asarray(param_rows, dtype=np.float64)
     y = np.asarray(target_rows, dtype=np.float64)

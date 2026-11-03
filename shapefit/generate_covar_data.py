@@ -99,7 +99,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
                         "sample (S161) instead of the label convention "
                         "(template at the sampled cosmology). Needs --windowed.")
     p.add_argument("--n-samples", type=int, default=5000)
-    p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--test-size", type=float, default=0.2)
     p.add_argument("--save-path", type=str, default=None)
@@ -285,7 +284,6 @@ def main() -> None:
             tracer_bin=args.tracer_bin,
             zrange=zrange,
             z_eff=z_eff,
-            batch_size=args.batch_size,
             seed=args.seed,
             sigma_clip=args.sigma_clip,
             workers=args.workers,

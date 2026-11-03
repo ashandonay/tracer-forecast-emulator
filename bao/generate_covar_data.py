@@ -50,12 +50,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from tracer_forecast_emulator.bao.core import (
     CONSTRAINTS,
     COSMO_MODELS,
-    CosmoSampleSource,
     DEFAULT_PRIORS,
     FOURIER_QUANTITY,
     PARAM_DEFAULTS,
     emulator_target_names,
     generate_dataset,
+    InputSampler,
     LABEL_KMAX_COV,
 )
 from util import (
@@ -115,7 +115,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "(bao/§127). Off by default: far from the fiducial that analysis fails "
              "to fit or loses the BAO. Also saves fit_chi2_min / fit_alpha_bias_*.")
     p.add_argument("--n-samples", type=int, default=5000)
-    p.add_argument("--batch-size", type=int, default=64)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--test-size", type=float, default=0.2)
     p.add_argument("--save-path", type=str, default=None)
@@ -191,8 +190,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Draw the cosmology parameters from this file of prior samples "
              "(an .npz with `samples` and a JSON `metadata` naming its "
              "`param_names`, e.g. bedcosmo's tempered DR1 prior chains) instead "
-             "of the prior box. N_tracers is still drawn from its box. Its path, "
-             "sha256 and metadata are written to {name}_meta.json.",
+             "of the prior box. N_tracers is still a Latin hypercube over its "
+             "box. Its path, sha256 and metadata are written to "
+             "{name}_meta.json.",
     )
     p.add_argument(
         "--cosmo-uniform-fraction", type=float, default=0.0,
@@ -316,14 +316,12 @@ def main() -> None:
 
     worker_fn, make_task = _backend(args, zrange, z_eff, param_defaults)
 
-    cosmo_source = None
-    if args.cosmo_samples:
-        cosmo_source = CosmoSampleSource(
-            args.cosmo_samples, model_params, seed=args.seed,
-            uniform_fraction=args.cosmo_uniform_fraction, constraints=constraints,
-            box_quantile=args.cosmo_uniform_quantile)
-    elif args.cosmo_uniform_fraction:
-        raise SystemExit("--cosmo-uniform-fraction needs --cosmo-samples")
+    if not args.cosmo_samples and (args.cosmo_uniform_fraction or args.cosmo_uniform_quantile):
+        raise SystemExit("--cosmo-uniform-fraction/--cosmo-uniform-quantile need --cosmo-samples")
+    sampler = InputSampler(
+        priors, constraints, seed=args.seed, sigma_clip=args.sigma_clip,
+        samples_path=args.cosmo_samples, uniform_fraction=args.cosmo_uniform_fraction,
+        box_quantile=args.cosmo_uniform_quantile)
 
     target_names = emulator_target_names(args.tracer_bin, args.data_release)
 
@@ -336,11 +334,11 @@ def main() -> None:
     print(f"N_tracers prior: [{priors['N_tracers']['low']:.3g}, "
           f"{priors['N_tracers']['high']:.3g}]")
     print("Using priors:", priors)
-    if cosmo_source is not None:
-        print(f"Cosmology from samples: {cosmo_source.provenance['path']} "
-              f"({cosmo_source.provenance['n_rows']} rows, "
-              f"{cosmo_source.uniform_fraction:.0%} uniform over "
-              f"{cosmo_source.provenance['bounding_box']})")
+    if sampler.from_samples:
+        print(f"Cosmology from samples: {sampler.provenance['path']} "
+              f"({sampler.provenance['n_rows']} rows, "
+              f"{sampler.uniform_fraction:.0%} uniform over "
+              f"{sampler.provenance['bounding_box']})")
     print(f"Active constraints: {list(constraints.keys())}")
     if args.space == "fourier":
         print(f"Redshift range: {zrange}, z_eff = "
@@ -368,7 +366,6 @@ def main() -> None:
             tracer_bin=args.tracer_bin,
             zrange=zrange,
             z_eff=z_eff,
-            batch_size=args.batch_size,
             seed=args.seed,
             sigma_clip=args.sigma_clip,
             workers=args.workers,
@@ -380,7 +377,7 @@ def main() -> None:
             worker_fn=worker_fn,
             make_task=make_task,
             diagnostics=diagnostics,
-            cosmo_source=cosmo_source,
+            sampler=sampler,
         )
         print(f"Generated dataset with shape X={X.shape}, y={y.shape}")
         save_dataset(
@@ -393,8 +390,8 @@ def main() -> None:
             name=args.name if args.name is not None else args.tracer_bin,
             version=args.version,
             extras=diagnostics,
-            metadata=({"cosmo_samples": cosmo_source.provenance}
-                      if cosmo_source is not None else None),
+            metadata=({"cosmo_samples": sampler.provenance}
+                      if sampler.from_samples else None),
         )
     except Exception:
         traceback.print_exc()

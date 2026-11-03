@@ -82,7 +82,6 @@ def main() -> None:
                     "(cosmology -> qiso, qap, f_sigmar, m per tracer)."
     )
     p.add_argument("--n-samples", type=int, default=10000)
-    p.add_argument("--batch-size", type=int, default=256)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--test-size", type=float, default=0.2)
     p.add_argument("--save-path", type=str, default=None)
@@ -197,7 +196,6 @@ def main() -> None:
             priors=priors,
             n_samples=args.n_samples,
             tracer_bin=args.tracer_bin,
-            batch_size=args.batch_size,
             seed=args.seed,
             sigma_clip=args.sigma_clip,
             workers=args.workers,
