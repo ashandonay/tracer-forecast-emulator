@@ -778,7 +778,6 @@ def main() -> None:
                     "(Fourier-space 2x2 covariance triplet)."
     )
     parser.add_argument("--n-samples", type=int, default=5000)
-    parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--test-size", type=float, default=0.2)
     parser.add_argument("--save-path", type=str, default=None)
@@ -935,7 +934,6 @@ def main() -> None:
             tracer_bin=args.tracer_bin,
             zrange=zrange,
             z_eff=z_eff,
-            batch_size=args.batch_size,
             seed=args.seed,
             sigma_clip=args.sigma_clip,
             workers=args.workers,
