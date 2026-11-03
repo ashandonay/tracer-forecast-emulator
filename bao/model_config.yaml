@@ -193,3 +193,58 @@ dr1_base_fourier:
   lr_restarts: 10
   lr_gamma: 0.85
   grad_clip: 1.0
+
+# Promoted from autoresearch (branch autoresearch/dr1-base_omegak_w_wa-fourier_fidcoords)
+# for the FIDUCIAL-COORDINATES Fourier dr1 extended-cosmo dataset
+# (bao/training_data/dr1/base_omegak_w_wa/fourier_fidcoords/v1_sigma_hrdrag_scaled, 16k
+# train rows drawn 80/20 from the tempered DR1 prior chain and its 0.1-99.9% box).
+# Select with:
+#   --analysis bao --data-release dr1 --cosmo-model base_omegak_w_wa \
+#     --quantity fourier_fidcoords --data-dir v1_sigma_hrdrag_scaled \
+#     --nn-model dr1_base_omegak_w_wa_fourier_fidcoords
+#
+# DECISION: 96/6/4 (446211 params), symlog targets, at 10000 epochs.
+#
+# Bracketed on both sides, LRG2, 3 seeds each, validate.py on the production schedule,
+# bulk = Om 0.25-0.45 restricted to rows from the tempered chain: cov 1.61e-4 (32),
+# 1.32e-4 (48), 1.22e-4 (64), 1.03e-4 (96), 1.20e-4 (128), with sigma_DH bulk p90
+# 0.066/0.055/0.051/0.043/0.051%. Production train.py on 96 and its neighbour 64 keeps
+# the order on every bulk column (cov 8.5e-5 vs 1.12e-4; sigma_DH bulk p90 0.037% vs
+# 0.048%). Doubling to 20000 epochs at 96 is inside the seed scatter (cov 1.03e-4 ->
+# 1.01e-4), so 10000 is a plateau for this width, not a truncation.
+#
+# KNOWN TRADE-OFF: on the 20% uniform-box rows the error RISES with width (sigma_DH p90
+# 1.50% at 32 -> 2.14% at 96, ~4 seed-std; production 64 1.74% vs 96 1.98%). Width buys
+# the dense tempered core at the cost of the sparse shell around it; 10x weight decay
+# does not move either. Chosen for the core, which is what bedcosmo queries. The
+# Om-only default band (util.DEFAULT_BANDS) mixes the two populations and is flat across
+# the whole ladder, so it cannot separate architectures on this dataset.
+#
+# OPEN: 48/6/4 at 20000 epochs matched 96 at 10000 on one seed (cov 9.5e-5). If it
+# holds over seeds, a 4x smaller net at 2x the steps is the alternative; see the
+# search branch's experiments.md.
+#
+# OPERATIONAL, needed to use this entry correctly:
+# - log_normalize MUST stay true (base_omegak_w_wa's dynamic range).
+# - Train on the hrdrag-SCALED data dir; eval.py/bedcosmo undo it from scale_info.json.
+# - Labels are the fourier_fidcoords quantity; pass --quantity fourier_fidcoords so the
+#   checkpoint records it and eval.py scores against the right generator.
+# - Searched on LRG2 only; BGS/QSO are single-output sigma_DV and are covered by the
+#   post-training eval, not by their own sweep.
+dr1_base_omegak_w_wa_fourier_fidcoords:
+  architecture: resnet
+  model:
+    width: 96
+    n_blocks: 6
+    expand: 4
+    dropout: 0.0
+  log_normalize: true
+  lr: 1.0e-3
+  final_lr_frac: 0.01
+  weight_decay: 1.0e-5
+  batch_size: 256
+  warmup_fraction: 0.05
+  scheduler_type: lambda
+  lr_restarts: 10
+  lr_gamma: 0.85
+  grad_clip: 1.0
