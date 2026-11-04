@@ -9270,3 +9270,127 @@ in the base_omegak prior, about the size of the effect being scored, so the
 bracket says nothing there. Beyond BGS, Omega_k rests on the argument that it
 enters fiducial coordinates only through D_M and D_H at z_eff, like w0/wa,
 whose grid holds to q'_par 1.35.
+
+## §142 — Omega_k at LRG1; the shift that looked curvature-only is mostly Omega_m (2026-11-04)
+
+SUPERSEDES the "Still BGS only" paragraph of §141. LRG1 sits beyond BGS but
+below LRG2's 1.6% D_M/chi spread, and the C and D points are now scored there.
+The question was whether Omega_k reaches the BAO sigma through anything other
+than q' (D_M and D_H at z_eff), which is the only route fiducial coordinates
+give it.
+
+**LRG1, marginalised, D_par / D_per** (`fid_frame_check.py score --tracers
+LRG1 --points C D Om0.5 Om0.2 0.5065:-1.1874:0.0`; the last is D's q'-matched
+flat point):
+
+```
+point    pl   l      q'               sigma_ref           fid/ref        drho    prod/ref
+C        chi  0,2    (1.111, 1.048)   0.03530  0.01744    1.020  1.005   -0.016  1.054  1.039
+C        dm   0,2                     0.03616  0.01783    0.996  0.983   -0.016  1.029  1.017
+C        chi  0,2,4                   0.03470  0.01721    1.008  1.001   -0.008  1.053  1.010
+C        dm   0,2,4                   0.03543  0.01756    0.987  0.981   -0.011  1.032  0.990
+D        chi  0,2    (0.911, 0.957)   0.02937  0.01744    1.007  1.020   -0.031  0.966  1.002
+D        dm   0,2                     0.02872  0.01705    1.029  1.043   -0.031  0.988  1.025
+D        chi  0,2,4                   0.02804  0.01699    1.026  1.023   -0.038  1.008  1.010
+D        dm   0,2,4                   0.02823  0.01697    1.019  1.024   -0.006  1.002  1.011
+Om0.2    -    0,2    (1.090, 1.044)   0.01095  0.00669    1.007  1.003   -0.017  1.026  1.014
+Om0.5    -    0,2    (0.893, 0.943)   0.1491   0.05828    1.032  1.029   -0.020  0.959  1.012
+D flat   -    0,2    (0.911, 0.957)   0.1639   0.06146    1.026  1.029   -0.018  0.968  1.014
+D flat   -    0,2,4                   0.1564   0.05885    1.005  1.010   +0.002  0.957  1.010
+```
+
+- fid/ref is within 2% at C and within 1-4% at D, against 3% at the flat
+  Omega_m 0.5 point; the chi/dm pair brackets fid at C, not at D (both
+  placements put fid 1-4% high there).
+- At D, l = 0, 2, 4, production scores closer than fid (1.00-1.01 vs
+  1.02-1.03). That is not production handling curvature: it is 4% low on
+  D_par at D's q'-matched flat point, and prod/fid at D is within 1% of
+  the same-Omega_m flat control below, so its error tracks Omega_m.
+
+**The flat control was the wrong control.** Comparing a curved point with
+the flat point at the same q' showed prod/fid moving by 2-5% with curvature
+alone. Those flat points sit at Omega_m 0.51 (LRG1 D, BGS D) or 0.12 (BGS C),
+with sigma 5-10x the curved point's, so they change the template and the BAO
+amplitude along with the curvature. Holding Omega_m at the curved point's
+value and solving (w0, wa) for the same q' (within 0.4%) removes most of it
+(prod/fid, marginalised, D_par / D_per where l = 0, 2 fits both):
+
+```
+point    l      curved          flat, Om moved   flat, same Om   same-Om point (Om, w0, wa)
+LRG1 D   0,2,4  0.983 / 0.987   0.953 / 1.001    0.993 / 0.986   (0.3143, -0.7949,  0.7445)
+LRG1 D   0,2    0.960 / 0.982   0.944 / 0.986    0.977 / 0.982
+BGS C    0      1.040           1.010            1.046           (0.2966, -1.1113, -1.7492)
+BGS D    0      1.041           0.988            1.018           (0.3143, -0.7669,  0.7163)
+```
+
+What is left that belongs to curvature: LRG1 1-2% on D_par and nothing on
+D_per, BGS C -0.6%, BGS D +2.3%.
+
+**Which ingredient carries production's error** (prod and ref put on one data
+vector, production's theta-k grid [0.02, 0.30], and swapped one ingredient at a
+time; sigma_prod/sigma_ref, LRG1 l = 0, 2, 4, D_par):
+
+```
+swap to ref       flat (Om 0.5065)   D chi    D dm
+none              0.956              0.993    0.985
+covariance        0.984              1.040    0.985
+window            0.978              1.018    1.001
+broadband         0.948              1.000    0.991
+cov + window      1.007              1.066    1.002
+```
+
+- The unwindowed physical derivatives are identical in the two arms.
+- At LRG1 production's error is the covariance and the window, the same at
+  the flat point as at D. At BGS the broadband basis is the biggest single
+  piece (C chi 1.041 -> 1.010, D chi 1.023 -> 0.985), covariance and window
+  about 1% each. The broadband mapping depends on q' only.
+- The frozen covariance with the J(z) shot-noise rescale and chi^3 volume
+  (`windowed_gaussian_cov(cosmo=)`) never closes the gap; rebuilt kernels
+  without J(z) overshoot by 3-11%.
+
+**The chi-placed LRG1 D reference is unstable at l = 4.** Dropping the two
+lowest l = 4 bins (k ~ 0.02-0.03) moves its sigma_par by 3.1% (dm 0.15%, flat
+0.01%), and every l = 0, 2, 4 covariance, production's included, has slightly
+negative correlation-matrix eigenvalues (min -0.003 to -0.010). The D chi rows
+at l = 0, 2, 4 above, and their drho of -0.038, are not a reference at the
+percent level.
+
+**The covariance alone, for `emulator_covariance="cosmology"`.** The
+reference covariance carried into fiducial coordinates (C_map = M C_ref M^T /
+jac^2, M the fid arm's own pole remap) against the fid arm's C_F, sigma from
+the fid arm's derivatives on the bins whose image stays inside the reference
+grid, sigma(C_F)/sigma(C_map), D_par / D_per:
+
+```
+LRG1 flat Om0.5 1.025 / 1.024   Om0.2 (l=0,2) 1.030 / 1.021
+LRG1 D    chi   1.018 / 1.023   dm   1.035-1.038 / 1.041-1.047
+LRG1 C (l=0,2)  chi 1.033 / 1.029   dm 1.016 / 1.009
+BGS  flat Om0.5 1.018   Om0.2 1.026   C 1.025 / 1.018 (chi / dm)   D 1.020 / 1.029
+```
+
+The ~2-3% offset is the binned remap's interpolation, present at flat points
+too (element-wise diagonals differ by 24-36% everywhere for the same reason, so
+only sigma is compared). The curved points sit inside the flat band, the
+chi/dm pair either side of it. At q' > 1 the l = 0, 2, 4 map is degenerate
+(LRG1 C, Om0.2), so those are compared at l = 0, 2 only.
+
+**rho.** fid - ref at l = 0, 2 is -0.016 to -0.020 at flat points and C, and
+-0.031 at D in both placements: about -0.012 of curvature-specific shift on
+rho ~ -0.39. Production's drho is ~0 at l = 0, 2.
+
+**Conclusion.** Through LRG1, Omega_k enters the windowed Fourier forecast in
+fiducial coordinates the way the q' argument says, to 1-2% on sigma and ~0.01
+on rho, in both the mean and the covariance. LRG2 and above remain on the
+argument of §141.
+
+**Not done.**
+- LRG2 and above: no curved reference (D_M/chi spread over the shell is the
+  size of the effect).
+- The non-PD l = 4 covariance block is not investigated here.
+- No kernels were built at the same-Omega_m flat points; the controls above use
+  production and fid only.
+
+Scripts stay in scratch (`fid_frame_ref/`): `ok_swap.py` (swaps),
+`ok_swap_noref.py` (same-Omega_m controls), `ok_pd.py` (bin stability,
+eigenvalues), `ok_covcmp.py` (the covariance map). Score rows are in
+`<bao logs>/fid_frame_check.jsonl`.
