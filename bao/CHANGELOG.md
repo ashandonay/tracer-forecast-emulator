@@ -8060,10 +8060,14 @@ The density stays the catalogue's fiducial-frame one (S145c), as for
   bit for bit: thecov draws its k-modes from an unseeded `np.random`, so two
   builds of the same geometry differ at the Monte-Carlo floor.
 - **Cost on this box** (64 cores, 32 threads per build, two at once): BGS
-  1.25 h and 1.18 h wall time, 16 GB peak each, ~50 s per kernel row. Point A's
+  1.25 h and 1.18 h wall time, 16 GB peak each, ~50 s per kernel row. Point B's
   BGS randoms box is 1.78x the fiducial volume.
 
 ### The points
+
+Named mild to extreme: A is the 99.9th percentile, B the ~99.99th. The two
+letters were the other way round until 2026-11-04; scratch scripts and result
+rows written before then use the old names.
 
 Drawn from `priors/dr1_tempered/base_w_wa_T2.npz` (163794 samples with
 Omega_m > 0.0507), using each sample's own Omega_m. BGS q'_par (z_eff 0.295)
@@ -8071,8 +8075,8 @@ percentiles are 50/99/99.9/99.99/max = 0.957/1.141/1.212/1.286/1.453.
 
 ```
 point  Omega_m   w0       wa       BGS q'_par  q'_per  percentile
-A      0.2088   -2.2418   1.7052   1.3026      1.1769  ~99.99
-B      0.2266   -1.9109   1.5546   1.2118      1.1246  99.9
+B      0.2088   -2.2418   1.7052   1.3026      1.1769  ~99.99
+A      0.2266   -1.9109   1.5546   1.2118      1.1246  99.9
 ```
 
 ### BGS against the rebuilt kernels
@@ -8083,16 +8087,16 @@ fid columns against a 'move-all' one.
 
 ```
 tracer  point  q'_par  q'_per  true sigma(D_V)/D_V  production  fid B   matched
-BGS     A      1.3026  1.1769  0.00826                0.58%      0.37%   5.57%  [53 vs 44 bins]
-BGS     B      1.2118  1.1246  0.01004                0.30%      0.14%   2.16%  [54 vs 46 bins]
+BGS     B      1.3026  1.1769  0.00826                0.58%      0.37%   5.57%  [53 vs 44 bins]
+BGS     A      1.2118  1.1246  0.01004                0.30%      0.14%   2.16%  [54 vs 46 bins]
 ```
 
 `frozen_kernel_check.py --tracers BGS --omega-m OM --w0 W0 --wa WA`:
 
 ```
 point  ||dC||/||C|| frozen->true  D_J data  frozen max|sig-1|  frozen+full max|sig-1|
-A      0.326                      2.72      0.58%              20.9%
-B      0.239                      1.40      0.30%              14.2%
+B      0.326                      2.72      0.58%              20.9%
+A      0.239                      1.40      0.30%              14.2%
 ```
 
 - **The fiducial frame holds at BGS q'_par 1.30: 0.37% with the cut in
@@ -8115,15 +8119,15 @@ B      0.239                      1.40      0.30%              14.2%
   4.5e-7 (LRG2), fid/true at the fiducial 3.7e-13 and 2.0e-13. The BGS scores
   above reproduce to the printed digit across the switch.
 
-### LRG2 against the rebuilt kernels: the fiducial frame fails at point A
+### LRG2 against the rebuilt kernels: the fiducial frame fails at point B
 
-Point A only. The LRG2 build ran alone at 60 threads: 8 h 59 min wall time,
+Point B only. The LRG2 build ran alone at 60 threads: 8 h 59 min wall time,
 5.2 GB peak, ~560 s per kernel row (10.4M randoms in 0.6 < z < 0.8). Scored by
 `fid_frame_check.py --tracers LRG2 --point 0.2088 -2.2418 1.7052` from the
 branch at 5800cf5. Per-parameter columns are sigma/true for (D_par, D_per).
 
 ```
-LRG2  point A   q' = (1.3485, 1.2648)   true sigma(D)/D = 0.00935  0.00559
+LRG2  point B   q' = (1.3485, 1.2648)   true sigma(D)/D = 0.00935  0.00559
   production            1.0733  1.0342   rho -0.3906 (true -0.3921)
   fid, B (full k_obs)   1.2869  1.1670   rho -0.3896 (true -0.3926)
   fid, matched true k   1.1886  1.0513   rho -0.3871 (true -0.3610)   [106 vs 82 bins]
@@ -8131,7 +8135,7 @@ LRG2  point A   q' = (1.3485, 1.2648)   true sigma(D)/D = 0.00935  0.00559
 max|sigma/true - 1|:  production 7.33%   fid B 28.69%   matched 18.86%
 ```
 
-- **The fiducial frame over-predicts LRG2's sigma by 29% (D_par) at point A.**
+- **The fiducial frame over-predicts LRG2's sigma by 29% (D_par) at point B.**
   BGS at a comparable q'_par was within 0.4%. LRG2's q'_per is also larger
   (1.26 against BGS's 1.18), so both axes are further out.
 - **Matching the k range removes only part of it.** The matched column still
@@ -8141,23 +8145,23 @@ max|sigma/true - 1|:  production 7.33%   fid B 28.69%   matched 18.86%
   geometry at this point.
 - rho agrees in every column to within 0.003, except the matched one (0.026).
 - One point, one tracer. Whether the failure grows smoothly with q' or starts
-  at a threshold is not measured. Neither is the cause. Point B was not built
+  at a threshold is not measured. Neither is the cause. Point A was not built
   for LRG2.
 - **LRG3_ELG1 was abandoned.** Its point-A build ran at ~21 min per row on 48
   threads (~20 h projected) and was stopped at row 2/58. Its partial checkpoint
   (`kernels_LRG3_ELG1_n1.0_kmin0.01_kmax0.3_om0.2088_w0-2.2418_wa1.7052.npz`)
   and log stay in the thecov_kernels scratch directory. Nothing reads them.
 
-### Why LRG2 fails at point A: the analysis convention, not the remap (2026-10-29)
+### Why LRG2 fails at point B: the analysis convention, not the remap (2026-10-29)
 
 §135's decomposition (one Fisher per arm; sigma_q with everything
 marginalised, with the broadband nodes `al*` fixed, and with only the q's
 varied; full k range and the true arm's range matched in fiducial units) run
-at LRG2 point A, and at the two Omega_m 0.2 bins that over-predict by 5-6%
+at LRG2 point B, and at the two Omega_m 0.2 bins that over-predict by 5-6%
 for comparison. Columns are fid/true for (D_par, D_per).
 
 ```
-                        LRG2 point A       LRG3_ELG1 Om 0.2   ELG2 Om 0.2
+                        LRG2 point B       LRG3_ELG1 Om 0.2   ELG2 Om 0.2
 q'                      (1.349, 1.265)     (1.148, 1.073)     (1.183, 1.093)
 full     marg           1.287  1.167       1.056  1.040       1.063  1.055
 full     bbfix          0.970  1.019       1.030  1.027       1.037  1.033
@@ -8170,7 +8174,7 @@ matched  qonly          0.990  0.984       1.041  1.023       1.059  1.035
 The constant-extrapolation remap gives the same digits in every row, as at
 Omega_m 0.95.
 
-- **At LRG2 point A the remap holds: q-only with the k range matched agrees
+- **At LRG2 point B the remap holds: q-only with the k range matched agrees
   to 1.0% / 1.6%.** The geometry argument survives q'_par 1.35.
 - **The 29% is two conventions, both in fiducial units.** The k-cut alone is
   +20% on D_par (full against matched, q-only): [0.02, 0.3] in fiducial units
@@ -8193,7 +8197,7 @@ Omega_m 0.95.
   is the covariance, not a convention. Their shells are wide (0.8-1.1 and
   1.1-1.6), so one dilation per shell is the first candidate; not tested.
 - **rho:** the -0.03 offset at Omega_m 0.2 is -0.01 with only the q's varied,
-  so most of it comes with the nuisances. At LRG2 point A rho moves by
+  so most of it comes with the nuisances. At LRG2 point B rho moves by
   <= 0.003 in the marg and q-only rows.
 
 ### A DESI-convention reference: the remap holds; the tail residual is the broadband (2026-10-29)
@@ -8219,16 +8223,16 @@ Columns are fid/reference for (D_par, D_per), or D_V for isotropic fits:
 ```
                                 q'_par  bins fid/ref  bb fixed         bb marg          drho (marg)
 BGS   iso    Om 0.2             1.053    56/53        0.989            0.987
-BGS   iso    point B            1.212    56/48        0.989            0.963
-BGS   iso    point A            1.303    56/45        0.981            0.925
+BGS   iso    point A            1.212    56/48        0.989            0.963
+BGS   iso    point B            1.303    56/45        0.981            0.925
 LRG2  aniso  Om 0.2             1.120   112/102       0.999  0.987     0.997  0.986      -0.024
-LRG2  aniso  point A            1.349   112/84        0.983  0.977     0.935  0.818      -0.003
+LRG2  aniso  point B            1.349   112/84        0.983  0.977     0.935  0.818      -0.003
 -- diagnostic fit modes --
 BGS   aniso  Om 0.2             1.053   112/106       0.993  0.988     0.987  0.990      -0.003
-BGS   aniso  point B            1.212   112/96        1.021  0.985     0.969  0.999      -0.025
-BGS   aniso  point A            1.303   112/90        1.016  0.975     1.064  0.920      -0.010
+BGS   aniso  point A            1.212   112/96        1.021  0.985     0.969  0.999      -0.025
+BGS   aniso  point B            1.303   112/90        1.016  0.975     1.064  0.920      -0.010
 LRG2  iso    Om 0.2             1.120    56/51        0.988            0.975
-LRG2  iso    point A            1.349    56/42        0.980            0.869
+LRG2  iso    point B            1.349    56/42        0.980            0.869
 ```
 
 - **With the broadband fixed, the fiducial frame matches the reference to
@@ -8236,20 +8240,20 @@ LRG2  iso    point A            1.349    56/42        0.980            0.869
   the covariance and the fiducial-unit k-cut are validated there, on the
   axis (w0/wa, q' > 1) §135 could not reach.
 - **Marginalised: within 2.5% at Omega_m 0.2; 4-18% low at the w0wa tail
-  points** (point A is ~99.99th percentile of base_w_wa's BGS q'_par, B
+  points** (point B is ~99.99th percentile of base_w_wa's BGS q'_par, A
   99.9th). The residual appears only with the broadband marginalised.
 - **The reference's broadband mapping is approximate there, so the tail
   residual is not yet assigned.** A single q'_iso cannot map per-multipole
   nodes under an anisotropic dilation, which mixes l = 0 and 2; the largest
-  residuals are where q'_par/q'_per is largest (LRG2 point A, 1.066),
+  residuals are where q'_par/q'_per is largest (LRG2 point B, 1.066),
   including LRG2's isotropic fit. Whether the residual is the fiducial
   frame's or the reference's is open.
-- **The convention outweighs the frame error.** At LRG2 point A the
+- **The convention outweighs the frame error.** At LRG2 point B the
   theta-units reference (the old true arm) gives sigma 0.70-0.73x the
   DESI-convention one. Most of the 29% in the LRG2 subsection above was that
   difference. Which convention the labels encode is the larger decision.
 - **rho:** the -0.024 offset at LRG2 Omega_m 0.2 survives against this
-  reference; at point A it is -0.003.
+  reference; at point B it is -0.003.
 - A first run of this reference divided every `k=` argument of the BAO
   theory by q'_iso, including the covariance's own P(k) grid (`_theory_ext`).
   That moved the covariance by 45% and inflated sigma by 25-45%; caught by
@@ -8276,16 +8280,16 @@ fid/reference and production/reference, everything marginalised:
 ```
                          q'_par   fid/ref          prod/ref         drho fid
 BGS   iso    Om 0.2      1.053    0.987            0.994
-BGS   iso    point B     1.212    0.966            0.970
-BGS   iso    point A     1.303    0.932            0.943
+BGS   iso    point A     1.212    0.966            0.970
+BGS   iso    point B     1.303    0.932            0.943
 LRG2  aniso  Om 0.2      1.120    0.989  0.986     0.992  0.991     -0.020
-LRG2  aniso  point A     1.349    0.915  0.828     0.764  0.734     +0.000
+LRG2  aniso  point B     1.349    0.915  0.828     0.764  0.734     +0.000
 -- diagnostic fit modes --
 BGS   aniso  Om 0.2      1.053    0.987  0.988     0.999  0.989     -0.003
-BGS   aniso  point B     1.212    0.976  0.984     0.993  0.945     -0.032
-BGS   aniso  point A     1.303    1.016  0.968     0.923  0.929     -0.013
+BGS   aniso  point A     1.212    0.976  0.984     0.993  0.945     -0.032
+BGS   aniso  point B     1.303    1.016  0.968     0.923  0.929     -0.013
 LRG2  iso    Om 0.2      1.120    0.969            0.993
-LRG2  iso    point A     1.349    0.876            0.748
+LRG2  iso    point B     1.349    0.876            0.748
 ```
 
 Broadband fixed, the fid rows are those of the previous table (the
@@ -8294,16 +8298,16 @@ are not comparable: its wiggle-only 'fog-damping' model takes no AP
 information from the smooth spectrum, which 'move-all' does once the
 broadband is pinned.
 
-- **The exact node mapping changes LRG2 point A by <= 2%.** The single-q'_iso
+- **The exact node mapping changes LRG2 point B by <= 2%.** The single-q'_iso
   approximation was not the residual. It does fix BGS's diagnostic
-  anisotropic fit at point A (1.064/0.920 -> 1.016/0.968).
+  anisotropic fit at point B (1.064/0.920 -> 1.016/0.968).
 - **So with the broadband marginalised the fiducial frame under-predicts
-  sigma at the w0wa tail:** BGS 3.4% at point B (99.9th percentile of
-  base_w_wa's BGS q'_par), 6.8% at point A (~99.99th); LRG2 8.5% / 17%
-  (D_par / D_per) at point A. Within 1.4% at Omega_m 0.2 on the fits DESI
+  sigma at the w0wa tail:** BGS 3.4% at point A (99.9th percentile of
+  base_w_wa's BGS q'_par), 6.8% at point B (~99.99th); LRG2 8.5% / 17%
+  (D_par / D_per) at point B. Within 1.4% at Omega_m 0.2 on the fits DESI
   uses.
 - **Production is no better and is worse on LRG2:** 5.7% (BGS) and 24% / 27%
-  (LRG2) low at point A against the same reference.
+  (LRG2) low at point B against the same reference.
 - **What the reference still shares with the fid arm, or approximates:**
   (1) the window: every arm uses DESI's fiducial-geometry window matrix
   (`bao_fit_wmatrix`), which the true arm applies in theta's coordinates,
@@ -8315,7 +8319,7 @@ broadband is pinned.
   through the window from above kmax. Neither was isolated, so the residual
   is not yet assigned between them and the fiducial frame.
 - LRG2 has no point-B kernels, so nothing measures LRG2 between Omega_m 0.2
-  (q'_par 1.12) and point A (1.35).
+  (q'_par 1.12) and point B (1.35).
 
 ### The theta-window reference: the tail residual was the reference's window (2026-10-29)
 
@@ -8327,7 +8331,7 @@ that places the randoms for the rebuilt kernels. Covariance and window now
 come from one set of positions. Everything else is as in the previous
 subsection. New points:
 
-- **LRG2 point B.** Kernels at (0.2266, -1.9109, 1.5546), with q' = (1.250, 1.187).
+- **LRG2 point A.** Kernels at (0.2266, -1.9109, 1.5546), with q' = (1.250, 1.187).
 - **The q' < 1 edge, at Omega_m 0.5.** BGS q' = (0.929, 0.964), LRG2
   (0.869, 0.928).
   - The fiducial-unit cut reaches 0.3/q'_iso ~ 0.33 in theta's k, so the
@@ -8344,23 +8348,23 @@ previous subsection's, and the Omega_m 0.5 entries in it are this run's:
                             q'_par   fid/ref, fid window   fid/ref, theta window   prod/ref, theta window   drho fid
 BGS        iso    Om 0.5    0.929    1.017                  1.003                   1.017
 BGS        iso    Om 0.2    1.053    0.987                  0.998                   1.006
-BGS        iso    point B   1.212    0.966                  1.003                   1.007
-BGS        iso    point A   1.303    0.932                  0.980                   0.991
+BGS        iso    point A   1.212    0.966                  1.003                   1.007
+BGS        iso    point B   1.303    0.932                  0.980                   0.991
 LRG2       aniso  Om 0.5    0.869    1.078  1.054           1.034  1.037            0.970  1.036            -0.028
 LRG2       aniso  Om 0.2    1.120    0.989  0.986           1.029  1.003            1.032  1.009            -0.021
-LRG2       aniso  point B   1.250    0.930  0.897           1.016  1.006            1.044  1.020            -0.013
-LRG2       aniso  point A   1.349    0.915  0.828           1.021  0.944            0.853  0.838            -0.008
+LRG2       aniso  point A   1.250    0.930  0.897           1.016  1.006            1.044  1.020            -0.013
+LRG2       aniso  point B   1.349    0.915  0.828           1.021  0.944            0.853  0.838            -0.008
 LRG1       aniso  Om 0.2    1.090    --                     1.006  1.002            1.027  1.015            -0.014
 LRG3_ELG1  aniso  Om 0.2    1.148    --                     1.037  1.014            0.997  0.986            -0.032
 ELG2       aniso  Om 0.2    1.183    --                     1.056  1.042            0.969  0.949            -0.026
 -- diagnostic fit modes --
 BGS        aniso  Om 0.2    1.053    0.987  0.988           1.002  0.996            1.013  0.997
-BGS        aniso  point B   1.212    0.976  0.984           1.020  1.014            1.037  0.974
-BGS        aniso  point A   1.303    1.016  0.968           1.077  1.018            0.979  0.977
+BGS        aniso  point A   1.212    0.976  0.984           1.020  1.014            1.037  0.974
+BGS        aniso  point B   1.303    1.016  0.968           1.077  1.018            0.979  0.977
 LRG2       iso    Om 0.5    0.869    1.028                  1.003                   1.004
 LRG2       iso    Om 0.2    1.120    0.969                  0.992                   1.016
-LRG2       iso    point B   1.250    0.910                  0.988                   1.033
-LRG2       iso    point A   1.349    0.876                  0.952                   0.813
+LRG2       iso    point A   1.250    0.910                  0.988                   1.033
+LRG2       iso    point B   1.349    0.876                  0.952                   0.813
 ```
 
 **Cut bracket.** In theta's k, DESI's fiducial-unit cut depends on mu. As a
@@ -8369,19 +8373,19 @@ q'_par and by q'_per instead of q'_iso:
 
 | Point | Cut by q'_par | Cut by q'_per |
 |---|---|---|
-| LRG2 aniso, point A | 1.090 / 1.037 | 0.960 / 0.948 |
-| LRG2 iso, point A | 1.068 | 0.946 |
-| BGS iso, point A | 1.055 | 0.984 |
-| LRG2 aniso, point B | 1.034 / 1.021 | 0.972 / 0.998 |
+| LRG2 aniso, point B | 1.090 / 1.037 | 0.960 / 0.948 |
+| LRG2 iso, point B | 1.068 | 0.946 |
+| BGS iso, point B | 1.055 | 0.984 |
+| LRG2 aniso, point A | 1.034 / 1.021 | 0.972 / 0.998 |
 | Omega_m 0.5, all | within 0.4% | within 0.4% |
 
 - **CORRECTION to the exact-broadband subsection above.** It concluded "with
   the broadband marginalised the fiducial frame under-predicts sigma at the
-  w0wa tail" (BGS 3.4% / 6.8%, LRG2 8.5% / 17% at point A). That residual
+  w0wa tail" (BGS 3.4% / 6.8%, LRG2 8.5% / 17% at point B). That residual
   was mostly the reference's own window mismatch.
   - With theta's window, BGS is within 2.0% at every point.
-  - LRG2 is within 2.1% at point B and 5.6% at point A, in DESI's fit modes.
-  - The worst case at point A is LRG2's D_per (0.944) and isotropic fit
+  - LRG2 is within 2.1% at point A and 5.6% at point B, in DESI's fit modes.
+  - The worst case at point B is LRG2's D_per (0.944) and isotropic fit
     (0.952). Both lie inside the reference's own cut bracket there (0.95-1.09),
     so the reference cannot separate them from the truth.
   - The same correction applies to this section's heading ("does not hold at
@@ -8393,9 +8397,9 @@ q'_par and by q'_per instead of q'_iso:
     LRG2's D_par / D_per), and fid/ref with only the q's varied is
     0.958 / 1.011.
 - **Production against the same reference.**
-  - Within 4.4% everywhere except LRG2 point A, where it is 15-19% low
+  - Within 4.4% everywhere except LRG2 point B, where it is 15-19% low
     (0.853 / 0.838; isotropic 0.813).
-  - At point A the fiducial frame is the better of the two by a wide margin.
+  - At point B the fiducial frame is the better of the two by a wide margin.
   - At the high-z Omega_m 0.2 points, production is the closer one (ELG2
     0.969 / 0.949 against the fid frame's 1.056 / 1.042).
 - **Open: LRG3_ELG1 and ELG2 at Omega_m 0.2, 3.7% and 5.6% high on D_par.**
@@ -8408,7 +8412,7 @@ q'_par and by q'_per instead of q'_iso:
     not yet assigned.
 - **rho.** The fiducial frame's rho runs 0.01-0.03 below the reference at
   every flat point (-0.014 to -0.032), and is closer at the w0wa points.
-- **LRG2 point B against the old theta-units true arm** (`fid_frame_check`):
+- **LRG2 point A against the old theta-units true arm** (`fid_frame_check`):
   production 1.053 / 1.027, fid frame 1.027 / 1.015. That arm is not DESI's
   convention (previous subsections), so the table above is the one to use.
 
@@ -8432,27 +8436,27 @@ Smeared/single sigma, marginalised, by tracer and point:
 ```
                       q'_par range       smeared/single
 BGS   iso   Om 0.2    1.020-1.070        1.011
-BGS   iso   point B   1.112-1.235        1.062
-BGS   iso   point A   1.158-1.335        1.114
+BGS   iso   point A   1.112-1.235        1.062
+BGS   iso   point B   1.158-1.335        1.114
 LRG2  aniso Om 0.2    1.106-1.132        1.006  1.003
-LRG2  aniso point B   1.247-1.251        0.999  1.001
-LRG2  aniso point A   1.342-1.353        1.000  1.000
+LRG2  aniso point A   1.247-1.251        0.999  1.001
+LRG2  aniso point B   1.342-1.353        1.000  1.000
 LRG1  aniso Om 0.2    1.073-1.103        1.008  1.004
 LRG3_ELG1   Om 0.2    1.134-1.164        1.007  1.004
 ELG2  aniso Om 0.2    1.168-1.200        1.006  1.003
 ```
 
 - **Only BGS at the w0wa tail is affected.** There a single dilation
-  under-predicts sigma by 6% at point B and 11% at point A.
+  under-predicts sigma by 6% at point A and 11% at point B.
   - Only BGS has a wide enough shell: z 0.1-0.4, with q'_par spanning 0.18
-    at A.
+    at B.
   - With only the q's varied the ratio is <= 0.5% everywhere: smearing
     damps the BAO against the broadband rather than moving it.
 - **Both frames share it.** Production and the fiducial frame each use one
   q' per shell. It is a property of DESI's fiducial-coordinate measurement,
   not of the remap.
   - Modelling it would need a per-slice q'.
-  - Not done: below point B it is <= 1%.
+  - Not done: below point A it is <= 1%.
 - **It does not explain the high-z Omega_m 0.2 residual** (0.3-0.8% there).
 
 ### The high-z Omega_m 0.2 residual: what it is not, and where it sits (2026-10-30)
@@ -8566,10 +8570,10 @@ Every cell scores production ("old": frozen fiducial kernels, theta frame,
 q = 1, 'fog-damping') and the fiducial frame ("new": frozen fiducial
 kernels, theta's covariance spectrum remapped, 'fog-damping move-all' at
 q') against the theta-window reference of the subsection above.
-- **Points.** Flat Omega_m 0.5 and 0.2, and w0wa points B
-  (0.2266, -1.9109, 1.5546) and A (0.2088, -2.2418, 1.7052).
+- **Points.** Flat Omega_m 0.5 and 0.2, and w0wa points A
+  (0.2266, -1.9109, 1.5546) and B (0.2088, -2.2418, 1.7052).
 - **Kernels.** Validation kernels new to this grid are built at 1000
-  modes/shell (`..._kmodes1000.npz`): ELG2 and LRG3_ELG1 at A and B, and
+  modes/shell (`..._kmodes1000.npz`): ELG2 and LRG3_ELG1 at B and A, and
   at Omega_m 0.5 to kmax 0.36. Their noise is <= 0.4% (the high-z
   residual subsection). Production kernels stay at 5000. The 5000-mode LRG3_ELG1
   point-A file was a 1/58-row stub and is not used.
@@ -8580,11 +8584,11 @@ q') against the theta-window reference of the subsection above.
 
   | Build | Time |
   |---|---|
-  | ELG2 A | 15.8 h |
-  | ELG2 B | 11.8 h |
+  | ELG2 B | 15.8 h |
+  | ELG2 A | 11.8 h |
   | ELG2 Omega_m 0.5 to kmax 0.36 | 6.8 h |
-  | LRG3_ELG1 A | 8.7 h |
-  | LRG3_ELG1 B | 7.2 h |
+  | LRG3_ELG1 B | 8.7 h |
+  | LRG3_ELG1 A | 7.2 h |
   | LRG3_ELG1 Omega_m 0.5 | 4.0 h |
   | BGS, each | about 0.5 h |
 
@@ -8595,17 +8599,17 @@ D_par / D_per:
             q'_par   BGS              LRG2                       LRG3_ELG1                  ELG2
 Om 0.5      0.83-0.93  1.017 -> 1.003   0.970/1.035 -> 1.033/1.037  0.967/1.036 -> 1.020/1.013  1.066/1.121 -> 1.013/0.991
 Om 0.2      1.05-1.18  1.006 -> 0.998   1.032/1.009 -> 1.029/1.003  0.997/0.986 -> 1.037/1.014  0.969/0.949 -> 1.056/1.042
-point B     1.21-1.25  1.007 -> 1.003   1.044/1.020 -> 1.016/1.006  1.013/1.019 -> 1.037/1.054  0.944/0.924 -> 1.041/1.054
-point A     1.30-1.35  0.991 -> 0.980   0.853/0.837 -> 1.021/0.944  0.830/0.847 -> 1.018/1.025  0.852/0.834 -> 1.025/1.039
+point A     1.21-1.25  1.007 -> 1.003   1.044/1.020 -> 1.016/1.006  1.013/1.019 -> 1.037/1.054  0.944/0.924 -> 1.041/1.054
+point B     1.30-1.35  0.991 -> 0.980   0.853/0.837 -> 1.021/0.944  0.830/0.847 -> 1.018/1.025  0.852/0.834 -> 1.025/1.039
 ```
 
 - **New is within 5.6% in every cell.** The worst cases are ELG2
-  Omega_m 0.2 D_par (1.056) and LRG2 point A D_per (0.944). The latter lies
+  Omega_m 0.2 D_par (1.056) and LRG2 point B D_per (0.944). The latter lies
   inside that point's cut bracket (0.95-1.09).
-- **Old fails at large dilation.** At point A it is 15-17% low at all three
+- **Old fails at large dilation.** At point B it is 15-17% low at all three
   tracers above BGS. At Omega_m 0.5 it is 12% high on ELG2 D_per.
 - **Near the fiducial old is sometimes better.**
-  - At LRG3_ELG1, Omega_m 0.2 and point B, old is within 1.9% where new
+  - At LRG3_ELG1, Omega_m 0.2 and point A, old is within 1.9% where new
     is 1.4-5.4% high.
   - At ELG2 Omega_m 0.2 the two are comparable: old is off by up to 5.1%,
     new by up to 5.6%.
@@ -8652,12 +8656,12 @@ reference kernels as the grid):
 | LRG2 Omega_m 0.2 | 1.059 | 1.029 / 1.003 | 1.003 / 0.993 |
 | LRG3_ELG1 Omega_m 0.2 | 1.070 | 1.037 / 1.014 | 1.005 / 1.008 |
 | ELG2 Omega_m 0.2 | 1.082 | 1.056 / 1.042 | 1.017 / 1.025 |
-| LRG2 B | 1.053 | 1.016 / 1.006 | 1.001 / 0.992 |
-| LRG3_ELG1 B | 1.035 | 1.037 / 1.054 | 1.028 / 1.046 |
-| ELG2 B | 1.012 | 1.041 / 1.054 | 1.042 / 1.056 |
-| LRG2 A | 1.066 | 1.021 / 0.944 | 1.021 / 0.978 |
-| LRG3_ELG1 A | 1.039 | 1.018 / 1.025 | 1.024 / 1.058 |
-| ELG2 A | 1.008 | 1.025 / 1.039 | 1.042 / 1.055 |
+| LRG2 A | 1.053 | 1.016 / 1.006 | 1.001 / 0.992 |
+| LRG3_ELG1 A | 1.035 | 1.037 / 1.054 | 1.028 / 1.046 |
+| ELG2 A | 1.012 | 1.041 / 1.054 | 1.042 / 1.056 |
+| LRG2 B | 1.066 | 1.021 / 0.944 | 1.021 / 0.978 |
+| LRG3_ELG1 B | 1.039 | 1.018 / 1.025 | 1.024 / 1.058 |
+| ELG2 B | 1.008 | 1.025 / 1.039 | 1.042 / 1.055 |
 
 - **Omega_m 0.2: the gap is the truncation.** With l = 4 every tracer is
   within 2.5%, and LRG2's rho offset goes from -0.021 to -0.001. The
@@ -8665,7 +8669,7 @@ reference kernels as the grid):
 - **Omega_m 0.5 with l = 4:** new is 0.963-1.014 (marginalised and q-only).
   Production at l = 0, 2, 4 blows up there (1.28-2.21); not investigated,
   and not relevant to labels, which never observe l = 4.
-- **Points A and B: l = 4 does not help.** LRG3_ELG1 and ELG2 stay 2.4-5.8%
+- **Points B and A: l = 4 does not help.** LRG3_ELG1 and ELG2 stay 2.4-5.8%
   high. This is a second residual. It tracks the size of the dilation, not
   its anisotropy: q'_par / q'_per there is 1.008-1.039, against
   1.059-1.082 at Omega_m 0.2.
@@ -8676,9 +8680,9 @@ theta-placed kernels for a thick shell. At Omega_m 0.2 it is the l = 0, 2
 truncation in two different mu frames. The deriv_swap conclusion (the arms
 differentiate the same function) stands.
 
-**The large-dilation residual.** Tests at point A, l = 0, 2, 4, q-only:
+**The large-dilation residual.** Tests at point B, l = 0, 2, 4, q-only:
 - **Not shell thickness.** Across the shell, q' varies by only 0.1-0.8% at
-  A and B, yet that is where the residual is largest. This narrows the
+  B and A, yet that is where the residual is largest. This narrows the
   "covariance-side single-dilation" item in "Not covered" below: a thick-
   shell effect cannot carry it.
 - **It sits in the noise terms.** Density scaled in every arm
@@ -8705,7 +8709,7 @@ differentiate the same function) stands.
 (0.2866, -1.1540, -0.2046). For ELG2, q' = (1.076, 1.059) and q'_iso is
 1.065. In a 4000-draw scan of the w0wa prior, ELG2's q'_iso percentiles
 16/50/84/97.7/99.9 are 0.923/0.978/1.042/1.117/1.203. T therefore lies
-between the 84th and 97.7th; Omega_m 0.2 is near the 97.7th; and B and A
+between the 84th and 97.7th; Omega_m 0.2 is near the 97.7th; and A and B
 are past the 99.9th.
 - **Kernels:** ELG2 and LRG3_ELG1 only, 1000 modes/shell, 30 threads, two at a
   time. ELG2 took 6.9 h and LRG3_ELG1 4.9 h. Each has a theta window.
@@ -8727,10 +8731,10 @@ are past the 99.9th.
 **Net, superseding the grid's "Net" bullet for the high-z cells.**
 - In the body of the prior (T), new is within 2%.
 - At Omega_m 0.2 it is within 2.5% once truncation is controlled.
-- In the far w0wa tail (A, B; past the 99.9th percentile) LRG3_ELG1 and
+- In the far w0wa tail (B, A; past the 99.9th percentile) LRG3_ELG1 and
   ELG2 remain 2-6% high through a noise-term residual that is not yet
   identified.
-- Production is 15-17% low at A.
+- Production is 15-17% low at B.
 
 ### The reference's FKP weights: the large-dilation residual was the reference (2026-11-01)
 
@@ -8763,7 +8767,7 @@ I22/I12 by exactly J; the old formula misses that by 24% at J = 0.47.
 **How much r moves**, recomputed -> fixed weights, per point (mean J; J
 range over the shell's randoms):
 
-| Tracer | Omega_m 0.5 | Omega_m 0.2 | T | B | A |
+| Tracer | Omega_m 0.5 | Omega_m 0.2 | T | A | B |
 |---|---|---|---|---|---|
 | ELG2 | -6.1% (1.50; 1.45-1.54) | +5.0% (0.71; 0.68-0.73) | +2.9% (0.83) | +8.5% (0.56) | +11.0% (0.47; 0.46-0.47) |
 | LRG3_ELG1 | -5.0% (1.41; 1.37-1.45) | +4.5% (0.76; 0.73-0.78) | +3.1% (0.84) | +10.4% (0.56) | +14.2% (0.46) |
@@ -8773,7 +8777,7 @@ range over the shell's randoms):
 The shift is largest where J is far from 1 and the tracer is sparse, which
 is where the residual sat; the dense bins barely move. J(z) is applied per
 random inside the ratio, so its spread across a shell (widest at BGS,
-0.51-0.76 at A) is integrated, not approximated. What stays approximate is
+0.51-0.76 at B) is integrated, not approximated. What stays approximate is
 applying the one resulting r to whole kernel blocks.
 
 **The grid against the corrected reference** (`fkpw_ref.py`, which patched
@@ -8787,31 +8791,31 @@ l = 0, 2, 4
 Om 0.5    1.018 -> 1.005   1.942/1.287 -> 0.983/1.009  2.258/1.465 -> 0.989/1.006  1.423/1.426 -> 0.999/1.004
 Om 0.2    1.005 -> 0.998   1.037/1.016 -> 1.002/0.991  0.988/0.983 -> 0.986/0.985  0.958/0.934 -> 0.987/0.991
 T         --               --                          1.018/0.991 -> 0.988/0.986  1.017/0.990 -> 1.000/0.998
-B         1.004 -> 1.001   1.073/1.009 -> 0.996/0.987  1.004/0.968 -> 0.981/0.989  0.961/0.916 -> 0.990/0.997
-A         0.989 -> 0.978   0.957/0.907 -> 1.015/0.970  0.882/0.853 -> 0.972/0.988  0.899/0.838 -> 0.979/0.985
+A         1.004 -> 1.001   1.073/1.009 -> 0.996/0.987  1.004/0.968 -> 0.981/0.989  0.961/0.916 -> 0.990/0.997
+B         0.989 -> 0.978   0.957/0.907 -> 1.015/0.970  0.882/0.853 -> 0.972/0.988  0.899/0.838 -> 0.979/0.985
 
 l = 0, 2 (DESI's data vector)
 Om 0.5    1.018 -> 1.005   0.971/1.038 -> 1.035/1.039  0.984/1.064 -> 1.038/1.039  1.107/1.177 -> 1.052/1.040
 Om 0.2    1.005 -> 0.998   1.030/1.007 -> 1.027/1.001  0.977/0.964 -> 1.016/0.992  0.939/0.917 -> 1.023/1.007
 T         --               --                          0.989/1.002 -> 0.977/0.986  0.970/0.951 -> 1.000/0.999
-B         1.004 -> 1.001   1.038/1.014 -> 1.011/1.000  0.966/0.962 -> 0.989/0.995  0.897/0.871 -> 0.988/0.994
-A         0.989 -> 0.978   0.848/0.831 -> 1.015/0.937  0.791/0.792 -> 0.970/0.958  0.803/0.779 -> 0.967/0.970
+A         1.004 -> 1.001   1.038/1.014 -> 1.011/1.000  0.966/0.962 -> 0.989/0.995  0.897/0.871 -> 0.988/0.994
+B         0.989 -> 0.978   0.848/0.831 -> 1.015/0.937  0.791/0.792 -> 0.970/0.958  0.803/0.779 -> 0.967/0.970
 ```
 
-- **l = 0, 2, 4: new is within 2% in every cell but point A**, where it is
+- **l = 0, 2, 4: new is within 2% in every cell but point B**, where it is
   1.5-3% low (LRG2 D_per 0.970, LRG3_ELG1 D_par 0.972, BGS 0.978, ELG2
-  0.979). A is past the 99.9th percentile. Its remainder is not assigned.
+  0.979). B is past the 99.9th percentile. Its remainder is not assigned.
 - **l = 0, 2: what is left is the truncation.** Omega_m 0.5 is 3.5-5.2%
-  high, LRG2 point A D_per is 0.937, and A is 3-4% low at high z.
+  high, LRG2 point B D_per is 0.937, and B is 3-4% low at high z.
 - **Omega_m 0.2 was both.** ELG2 D_par at l = 0, 2 goes 1.056 -> 1.023 with
   the weights fixed, and at l = 0, 2, 4 from 1.017 -> 0.987. The hexadecapole
   subsection's attribution of all of it to truncation is too strong.
-- **Old is worse than the grid above recorded.** At A it is 10-22% low on
-  every tracer above BGS. At B it is 9-13% low on ELG2. At Omega_m 0.5,
+- **Old is worse than the grid above recorded.** At B it is 10-22% low on
+  every tracer above BGS. At A it is 9-13% low on ELG2. At Omega_m 0.5,
   ELG2 D_per is 18% high (l = 0, 2).
 - **Net, superseding both earlier "Net" bullets.** Against a reference
   rebuilt at theta, the fiducial frame is within 2% across the prior's body
-  and its 99.9th-percentile tail at l = 0, 2, 4, and within 3% at point A.
+  and its 99.9th-percentile tail at l = 0, 2, 4, and within 3% at point B.
   Production is off by up to 22%.
 
 **Affected elsewhere, not re-measured here:**
@@ -8830,7 +8834,7 @@ A         0.989 -> 0.978   0.848/0.831 -> 1.015/0.937  0.791/0.792 -> 0.970/0.95
 - Typical-prior w0wa: one point (T), at LRG3_ELG1 and ELG2 only.
 - Omega_k: no exact reference (flat FFT box). Bracketed at BGS only (the
   Omega_k subsection above); LRG2 and higher z are not built.
-- **Point A's 1.5-3% low** (l = 0, 2, 4) is not assigned.
+- **Point B's 1.5-3% low** (l = 0, 2, 4) is not assigned.
 - **The l = 0, 2 frame question** is settled by inference only (the l = 4
   argument); there is no independent reference without mocks.
 
@@ -9007,7 +9011,7 @@ the fixed-smooth `pt`. The covariance theory is evaluated at q = 1, where the
 two models are identical, so it did not change.
 
 **Why.** Three ways to model theta's universe in DESI's coordinates were
-compared on QSO, ELG2 and LRG2 (and A/B/T on all five tracers):
+compared on QSO, ELG2 and LRG2 (and B/A/T on all five tracers):
 
 - 'move-all' (previous): the mean matches the remapped data, but the q's also
   move the broadband, so the forecast takes AP information from the smooth
@@ -9017,9 +9021,9 @@ compared on QSO, ELG2 and LRG2 (and A/B/T on all five tracers):
 - 'fog-damping' fitted to the remapped truth, Fisher at the best fit (the
   pseudo-true parameters of a misspecified model): DESI's model, but with
   theta's template the smooth part is in the wrong place, and b1/dbeta absorb
-  it -- QSO b1 2.0 -> 3.96 at Omega_m 0.2 (q' 1.13), 4.57 at point A; dbeta to
+  it -- QSO b1 2.0 -> 3.96 at Omega_m 0.2 (q' 1.13), 4.57 at point B; dbeta to
   1.3-1.55. DESI's flat bounds (b1 <= 4, dbeta <= 1.3) bind at the q' > 1 tail
-  and then set the answer (QSO A: -11% with the bound, +2.8% without). The
+  and then set the answer (QSO B: -11% with the bound, +2.8% without). The
   nuisances stop meaning bias and RSD.
 - Fixed smooth (adopted): DESI's information choice (AP from the wiggles only)
   on a model whose mean matches the data at q' (= 'move-all''s mean), so no fit
@@ -9037,7 +9041,7 @@ monotonic, as are the other two. Scripts: scratch `moveall_vs_fit.py`,
   all six tracers (it was -0.3% to -2.05% with 'move-all'). Theta's closure
   values are bit-identical to before the change.
 - The in-core build reproduces the scratch prototype exactly at every point
-  checked (LRG2, QSO, ELG2, BGS; fid, Omega_m 0.2/0.35/0.5, T, A, B).
+  checked (LRG2, QSO, ELG2, BGS; fid, Omega_m 0.2/0.35/0.5, T, B, A).
 - `tests/bao/test_fiducial_coords.py`: at smooth_q = (1, 1) it is bit-identical
   to 'fog-damping'; at q' its mean equals 'move-all''s to 1e-12; with a
   no-wiggle template, changing q changes nothing.
@@ -9052,14 +9056,14 @@ point   BGS    LRG2         LRG3_ELG1    ELG2        | production (theta coords)
 Om0.5   1.005  1.003/1.014  0.998/1.008  1.010/1.010 | 0.93-1.15
 Om0.2   0.998  1.001/0.991  0.986/0.986  0.986/0.991 | 0.92-1.03
 T        -          -       0.987/0.987  1.001/0.997 | 0.95-1.00
-B       1.001  0.994/0.986  0.978/0.988  0.988/0.995 | 0.87-1.05
-A       0.977  1.013/0.971  0.965/0.986  0.974/0.980 | 0.79-0.99
+A       1.001  0.994/0.986  0.978/0.988  0.988/0.995 | 0.87-1.05
+B       0.977  1.013/0.971  0.965/0.986  0.974/0.980 | 0.79-0.99
 ```
 
-|drho| <= 0.015. Within 2.2% everywhere except point A (2-3.5% low), the same
+|drho| <= 0.015. Within 2.2% everywhere except point B (2-3.5% low), the same
 pattern as the 'move-all'-against-'move-all' grid it replaces (cells move by
 <= 0.02; LRG2 Omega_m 0.5 D_par 0.983 -> 1.003). At l = 0, 2 the remainder is
-the frame-dependent truncation as before (Omega_m 0.5/0.2 2-4% high, LRG2 A
+the frame-dependent truncation as before (Omega_m 0.5/0.2 2-4% high, LRG2 B
 D_per 0.941). Rows in scratch `grid_results_wig.jsonl` (`wig_grid.py`).
 
 ### Not done
@@ -9096,8 +9100,8 @@ wiggles too; a bare switch to 'standard' drops it from them.
 
 ### Measured
 
-sigma / sigma_fog-damping, all six DR1 tracers at fid, T, Omega_m 0.2/0.5, A,
-B, theta and fiducial coords (every theory in the build swapped, covariance
+sigma / sigma_fog-damping, all six DR1 tracers at fid, T, Omega_m 0.2/0.5, B,
+A, theta and fiducial coords (every theory in the build swapped, covariance
 included). 'standard + fold' is 'standard' with the wiggles' Sigma_par^2 +
 2 Sigma_s^2, the Gaussian matching (1 + x^2/2)^-2 ~ exp(-x^2) at small x;
 the fiducial-coords arm holds its smooth part at q' as §137's class does.
@@ -9143,7 +9147,7 @@ by about a dozen scratch scripts in `fid_frame_ref/` (`wig_grid.py`,
 
 ```
 python fid_frame_check.py list                          # which reference inputs exist
-python fid_frame_check.py build-window --points A --tracers LRG2
+python fid_frame_check.py build-window --points B --tracers LRG2
 python fid_frame_check.py score [--points ...] [--tracers ...] [--ells 02 024]
 python fid_frame_check.py plot                          # plots/bao_fid_coords_validation.png
 python fid_frame_check.py null --tracers LRG2 BGS
@@ -9155,7 +9159,7 @@ python fid_frame_check.py null --tracers LRG2 BGS
   range) and `ref`: kernels and window rebuilt at theta, theta coordinates,
   q = 1, 'fog-damping', the fit range [0.02, 0.30] / q'_iso in true k, and
   the fid arm's broadband carried into theta's coordinates exactly (§136).
-- **Points.** The named Omega_m 0.5 / 0.2, T, B, A of §135-§137, or
+- **Points.** The named Omega_m 0.5 / 0.2, T, A, B of §135-§137, or
   `OM[:W0:WA]`. Reference kernels prefer a complete `_kmodes1000` build, and
   kmax 0.36 when q'_iso < 1, as the scratch grid did.
 - **l sets.** l = 0, 2 and, with the hexadecapole added to every arm, l = 0, 2, 4

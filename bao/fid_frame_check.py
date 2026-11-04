@@ -63,8 +63,8 @@ dependencies:
 Usage (from bao/, emulator env):
     python fid_frame_check.py list
     python fid_frame_check.py null --tracers LRG2 BGS
-    python fid_frame_check.py build-window --points A --tracers LRG2
-    python fid_frame_check.py score --points Om0.2 A --tracers LRG2 ELG2
+    python fid_frame_check.py build-window --points B --tracers LRG2
+    python fid_frame_check.py score --points Om0.2 B --tracers LRG2 ELG2
     python fid_frame_check.py score --points C D --tracers BGS
     python fid_frame_check.py plot
 """
@@ -126,7 +126,7 @@ class Point(NamedTuple):
         return s
 
 
-# The validation points (bao/§135-§137). B and A are draws from the DR1-tempered
+# The validation points (bao/§135-§137). A and B are draws from the DR1-tempered
 # base_w_wa prior (T = 2) at its 99.9th and ~99.99th percentile in BGS q'_par;
 # T is a typical draw from it. C and D are the BGS q'_par extremes of 3000 draws
 # from the base_omegak prior (T = 4): closed at the 99.9th percentile, open at
@@ -135,8 +135,8 @@ POINTS = {
     "Om0.5": Point(0.5),
     "Om0.2": Point(0.2),
     "T": Point(0.2866, -1.1540, -0.2046),
-    "B": Point(0.2266, -1.9109, 1.5546),
-    "A": Point(0.2088, -2.2418, 1.7052),
+    "A": Point(0.2266, -1.9109, 1.5546),
+    "B": Point(0.2088, -2.2418, 1.7052),
     "C": Point(0.2966, ok=-0.2275),
     "D": Point(0.3143, ok=0.2870),
 }
