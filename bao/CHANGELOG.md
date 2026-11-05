@@ -9451,3 +9451,31 @@ Full suite at c3a65e0: 265 passed.
 **Not done.** The new baseline, `regress_dumps/baseline_main_<commit>.npz`,
 is taken on clean main after this merges, dumped twice.
 `baseline_main_673b3d2` predates §130 and is stale either way.
+
+**Review follow-ups (same PR).**
+- `_fiducial_coords_supported` is the single statement of where fiducial
+  coordinates are built. `_resolve_coords` and the explicit-flag guard in
+  `main` both use it, and `_quantity` is the one space/coords → quantity map,
+  which the driver now calls too. `_backend` also resolves the coordinates, so
+  a caller that skips `_task_inputs` cannot ship `coords=None`.
+- `generate_training_data.sh` loads the generator from the file it runs, not
+  the package name, which the editable install can point at another checkout.
+  It resolves the quantity per tracer and refuses a batch whose tracers would
+  land in different folders.
+- `comparison_plots.py forecast --cosmology <non-fiducial>` drops the Fourier
+  MCMC markers. `mcmc.py` samples in theta coordinates, the windowed Fisher is
+  now fiducial-coordinate, and the two coincide only at the fiducial.
+- `regress_sigmas.py dump --coords {theta,fiducial}` dumps one arm when
+  iterating (default both). `regress_report.py` prints a `fourier_fidcoords`
+  σ table, dividing σ_q by the stored q'. It also now skips `provenance/`
+  keys, as `compare` does: since §129 it crashed on their strings.
+  Against the c3a65e0 dump, fidcoords/theta σ is 1 at `fid` and spans
+  0.76–1.23 elsewhere, widest for QSO and ELG2 at lowOm (Ω_m 0.15) and highOm
+  (0.60). That is the same size as the 0.79–1.15 §137 measured for production
+  against rebuilt references at Ω_m 0.2/0.5, but not a check on it: these grid
+  points are further out, and nothing here is rebuilt.
+- `tests/bao/test_coords_default.py`: the resolved coordinates and quantity
+  for every path, `_backend` without `_task_inputs`, and the explicit-flag
+  refusals. Lya_QSO is refused at start-up by `tracers.yaml` (`supported:
+  false`) before coordinates matter, so the Lya clause is a guard for when it
+  is ungated.

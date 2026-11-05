@@ -225,17 +225,29 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _fiducial_coords_supported(args) -> bool:
+    """Whether `core.build_bao_likelihood(coords='fiducial')` is built for
+    `args`: the windowed, unsliced, free-template Fourier forecast of a
+    galaxy/QSO bin."""
+    return (args.space == "fourier" and bool(args.windowed) and not args.nz_slices_path
+            and not args.fixed_template and args.tracer_bin != "Lya_QSO")
+
+
 def _resolve_coords(args) -> None:
     """Fill in `args.coords` when --coords was not given: 'fiducial' wherever
-    `core.build_bao_likelihood(coords='fiducial')` is built (the windowed,
-    unsliced, free-template Fourier forecast of a galaxy/QSO bin), 'theta'
-    elsewhere. The choice picks the quantity segment the labels are written to
-    (core.FOURIER_QUANTITY), so the default never mislabels a dataset."""
-    if args.coords is not None:
-        return
-    fid_ok = (args.space == "fourier" and args.windowed and not args.nz_slices_path
-              and not args.fixed_template and args.tracer_bin != "Lya_QSO")
-    args.coords = "fiducial" if fid_ok else "theta"
+    `_fiducial_coords_supported`, 'theta' elsewhere. The choice picks the
+    quantity segment the labels are written to (`_quantity`), so the default
+    never mislabels a dataset. Idempotent; `_task_inputs` and `_backend` both
+    call it, so a caller of either gets resolved coordinates."""
+    if args.coords is None:
+        args.coords = "fiducial" if _fiducial_coords_supported(args) else "theta"
+
+
+def _quantity(args) -> str:
+    """The training-data quantity segment `args` writes to: `config`, or the
+    Fourier coordinate system's (core.FOURIER_QUANTITY)."""
+    _resolve_coords(args)
+    return FOURIER_QUANTITY[args.coords] if args.space == "fourier" else args.space
 
 
 def _task_inputs(args):
@@ -263,6 +275,7 @@ def _backend(args, zrange, z_eff, param_defaults):
     """(worker_fn, make_task): the picklable worker for `args.space` and the
     per-sample task payload. generate_dataset routes every sample through
     worker_fn(make_task(sample)) in both the serial and parallel paths."""
+    _resolve_coords(args)
     if args.space == "fourier":
         from tracer_forecast_emulator.bao import fourier_space
         if args.windowed and args.nz_slices_path:
@@ -321,14 +334,13 @@ def main() -> None:
         if all(p in model_params for p in spec["params"])
     }
 
-    if args.coords != "theta" and (args.space != "fourier" or not args.windowed
-                                   or args.nz_slices_path or args.fixed_template):
+    if args.coords == "fiducial" and not _fiducial_coords_supported(args):
         raise SystemExit("--coords fiducial needs --space fourier with windowing, "
-                         "without --nz-slices-path or --fixed-template")
+                         "without --nz-slices-path or --fixed-template, and a "
+                         "galaxy/QSO tracer bin (not Lya_QSO)")
     # Same σ-triplet contract, different numbers: each coordinate system is its
     # own quantity, so the two never share a version directory.
-    quantity = (FOURIER_QUANTITY[args.coords] if args.space == "fourier"
-                else args.space)
+    quantity = _quantity(args)
     save_path = os.path.abspath(
         args.save_path if args.save_path else
         get_default_save_path(analysis="bao", quantity=quantity,

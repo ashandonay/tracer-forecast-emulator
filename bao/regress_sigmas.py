@@ -242,7 +242,7 @@ def cmd_dump(args: argparse.Namespace) -> int:
         print(f"[dump] {tracer} config ...", flush=True)
         _dump_config(out, tracer)
         if not args.config_only:
-            for coords in core.COORDS:
+            for coords in args.coords or core.COORDS:
                 print(f"[dump] {tracer} {core.FOURIER_QUANTITY[coords]} ...", flush=True)
                 _dump_fourier(out, tracer, coords)
     for _k, _v in regression_provenance(
@@ -369,6 +369,9 @@ def main() -> int:
     d.add_argument("--out", required=True)
     d.add_argument("--tracers", nargs="*", default=None,
                    help=f"subset of {list(TRACERS)}; default all")
+    d.add_argument("--coords", nargs="+", choices=core.COORDS, default=None,
+                   help="Fourier arms to dump (default: both). A dump of one arm "
+                        "is for iterating; a baseline holds both.")
     d.add_argument("--config-only", action="store_true",
                    help="skip the Fourier path (much faster smoke run)")
     d.set_defaults(func=cmd_dump)

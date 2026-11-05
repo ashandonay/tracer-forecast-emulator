@@ -448,6 +448,16 @@ def _gather_fourier(desi_kcov=False, m_projected=False, windowed=True,
                           else "mcmc_fourier.json",
                           run_dir=mcmc_dir, windowed=windowed,
                           cosmology=cosmology)
+    # The windowed Fisher below is the label generator's default, fiducial
+    # coordinates; `mcmc.py` samples in theta's. The two coincide at the
+    # fiducial (q' = 1) and differ by construction anywhere else, so away from
+    # it the chains are dropped rather than set beside a Fisher in other
+    # coordinates.
+    if windowed and cosmology != "fiducial" and mcmc_raw:
+        print(f"   MCMC series DROPPED at cosmology={cosmology!r}: the chains are "
+              f"theta-coordinate, the windowed Fisher is fiducial-coordinate",
+              flush=True)
+        mcmc_raw = {}
     out = {}
     for t in _TRACERS:
         print(f"== {t} (fourier) ==", flush=True)
