@@ -39,14 +39,18 @@ def _delta(xa: np.ndarray, xb: np.ndarray) -> Tuple[float, float]:
     return float(np.nanmax(adiff)), float(np.nanmax(rdiff))
 
 
-def _fourier_sigmas(a: np.lib.npyio.NpzFile, tracer: str, label: str) -> Dict[str, float]:
+def _fourier_sigmas(a: np.lib.npyio.NpzFile, tracer: str, label: str,
+                    arm: str = "fourier") -> Dict[str, float]:
     """sigma-triplet from the stored Fisher, in the same D/rd units as config.
 
     The Fourier dump records F_q (the dilation-parameter Fisher, marginalized)
     rather than the sigmas, so invert it here and scale by the template's
     fiducial D/rd -- the same conversion `fourier_space` does downstream.
+    `arm` is the dump's Fourier arm: `fourier` (theta's coordinates) or
+    `fourier_fidcoords`, whose q's are centred on q' (the stored `coords_*`),
+    so sigma(D)/D = sigma_q / q' there.
     """
-    pfx = f"fourier/{tracer}/{label}"
+    pfx = f"{arm}/{tracer}/{label}"
     if f"{pfx}/F_q" not in a.files:
         return {}
     F = np.atleast_2d(a[f"{pfx}/F_q"])
@@ -55,11 +59,16 @@ def _fourier_sigmas(a: np.lib.npyio.NpzFile, tracer: str, label: str) -> Dict[st
     except np.linalg.LinAlgError:
         return {}
     sig_q = np.sqrt(np.diag(cov))
+
+    def _q(name):
+        key = f"{pfx}/coords_{name}"
+        return float(a[key]) if key in a.files else 1.0
+
     if F.shape[0] == 1:                      # qiso -> DV only
-        return {"DV_over_rs": sig_q[0] * float(a[f"{pfx}/DV_over_rd_fid"])}
+        return {"DV_over_rs": sig_q[0] / _q("qiso") * float(a[f"{pfx}/DV_over_rd_fid"])}
     return {                                  # qparqper -> (qpar, qper) = (DH, DM)
-        "DH_over_rs": sig_q[0] * float(a[f"{pfx}/DH_over_rd_fid"]),
-        "DM_over_rs": sig_q[1] * float(a[f"{pfx}/DM_over_rd_fid"]),
+        "DH_over_rs": sig_q[0] / _q("qpar") * float(a[f"{pfx}/DH_over_rd_fid"]),
+        "DM_over_rs": sig_q[1] / _q("qper") * float(a[f"{pfx}/DM_over_rd_fid"]),
     }
 
 
@@ -133,7 +142,10 @@ def main() -> int:
     args = p.parse_args()
 
     A, B = np.load(args.a), np.load(args.b)
-    shared = sorted(set(A.files) & set(B.files))
+    # Provenance strings describe the dumps and are expected to differ; `compare`
+    # skips them for the same reason.
+    shared = sorted(k for k in set(A.files) & set(B.files)
+                    if not k.startswith("provenance/"))
 
     # --- per-space delta rollup over every recorded array, not just sigmas ---
     by_space: Dict[str, List[Tuple[float, float]]] = defaultdict(list)
@@ -153,8 +165,9 @@ def main() -> int:
     w("")
     w(f"Arrays compared: **{len(shared)}**  |  bit-identical: **{n_ident}**  |  "
       f"differing: **{len(shared) - n_ident}**")
-    if set(A.files) ^ set(B.files):
-        w(f"WARNING: {len(set(A.files) ^ set(B.files))} keys present in only one dump.")
+    only_one = {k for k in set(A.files) ^ set(B.files) if not k.startswith("provenance/")}
+    if only_one:
+        w(f"WARNING: {len(only_one)} keys present in only one dump.")
     w("")
 
     w("## Coverage and max deviation, by space")
@@ -176,7 +189,9 @@ def main() -> int:
     w("")
 
     # --- the sigmas themselves ---
-    for space, getter in (("config", _config_sigmas), ("fourier", _fourier_sigmas)):
+    for space, getter in (("config", _config_sigmas), ("fourier", _fourier_sigmas),
+                          ("fourier_fidcoords",
+                           lambda z, t, c: _fourier_sigmas(z, t, c, "fourier_fidcoords"))):
         w(f"## {space}-space sigma(D/rd), old -> new")
         w("")
         w("| tracer | cosmology | quantity | old | new | delta |")
@@ -185,7 +200,7 @@ def main() -> int:
             for label in COSMO_LABELS:
                 sa, sb = getter(A, tracer, label), getter(B, tracer, label)
                 for k in SIGMA_KEYS:
-                    if k not in sa:
+                    if k not in sa or k not in sb:
                         continue
                     d = sb[k] - sa[k]
                     flag = "0" if d == 0.0 else f"**{d:+.3e}**"

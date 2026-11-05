@@ -71,16 +71,25 @@ save_args=()
 # tracers share one v{N} dir (distinguished by the {tracer}_ file prefix), so we
 # must NOT let each per-tracer save_dataset() call auto-increment on its own.
 # The quantity segment comes from the generator's own argument resolution
-# (--coords and its default included), so the version is counted in the folder
-# the tracers are actually written to.
-QUANTITY="$("$PYBIN" - "$SPACE" "${TRACERS%% *}" "${EXTRA[@]}" <<'PY'
-import os, sys
+# (--coords and its default included), per tracer, so the version is counted in
+# the folder the tracers are actually written to. The generator is loaded from
+# the file this script runs, not the package name, which the editable install
+# can point at another checkout. A batch whose tracers resolve to different
+# quantities cannot share one v{N}, so it is refused.
+QUANTITY="$("$PYBIN" - "$SPACE" "$TRACERS" "${EXTRA[@]}" <<'PY'
+import importlib.util, os, sys
 sys.path.insert(0, os.path.dirname(os.getcwd()))   # repo root (parent of bao/)
-from tracer_forecast_emulator.bao import generate_covar_data as gcd
-space, tracer, *extra = sys.argv[1:]
-args = gcd._build_arg_parser().parse_args(["--space", space, "--tracer-bin", tracer, *extra])
-gcd._resolve_coords(args)
-print(gcd.FOURIER_QUANTITY[args.coords] if space == "fourier" else space)
+spec = importlib.util.spec_from_file_location(
+    "_gcd_driver", os.path.join(os.getcwd(), "generate_covar_data.py"))
+gcd = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(gcd)
+space, tracers, *extra = sys.argv[1:]
+got = {t: gcd._quantity(gcd._build_arg_parser().parse_args(
+           ["--space", space, "--tracer-bin", t, *extra])) for t in tracers.split()}
+if len(set(got.values())) != 1:
+    sys.exit(f"tracers resolve to different quantities {got}; run them as "
+             f"separate batches, or pass --coords theta for all of them")
+print(next(iter(got.values())))
 PY
 )"
 if [[ -z "$VERSION" ]]; then
