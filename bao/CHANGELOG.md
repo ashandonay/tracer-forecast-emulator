@@ -9398,3 +9398,56 @@ Scripts stay in scratch (`fid_frame_ref/`): `ok_swap.py` (swaps),
 `ok_swap_noref.py` (same-Omega_m controls), `ok_pd.py` (bin stability,
 eigenvalues), `ok_covcmp.py` (the covariance map). Score rows are in
 `<bao logs>/fid_frame_check.jsonl`.
+
+## §143 — fiducial coordinates are the Fourier labels' default; the harness dumps them (2026-11-04)
+
+§137 built the forecast in DESI's fiducial coordinates behind `coords='fiducial'`,
+and §139-§142 validated it off the fiducial, w0/wa and Omega_k included. The
+`fourier_fidcoords` v1 labels and emulators are the ones bedcosmo now runs
+(bedcosmo PR #59). This makes them the default and gives them the regression
+coverage the theta labels have.
+
+**The default.** `generate_covar_data.py --coords` defaults to `fiducial`
+wherever `core.build_bao_likelihood(coords='fiducial')` is built: `--space
+fourier`, windowed, no `--nz-slices-path`, no `--fixed-template`, not Lya_QSO
+(`_resolve_coords`, called from `_task_inputs`). Everywhere else it resolves
+to `theta`. The choice names the quantity segment (`core.FOURIER_QUANTITY`),
+so the default cannot write labels under the wrong quantity, and `--coords
+theta` still writes theta-coordinate windowed labels to `fourier/`. An explicit
+`--coords fiducial` on a path that cannot build it stops before any worker
+spawns. The library defaults (`core.build_bao_likelihood`,
+`fourier_space.run_fisher` and the builders under it) stay `theta`: the
+unwindowed, sliced and diagnostic arms cannot take `fiducial`, and §111's
+frozen-kernel measurements are theta-coordinate by definition.
+
+**The closure follows.** `desi_reference._label_task` / `_prod_fourier_targets`
+take `coords=None` and leave `--coords` to the generator, so the closure
+Fisher series in `comparison_plots.py` is now fiducial coordinates. The slow
+`test_closure_sigma_equals_label_sigma` covers the default and `--coords
+theta` (18 cases), and the wiring test checks that the pure default is
+`fiducial`.
+
+**A driver bug fixed on the way.** `generate_training_data.sh` resolved the
+next free `v{N}` in `{space}/`, i.e. `fourier/`, whatever the coordinates, so
+`-- --coords fiducial` took `fourier/`'s next number for its
+`fourier_fidcoords/` folder. It now asks the generator for the quantity.
+
+**The harness.** `regress_sigmas.py` dumps a `fourier_fidcoords/` arm beside
+`fourier/`, with the same arrays plus the q' (`coords_qiso` or
+`coords_qpar`/`coords_qper`) the Fisher is centred on. Measured at c3a65e0,
+same machine:
+
+- two dumps: `OK: all 1728 arrays bit-identical`, build args 276 of 276;
+- against the merged head (d2f5b57's dump): the 1024 theta-arm and config
+  arrays bit-identical; the 704 new keys and their 126 build args are reported
+  as only in the new dump, which `compare` counts as a failure. That is the
+  expected difference, not a regression. Until a new baseline is taken, a
+  compare against any earlier dump ends that way.
+- At the `fid` grid row the two arms' F_q agree to <= 3e-13 relative on BGS,
+  LRG2 and QSO, as §137 found; at the other rows they differ by construction.
+
+Full suite at c3a65e0: 265 passed.
+
+**Not done.** The new baseline, `regress_dumps/baseline_main_<commit>.npz`,
+is taken on clean main after this merges, dumped twice.
+`baseline_main_673b3d2` predates §130 and is stale either way.

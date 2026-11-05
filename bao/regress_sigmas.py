@@ -25,7 +25,8 @@ clean tree, read from each dump's own provenance (util.resolve_regress_dump);
 max absolute and relative deltas so a real regression is separable from
 last-bit noise, but deliberately auto-accepts neither.
 
-A dump takes ~6 min for all 6 tracers; `--config-only` skips the slower Fourier
+A dump takes ~15 min for all 6 tracers (two Fourier arms, theta and fiducial
+coordinates); `--config-only` skips the slower Fourier
 path. Run from the ``bao/`` directory -- DESI bundle paths resolve relative to
 it.
 
