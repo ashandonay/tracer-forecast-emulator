@@ -361,6 +361,11 @@ def run_fisher(
     passed both halves. Callers that WANT the unwindowed arm -- the eval
     quantity `covar`, the legacy 2x2 worker, the sliced-n(z) path -- say so with
     `windowed_cov=False`.
+
+    `coords` is the exception: it defaults to 'theta' here, which every path
+    builds, while the labels' default is fiducial coordinates. The generator
+    resolves that default (`generate_covar_data._resolve_coords`) and passes it
+    in, as `util.get_pipeline` does from the quantity.
     """
     if param_defaults:
         sample = {**param_defaults, **sample}

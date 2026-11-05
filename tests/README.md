@@ -21,8 +21,9 @@ wiring:
   recomputes rows from the windowed `fourier/v2` training split and asserts the
   `fourier` eval quantity reproduces the stored labels (~40 s, needs that dataset);
 - `tests/bao/test_closure_matches_labels.py::test_closure_sigma_equals_label_sigma`
-  (12 cases) asserts the DR1 closure σ equals the label generator's σ bit-for-bit
-  at the fiducial, for both frames and all six tracers (~3–4 min, needs the
+  (18 cases) asserts the DR1 closure σ equals the label generator's σ bit-for-bit
+  at the fiducial, for both frames (Fourier in fiducial and θ coordinates) and
+  all six tracers (~3–4 min, needs the
   thecov BAO kernels and the DESI bundles).
 
 `-m "not slow"` deselects them. They are the only tests checking the eval path

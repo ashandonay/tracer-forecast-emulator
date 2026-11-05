@@ -101,13 +101,17 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "(BAO kernels are kmin0.01_kmax0.3): the staleness guard responds "
              "to a mismatch by RECOMPUTING, which silently burns hours.")
     p.add_argument(
-        "--coords", choices=["theta", "fiducial"], default="theta",
-        help="--space fourier, windowed only: the coordinates the forecast is made "
-             "in (core.COORDS, bao/§135). 'fiducial' forecasts theta in DESI's "
+        "--coords", choices=["theta", "fiducial"], default=None,
+        help="--space fourier: the coordinates the forecast is made in "
+             "(core.COORDS, bao/§135). 'fiducial' forecasts theta in DESI's "
              "fiducial coordinates, where the frozen thecov kernels are exact, with "
              "theta's spectrum AP-remapped in; the cosmology still varies. "
              "Written under the 'fourier_fidcoords' quantity "
-             "(core.FOURIER_QUANTITY), which train/eval select by --quantity.")
+             "(core.FOURIER_QUANTITY), which train/eval select by --quantity. "
+             "DEFAULT: 'fiducial' for the windowed forecast, 'theta' for the paths "
+             "fiducial coordinates do not cover (--no-windowed, --nz-slices-path, "
+             "--fixed-template, Lya_QSO), which write to 'fourier'. Pass "
+             "--coords theta for theta-coordinate windowed labels.")
     p.add_argument(
         "--fixed-template", action="store_true",
         help="Label with the measurement DESI's pipeline would make of each sampled "
@@ -221,12 +225,27 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
+def _resolve_coords(args) -> None:
+    """Fill in `args.coords` when --coords was not given: 'fiducial' wherever
+    `core.build_bao_likelihood(coords='fiducial')` is built (the windowed,
+    unsliced, free-template Fourier forecast of a galaxy/QSO bin), 'theta'
+    elsewhere. The choice picks the quantity segment the labels are written to
+    (core.FOURIER_QUANTITY), so the default never mislabels a dataset."""
+    if args.coords is not None:
+        return
+    fid_ok = (args.space == "fourier" and args.windowed and not args.nz_slices_path
+              and not args.fixed_template and args.tracer_bin != "Lya_QSO")
+    args.coords = "fiducial" if fid_ok else "theta"
+
+
 def _task_inputs(args):
     """(zrange, z_eff, param_defaults) as the generator resolves them from `args`.
 
     Split out of `main` together with `_backend` so the closure test can build
     the exact per-sample payload the labels come from, instead of a copy of it.
+    Also resolves `args.coords` (`_resolve_coords`).
     """
+    _resolve_coords(args)
     tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
     zrange = tuple(args.zrange) if args.zrange is not None else tuple(tracer_bin_cfg["zrange"])
     # None -> derived per sample inside the likelihood build (shapefit/§159).
@@ -302,8 +321,10 @@ def main() -> None:
         if all(p in model_params for p in spec["params"])
     }
 
-    if args.coords != "theta" and (args.space != "fourier" or not args.windowed):
-        raise SystemExit("--coords fiducial needs --space fourier with windowing")
+    if args.coords != "theta" and (args.space != "fourier" or not args.windowed
+                                   or args.nz_slices_path or args.fixed_template):
+        raise SystemExit("--coords fiducial needs --space fourier with windowing, "
+                         "without --nz-slices-path or --fixed-template")
     # Same σ-triplet contract, different numbers: each coordinate system is its
     # own quantity, so the two never share a version directory.
     quantity = (FOURIER_QUANTITY[args.coords] if args.space == "fourier"

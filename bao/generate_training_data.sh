@@ -2,7 +2,9 @@
 # Generate emulator training data (σ-triplet) for all tracer bins, one per
 # invocation of generate_covar_data.py, all written into the SAME version
 # folder so they form one coherent dataset. Output tree:
-#   bao/training_data/{data_release}/{cosmo_model}/{space}/v{N}/{tracer}_{train,test}.npz
+#   bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz
+# where {quantity} is the generator's: config, or for --space fourier the
+# coordinate system's (fourier_fidcoords by default, fourier with --coords theta).
 #
 # Usage (from anywhere):
 #   bao/generate_training_data.sh [options]
@@ -68,19 +70,32 @@ save_args=()
 # Default (empty) = next free v{N} via util._next_version (no overwrite). All
 # tracers share one v{N} dir (distinguished by the {tracer}_ file prefix), so we
 # must NOT let each per-tracer save_dataset() call auto-increment on its own.
+# The quantity segment comes from the generator's own argument resolution
+# (--coords and its default included), so the version is counted in the folder
+# the tracers are actually written to.
+QUANTITY="$("$PYBIN" - "$SPACE" "${TRACERS%% *}" "${EXTRA[@]}" <<'PY'
+import os, sys
+sys.path.insert(0, os.path.dirname(os.getcwd()))   # repo root (parent of bao/)
+from tracer_forecast_emulator.bao import generate_covar_data as gcd
+space, tracer, *extra = sys.argv[1:]
+args = gcd._build_arg_parser().parse_args(["--space", space, "--tracer-bin", tracer, *extra])
+gcd._resolve_coords(args)
+print(gcd.FOURIER_QUANTITY[args.coords] if space == "fourier" else space)
+PY
+)"
 if [[ -z "$VERSION" ]]; then
-  VERSION="$("$PYBIN" - "$SPACE" "$COSMO_MODEL" "$DATA_RELEASE" "$SAVE_PATH" <<'PY'
+  VERSION="$("$PYBIN" - "$QUANTITY" "$COSMO_MODEL" "$DATA_RELEASE" "$SAVE_PATH" <<'PY'
 import os, sys
 sys.path.insert(0, os.path.dirname(os.getcwd()))   # repo root (parent of bao/)
 from util import get_default_save_path, _next_version
-space, cosmo_model, data_release, save_path = sys.argv[1:5]
+quantity, cosmo_model, data_release, save_path = sys.argv[1:5]
 root = save_path or get_default_save_path(
-    analysis="bao", quantity=space, cosmo_model=cosmo_model,
+    analysis="bao", quantity=quantity, cosmo_model=cosmo_model,
     data_release=data_release)
 print(_next_version(root))
 PY
 )"
-  echo "Auto-resolved version: v$VERSION (next free, no overwrite)"
+  echo "Auto-resolved version: v$VERSION (next free in $QUANTITY/, no overwrite)"
 fi
 
 # Fail loudly rather than scatter the batch across per-tracer auto-increments.
@@ -92,7 +107,7 @@ if ! [[ "$VERSION" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
-echo "=== generate_covar_data: space=$SPACE data_release=$DATA_RELEASE model=$COSMO_MODEL n=$N_SAMPLES workers=$WORKERS version=v$VERSION ==="
+echo "=== generate_covar_data: space=$SPACE quantity=$QUANTITY data_release=$DATA_RELEASE model=$COSMO_MODEL n=$N_SAMPLES workers=$WORKERS version=v$VERSION ==="
 echo "Tracers: $TRACERS"
 echo
 
@@ -107,4 +122,4 @@ for T in $TRACERS; do
   echo
 done
 
-echo "=== done: all tracers written to .../bao/training_data/$DATA_RELEASE/$COSMO_MODEL/$SPACE/v$VERSION/ ==="
+echo "=== done: all tracers written to .../bao/training_data/$DATA_RELEASE/$COSMO_MODEL/$QUANTITY/v$VERSION/ ==="

@@ -20,7 +20,8 @@ of the label worker. Two tests hold that in place:
      `sigma_triplet` from the closure equals what reaches it from the
      generator's default task, and matches independently stated expectations;
   2. numbers (slow): closure sigma == label sigma, bit for bit, at the
-     fiducial, for both frames and all six tracers.
+     fiducial, for both frames (Fourier in both coordinate systems) and all
+     six tracers.
 """
 import sys
 from pathlib import Path
@@ -61,7 +62,8 @@ class _Captured(Exception):
     """Stop at the compute boundary -- the arguments are the whole point."""
 
 
-@pytest.mark.parametrize("coords", ["theta", "fiducial"])
+# None: both sides on their pure defaults, which are fiducial coordinates.
+@pytest.mark.parametrize("coords", [None, "theta", "fiducial"])
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, coords):
     import util
@@ -83,7 +85,7 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, c
 
     with pytest.raises(_Captured):
         desi_reference._prod_fourier_targets(tracer, coords=coords)
-    extra = () if coords == "theta" else ("--coords", coords)
+    extra = () if coords is None else ("--coords", coords)
     worker, task = _generator_task("fourier", tracer, *extra)
     _, _, tb = worker(task)[:3]
     assert tb is not None and "_Captured" in tb, tb
@@ -95,7 +97,7 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, c
     assert kw_clo["windowed_cov"] is True and kw_clo["wmatrix"] is sentinel, (
         "the Fourier labels are windowed; so must the closure be")
     assert kw_clo["kmax_cov"] == pytest.approx(EXPECTED_KMAX_COV)
-    assert kw_clo["coords"] == coords
+    assert kw_clo["coords"] == (coords or "fiducial")
     assert s_clo["N_tracers"] == pytest.approx(util.ntracers(tracer, "dr1"))
 
 
@@ -127,17 +129,21 @@ def test_config_closure_calls_sigma_triplet_like_the_labels(monkeypatch, tracer)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("space", ["fourier", "config"])
+@pytest.mark.parametrize("space", ["fourier", "fourier_theta", "config"])
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_closure_sigma_equals_label_sigma(space, tracer):
-    """Semantics: the closure's numbers ARE the labels' at the fiducial."""
+    """Semantics: the closure's numbers ARE the labels' at the fiducial.
+    'fourier' is the generator's default (fiducial coordinates);
+    'fourier_theta' is `--coords theta`."""
     from tracer_forecast_emulator.bao import core, desi_reference
+    coords = "theta" if space == "fourier_theta" else None
     try:
-        closure = (desi_reference._prod_fourier_targets(tracer) if space == "fourier"
-                   else desi_reference._prod_config_targets(tracer))
+        closure = (desi_reference._prod_fourier_targets(tracer, coords=coords)
+                   if space != "config" else desi_reference._prod_config_targets(tracer))
     except FileNotFoundError as exc:
         pytest.skip(f"needs the cached thecov kernels / DESI bundles: {exc}")
-    worker, task = _generator_task(space, tracer)
+    worker, task = (_generator_task("fourier", tracer, "--coords", "theta")
+                    if coords else _generator_task(space, tracer))
     _, label, tb = worker(task)[:3]
     assert tb is None, tb
     names = core.emulator_target_names(tracer, "dr1")
