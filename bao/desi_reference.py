@@ -117,21 +117,23 @@ _LABEL_KMAX_COV = core.LABEL_KMAX_COV   # the labels' kmax; one definition, in c
 
 
 def _label_task(tracer, space, cosmology=None, windowed=True,
-                kmax_cov=_LABEL_KMAX_COV, coords="theta"):
+                kmax_cov=_LABEL_KMAX_COV, coords=None):
     """The generator's task tuple for one sample at DR1's N and `cosmology`.
 
     Built through `generate_covar_data`'s own argument resolution, so any
     default the generator changes (windowing, kmax, z_eff, the fixed cosmology
     params) reaches the closure without anyone editing this. `windowed` and
     `kmax_cov` are overridable for the diagnostic series only; anything but the
-    defaults is no longer the label computation.
+    defaults is no longer the label computation. `coords=None` leaves
+    --coords to the generator's default (`_resolve_coords`).
     """
     from tracer_forecast_emulator.bao import generate_covar_data as gcd
     argv = ["--space", space, "--tracer-bin", tracer, "--data-release", "dr1"]
     if space == "fourier":
         argv += ["--kmax-cov", repr(float(kmax_cov)),
-                 "--windowed" if windowed else "--no-windowed",
-                 "--coords", coords]
+                 "--windowed" if windowed else "--no-windowed"]
+        if coords is not None:
+            argv += ["--coords", coords]
     args = gcd._build_arg_parser().parse_args(argv)
     zrange, z_eff, param_defaults = gcd._task_inputs(args)
     _, make_task = gcd._backend(args, zrange, z_eff, param_defaults)
@@ -141,10 +143,11 @@ def _label_task(tracer, space, cosmology=None, windowed=True,
 
 
 def _prod_fourier_targets(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
-                        cosmology=None, coords="theta"):
+                        cosmology=None, coords=None):
     """σ(DH/rd), σ(DM/rd), σ(DV/rd), ρ and the fiducial D/rd from the Fourier
     label generator (`generate_covar_data --space fourier --coords <coords>`)
-    at DR1's N. `coords='fiducial'` is the 'fourier_fidcoords' quantity.
+    at DR1's N. `coords=None` is the generator's default: fiducial coordinates
+    ('fourier_fidcoords') when windowed, theta ('fourier') when not.
 
     Windowed by default, as the labels are: thecov kernels for the covariance
     and the pypower wmatrix for the derivatives, at kmax 0.30. `windowed=False`

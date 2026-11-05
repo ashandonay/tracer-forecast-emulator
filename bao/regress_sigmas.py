@@ -164,13 +164,19 @@ def _dump_config(out: Dict[str, np.ndarray], tracer: str) -> None:
     record_build_args(out, tracer, "config", _cells)
 
 
-def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
+def _dump_fourier(out: Dict[str, np.ndarray], tracer: str, coords: str = "theta") -> None:
     """Fourier-space path -- where the changed desilike types actually live.
 
     Captures the raw ObservablesCovarianceMatrix output (C_gauss) and the
     observable's k-grid, since those are exactly what the lsstypes /
     2-D-bin-edge refactor could perturb, then the marginalized Fisher on top.
+
+    One arm per coordinate system, keyed by its label quantity
+    (core.FOURIER_QUANTITY): `fourier/` in theta's coordinates,
+    `fourier_fidcoords/` in DESI's fiducial ones, which also records the AP
+    dilations q' the fiducial-coords Fisher is centred on.
     """
+    arm = core.FOURIER_QUANTITY[coords]
     _cells = []
     cfg = core.get_tracer_config(tracer, data_release="dr1")
     N_fid = float(ntracers(tracer, "dr1"))
@@ -201,9 +207,10 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
             {**sample, "N_tracers": N_factor * N_fid},
             tracer_bin=tracer, zrange=cfg["zrange"],
             area=fourier_space._resolve_area(_AREA, tracer),
+            coords=coords,
         )
         _cells.append(info["build_args"])
-        pfx = f"fourier/{tracer}/{label}"
+        pfx = f"{arm}/{tracer}/{label}"
         _record(out, f"{pfx}/z_eff", float(info["z_eff"]))
 
         # Raw desilike surfaces.
@@ -221,8 +228,10 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
         template = info["template"]
         for name in ("DH_over_rd_fid", "DM_over_rd_fid", "DV_over_rd_fid"):
             _record(out, f"{pfx}/{name}", float(getattr(template, name)))
+        for name, q in sorted((info.get("coords_q") or {}).items()):
+            _record(out, f"{pfx}/coords_{name}", float(q))
 
-    record_build_args(out, tracer, "fourier", _cells)
+    record_build_args(out, tracer, arm, _cells)
 
 
 def cmd_dump(args: argparse.Namespace) -> int:
@@ -232,11 +241,13 @@ def cmd_dump(args: argparse.Namespace) -> int:
         print(f"[dump] {tracer} config ...", flush=True)
         _dump_config(out, tracer)
         if not args.config_only:
-            print(f"[dump] {tracer} fourier ...", flush=True)
-            _dump_fourier(out, tracer)
+            for coords in core.COORDS:
+                print(f"[dump] {tracer} {core.FOURIER_QUANTITY[coords]} ...", flush=True)
+                _dump_fourier(out, tracer, coords)
     for _k, _v in regression_provenance(
-        "fourier: windowed thecov covariance + convolved derivatives "
-        "(the production cell, S128); config: XiSigmaGenerator bundle window").items():
+        "fourier / fourier_fidcoords: windowed thecov covariance + convolved "
+        "derivatives (the production cell, S128) in theta's and in DESI's "
+        "fiducial coordinates; config: XiSigmaGenerator bundle window").items():
         out[f"provenance/{_k}"] = np.array(_v)
     np.savez(args.out, **out)
     print(f"[dump] wrote {len(out)} arrays -> {args.out}")

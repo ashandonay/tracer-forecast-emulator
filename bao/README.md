@@ -161,7 +161,9 @@ python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG
     --cosmo-model base --n-samples 5000 --workers 16
 ```
 
-- Output: `$SCRATCH/.../emulator/bao/training_data/{data_release}/{cosmo_model}/{space}/v{N}/{tracer}_{train,test}.npz`
+- Output: `$SCRATCH/.../emulator/bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz`,
+  where `{quantity}` is `config`, or for `--space fourier` the coordinate
+  system's label quantity (`fourier_fidcoords` or `fourier`, below),
   with `target_names = [sigma_DH_over_rd, sigma_DM_over_rd, sigma_DV_over_rd]`
   and the cosmo + `N_tracers` inputs in `x`.
 - `--data-release` ∈ {`dr1`, `dr2`} picks the DESI release whose `passed` count anchors
@@ -194,6 +196,16 @@ python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG
 - **`--windowed` and `--nz-slices-path` are mutually exclusive** — the
   sliced-n(z) path has no windowing support. Since windowing is now on by
   default, using slices means passing `--no-windowed` explicitly.
+- **Fourier labels are forecast in DESI's fiducial coordinates by default**
+  (`--coords fiducial`, §137): the frozen thecov kernels are exact there and θ
+  enters through the AP dilation q' = D_θ/D_fid, so the labels stay
+  consistent away from the fiducial, w0/wa/Ω_k included. They are written to
+  `fourier_fidcoords/` (`core.FOURIER_QUANTITY`), a quantity of its own, and
+  train/eval select it with `--quantity fourier_fidcoords`. `--coords theta`
+  forecasts in θ's coordinates instead and writes to `fourier/`; the paths
+  fiducial coordinates do not cover (`--no-windowed`, `--nz-slices-path`,
+  `--fixed-template`, Lya_QSO) default to it. The two agree at the fiducial
+  and differ away from it by construction, so never mix them in one dataset.
 
 ### Legacy Fourier covariance-triplet CLI
 
@@ -268,8 +280,8 @@ python comparison_plots.py theory                # → theory_comparison_dr1.png
   generators themselves at DR1's N — `desi_reference._prod_config_targets` /
   `_prod_fourier_targets`, which build `generate_covar_data`'s own task and call
   the worker body (`config_space.xi_sigma_task`, `fourier_space.fisher_sigma_task`)
-  — so z_eff is derived per sample and Fourier is windowed at kmax 0.30, exactly
-  as in the labels. `tests/bao/test_closure_matches_labels.py` holds it
+  — so z_eff is derived per sample and Fourier is windowed at kmax 0.30, in the
+  generator's default (fiducial) coordinates, exactly as in the labels. `tests/bao/test_closure_matches_labels.py` holds it
   bit-for-bit. `--no-windowed` draws the unwindowed Fourier forecast instead, as
   a diagnostic.
 
