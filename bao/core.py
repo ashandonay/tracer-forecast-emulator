@@ -926,11 +926,14 @@ class InputSampler:
       tempered DR1 prior chains are written (`bedcosmo.num_tracers.prior`). Its
       columns must be exactly the cosmology parameters in `priors`. Rows are
       consumed in a seeded permutation, so no file row is used twice. A fraction
-      `uniform_fraction` is instead drawn uniformly over the samples'
-      [box_quantile, 1 - box_quantile] range per parameter (0 is their full
-      extent, which a long chain sets by a few extreme draws), rejecting draws
-      that break `constraints`, to keep the prior's tails covered; each row's
-      `from_samples` records which it was.
+      `uniform_fraction` is instead drawn uniformly, rejecting draws that break
+      `constraints`, to keep the prior's tails covered; each row's
+      `from_samples` records which it was. `uniform_box` sets where:
+      'prior' (default), the `priors` box -- the support the samples' prior has,
+      so an emulator trained on these rows covers every cosmology that prior
+      can draw -- or 'samples', the samples' [box_quantile, 1 - box_quantile]
+      range per parameter (0 is their full extent, which a long chain sets by a
+      few extreme draws).
 
     N_tracers, and any other prior the cosmology does not cover, comes from a
     Latin hypercube in both. `draw(n)` is one batch whose hypercube has exactly
@@ -939,7 +942,8 @@ class InputSampler:
     """
 
     def __init__(self, priors, constraints=None, seed=0, sigma_clip=4.0,
-                 samples_path=None, uniform_fraction=0.0, box_quantile=0.0):
+                 samples_path=None, uniform_fraction=0.0, uniform_box="prior",
+                 box_quantile=0.0):
         self.priors = dict(priors)
         self.constraints = dict(constraints or {})
         self.seed = int(seed)
@@ -964,13 +968,21 @@ class InputSampler:
             raise ValueError(f"{path} has columns {names}; the model varies {cosmo}")
         if not 0.0 <= uniform_fraction < 1.0:
             raise ValueError(f"uniform_fraction must be in [0, 1), got {uniform_fraction}")
+        if uniform_box not in ("prior", "samples"):
+            raise ValueError(f"uniform_box must be 'prior' or 'samples', got {uniform_box!r}")
         if not 0.0 <= box_quantile < 0.5:
             raise ValueError(f"box_quantile must be in [0, 0.5), got {box_quantile}")
+        if box_quantile and uniform_box != "samples":
+            raise ValueError("box_quantile trims the samples' box; it needs uniform_box='samples'")
         self.param_names = names
         self.samples = samples
         self.uniform_fraction = float(uniform_fraction)
-        self.low = np.quantile(samples, box_quantile, axis=0)
-        self.high = np.quantile(samples, 1.0 - box_quantile, axis=0)
+        if uniform_box == "prior":
+            self.low = np.array([self.priors[p]["low"] for p in names], dtype=np.float64)
+            self.high = np.array([self.priors[p]["high"] for p in names], dtype=np.float64)
+        else:
+            self.low = np.quantile(samples, box_quantile, axis=0)
+            self.high = np.quantile(samples, 1.0 - box_quantile, axis=0)
         self._rng = np.random.default_rng(self.seed)
         self._order = self._rng.permutation(len(samples))
         self._next = 0
@@ -979,6 +991,7 @@ class InputSampler:
             "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             "n_rows": len(samples),
             "uniform_fraction": self.uniform_fraction,
+            "uniform_box": uniform_box,
             "box_quantile": float(box_quantile),
             "bounding_box": {p: [float(lo), float(hi)]
                              for p, lo, hi in zip(names, self.low, self.high)},
@@ -2005,6 +2018,46 @@ class FixedSmoothBAOWigglesPowerSpectrumMultipoles(DampedBAOWigglesPowerSpectrum
         self.power = self.to_poles(pksmooth * fog * (1. + damped_wiggles))
 
 
+class ReachBAOPowerSpectrumTemplate(BAOPowerSpectrumTemplate):
+    """desilike's BAO template with its k grid extended to reach k / min_q.
+
+    Every BAO theory that adopts a template sets its k grid to
+    geomspace(..., max(1, 2 k_max), 2000), and the cubic interpolation the
+    theories read it with returns NaN past the last node. P is read at k / q,
+    so the grid reaches only q >= k_max / k_last, about 0.5 for the production
+    window (input grid to k = 0.5, table to k = 1). In fiducial coordinates the
+    Fisher sits at q' = D_theta / D_fid, which falls below that in ~2% of the
+    DR1 prior box (dark energy dominating at high z), and the whole theory
+    vector -- hence sigma -- came out NaN there.
+
+    With ``min_q`` set, any k grid a theory hands the template is continued past
+    its last node with the same log step until it covers
+    k_last / 2 / min_q * K_REACH_MARGIN (k_last / 2 >= k_max by desilike's
+    construction). Existing nodes are unchanged, and the interpolation is a
+    local C1 spline, so values below the old second-to-last node are unchanged
+    as well: only reads past it, which were NaN, differ. The extension lives on
+    the template rather than on one theory because every theory sharing the
+    template re-sets its grid when it initializes.
+    """
+
+    # desilike reads a calculator's params from a yaml beside its module; a
+    # calculator class here inherits the parent's that way.
+    config_fn = BAOPowerSpectrumTemplate
+
+    # Margin for the Fisher's excursions in qpar/qper around q'.
+    K_REACH_MARGIN = 1.25
+
+    def initialize(self, *args, k=None, min_q=None, **kwargs):
+        if k is not None and min_q is not None:
+            k = np.asarray(k, dtype=np.float64)
+            need = k[-1] / 2.0 / float(min_q) * self.K_REACH_MARGIN
+            if need > k[-1]:
+                step = np.log(k[-1] / k[-2])
+                n_add = int(np.ceil(np.log(need / k[-1]) / step))
+                k = np.concatenate([k, k[-1] * np.exp(step * np.arange(1, n_add + 1))])
+        super().initialize(*args, k=k, **kwargs)
+
+
 def build_bao_likelihood(
     N_tracers: float,
     theta_cosmo: Dict[str, float],
@@ -2502,7 +2555,8 @@ def build_bao_likelihood(
     # re-runs a template's initialize() each time a theory adopts it, and a tuple
     # builds a fresh Cosmology -- and a fresh CLASS run -- every time, 5-7 per
     # sample for identical parameters. An instance carries its computed engine.
-    template = BAOPowerSpectrumTemplate(
+    template = (ReachBAOPowerSpectrumTemplate if coords == "fiducial"
+                else BAOPowerSpectrumTemplate)(
         z=z,
         fiducial=cosmo,
         apmode=apmode,
@@ -2519,6 +2573,8 @@ def build_bao_likelihood(
         coords_q = ({"qiso": _qpar_f ** (1.0 / 3.0) * _qper_f ** (2.0 / 3.0)}
                     if apmode == "qiso" else {"qpar": _qpar_f, "qper": _qper_f})
         params.update(coords_q)
+        # P is read at k / q around q'; the template's k grid must reach that far.
+        template.init.update(min_q=min(_qpar_f, _qper_f))
 
 
     if lean:

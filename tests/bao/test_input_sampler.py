@@ -93,10 +93,30 @@ def test_uniform_part_stays_in_the_box_and_obeys_constraints(tmp_path):
 def test_box_quantile_trims_the_uniform_box(tmp_path):
     path, s = _samples_file(tmp_path, n=2000)
     src = core.InputSampler(_priors("Om", "hrdrag"), samples_path=path, seed=0,
-                            uniform_fraction=0.5, box_quantile=0.1)
+                            uniform_fraction=0.5, uniform_box="samples", box_quantile=0.1)
     lo, hi = src.provenance["bounding_box"]["Om"]
     assert lo == pytest.approx(np.quantile(s[:, 0], 0.1)) and hi == pytest.approx(np.quantile(s[:, 0], 0.9))
     assert all(lo <= r["Om"] <= hi for r in src.draw(200) if r["from_samples"] == 0.0)
+
+
+def test_uniform_box_defaults_to_the_prior_box(tmp_path):
+    """The samples span Om 0.2-0.4; the uniform rows must cover the prior's
+    0.01-0.99, the support the samples' prior can draw from."""
+    path, _ = _samples_file(tmp_path, n=2000)
+    pri = _priors("Om", "hrdrag")
+    src = core.InputSampler(pri, samples_path=path, seed=0, uniform_fraction=0.5)
+    assert src.provenance["uniform_box"] == "prior"
+    for p in ("Om", "hrdrag"):
+        assert src.provenance["bounding_box"][p] == [pri[p]["low"], pri[p]["high"]]
+    om = [r["Om"] for r in src.draw(400) if r["from_samples"] == 0.0]
+    assert min(om) < 0.2 and max(om) > 0.4
+
+
+def test_box_quantile_needs_the_samples_box(tmp_path):
+    path, _ = _samples_file(tmp_path)
+    with pytest.raises(ValueError, match="uniform_box='samples'"):
+        core.InputSampler(_priors("Om", "hrdrag"), samples_path=path, seed=0,
+                          uniform_fraction=0.2, box_quantile=0.1)
 
 
 def test_each_batch_is_a_latin_hypercube_in_n_tracers(tmp_path):
