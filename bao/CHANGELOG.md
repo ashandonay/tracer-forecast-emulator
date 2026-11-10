@@ -9479,3 +9479,64 @@ is taken on clean main after this merges, dumped twice.
   refusals. Lya_QSO is refused at start-up by `tracers.yaml` (`supported:
   false`) before coordinates matter, so the Lya clause is a guard for when it
   is ungated.
+
+## §144 — fiducial-coordinate labels were NaN where q' < 0.5; the uniform rows cover the prior box (2026-11-09)
+
+A bedcosmo `base_omegak_w_wa` run (`emulator_covariance=cosmology`, v2 wide-N
+emulators) stopped at step 17,704 on an infinite loss. The tempered prior flow
+had drawn w0 = 0.76 (Ok 0.17, wa -1.36), past both the chain's 99.9% quantile
+(0.153) and the v2 training data (w0 <= 0.262); the ELG2 emulator returned
+sigma_DM ~ 1e15 there. The forecast itself was no better: `fourier_fidcoords`
+returned NaN at that point.
+
+**Cause: desilike's template table ends at k = 1.** Every BAO theory that
+adopts a template sets its grid to `geomspace(..., max(1, 2 k_max), 2000)`
+(desilike `bao.py`, `_klim`), and `_interp` (interpax local cubic) is NaN past
+the last node. P is read at k / q; the production window's input grid ends at
+k = 0.499, so q < 0.499 leaves the table and the whole theory vector is NaN.
+Theta coordinates take the Fisher at q = 1 and never get there. In fiducial
+coordinates the Fisher sits at q' = D_theta / D_fid, which falls below 0.5
+where dark energy dominates at high z (Omega_DE(z=5) ~ 0.6-0.8, sigma8 ~ 0.1-0.3
+at the failing points; CLASS is fine there). Measured on the DESI prior box
+with its constraints, min(qpar', qper') < 0.5 for 2.4% of draws at some
+tracer's z_eff (ELG2 2.2%, QSO 2.3%, LRG2 0.9%, BGS 0). w0 + wa < 0 does not
+exclude it: the failures sit at w0 + wa ~ -0.4 to -0.9.
+
+**Fix.** `core.ReachBAOPowerSpectrumTemplate` (fiducial coordinates only)
+continues any grid a theory hands it past its last node at the same log step
+until it covers k_last / 2 / min_q x 1.25, with `min_q = min(q')` set in
+`build_bao_likelihood`. It lives on the template, not on a theory, because the
+broadband-reference theory shares the template and re-sets its grid when it
+initializes; a theory-level extension was overwritten that way. Existing nodes
+are unchanged and the spline is local, so only reads past the old
+second-to-last node differ, and those were NaN. At ELG2, Omega_m 0.3, Ok 0,
+N = 0.4 x DR1 the previously NaN grid points now give sigma_DM 0.33-0.64,
+continuous with their neighbours; the bedcosmo point gives 0.732 against 0.733
+at w0 = 0.73. The no-wiggle spectrum is unaffected: the wallish2018 filter
+works on its own k grid.
+
+- regression harness against `baseline_main_765f181`, same machine:
+  `OK: all 1728 arrays bit-identical`, build args 276 of 276;
+- `tests/bao/test_fiducial_coords.py`: desilike's template is NaN at
+  q = (0.45, 0.62) and the reach template is finite; at ordinary q the output is
+  bit-identical with and without the extension.
+
+**The uniform rows cover the prior box.** `InputSampler(uniform_box=...)` /
+`generate_covar_data.py --cosmo-uniform-box` now defaults to `prior`: the
+`--cosmo-uniform-fraction` rows are drawn over the model's prior box and
+constraints (`DEFAULT_PRIORS`, `CONSTRAINTS`, the bedcosmo `prior_args.yaml`
+box), not over the samples' range. bedcosmo's prior is that box times the
+tempered likelihood, and a run draws ~5e7 prior samples, so any quantile box
+is exceeded during training: the v2 labels used `--cosmo-uniform-quantile
+0.001`, whose box (w0 <= 0.153, Omega_m 0.13-0.495) excludes ~0.5% of the
+flow's mass (w0 > 0.153 alone is 0.11% of its draws), i.e. ~1e5 draws a run. `--cosmo-uniform-box samples` keeps the old behaviour and is required
+for `--cosmo-uniform-quantile`. Rows with Omega_m below ~0.051 (omega_cdm < 0)
+fail and are redrawn as before. hrdrag's 10-1000 costs nothing: the targets are
+trained as sigma x hrdrag, which does not depend on it.
+
+Datasets generated before this with `--coords fiducial` and a quantile or
+samples box are unaffected on their own rows (bit-identical above); they lack
+the region outside their box. bedcosmo's `prior_args_dr1_tempered_base_omegak_w_wa.yaml`
+box was narrowed to the 0.1-99.9% ranges for the resumed run as a stopgap
+(bedcosmo, uncommitted); it should go back to the prior box once emulators are
+trained on it.

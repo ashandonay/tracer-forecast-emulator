@@ -99,3 +99,40 @@ def test_fixed_smooth_q_moves_only_the_wiggles():
     a = np.asarray(th.power).copy()
     th(**{**_AT, "qpar": 0.95, "qper": 1.04})
     np.testing.assert_array_equal(np.asarray(th.power), a)
+
+
+# Production-like reach: the window's input grid ends near k = 0.5, so desilike
+# tabulates the template only to k = 1 and P(k / q) leaves the table for q < 0.5.
+K_WIDE = np.arange(0.0125, 0.5, 0.005)
+
+
+def _reach_theory(template_cls, q, **template_kw):
+    from desilike.theories.galaxy_clustering import DampedBAOWigglesTracerPowerSpectrumMultipoles
+    theta, _ = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY})
+    template = template_cls(z=0.7, fiducial=core.get_cosmo(("DESI", dict(theta))),
+                            apmode="qparqper", with_now="wallish2018", **template_kw)
+    th = DampedBAOWigglesTracerPowerSpectrumMultipoles(
+        template=template, k=K_WIDE, ells=(0, 2), mode="recsym", smoothing_radius=15.0,
+        model="fog-damping", broadband="pcs",
+        pt=core.FixedSmoothBAOWigglesPowerSpectrumMultipoles(smooth_q=q))
+    th(**{**_AT, "qpar": q[0], "qper": q[1]})
+    return np.asarray(th.power)
+
+
+def test_template_reach_keeps_small_dilations_finite():
+    """At q' < 0.5 desilike's own grid is read past its end (NaN); the extended
+    template covers it."""
+    from desilike.theories.galaxy_clustering import BAOPowerSpectrumTemplate
+    q = (0.45, 0.62)
+    assert not np.all(np.isfinite(_reach_theory(BAOPowerSpectrumTemplate, q)))
+    assert np.all(np.isfinite(_reach_theory(core.ReachBAOPowerSpectrumTemplate, q, min_q=min(q))))
+
+
+def test_template_reach_leaves_ordinary_dilations_unchanged():
+    """The extension only appends nodes and the spline is local, so a theory that
+    stays inside the old grid gives identical output."""
+    from desilike.theories.galaxy_clustering import BAOPowerSpectrumTemplate
+    q = (_AT["qpar"], _AT["qper"])
+    np.testing.assert_array_equal(
+        _reach_theory(core.ReachBAOPowerSpectrumTemplate, q, min_q=0.3),
+        _reach_theory(BAOPowerSpectrumTemplate, q))

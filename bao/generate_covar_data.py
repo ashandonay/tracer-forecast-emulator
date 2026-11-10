@@ -200,13 +200,20 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--cosmo-uniform-fraction", type=float, default=0.0,
-        help="With --cosmo-samples: the fraction of rows drawn uniformly over "
-             "the samples' bounding box instead, so the prior's tails stay "
+        help="With --cosmo-samples: the fraction of rows drawn uniformly "
+             "(over --cosmo-uniform-box) instead, so the prior's tails stay "
              "covered. Recorded per row as `from_cosmo_samples`.",
     )
     p.add_argument(
+        "--cosmo-uniform-box", choices=("prior", "samples"), default="prior",
+        help="Where the uniform rows are drawn: 'prior' (default), the model's "
+             "prior box and constraints -- the support bedcosmo's prior samples "
+             "from, so the emulator covers every cosmology it can draw -- or "
+             "'samples', the samples' own range (see --cosmo-uniform-quantile).",
+    )
+    p.add_argument(
         "--cosmo-uniform-quantile", type=float, default=0.0,
-        help="With --cosmo-uniform-fraction: the uniform box is the samples' "
+        help="With --cosmo-uniform-box samples: the uniform box is the samples' "
              "[q, 1-q] quantile range per parameter (default 0: their full "
              "extent, set by a few extreme chain draws).",
     )
@@ -354,7 +361,7 @@ def main() -> None:
     sampler = InputSampler(
         priors, constraints, seed=args.seed, sigma_clip=args.sigma_clip,
         samples_path=args.cosmo_samples, uniform_fraction=args.cosmo_uniform_fraction,
-        box_quantile=args.cosmo_uniform_quantile)
+        uniform_box=args.cosmo_uniform_box, box_quantile=args.cosmo_uniform_quantile)
 
     target_names = emulator_target_names(args.tracer_bin, args.data_release)
 
@@ -370,7 +377,8 @@ def main() -> None:
     if sampler.from_samples:
         print(f"Cosmology from samples: {sampler.provenance['path']} "
               f"({sampler.provenance['n_rows']} rows, "
-              f"{sampler.uniform_fraction:.0%} uniform over "
+              f"{sampler.uniform_fraction:.0%} uniform over the "
+              f"{sampler.provenance['uniform_box']} box "
               f"{sampler.provenance['bounding_box']})")
     print(f"Active constraints: {list(constraints.keys())}")
     if args.space == "fourier":
