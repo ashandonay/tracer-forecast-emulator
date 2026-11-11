@@ -188,6 +188,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "tracers.yaml low/high factors x the --data-release passed count.",
     )
     p.add_argument(
+        "--ntracers-dist", choices=("uniform", "loguniform"), default="uniform",
+        help="How N_tracers is spread over its box. 'loguniform' gives every "
+             "decade the same number of rows; use it when the box spans several "
+             "decades, where uniform puts nearly all rows in the top one.",
+    )
+    p.add_argument(
         "--priors-json", type=str, default="",
         help='JSON dict of priors, e.g. '
              '\'{"N_tracers":{"dist":"uniform","low":1e5,"high":1e7}}\'',
@@ -342,7 +348,9 @@ def main() -> None:
         nt_low, nt_high = args.ntracers_range
     else:
         nt_low, nt_high = ntracers_range(args.tracer_bin, args.data_release)
-    priors["N_tracers"] = {"dist": "uniform", "low": nt_low, "high": nt_high}
+    priors["N_tracers"] = {"dist": args.ntracers_dist, "low": nt_low, "high": nt_high}
+    if args.ntracers_dist == "loguniform" and not 0.0 < nt_low < nt_high:
+        raise SystemExit(f"--ntracers-dist loguniform needs 0 < low < high, got [{nt_low}, {nt_high}]")
 
     constraints = {
         name: spec for name, spec in CONSTRAINTS.items()
@@ -379,8 +387,8 @@ def main() -> None:
     print(f"Cosmo model: {cosmo_model} (varied: {model_params})")
     if param_defaults:
         print(f"Fixed params: {param_defaults}")
-    print(f"N_tracers prior: [{priors['N_tracers']['low']:.3g}, "
-          f"{priors['N_tracers']['high']:.3g}]")
+    print(f"N_tracers prior: {priors['N_tracers']['dist']} "
+          f"[{priors['N_tracers']['low']:.3g}, {priors['N_tracers']['high']:.3g}]")
     print("Using priors:", priors)
     if sampler.from_samples:
         print(f"Cosmology from samples: {sampler.provenance['path']} "
@@ -455,8 +463,9 @@ def main() -> None:
             name=name,
             version=args.version,
             extras=diagnostics,
-            metadata=({"cosmo_samples": sampler.provenance}
-                      if sampler.from_samples else None),
+            metadata={"ntracers_prior": priors["N_tracers"],
+                      **({"cosmo_samples": sampler.provenance}
+                         if sampler.from_samples else {})},
         )
         # Only now: the dataset is on disk, so the partial file is redundant.
         checkpoint.remove()

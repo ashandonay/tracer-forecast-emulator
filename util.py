@@ -640,6 +640,11 @@ def latin_hypercube_samples(
                 low = float(spec["low"])
                 high = float(spec["high"])
                 out[key] = low + (high - low) * float(u)
+            elif dist == "loguniform":
+                # Uniform in log: each decade of [low, high] gets equal weight.
+                low = float(spec["low"])
+                high = float(spec["high"])
+                out[key] = float(low * (high / low) ** float(u))
             elif dist == "normal":
                 mu = float(spec["mu"])
                 sigma = float(spec["sigma"])
@@ -752,6 +757,11 @@ def parse_priors(priors_json: str) -> Dict[str, Dict[str, float]]:
                 raise ValueError(f"Uniform prior '{name}' needs 'low' and 'high'")
             if float(spec["low"]) >= float(spec["high"]):
                 raise ValueError(f"Uniform prior '{name}' must satisfy low < high")
+        elif spec["dist"] == "loguniform":
+            if "low" not in spec or "high" not in spec:
+                raise ValueError(f"Log-uniform prior '{name}' needs 'low' and 'high'")
+            if not 0.0 < float(spec["low"]) < float(spec["high"]):
+                raise ValueError(f"Log-uniform prior '{name}' must satisfy 0 < low < high")
         elif spec["dist"] == "normal":
             if "mu" not in spec or "sigma" not in spec:
                 raise ValueError(f"Normal prior '{name}' needs 'mu' and 'sigma'")
