@@ -207,3 +207,37 @@ def test_save_dataset_writes_the_metadata(tmp_path):
                             name="LRG2", version=1,
                             metadata={"cosmo_samples": {"sha256": "abc"}})
     assert json.loads((Path(out) / "LRG2_meta.json").read_text()) == {"cosmo_samples": {"sha256": "abc"}}
+
+
+LOG_N_PRIOR = {"dist": "loguniform", "low": 1e3, "high": 1e7}
+
+
+def test_loguniform_n_tracers_is_a_latin_hypercube_in_log_n(tmp_path):
+    """Each batch stratifies log N: one row per equal slice of [log low, log high),
+    so every decade of the box gets the same share of rows."""
+    path, _ = _samples_file(tmp_path, n=2000)
+    pri = {**_priors("Om", "hrdrag"), "N_tracers": dict(LOG_N_PRIOR)}
+    lo, hi = np.log(LOG_N_PRIOR["low"]), np.log(LOG_N_PRIOR["high"])
+    for src in (core.InputSampler(pri, seed=0), core.InputSampler(pri, samples_path=path, seed=0)):
+        for n in (37, 400):
+            n_val = np.array([r["N_tracers"] for r in src.draw(n)])
+            assert ((n_val >= LOG_N_PRIOR["low"]) & (n_val < LOG_N_PRIOR["high"])).all()
+            assert sorted(_strata(np.log(n_val), lo, hi)) == list(range(n))
+            per_decade = np.histogram(np.log10(n_val), bins=np.arange(3, 8))[0]
+            assert per_decade.max() - per_decade.min() <= 1
+
+
+def test_parse_priors_accepts_loguniform_and_rejects_nonpositive_bounds():
+    assert util.parse_priors(json.dumps({"N_tracers": LOG_N_PRIOR}))["N_tracers"] == LOG_N_PRIOR
+    for bad in ({"low": 0.0, "high": 1e7}, {"low": -1.0, "high": 1e7}, {"low": 1e7, "high": 1e3}):
+        with pytest.raises(ValueError, match="0 < low < high"):
+            util.parse_priors(json.dumps({"N_tracers": {"dist": "loguniform", **bad}}))
+
+
+def test_generator_flag_sets_the_n_tracers_dist():
+    from tracer_forecast_emulator.bao import generate_covar_data as gcd
+    parser = gcd._build_arg_parser()
+    assert parser.parse_args([]).ntracers_dist == "uniform"
+    assert parser.parse_args(["--ntracers-dist", "loguniform"]).ntracers_dist == "loguniform"
+    with pytest.raises(SystemExit):
+        parser.parse_args(["--ntracers-dist", "normal"])
