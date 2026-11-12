@@ -41,6 +41,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
+from tracer_forecast_emulator.bao.generation_checkpoint import (
+    GenerationCheckpoint,
+    add_checkpoint_args,
+    finished_dataset,
+    partial_path,
+    run_config_from_args,
+)
 from util import (
     TRACER_TYPE_CHOICES,
     get_default_save_path,
@@ -164,6 +171,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "Default: this TRACER's footprint (util.tracer_area), not the "
              "release's -- BGS 7473, LRG 5740, ELG 5924, QSO 7249.",
     )
+    add_checkpoint_args(p)
     return p
 
 
@@ -276,6 +284,21 @@ def main() -> None:
     print(f"Target: {target_names}")
     print("Writing dataset to:", save_path)
 
+    # Finished rows go to a partial file as they come (bao/generation_checkpoint),
+    # so a killed run keeps them and --resume continues it. Built before the
+    # pool starts: an existing partial file without --resume stops here.
+    name = args.name if args.name is not None else args.tracer_bin
+    if args.resume and not partial_path(save_path, name).exists():
+        done_dir = finished_dataset(save_path, args.version, name)
+        if done_dir is not None:
+            print(f"--resume: {name} is already saved in {done_dir}; nothing to do.")
+            return
+    checkpoint = GenerationCheckpoint(
+        partial_path(save_path, name),
+        {**run_config_from_args(args), "target_names": target_names},
+        every=args.checkpoint_every, resume=args.resume)
+    print(f"Partial file: {checkpoint.path}" + (" (resuming)" if args.resume else ""))
+
     try:
         diagnostics = {}
         param_names, X, y = sf_core.generate_dataset(
@@ -294,6 +317,7 @@ def main() -> None:
             make_task=make_task,
             maxtasksperchild=args.maxtasksperchild or None,
             diagnostics=diagnostics,
+            checkpoint=checkpoint,
         )
         print(f"Generated dataset with shape X={X.shape}, y={y.shape}")
         save_dataset(
@@ -303,10 +327,12 @@ def main() -> None:
             y=y,
             test_size=args.test_size,
             target_names=target_names,
-            name=args.name if args.name is not None else args.tracer_bin,
+            name=name,
             version=args.version,
             extras=diagnostics,
         )
+        # Only now: the dataset is on disk, so the partial file is redundant.
+        checkpoint.remove()
     except Exception:
         traceback.print_exc()
         raise

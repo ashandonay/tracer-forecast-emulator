@@ -207,6 +207,25 @@ python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG
   `--fixed-template`, Lya_QSO) default to it. The two agree at the fiducial
   and differ away from it by construction, so never mix them in one dataset.
 
+- **Generation is resumable** (§145). Finished rows go to
+  `{save_path}/{tracer}_partial.npz`, beside the `v{N}` directories, every
+  `--checkpoint-every` samples (default 200), at the end of each round and on
+  exit; it is removed once the splits are saved. After a kill, rerun the same
+  command with `--resume`: only the missing rows are generated, and the dataset
+  is the one an uninterrupted run would have written, row order and train/test
+  split included. A resume is refused unless every argument but `--workers`
+  and `--maxtasksperchild` matches the interrupted run; without `--resume`, an
+  existing partial file is an error. Through the driver, pin the version the
+  killed run printed, so tracers that already finished are skipped:
+
+  ```bash
+  bao/generate_training_data.sh <same flags> --version N -- --resume
+  ```
+
+  Rows come back in draw order (round by round, each round in
+  `InputSampler.draw`'s order), not in the order the pool finished them.
+  `shapefit/generate_covar_data.py` shares the mechanism.
+
 ### Legacy Fourier covariance-triplet CLI
 
 `fourier_space.py` has its own `main()` that emits the older **2×2 covariance**

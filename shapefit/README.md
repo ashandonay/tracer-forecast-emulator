@@ -125,6 +125,9 @@ provides both the REPT theory and the 1-loop displacement variances.
   Ω_m acceptance, so it costs attempts, not samples.
 - `--maxtasksperchild` defaults to 50. **Do not disable it** — the covar
   workers leak and a wide pool has OOM-killed the box.
+- `covar` generation is resumable (§172, mechanism in `bao/README.md` §1):
+  rows go to `{save_path}/{tracer}_partial.npz` as they finish, and a killed
+  run is continued by rerunning the same command with `--resume`.
 - The `N_tracers` box comes from `util.ntracers_range`. **Never hardcode N.**
 - REPT costs ~3.2× Kaiser per accepted sample (~10.7 s vs ~3.3 s).
 
