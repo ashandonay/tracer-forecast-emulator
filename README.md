@@ -259,3 +259,13 @@ drift check, which would otherwise report the scale factor as drift.
 
 For the same problem without rewriting the data, `train.py --log-normalize`
 applies a symlog transform to the targets before the z-score.
+
+Inputs have the matching option. `train.py --log-inputs N_tracers` standardizes
+log N instead of N, for datasets drawn with `generate_covar_data.py
+--ntracers-dist loguniform` over several decades of N. Under a linear input the
+low-N decades, where σ changes fastest, would be squeezed into a sliver of the
+standardized range. The checkpoint records the list as `log_inputs`, and it
+records the raw training box as `x_train_min`/`x_train_max`. Anything that feeds
+a checkpoint raw inputs goes through `util.standardize_emulator_inputs`, which
+applies both transforms; a hand-written `(x - x_mu) / x_sigma` gives a
+log-input net linear N and returns wrong σ without raising.

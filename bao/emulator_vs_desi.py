@@ -54,7 +54,7 @@ warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import config_space as cc
 from tracer_forecast_emulator.bao import desi_reference as rs
-from util import decode_emulator_outputs, load_model, plots_dir
+from util import decode_emulator_outputs, load_model, plots_dir, standardize_emulator_inputs
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _DISPLAY = {"LRG3_ELG1": "LRG3+ELG1"}
@@ -99,9 +99,8 @@ def _emulator_predict(model_path, tracer):
     src = {"N_tracers": float(cc._get_ntracers(tracer)), **cc._FID}
     x_raw = np.array([[src[p] for p in ckpt["param_names"]]], dtype=np.float32)
 
-    x_mu = ckpt["x_mu"].cpu().numpy(); x_sigma = ckpt["x_sigma"].cpu().numpy()
     y_mu = ckpt["y_mu"].cpu().numpy(); y_sigma = ckpt["y_sigma"].cpu().numpy()
-    x_norm = (x_raw - x_mu) / x_sigma
+    x_norm = standardize_emulator_inputs(x_raw, ckpt)
     with torch.no_grad():
         y_pred_norm = model(torch.from_numpy(x_norm)).cpu().numpy()
     # Invert z-score + per-target transforms (tanh for rho, exp/symlog for sigma)

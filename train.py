@@ -25,6 +25,7 @@ try:
         load_scale_expressions,
         unscale_targets,
         transform_emulator_targets_forward,
+        transform_emulator_inputs,
         covariance_layout,
         emulator_covariance_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
@@ -45,6 +46,7 @@ except ImportError:
         load_scale_expressions,
         unscale_targets,
         transform_emulator_targets_forward,
+        transform_emulator_inputs,
         covariance_layout,
         emulator_covariance_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
@@ -270,7 +272,12 @@ def standardize(
     target_names: List[str],
     log_normalize: bool = False,
     sigma_floor: float = 1e-8,
+    param_names=None,
+    log_inputs=(),
 ):
+    log_inputs = list(log_inputs or ())
+    x_train = transform_emulator_inputs(x_train, param_names, log_inputs)
+    x_test = transform_emulator_inputs(x_test, param_names, log_inputs)
     y_train, y_linthresh = transform_emulator_targets_forward(
         y_train, target_names, log_normalize=log_normalize,
     )
@@ -309,7 +316,7 @@ def standardize(
 
     stats = {"x_mu": x_mu, "x_sigma": x_sigma, "y_mu": y_mu, "y_sigma": y_sigma,
              "log_normalize": log_normalize, "y_linthresh": y_linthresh,
-             "sigma_floor": sigma_floor}
+             "sigma_floor": sigma_floor, "log_inputs": log_inputs}
     return x_train_n, y_train_n, x_test_n, y_test_n, stats
 
 
@@ -456,6 +463,11 @@ def main() -> None:
     )
     parser.add_argument("--log-normalize", action="store_true",
                         help="Apply symlog transform to targets before z-score standardization.")
+    parser.add_argument("--log-inputs", nargs="+", default=None, metavar="PARAM",
+                        help="Inputs to take the log of before standardization (e.g. "
+                             "N_tracers for wide-N datasets). Recorded in the checkpoint "
+                             "so every consumer applies the same transform. Default: the "
+                             "config's log_inputs, else none.")
     parser.add_argument("--log-batch-metrics", action="store_true",
                         help="Log per-batch train/test loss to MLflow. Off by default "
                              "(adds ~25%% wall time); per-epoch metrics are always logged.")
@@ -571,6 +583,8 @@ def main() -> None:
     # Resolve log_normalize (CLI flag OR per-config YAML default) before logging so
     # the recorded value is the effective one and the two loops below can't collide.
     args.log_normalize = bool(args.log_normalize or model_cfg.get("log_normalize", False))
+    if args.log_inputs is None:
+        args.log_inputs = list(model_cfg.get("log_inputs") or [])
 
     # Log parameters immediately after starting run (same pattern as train.py).
     # Skip model_cfg keys already logged from args (e.g. log_normalize) to avoid
@@ -613,7 +627,11 @@ def main() -> None:
         data["x_train"], data["y_train"], data["x_test"], data["y_test"],
         target_names=target_names,
         log_normalize=args.log_normalize,
+        param_names=data["param_names"],
+        log_inputs=args.log_inputs,
     )
+    if args.log_inputs:
+        print(f"Log inputs: {args.log_inputs}")
 
     # Data feed: keep the whole (standardized) set GPU-resident and minibatch via an
     # index permutation (no per-batch host->device copies) when it fits in GPU memory;
@@ -780,6 +798,15 @@ def main() -> None:
             "y_mu": torch.from_numpy(stats["y_mu"]),
             "y_sigma": torch.from_numpy(stats["y_sigma"]),
             "log_normalize": stats["log_normalize"],
+            # Inputs log-transformed before x_mu/x_sigma; consumers go through
+            # util.standardize_emulator_inputs. Absent on older checkpoints.
+            "log_inputs": stats["log_inputs"],
+            # The raw-unit box the training inputs span, per param_names column.
+            # Consumers read the trained domain from here (e.g. bedcosmo clamps
+            # N_tracers to its floor) instead of inverting x_mu/x_sigma, which
+            # only recovers the box for a uniform draw.
+            "x_train_min": torch.from_numpy(np.asarray(data["x_train"].min(axis=0))),
+            "x_train_max": torch.from_numpy(np.asarray(data["x_train"].max(axis=0))),
             "sigma_floor": stats["sigma_floor"],
             "y_linthresh": torch.from_numpy(stats["y_linthresh"]) if stats["y_linthresh"] is not None else None,
             "param_names": data["param_names"].tolist(),

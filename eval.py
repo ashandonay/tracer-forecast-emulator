@@ -17,6 +17,7 @@ try:
         get_pipeline,
         TRACER_TYPE_CHOICES,
         load_model,
+        standardize_emulator_inputs,
         decode_emulator_outputs,
         decode_and_unscale,
         unscale_targets,
@@ -31,6 +32,7 @@ except ImportError:
         get_pipeline,
         TRACER_TYPE_CHOICES,
         load_model,
+        standardize_emulator_inputs,
         decode_emulator_outputs,
         decode_and_unscale,
         unscale_targets,
@@ -357,8 +359,6 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     ckpt = torch.load(model_path, map_location=device, weights_only=False)
     model = load_model(ckpt).to(device)
 
-    x_mu = ckpt["x_mu"].cpu().numpy()
-    x_sigma = ckpt["x_sigma"].cpu().numpy()
     y_mu = ckpt["y_mu"].cpu().numpy()
     y_sigma = ckpt["y_sigma"].cpu().numpy()
     log_normalize = ckpt.get("log_normalize", False)
@@ -462,7 +462,7 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
         x_raw = np.array(param_rows, dtype=np.float32)
 
     # NN predictions (standardize -> predict -> unstandardize)
-    x_norm = (x_raw - x_mu) / x_sigma
+    x_norm = standardize_emulator_inputs(x_raw, ckpt)
     with torch.no_grad():
         y_pred_norm = model(torch.from_numpy(x_norm).to(device)).cpu().numpy()
     y_pred = decode_and_unscale(
