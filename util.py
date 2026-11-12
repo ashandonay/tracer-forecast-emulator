@@ -2014,6 +2014,53 @@ def decode_and_unscale(
     return y
 
 
+def transform_emulator_inputs(x, param_names, log_inputs=()):
+    """Raw inputs -> the feature space the net is standardized in.
+
+    Each column named in ``log_inputs`` is replaced by its natural log; the rest
+    pass through. ``N_tracers`` spans decades in wide-N datasets, and σ is close
+    to a power law in it, so a log input keeps the low-N end from being squeezed
+    into a sliver of the standardized range. Works on numpy arrays and torch
+    tensors, and never writes into ``x``.
+    """
+    if not log_inputs:
+        return x
+    names = [str(p) for p in param_names]
+    unknown = [p for p in log_inputs if p not in names]
+    if unknown:
+        raise ValueError(f"log_inputs {unknown} not in param_names {names}")
+    cols = [names.index(p) for p in log_inputs]
+    if _is_tensor(x):
+        import torch
+
+        mask = torch.zeros(x.shape[-1], dtype=torch.bool, device=x.device)
+        mask[cols] = True
+        # where() evaluates log on every column; feed 1 to the pass-through ones
+        # so a negative Om or w0 cannot put a NaN into the gradient.
+        return torch.where(mask, torch.log(torch.where(mask, x, torch.ones_like(x))), x)
+    x = np.array(x, copy=True)
+    vals = x[..., cols]
+    if np.any(~(vals > 0)):
+        raise ValueError(f"log_inputs {list(log_inputs)} need strictly positive values")
+    x[..., cols] = np.log(vals)
+    return x
+
+
+def standardize_emulator_inputs(x_raw, ckpt):
+    """Raw inputs -> the net's standardized inputs, as recorded in a checkpoint.
+
+    Applies the checkpoint's ``log_inputs`` (absent on older checkpoints, which
+    standardize every input linearly) and then its ``x_mu``/``x_sigma``.
+    """
+    x = transform_emulator_inputs(x_raw, ckpt["param_names"], ckpt.get("log_inputs") or ())
+    mu, sigma = ckpt["x_mu"], ckpt["x_sigma"]
+    if not _is_tensor(x):
+        mu = mu.cpu().numpy() if _is_tensor(mu) else np.asarray(mu)
+        sigma = sigma.cpu().numpy() if _is_tensor(sigma) else np.asarray(sigma)
+        return ((x - mu) / sigma).astype(np.asarray(x_raw).dtype, copy=False)
+    return (x - mu.to(x)) / sigma.to(x)
+
+
 def cov_block_from_marginals(s_DH, s_DM, rho):
     """2×2 (DH/rd, DM/rd) covariance from marginal σ and correlation (PSD if |ρ|≤1)."""
     import torch

@@ -52,6 +52,7 @@ from util import (  # noqa: E402
     emulator_error_summary,
     parse_band,
     load_model,
+    standardize_emulator_inputs,
     mlflow_tracking_uri,
     model_label,
     plots_dir,
@@ -74,7 +75,7 @@ def _per_sample_error(ckpt_path, data_dir, tracer):
     pn = [str(s_) for s_ in d["param_names"]]
     tn = [str(s_) for s_ in d["target_names"]]
     model = load_model(ck)
-    xs = (x - ck["x_mu"].cpu().numpy()) / ck["x_sigma"].cpu().numpy()
+    xs = standardize_emulator_inputs(x, ck)
     with torch.no_grad():
         out = model(torch.tensor(xs, dtype=torch.float32)).numpy()
     yt = out * ck["y_sigma"].cpu().numpy() + ck["y_mu"].cpu().numpy()
@@ -288,7 +289,7 @@ def score_checkpoint(ckpt_path, data_dir, tracer, band=None):
     pn = [str(s) for s in d["param_names"]]
     tn = [str(s) for s in d["target_names"]]
     model = load_model(ck)
-    xs = (x - ck["x_mu"].cpu().numpy()) / ck["x_sigma"].cpu().numpy()
+    xs = standardize_emulator_inputs(x, ck)
     with torch.no_grad():
         out = model(torch.tensor(xs, dtype=torch.float32)).numpy()
     yt = out * ck["y_sigma"].cpu().numpy() + ck["y_mu"].cpu().numpy()

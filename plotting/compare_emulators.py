@@ -36,6 +36,7 @@ from util import (  # noqa: E402
     emulator_per_target_error,
     get_default_save_path,
     load_model,
+    standardize_emulator_inputs,
     plots_dir,
 )
 
@@ -107,8 +108,6 @@ def predict(model_path: Path, x_raw: np.ndarray, param_names, device):
         )
     model = load_model(ckpt).to(device)
 
-    x_mu = ckpt["x_mu"].cpu().numpy()
-    x_sigma = ckpt["x_sigma"].cpu().numpy()
     y_mu = ckpt["y_mu"].cpu().numpy()
     y_sigma = ckpt["y_sigma"].cpu().numpy()
     log_normalize = ckpt.get("log_normalize", False)
@@ -119,7 +118,7 @@ def predict(model_path: Path, x_raw: np.ndarray, param_names, device):
     if scale_expressions:
         print(f"    {model_path.name}: invert y *= {' * '.join(scale_expressions)}")
 
-    x_norm = (x_raw - x_mu) / x_sigma
+    x_norm = standardize_emulator_inputs(x_raw, ckpt)
     with torch.no_grad():
         y_pred_norm = model(torch.from_numpy(x_norm).to(device)).cpu().numpy()
     return decode_and_unscale(
