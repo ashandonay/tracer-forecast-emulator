@@ -16156,3 +16156,11 @@ Tests:
 - The same file, slow: v4 LRG2 row 89 is refused by the covariance check, and
   row 37 still reproduces its stored label to 1e-3.
 - `tests/test_fisher_guard.py` covers the shared module.
+
+## §172 — label generation is resumable (2026-11-12)
+
+`shapefit/generate_covar_data.py` runs bao's `core.generate_dataset`, so it
+gets bao/§145 unchanged: finished rows go to `{save_path}/{tracer}_partial.npz`
+as the run goes, `--resume` continues a killed run under the same arguments,
+and pooled runs now return rows in draw order rather than completion order.
+Labels are unchanged; see bao/§145 for what is recorded and checked.

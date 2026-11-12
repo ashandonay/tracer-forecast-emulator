@@ -3134,6 +3134,7 @@ def generate_dataset(
     maxtasksperchild: int | None = None,
     diagnostics: Dict[str, List[float]] | None = None,
     sampler: InputSampler | None = None,
+    checkpoint: "GenerationCheckpoint | None" = None,
 ) -> Tuple[List[str], np.ndarray, np.ndarray]:
     """Draw inputs and run `worker_fn` on each until `n_samples` succeed;
     returns (param_names, X, y).
@@ -3153,6 +3154,15 @@ def generate_dataset(
     box over `priors` with `constraints`, seeded by `seed`. With a prior-sample
     file, `diagnostics['from_cosmo_samples']` records per row whether it came
     from the file (1) or the uniform part (0).
+
+    Rows are returned in draw order -- round by round, each round in the order
+    `sampler.draw` produced it -- whatever order the pool finished them in.
+
+    `checkpoint`: a `generation_checkpoint.GenerationCheckpoint`; finished
+    attempts are written to its partial file as the run goes, and with
+    `resume=True` a run continues from that file, generating only what is
+    missing. A resumed run returns the same rows as an uninterrupted one,
+    provided `worker_fn`'s outcome (row or failure) is a function of its input.
     """
     if constraints is None:
         constraints = CONSTRAINTS
@@ -3160,15 +3170,6 @@ def generate_dataset(
         sampler = InputSampler(priors, constraints, seed=seed, sigma_clip=sigma_clip)
     elif set(sampler.priors) != set(priors):
         raise ValueError(f"sampler draws {sorted(sampler.priors)}; priors are {sorted(priors)}")
-
-    def _accept(sample, target_vals, extra):
-        param_rows.append([sample[p] for p in param_names])
-        target_rows.append(target_vals)
-        if diagnostics is not None and extra:
-            for k, v in extra.items():
-                diagnostics.setdefault(k, []).append(float(v))
-        if diagnostics is not None and "from_samples" in sample:
-            diagnostics.setdefault("from_cosmo_samples", []).append(sample["from_samples"])
 
     # Pluggable backend (space-agnostic engine). The caller supplies the
     # per-sample compute: fourier_space._worker_run_fisher[_sigma] or
@@ -3187,110 +3188,202 @@ def generate_dataset(
             return (s, tracer_bin, zrange, z_eff, param_defaults, area, nz_slices_path)
 
     param_names = list(priors.keys())
-    param_rows: List[List[float]] = []
-    target_rows: List[List[float]] = []
+    if checkpoint is not None:
+        checkpoint.bind({
+            "n_samples": int(n_samples), "seed": int(seed), "sigma_clip": float(sigma_clip),
+            "priors": priors, "constraints": constraints, "param_names": param_names,
+            "tracer_bin": tracer_bin, "zrange": zrange, "z_eff": z_eff,
+            "param_defaults": param_defaults, "area": area,
+            "nz_slices_path": None if nz_slices_path is None else str(nz_slices_path),
+            "sampler": {"seed": sampler.seed, "sigma_clip": sampler.sigma_clip,
+                        "provenance": sampler.provenance},
+        })
+        rounds, done = checkpoint.load()
+    else:
+        rounds, done = [], {}
 
-    total_attempts = 0
+    def _record(key, result):
+        """Store one finished attempt; return True if it was accepted."""
+        sample, target_vals, _ = result[:3]
+        if sample is None:
+            done[key] = None
+            return False
+        n_ok[0] += 1
+        extras = {k: float(v) for k, v in (result[3] if len(result) > 3 and result[3]
+                                            else {}).items()}
+        if "from_samples" in sample:
+            extras["from_cosmo_samples"] = float(sample["from_samples"])
+        done[key] = {"x": [float(sample[p]) for p in param_names],
+                     "y": [float(v) for v in target_vals], "extras": extras}
+        return True
+
+    n_ok = [sum(v is not None for v in done.values())]
+
+    def _n_accepted():
+        return n_ok[0]
+
+    def _checkpoint(force=False):
+        if checkpoint is not None and (force or checkpoint.tick()):
+            checkpoint.save(rounds, done)
+
+    def _round_tasks(k):
+        """Round k's draws, as (key, task) for the positions not yet attempted.
+        Replaying a recorded round re-draws it to keep the sampler's state, and
+        checks the draws against the inputs of the rows already accepted."""
+        if k < len(rounds):
+            size = rounds[k]
+        else:
+            size = n_samples - _n_accepted()
+            if size <= 0:
+                return None
+            rounds.append(size)
+        draws = sampler.draw(size)
+        todo = []
+        for i, s in enumerate(draws):
+            prev = done.get((k, i), False)
+            if prev is False:
+                todo.append(((k, i), s))
+            elif prev is not None and prev["x"] != [float(s[p]) for p in param_names]:
+                raise RuntimeError(
+                    f"resume: round {k} draw {i} is {[s[p] for p in param_names]}, but "
+                    f"the partial file recorded {prev['x']}: the sampler no longer "
+                    "reproduces the interrupted run's inputs")
+        return todo
+
+    total_attempts = 0      # this session's
     failed = 0
     printed_exception = False
+    if done:
+        failed = sum(v is None for v in done.values())
 
-    if workers > 1:
-        import multiprocessing as mp
-        import time as _time
+    pool = None
+    k = 0
+    try:
+        if workers > 1:
+            import multiprocessing as mp
+            import time as _time
 
-        ctx = mp.get_context("spawn")
-        os.environ["_PREP_COVAR_WORKER"] = "1"
-        # Pin each worker to a single BLAS/OpenMP thread. The compute is
-        # embarrassingly parallel over samples, so N single-threaded processes
-        # beat N processes each spawning a full BLAS thread pool — the latter
-        # oversubscribes the cores (load >> ncores) and thrashes. Set here in the
-        # parent so the spawned children inherit it before they import numpy.
-        for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS",
-                   "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
-            os.environ[_v] = "1"
-        # maxtasksperchild recycles a worker after N tasks. The full-shape
-        # (shapefit) covar path leaks inside desilike/cosmoprimo at ~2 MB/s per
-        # worker (~50 MB per accepted sample), so an un-recycled worker grows
-        # past 4.5 GB in 10 h and a 48-wide pool OOM-killed a 251 GB box
-        # overnight (2026-07-29). At maxtasksperchild=50 a worker peaks near
-        # 1.7 GB and both pools hold a ~86 GB plateau, for ~12% throughput cost.
-        # Default None keeps the BAO behaviour exactly as it was (workers live
-        # for the whole run) — None is also Pool's own default, so the call is
-        # unchanged for every existing caller.
-        print(f"Using {workers} worker processes (spawn), 1 BLAS thread each"
-              + (f", recycled every {maxtasksperchild} tasks"
-                 if maxtasksperchild else ""))
-        pool = ctx.Pool(workers, initializer=_worker_init,
-                        maxtasksperchild=maxtasksperchild)
-        t_start = _time.perf_counter()
+            ctx = mp.get_context("spawn")
+            os.environ["_PREP_COVAR_WORKER"] = "1"
+            # Pin each worker to a single BLAS/OpenMP thread. The compute is
+            # embarrassingly parallel over samples, so N single-threaded processes
+            # beat N processes each spawning a full BLAS thread pool — the latter
+            # oversubscribes the cores (load >> ncores) and thrashes. Set here in the
+            # parent so the spawned children inherit it before they import numpy.
+            for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS",
+                       "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+                os.environ[_v] = "1"
+            # maxtasksperchild recycles a worker after N tasks. The full-shape
+            # (shapefit) covar path leaks inside desilike/cosmoprimo at ~2 MB/s per
+            # worker (~50 MB per accepted sample), so an un-recycled worker grows
+            # past 4.5 GB in 10 h and a 48-wide pool OOM-killed a 251 GB box
+            # overnight (2026-07-29). At maxtasksperchild=50 a worker peaks near
+            # 1.7 GB and both pools hold a ~86 GB plateau, for ~12% throughput cost.
+            # Default None keeps the BAO behaviour exactly as it was (workers live
+            # for the whole run) — None is also Pool's own default, so the call is
+            # unchanged for every existing caller.
+            print(f"Using {workers} worker processes (spawn), 1 BLAS thread each"
+                  + (f", recycled every {maxtasksperchild} tasks"
+                     if maxtasksperchild else ""))
+            pool = ctx.Pool(workers, initializer=_worker_init,
+                            maxtasksperchild=maxtasksperchild)
+            t_start = _time.perf_counter()
+            accepted_at_start = _n_accepted()
+            indexed = _IndexedWorker(worker_fn)
 
-        while len(param_rows) < n_samples:
-            draws = sampler.draw(n_samples - len(param_rows))
-            tasks = [make_task(s) for s in draws]
-            for result in pool.imap_unordered(worker_fn, tasks):
-                sample, target_vals, tb_str = result[:3]
-                extra = result[3] if len(result) > 3 else None
-                total_attempts += 1
-                if sample is None:
-                    failed += 1
-                    if tb_str is not None and not printed_exception:
-                        printed_exception = True
-                        print("\nFirst worker Fisher failure (showing traceback once):")
-                        print(tb_str)
-                else:
-                    _accept(sample, target_vals, extra)
+            while (todo := _round_tasks(k)) is not None:
+                tasks = [(key, make_task(s)) for key, s in todo]
+                for key, result in pool.imap_unordered(indexed, tasks):
+                    total_attempts += 1
+                    if not _record(key, result):
+                        failed += 1
+                        tb_str = result[2]
+                        if tb_str is not None and not printed_exception:
+                            printed_exception = True
+                            print("\nFirst worker Fisher failure (showing traceback once):")
+                            print(tb_str)
+                    _checkpoint()
 
-                accepted = len(param_rows)
-                if total_attempts % 10 == 0 or accepted >= n_samples:
-                    elapsed = _time.perf_counter() - t_start
-                    sps = total_attempts / elapsed if elapsed > 0 else 0
-                    eta = (n_samples - accepted) / (accepted / elapsed) if accepted > 0 else 0
-                    print(
-                        f"\r  {accepted:>6}/{n_samples} "
-                        f"({100.0 * accepted / n_samples:.1f}%) "
-                        f"| {failed} failed | {sps:.1f} samples/s "
-                        f"| ETA {eta / 60:.1f}min",
-                        end="", flush=True,
-                    )
+                    accepted = _n_accepted()
+                    if total_attempts % 10 == 0 or accepted >= n_samples:
+                        elapsed = _time.perf_counter() - t_start
+                        sps = total_attempts / elapsed if elapsed > 0 else 0
+                        new = accepted - accepted_at_start
+                        eta = (n_samples - accepted) / (new / elapsed) if new > 0 else 0
+                        print(
+                            f"\r  {accepted:>6}/{n_samples} "
+                            f"({100.0 * accepted / n_samples:.1f}%) "
+                            f"| {failed} failed | {sps:.1f} samples/s "
+                            f"| ETA {eta / 60:.1f}min",
+                            end="", flush=True,
+                        )
+                _checkpoint(force=True)
+                k += 1
 
-        pool.terminate()
-        pool.join()
-        elapsed = _time.perf_counter() - t_start
-        print(
-            f"\nDone: {len(param_rows)} accepted, {failed} failed, "
-            f"{total_attempts} total in {elapsed:.1f}s"
-        )
+            elapsed = _time.perf_counter() - t_start
+            print(
+                f"\nDone: {_n_accepted()} accepted, {failed} failed, "
+                f"{total_attempts} attempted this session in {elapsed:.1f}s"
+            )
 
-    else:
-        while len(param_rows) < n_samples:
-            draws = sampler.draw(n_samples - len(param_rows))
-            for sample_in in draws:
-                total_attempts += 1
-                result = worker_fn(make_task(sample_in))
-                sample, target_vals, tb_str = result[:3]
-                extra = result[3] if len(result) > 3 else None
-                if sample is None:
-                    failed += 1
-                    if tb_str and tb_str != "non-finite target values" and not printed_exception:
-                        printed_exception = True
-                        print("First Fisher failure (showing traceback once):")
-                        print(tb_str)
-                        print(f"Failing sample: {sample_in}")
-                    continue
+        else:
+            while (todo := _round_tasks(k)) is not None:
+                for key, sample_in in todo:
+                    total_attempts += 1
+                    result = worker_fn(make_task(sample_in))
+                    ok = _record(key, result)
+                    _checkpoint()
+                    if not ok:
+                        failed += 1
+                        tb_str = result[2]
+                        if tb_str and tb_str != "non-finite target values" and not printed_exception:
+                            printed_exception = True
+                            print("First Fisher failure (showing traceback once):")
+                            print(tb_str)
+                            print(f"Failing sample: {sample_in}")
+                        continue
 
-                _accept(sample, target_vals, extra)
+                    accepted = _n_accepted()
+                    if accepted % 10 == 0 or accepted >= n_samples:
+                        rate = accepted / max(len(done), 1)
+                        print(
+                            f"Accepted {accepted:>6}/{n_samples}, "
+                            f"failed {failed}, attempts {len(done)}, "
+                            f"acceptance={100.0 * rate:.2f}%"
+                        )
+                _checkpoint(force=True)
+                k += 1
+    finally:
+        if pool is not None:
+            pool.terminate()
+            pool.join()
+        if checkpoint is not None and done:
+            # Also on an exception or Ctrl-C: keep what finished.
+            checkpoint.save(rounds, done)
 
-                accepted = len(param_rows)
-                if accepted % 10 == 0 or accepted >= n_samples:
-                    rate = accepted / max(total_attempts, 1)
-                    print(
-                        f"Accepted {accepted:>6}/{n_samples}, "
-                        f"failed {failed}, attempts {total_attempts}, "
-                        f"acceptance={100.0 * rate:.2f}%"
-                    )
-
-    X = np.asarray(param_rows, dtype=np.float64)
-    y = np.asarray(target_rows, dtype=np.float64)
+    # Draw order, not completion order: the pool finishes rows in whatever order
+    # its workers do, so ordering by (round, position) is what makes a run --
+    # and a resumed one -- reproducible, train/test split included.
+    rows = [done[key] for key in sorted(done) if done[key] is not None]
+    if diagnostics is not None:
+        for row in rows:
+            for name, v in row["extras"].items():
+                diagnostics.setdefault(name, []).append(v)
+    X = np.asarray([r["x"] for r in rows], dtype=np.float64)
+    y = np.asarray([r["y"] for r in rows], dtype=np.float64)
     return param_names, X, y
+
+
+class _IndexedWorker:
+    """worker_fn((key, task)) -> (key, worker_fn(task)), so results coming back
+    from `imap_unordered` can be put back in draw order. Picklable as long as
+    worker_fn is."""
+
+    def __init__(self, worker_fn):
+        self.worker_fn = worker_fn
+
+    def __call__(self, item):
+        key, task = item
+        return key, self.worker_fn(task)
 
 

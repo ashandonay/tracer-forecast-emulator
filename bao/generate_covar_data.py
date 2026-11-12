@@ -58,6 +58,13 @@ from tracer_forecast_emulator.bao.core import (
     InputSampler,
     LABEL_KMAX_COV,
 )
+from tracer_forecast_emulator.bao.generation_checkpoint import (
+    GenerationCheckpoint,
+    add_checkpoint_args,
+    finished_dataset,
+    partial_path,
+    run_config_from_args,
+)
 from util import (
     TRACER_TYPE_CHOICES,
     get_default_save_path,
@@ -229,6 +236,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Optional parsed *_nz_slices.csv for redshift-sliced Fisher info "
              "(fourier only).",
     )
+    add_checkpoint_args(p)
     return p
 
 
@@ -399,6 +407,21 @@ def main() -> None:
     print(f"Target: {target_names}")
     print("Writing dataset to:", save_path)
 
+    # Finished rows go to a partial file as they come (bao/generation_checkpoint),
+    # so a killed run keeps them and --resume continues it. Built before the
+    # pool starts: an existing partial file without --resume stops here.
+    name = args.name if args.name is not None else args.tracer_bin
+    if args.resume and not partial_path(save_path, name).exists():
+        done_dir = finished_dataset(save_path, args.version, name)
+        if done_dir is not None:
+            print(f"--resume: {name} is already saved in {done_dir}; nothing to do.")
+            return
+    checkpoint = GenerationCheckpoint(
+        partial_path(save_path, name),
+        {**run_config_from_args(args), "target_names": target_names},
+        every=args.checkpoint_every, resume=args.resume)
+    print(f"Partial file: {checkpoint.path}" + (" (resuming)" if args.resume else ""))
+
     try:
         diagnostics = {}
         param_names, X, y = generate_dataset(
@@ -418,6 +441,7 @@ def main() -> None:
             worker_fn=worker_fn,
             make_task=make_task,
             diagnostics=diagnostics,
+            checkpoint=checkpoint,
             sampler=sampler,
         )
         print(f"Generated dataset with shape X={X.shape}, y={y.shape}")
@@ -428,12 +452,14 @@ def main() -> None:
             y=y,
             test_size=args.test_size,
             target_names=target_names,
-            name=args.name if args.name is not None else args.tracer_bin,
+            name=name,
             version=args.version,
             extras=diagnostics,
             metadata=({"cosmo_samples": sampler.provenance}
                       if sampler.from_samples else None),
         )
+        # Only now: the dataset is on disk, so the partial file is redundant.
+        checkpoint.remove()
     except Exception:
         traceback.print_exc()
         raise

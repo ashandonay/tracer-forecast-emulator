@@ -9540,3 +9540,55 @@ the region outside their box. bedcosmo's `prior_args_dr1_tempered_base_omegak_w_
 box was narrowed to the 0.1-99.9% ranges for the resumed run as a stopgap
 (bedcosmo, uncommitted); it should go back to the prior box once emulators are
 trained on it.
+
+## §145 — label generation is resumable; rows in draw order (2026-11-12)
+
+On 2026-11-12 a memory watchdog stopped a six-tracer `base_omegak_w_wa`
+generation (~10 h, 20000 rows per tracer) at 58-69%, and every row was lost:
+`core.generate_dataset` held them in memory and only `save_dataset` wrote.
+
+**Partial file.** `generate_dataset(checkpoint=...)`
+(`bao/generation_checkpoint.py`) writes every finished attempt -- (round,
+position) in the draw order, accepted or failed, and an accepted row's x, y
+and per-row diagnostics -- to `{save_path}/{tracer}_partial.npz` every
+`--checkpoint-every` attempts (default 200), at the end of each round and when
+the loop exits, including on an exception. Each write is a temp file and
+`os.replace`, so a kill leaves the previous file or the new one. The file is
+deleted only after `save_dataset` returns.
+
+**`--resume`** loads it, replays `InputSampler.draw` for the recorded rounds
+(batch sizes are stored; the draws are deterministic in the seed and the
+sizes, the prior-sample cursor included), runs only the positions not yet
+attempted and then continues as an uninterrupted run would. It is refused
+when any recorded argument differs (every CLI argument except `--workers`,
+`--maxtasksperchild`, `--resume`, `--checkpoint-every`, plus the resolved
+priors, constraints, target names and the cosmo-samples file's sha256), and
+when a replayed draw differs from a stored accepted row's inputs. A partial
+file without `--resume` is an error, not discarded. With `--resume --version N`
+a tracer already saved in `v{N}` is skipped, so the all-tracer driver can be
+rerun as is.
+
+**Row order changes for pooled runs.** The pool returned rows in completion
+order, so two runs with the same seed already differed in row order and in
+which rows `save_dataset`'s seeded split put in test. Rows are now returned in
+draw order, which makes a pooled run reproducible and a resumed one identical
+to an uninterrupted one. Serial runs (`--workers 1`) were already in draw
+order and are unchanged. The labels themselves are not touched; this is I/O
+and ordering only. Resumed = uninterrupted holds as long as the worker's
+outcome is a function of its input; a failure that is not (a worker killed by
+the OS, say) would be retried on resume and could be accepted.
+
+- `tests/bao/test_resumable_generation.py`: the serial output equals the old
+  in-memory loop's, with and without a partial file; a run killed in the
+  first round, at its end and in a later round, then resumed, equals the
+  uninterrupted one (prior box and prior-sample file), and its saved
+  splits are byte-identical; mismatched n_samples / seed / priors / argument
+  and an unreproducible draw are refused; the pooled run (slow) returns the
+  serial run's rows.
+- end to end, `--space config --tracer-bin LRG2 --n-samples 12 --workers 2`:
+  a run SIGKILLed after 6 checkpointed attempts and resumed with `--workers 3`
+  wrote `LRG2_train.npz` / `LRG2_test.npz` byte-identical to an uninterrupted
+  run's; without `--resume` and with `--seed 4 --resume` it was refused.
+- regression harness, same machine: before (c551554) vs after, and against
+  `baseline_main_765f181`: `OK: all 1728 arrays bit-identical`, build args
+  276 of 276.
