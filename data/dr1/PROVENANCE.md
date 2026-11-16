@@ -17,6 +17,23 @@ nothing here is hand-edited.
 | \`{tracer}_desi_nx.csv\` | \`nbar_desi_nx\` = selection-weighted <NX>, \`S1_weight\` = sum WEIGHT, per slice (2411.12020 Eqs. 8.1-8.3) | reduced from DESI v1.5 **randoms** |
 | \`desi_data.csv\` | per-tracer \`passed\` counts + published BAO sigma | DESI 2024 III/V tables |
 | \`desi_tracers.csv\` | per-component targets/comp/efficiency, for bins declaring \`components\` | DESI 2024 V Table 1 |
+| `lya_noise/Lya_QSO_forest_noise.npz` | Lya forest pixel-noise power P_N per sightline segment, histogrammed in log10(P_N/Å) per absorber-redshift bin (coverage-weighted), plus footprint area and picca's eta/var_lss | `survey/make_lya_noise.py` from the DR1 VAC **lya-deltas v1.0** (`delta-lya-0-0`, 5.5 GB) |
+
+## The Lya forest noise table
+
+The Lya forecast needs the forest's effective sightline density
+`n_eff(z) = (1/A) sum_i P_1D / (P_1D + P_N,i)` (McDonald & Eisenstein 2007). It
+depends on a sightline only through its pixel-noise power, so the table stores the
+distribution of P_N and leaves P_1D to the forecast. P_N is recovered from picca's
+weights as `1/w - var_lss(lambda)` (the fudge term is zero in this run), giving
+the measured instrumental noise including the pipeline-variance correction eta.
+It is kept in observed-frame Angstrom, so the table holds no cosmology.
+
+It reproduces DESI 2024 IV Table 1's 428,403 valid region-A forests exactly, and
+no pixel has non-positive noise. `area_deg2` is DESI's stated DR1 dark-time
+footprint, 9,500 deg² (DESI 2024 IV, footnote 1). The occupied-cell cross-check
+in the file has no plateau: it gives 9,680-10,200 deg² at 5-10 forests per cell.
+The npz is compressed, so it is not byte-reproducible and carries no checksum below.
 
 ## Why `_desi_nx.csv` is vendored rather than regenerated
 
