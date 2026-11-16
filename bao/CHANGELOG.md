@@ -9698,3 +9698,62 @@ read it.
 
 The code was unreachable (`get_tracer_config` raises for `supported: false`),
 so no label can move.
+
+## §148 — validating the Lya forecast: the galaxy limit, and auto vs cross against DR1 (2026-11-16)
+
+§146's one comparison, combined sigma against DESI at DR1's N, could agree
+through cancelling errors and says nothing about sigma(N). Two checks follow.
+
+**1. The Fisher code reduces to core.py's galaxy Fisher.** The per-bin
+calculation is now `lya.bin_fisher`, factored out of `LyaForecast.fisher`;
+the refactor is bit-identical on the combined, auto-only, cross-only and
+half-N Fishers. It is run with a galaxy tracer's inputs:
+- b_F -> b1 and beta_F -> f/b1;
+- noise_FF -> 1/nbar, with no cross-correlation;
+- core's Sigma_post and footprint volume, and k in [0.02, 0.3].
+
+The reference is `core.build_bao_likelihood`'s Fisher on the unwindowed path,
+Gaussian covariance only (`cov_override=C_gauss`), no FoG and fixed Sigma, at
+the DESI fiducial:
+
+```
+            nbarP(0.14)  sigma(a_par) lya/core  sigma(a_perp) lya/core  rho core/lya     sigma(N/2)/sigma(N) core vs lya
+LRG2           2.65            0.967                  0.960            -0.418/-0.411   1.167/1.198 vs 1.175/1.208
+ELG2           0.36            0.981                  0.973            -0.421/-0.425   1.459/1.459 vs 1.451/1.452
+```
+
+At N/2 and 2N the absolute ratios stay in 0.949-0.982. bin_fisher is
+slightly tighter, as expected: it integrates every mu with BAO-only
+derivatives, while core fits l = 0, 2 with a marginalized broadband. The N
+scaling agrees to better than 1% in both the dense and the sparse regime.
+The derivatives, mode counting, covariance algebra and noise handling are
+therefore right; a factor-2 error would show as ~40%.
+
+**2. Auto vs cross against DESI DR1** (2404.03001 Table 3, z_eff = 2.33;
+diagnostic only):
+
+```
+            model sigma(a_par)/sigma(a_perp)/rho   DESI measured             model/DESI
+auto           3.22% / 4.75% / -0.50              3.05% / 3.65% / -0.46     1.06 / 1.30
+cross          2.79% / 2.64% / -0.44              2.45% / 3.00% / -0.50     1.14 / 0.88
+combined       2.27% / 2.40% / -0.45              2.0%  / 2.4%  / -0.48     1.13 / 1.00
+```
+
+The combined alpha_perp agreement comes from cancelling errors: the auto is
+30% loose and the cross 12% tight. Two known omissions point the right way,
+neither tested:
+- **Region B.** DESI's auto includes Lya(A) x Lya(B), from 137k region-B
+  forests (rest frame 920-1020 A) that the noise table omits. It is public as
+  `delta-lyb-0-0` in the same VAC. Adding it tightens the auto.
+- **Continuum-fitting distortion.** It removes low-k_par modes, which carry
+  alpha_perp information, so leaving it out makes the cross too optimistic in
+  alpha_perp.
+
+Standing: the code is validated, and the physics is good to 10-30% per
+channel. bedcosmo uses only sigma(N)/sigma(N_nominal), which depends on the
+noise handling that check 1 verifies, not on the absolute calibration.
+
+- `tests/bao/test_lya_galaxy_limit.py` (slow, LRG2 and ELG2) checks:
+  - lya/core between 0.92 and 1.0;
+  - rho within 0.02;
+  - sigma(N/2)/sigma(N) within 1.5%.

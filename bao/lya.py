@@ -122,6 +122,50 @@ def _interp_clamped(x, xp, fp):
     return np.interp(x, xp, fp, left=fp[0], right=fp[-1])
 
 
+def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F, beta_F,
+               noise_FF, volume, include_auto=True, include_cross=True, b_Q=np.nan,
+               beta_Q=np.nan, n_Q=0.0, sigma_z=SIGMA_Z_QSO):
+    """BAO-only Fisher matrix in (alpha_par, alpha_perp) for one redshift bin.
+
+    `K`, `MU` are the (k, mu) grid (mu over [-1, 1] with Gauss-Legendre weights
+    `wmu`); `pnw`, `wig`, `dwig` the no-wiggle power, wiggles and d(wiggles)/dk on
+    `k` at the reference redshift, scaled by the growth factor `g2`. `noise_FF` is
+    the forest's noise power on the grid. With `include_cross=False` this is the
+    standard single-tracer Fisher of a field with amplitude b_F (1 + beta_F mu^2)
+    and noise `noise_FF`, which is how a galaxy tracer reduces to it
+    (b_F -> b1, beta_F -> f/b1, noise_FF -> 1/nbar).
+    """
+    damp = np.exp(-0.5 * K ** 2 * (MU ** 2 * sigma_par ** 2 + (1 - MU ** 2) * sigma_perp ** 2))
+    plin = g2 * (pnw[:, None] + wig[:, None] * damp)
+    dP = -g2 * dwig[:, None] * damp * K                     # d wiggle / d k' * k
+    dk = (MU ** 2, 1 - MU ** 2)                             # d k'/d alpha / (-k)
+    aF = b_F * (1 + beta_F * MU ** 2)
+    aQ = b_Q * (1 + beta_Q * MU ** 2)
+    L = 1.0 / (1.0 + (K * MU * sigma_z) ** 2)
+    C_FF = aF ** 2 * plin + noise_FF
+    C_FQ = aF * aQ * plin * L
+    C_QQ = aQ ** 2 * plin * L ** 2 + (1.0 / n_Q if n_Q > 0 else np.inf)
+    dFF = [aF ** 2 * dP * d for d in dk]
+    dFQ = [aF * aQ * L * dP * d for d in dk]
+    if include_auto and include_cross and np.isfinite(C_QQ).all():
+        S11, S12, S22 = 2 * C_FF ** 2, 2 * C_FF * C_FQ, C_FF * C_QQ + C_FQ ** 2
+        det = S11 * S22 - S12 ** 2
+        I11, I12, I22 = S22 / det, -S12 / det, S11 / det
+        integrand = lambda a, b: (dFF[a] * I11 * dFF[b] + dFF[a] * I12 * dFQ[b]
+                                  + dFQ[a] * I12 * dFF[b] + dFQ[a] * I22 * dFQ[b])
+    elif include_auto:
+        integrand = lambda a, b: dFF[a] * dFF[b] / (2 * C_FF ** 2)
+    else:
+        S22 = C_FF * C_QQ + C_FQ ** 2
+        integrand = lambda a, b: dFQ[a] * dFQ[b] / S22
+    F = np.zeros((2, 2))
+    for a in range(2):
+        for b in range(a, 2):
+            val = np.trapz(K[:, 0] ** 2 * (integrand(a, b) * wmu).sum(1), k)
+            F[a, b] = F[b, a] = volume / (4 * np.pi ** 2) * val
+    return F
+
+
 class LyaForecast:
     """Lya BAO Fisher at one cosmology; `sigmas(n_ratio)` is cheap once built."""
 
@@ -246,40 +290,16 @@ class LyaForecast:
 
     def fisher(self, n_ratio: float = 1.0) -> Dict[str, np.ndarray]:
         """Fisher matrix in (alpha_par, alpha_perp), summed over z, and per-z pieces."""
-        K, MU = self._K, self._MU
         neff = self.n_eff(n_ratio)
         F = np.zeros((len(self.z), 2, 2))
         for i in range(len(self.z)):
-            damp = np.exp(-0.5 * K ** 2 * (MU ** 2 * self.sigma_par[i] ** 2
-                                           + (1 - MU ** 2) * self.sigma_perp[i] ** 2))
-            g2 = self._g2[i]
-            plin = g2 * (self._pnw[:, None] + self._wig[:, None] * damp)
-            dP = -g2 * self._dwig[:, None] * damp * K                  # d wiggle / d k' * k
-            dk = (MU ** 2, 1 - MU ** 2)                               # d k'/d alpha / (-k)
-            aF = self.b_F[i] * (1 + self.beta_F[i] * MU ** 2)
-            aQ = self.b_Q[i] * (1 + self.beta_Q[i] * MU ** 2)
-            L = 1.0 / (1.0 + (K * MU * SIGMA_Z_QSO) ** 2)
-            nQ = n_ratio * self._nQ[i]
-            C_FF = aF ** 2 * plin + self._p1d_r[i] / neff[i]
-            C_FQ = aF * aQ * plin * L
-            C_QQ = aQ ** 2 * plin * L ** 2 + (1.0 / nQ if nQ > 0 else np.inf)
-            dFF = [aF ** 2 * dP * d for d in dk]
-            dFQ = [aF * aQ * L * dP * d for d in dk]
-            if self.include_auto and self.include_cross and np.isfinite(C_QQ).all():
-                S11, S12, S22 = 2 * C_FF ** 2, 2 * C_FF * C_FQ, C_FF * C_QQ + C_FQ ** 2
-                det = S11 * S22 - S12 ** 2
-                I11, I12, I22 = S22 / det, -S12 / det, S11 / det
-                integrand = lambda a, b: (dFF[a] * I11 * dFF[b] + dFF[a] * I12 * dFQ[b]
-                                          + dFQ[a] * I12 * dFF[b] + dFQ[a] * I22 * dFQ[b])
-            elif self.include_auto:
-                integrand = lambda a, b: dFF[a] * dFF[b] / (2 * C_FF ** 2)
-            else:
-                S22 = C_FF * C_QQ + C_FQ ** 2
-                integrand = lambda a, b: dFQ[a] * dFQ[b] / S22
-            for a in range(2):
-                for b in range(a, 2):
-                    val = np.trapz(K[:, 0] ** 2 * (integrand(a, b) * self.wmu).sum(1), self.k)
-                    F[i, a, b] = F[i, b, a] = self.volume[i] / (4 * np.pi ** 2) * val
+            F[i] = bin_fisher(
+                self._K, self._MU, self.k, self.wmu, self._pnw, self._wig, self._dwig,
+                g2=self._g2[i], sigma_par=self.sigma_par[i], sigma_perp=self.sigma_perp[i],
+                b_F=self.b_F[i], beta_F=self.beta_F[i], noise_FF=self._p1d_r[i] / neff[i],
+                volume=self.volume[i], include_auto=self.include_auto,
+                include_cross=self.include_cross, b_Q=self.b_Q[i], beta_Q=self.beta_Q[i],
+                n_Q=n_ratio * self._nQ[i])
         return dict(F=F.sum(0), F_z=F)
 
     def sigmas(self, n_ratio: float = 1.0) -> Dict[str, float]:
