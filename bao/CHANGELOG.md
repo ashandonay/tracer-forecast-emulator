@@ -9592,3 +9592,88 @@ the OS, say) would be retried on resume and could be accepted.
 - regression harness, same machine: before (c551554) vs after, and against
   `baseline_main_765f181`: `OK: all 1728 arrays bit-identical`, build args
   276 of 276.
+
+## §146 — a first-principles Lya forecast; it confirms the noise-power sigma(N) law at x = 0.22 (2026-11-16)
+
+bedcosmo couples the Lya QSO sample to the QSO class and rescales DESI's
+nominal Lya block by sigma(r)/sigma(1) = (1 + 1/(r x))/(1 + 1/x), with x = 0.22
+borrowed from Font-Ribera et al. 2014's full-survey forecast. This entry builds
+the forecast that law approximates and measures DR1's own inputs.
+
+**Why not core.py's Lya provider.** The gated `_get_lya_qso_bao_params` path
+runs the forest through desilike's galaxy multipoles with b1 = b_F and the
+cosmology's f, so beta_F = f/b_F ~ -8 against DR1's measured +1.7. Its noise is
+white with placeholder `sigma2_pix = delta_r_pix = 1`, and it has no
+cross-correlation. It was never un-gated, so no label came from it. It is left
+in place for now; `bao/lya.py` does not use it.
+
+**`bao/lya.py`** is a direct (k, mu) Fisher in alpha_par, alpha_perp, the
+McDonald & Eisenstein 2007 / Font-Ribera+2014 construction:
+- data vector (P_FF, P_FQ) per mode, with Gaussian covariance; the QSO auto is
+  excluded, as in DESI's measurement;
+- BAO-only derivatives;
+- pre-reconstruction damping from `core._sigma_nl_pre_from_pk`, and the
+  Wallisch 2018 wiggle split.
+
+Inputs, vendored in `data/dr1/lya/`:
+- per-sightline pixel noise from the DR1 deltas (`survey/make_lya_noise.py`);
+- DR1 P_1D and beta_F(z) from Karacayli+2025 (`survey/make_lya_p1d.py`);
+- b_F, beta_F, b_Q and sigma_z from DESI 2024 IV Table 5, at z_eff = 2.33.
+
+These are nuisance measurements, which the no-fudge rule admits as of
+2026-11-16. DESI's Lya BAO sigma is not an input. The forest noise is the
+aliasing term P_1D(k_par)/n_eff, with n_eff = (1/A) sum_i P_1D/(P_1D + P_N,i).
+A design scales the sightline count and n_Q by r = N/N_nominal.
+
+Measured, DESI fiducial:
+
+```
+                       sigma(alpha_par)  sigma(alpha_perp)   rho    z_eff
+auto + cross (kmax .5)      2.265%            2.400%       -0.448   2.396
+  kmax 0.3 / 0.8          2.284 / 2.258     2.428 / 2.393
+auto only                   3.223%            4.752%       -0.495
+cross only                  2.790%            2.641%       -0.443
+DESI DR1 measured           2.00%             2.38%        -0.477   2.33   (diagnostic)
+```
+
+The forecast sits at 1.13 / 1.01 of DESI's measured error. Its sign is the
+opposite of the galaxy tracers', whose forecasts come in below DESI. One
+candidate is the uniform sightline density: in the noise-dominated regime the
+information goes as the area integral of n_eff^2, so a uniform mean
+underestimates it. That is not measured yet.
+
+**sigma(N).** The ratio sigma(r)/sigma(1), taken as the geometric mean of
+alpha_par and alpha_perp, against the analytic law:
+
+```
+r        model    NP(x=0.22)  NP(x=0.092)  1/sqrt(r)
+0.10     8.284      8.377       9.242        3.162
+0.25     3.444      3.459       3.747        2.000
+0.50     1.822      1.820       1.916        1.414
+1.144    0.895      0.897       0.885        0.935
+2.00     0.577      0.590       0.542        0.707
+4.00     0.355      0.385       0.313        0.500
+```
+
+Over the design range (r = 0.25-2) the model follows the law at x = 0.22 to
+within 2%. Fitting x pointwise gives 0.18-0.24. The single-mode x that
+Font-Ribera's definition gives for DR1 (P_F/N_FF at k = 0.14, mu = 0.6,
+z = 2.33) is **0.092**. Plugged into the law, it overstates the N-dependence:
+the information comes from many modes and mostly from the cross-correlation,
+not from that one mode. bedcosmo's x = 0.22 is therefore right for DR1, though
+it was borrowed rather than derived.
+
+Not modelled:
+- the Arinyo D_NL. Its parameters are vendored, but their mapping onto the
+  k_v/k_p form is unconfirmed.
+- HCD and metal contamination;
+- continuum-fitting distortion;
+- sky inhomogeneity of the sightline density.
+
+- `tests/bao/test_lya_forecast.py`: 10 tests, 8 of them slow.
+  - The vendored tables reproduce the DR1 counts (428,403 forests).
+  - n_eff is linear in N.
+  - The local slope of sigma is -1 at r = 0.01 and between -0.5 and 0 at r = 50.
+  - Auto + cross beats either alone.
+  - The result is converged in kmax.
+  - The ratio tracks the x = 0.22 law within 3% at r = 0.25, 0.5, 1.144 and 2.
