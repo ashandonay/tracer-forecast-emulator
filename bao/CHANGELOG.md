@@ -9677,3 +9677,24 @@ Not modelled:
   - Auto + cross beats either alone.
   - The result is converged in kmax.
   - The ratio tracks the x = 0.22 law within 3% at r = 0.25, 0.5, 1.144 and 2.
+
+## §147 — the gated Lya galaxy-path provider is removed (2026-11-16)
+
+SUPERSEDES the "left in place for now" clause of §146. The removal covers:
+- `core._lya_flux_bias` and `core._get_lya_qso_bao_params`;
+- the `is_lya` branches in `build_bao_likelihood`: the no-recon theory, the
+  skipped non-Gaussian covariance terms, the fixed `b1`/`dbeta`, the unfloated
+  Sigma and the footprint-density skip;
+- `Lya_QSO`'s dead `tracers.yaml` keys: `bF0`, `gamma_bF`, `Sigma_*_fid`,
+  `sigma8_fid`, `f_fid`, `sigma2_pix` and `delta_r_pix`.
+
+The path modelled the forest as a galaxy tracer with beta_F = f/b_F ~ -8
+(DR1 measures +1.7), white placeholder noise and no cross-correlation, so
+un-gating `Lya_QSO` would have produced wrong labels silently.
+`build_bao_likelihood` now raises for `Lya_QSO` right after loading its config,
+pointing at `bao/lya.py`, in addition to `tracers.yaml`'s `supported: false`
+gate. The entry stays, since `util` name maps and the generator's refusal still
+read it.
+
+The code was unreachable (`get_tracer_config` raises for `supported: false`),
+so no label can move.
