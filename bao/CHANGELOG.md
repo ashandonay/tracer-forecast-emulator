@@ -9740,20 +9740,86 @@ combined       2.27% / 2.40% / -0.45              2.0%  / 2.4%  / -0.48     1.13
 ```
 
 The combined alpha_perp agreement comes from cancelling errors: the auto is
-30% loose and the cross 12% tight. Two known omissions point the right way,
-neither tested:
-- **Region B.** DESI's auto includes Lya(A) x Lya(B), from 137k region-B
-  forests (rest frame 920-1020 A) that the noise table omits. It is public as
-  `delta-lyb-0-0` in the same VAC. Adding it tightens the auto.
-- **Continuum-fitting distortion.** It removes low-k_par modes, which carry
-  alpha_perp information, so leaving it out makes the cross too optimistic in
-  alpha_perp.
+30% loose and the cross 12% tight. These model numbers use region A only. DESI
+uses four spectra: Lya(A) x Lya(A) and Lya(A) x Lya(B) (auto), and
+Lya(A) x QSO and Lya(B) x QSO (cross). The bin counts in Table 3 show it: auto
+3,180 = 2 x 1,590, cross 6,360 = 2 x 3,180. Region B is 137k forests at rest
+frame 920-1020 A. Two omissions:
+- **Region B** enters both channels. It should tighten the auto, which is in
+  the right direction. It cannot explain the cross: adding B x QSO makes the
+  model's cross tighter still, widening that gap. §149 adds region B and
+  measures both effects.
+- **Continuum-fitting distortion** removes low-k_par modes, which carry
+  alpha_perp information. It is the remaining candidate for the cross being
+  too optimistic in alpha_perp. Not tested.
 
-Standing: the code is validated, and the physics is good to 10-30% per
-channel. bedcosmo uses only sigma(N)/sigma(N_nominal), which depends on the
+Standing: the code is validated, and the physics (region A only) is good to
+10-30% per channel. bedcosmo uses only sigma(N)/sigma(N_nominal), which depends on the
 noise handling that check 1 verifies, not on the absolute calibration.
 
 - `tests/bao/test_lya_galaxy_limit.py` (slow, LRG2 and ELG2) checks:
   - lya/core between 0.92 and 1.0;
   - rho within 0.02;
   - sigma(N/2)/sigma(N) within 1.5%.
+
+## §149 — region B: the forecast now uses DESI's four Lya spectra (2026-11-16)
+
+`survey/make_lya_noise.py --region B` reduces the DR1 `delta-lyb-0-0` deltas
+(rest frame 920-1020 A, 1.3 GB) to
+`data/dr1/lya/Lya_QSO_forest_noise_regionB.npz`. It reproduces DESI 2024 IV
+Table 1's 137,432 valid region-B forests exactly, with no non-positive noise
+pixels.
+
+A region-B pixel carries Lya absorption at the same absorber redshifts as
+region A, plus Lyb absorption from higher-redshift gas that is uncorrelated
+with them. Its noise for the Lya signal is therefore 1/w - var_lss_A(lambda):
+the total pixel variance less the Lya forest's own, taken from region A's
+VAR_FUNC. The Lyb part is treated as white noise. The median P_N is about
+1.8 A, against about 1.1 A in region A. The region-A table rebuilds
+bit-identically after the builder change.
+
+`lya.pair_fisher` is now the general Gaussian Fisher of a set of measured
+pair spectra, with Cov(P_fg, P_hl) = C_fh C_gl + C_fl C_gh per mode.
+`bin_fisher` is built on it:
+- A and B are one Lya flux field, sampled by separate sightlines with
+  separate noise;
+- the spectra are A x A, A x B, A x Q and B x Q;
+- B x B is excluded, as DESI excludes it.
+
+The region-A-only path matches §146-§148 to 3e-16. `LyaForecast` includes
+region B by default (`include_region_b`).
+
+```
+DESI fiducial             sigma(a_par)  sigma(a_perp)   rho     model/DESI DR1
+combined, A only (§146)      2.265%        2.400%     -0.448    1.13 / 1.00
+combined, A + B              2.114%        2.241%     -0.448    1.06 / 0.93
+auto (AxA + AxB)             2.920%        4.266%     -0.495    0.96 / 1.17
+cross (AxQ + BxQ)            2.650%        2.488%     -0.443    1.08 / 0.83
+kmax 0.3 (A + B)             2.133%        2.268%     -0.449
+```
+
+Region B tightens everything by 6-10%:
+- **Auto** moves toward DESI, from 1.06/1.30 to 0.96/1.17.
+- **Cross** alpha_perp moves further below DESI, from 0.88 to 0.83, as §148
+  (corrected) predicted. That residual is not region B. Continuum-fitting
+  distortion, which removes low-k_par modes, remains the untested candidate,
+  and the auto's remaining +17% in alpha_perp is unexplained.
+
+sigma(N): sigma(r)/sigma(1), geometric mean of alpha_par and alpha_perp,
+against the x = 0.22 law:
+
+```
+r       0.10    0.25    0.50    1.144   2.00    4.00
+model   8.172   3.409   1.811   0.896   0.582   0.361
+law     8.377   3.459   1.820   0.897   0.590   0.385
+x fit   0.255   0.245   0.233   0.212   0.195   0.173
+```
+
+Within 1.5% over r = 0.25-2, so §146's conclusion stands with region B.
+
+- `tests/bao/test_lya_forecast.py` also checks:
+  - the region-B table reproduces 137,432 forests;
+  - region B tightens both sigmas.
+
+  Its other checks now run with region B included. The region-A-only path was
+  checked against §146-§148 once, at 3e-16; there is no test for it.

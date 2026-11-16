@@ -26,6 +26,11 @@ def test_noise_table_reproduces_the_dr1_forest_count():
     assert int(d["n_nonpositive_noise_pixels"]) == 0
     assert inp.area_deg2 == 9500.0
     assert inp.coverage_hist.shape == (len(inp.z_edges) - 1, len(inp.logpn_edges) - 1)
+    dB = np.load(lya._DATA / "lya" / "Lya_QSO_forest_noise_regionB.npz")
+    # DESI 2024 IV Table 1: 137,432 valid region-B forests.
+    assert int(dB["n_forests"]) == 137_432
+    assert int(dB["n_nonpositive_noise_pixels"]) == 0
+    assert inp.coverage_hist_B.shape == inp.coverage_hist.shape
 
 
 def test_p1d_and_flux_params_are_well_formed():
@@ -63,6 +68,14 @@ def test_auto_plus_cross_beats_either_alone(forecast):
         one = lya.LyaForecast(**kw).sigmas()
         assert one["sigma_alpha_par"] > both["sigma_alpha_par"]
         assert one["sigma_alpha_perp"] > both["sigma_alpha_perp"]
+
+
+@pytest.mark.slow
+def test_region_b_adds_information(forecast):
+    a_only = lya.LyaForecast(include_region_b=False).sigmas()
+    both = forecast.sigmas()
+    assert both["sigma_alpha_par"] < a_only["sigma_alpha_par"]
+    assert both["sigma_alpha_perp"] < a_only["sigma_alpha_perp"]
 
 
 @pytest.mark.slow

@@ -8,7 +8,7 @@ in the McDonald & Eisenstein 2007 / Font-Ribera et al. 2014 form, at a fixed
 cosmology (DESI's fiducial by default), that returns the same sigma(D_H/r_d),
 sigma(D_M/r_d), rho triplet as the other bao tracers.
 
-Model, per absorber-redshift bin of the vendored noise table:
+Model, per absorber-redshift bin of the vendored noise tables:
 
     P_FF = b_F^2 (1 + beta_F mu^2)^2 P_lin(k)
     P_FQ = b_F (1 + beta_F mu^2) b_Q (1 + beta_Q mu^2) P_lin(k) L(k mu sigma_z)
@@ -19,16 +19,21 @@ Model, per absorber-redshift bin of the vendored noise table:
 with P_lin split into a no-wiggle part (Wallisch 2018, as core.py) and wiggles
 damped by the pre-reconstruction Sigma_perp, Sigma_par of core._sigma_nl_pre_from_pk
 (the forest is not reconstructed). L is a Lorentzian quasar redshift-error kernel.
-The Fisher matrix in (alpha_par, alpha_perp) uses BAO-only derivatives (only the
-wiggles move; Seo & Eisenstein 2007) and the Gaussian covariance of the data vector
-(P_FF, P_FQ) per mode -- the QSO auto at these redshifts is not part of DESI's Lya
-measurement and is excluded:
+The forest is sampled by two sets of sightlines: region A (rest frame 1040-1205 A)
+and region B (920-1020 A, noisier: Lyb absorption from higher redshift counts as
+noise). They are one flux field F with separate noise, so the spectra are DESI's
+four -- A x A, A x B (auto), A x Q, B x Q (cross); B x B and the QSO auto are not
+part of DESI's Lya measurement and are excluded. The Fisher matrix in
+(alpha_par, alpha_perp) uses BAO-only derivatives (only the wiggles move; Seo &
+Eisenstein 2007) and the Gaussian covariance of the measured spectra per mode
+(`pair_fisher`):
 
-    Cov(FF, FF) = 2 C_FF^2,  Cov(FF, FQ) = 2 C_FF C_FQ,  Cov(FQ, FQ) = C_FF C_QQ + C_FQ^2
+    Cov(P_fg, P_hl) = C_fh C_gl + C_fl C_gh,   C_fg = A_f A_g P_lin + delta_fg N_f
     F_ab = sum_z V_z / (4 pi^2) int k^2 dk int_{-1}^{1} dmu  dD_a^T Cov^-1 dD_b
 
 INPUTS (all vendored in data/dr1/lya/ or fixed constants below):
-  * pixel-noise histograms and footprint area (survey/make_lya_noise.py, DR1 deltas);
+  * pixel-noise histograms for regions A and B, and the footprint area
+    (survey/make_lya_noise.py, DR1 deltas);
   * DR1 P_1D and beta_F(z) (survey/make_lya_p1d.py, Karacayli+2025);
   * b_F, beta_F, b_Q, sigma_z at z_eff = 2.33 from DESI 2024 IV Table 5 (combined fit),
     b_F's redshift exponent 2.96 from Karacayli+2025 -- nuisance parameters, which the
@@ -86,6 +91,7 @@ class LyaInputs:
     z_edges: np.ndarray
     logpn_edges: np.ndarray
     coverage_hist: np.ndarray
+    coverage_hist_B: np.ndarray   # region B (rest 920-1020 A), same z and log10(P_N) bins
     area_deg2: float
     zq_edges: np.ndarray
     zq_counts: np.ndarray
@@ -100,6 +106,10 @@ class LyaInputs:
     @classmethod
     def load(cls, data_dir: Path = _DATA) -> "LyaInputs":
         d = np.load(data_dir / "lya" / "Lya_QSO_forest_noise.npz")
+        dB = np.load(data_dir / "lya" / "Lya_QSO_forest_noise_regionB.npz")
+        for key in ("z_edges", "logpn_edges", "area_deg2"):
+            if not np.array_equal(d[key], dB[key]):
+                raise ValueError(f"region A and B noise tables differ in {key}")
         p = np.loadtxt(data_dir / "lya" / "dr1_p1d_smooth.csv", delimiter=",")
         zs = np.unique(p[:, 0])
         ks = [p[p[:, 0] == z, 1] for z in zs]
@@ -112,7 +122,8 @@ class LyaInputs:
 
         q = pd.read_csv(data_dir / "nz_slices" / "QSO_nz_slices.csv")
         return cls(z_edges=d["z_edges"], logpn_edges=d["logpn_edges"],
-                   coverage_hist=d["coverage_hist"], area_deg2=float(d["area_deg2"]),
+                   coverage_hist=d["coverage_hist"], coverage_hist_B=dB["coverage_hist"],
+                   area_deg2=float(d["area_deg2"]),
                    zq_edges=d["zq_edges"], zq_counts=d["zq_counts"].astype(float),
                    p1d_z=zs, p1d_k=ks[0][:n], p1d=p1d, beta_z=fp[:, 0], beta=fp[:, 1],
                    qso_nz_zmid=q["zmid"].to_numpy(), qso_nz_nbar=q["nbar_file"].to_numpy())
@@ -122,48 +133,68 @@ def _interp_clamped(x, xp, fp):
     return np.interp(x, xp, fp, left=fp[0], right=fp[-1])
 
 
-def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F, beta_F,
-               noise_FF, volume, include_auto=True, include_cross=True, b_Q=np.nan,
-               beta_Q=np.nan, n_Q=0.0, sigma_z=SIGMA_Z_QSO):
-    """BAO-only Fisher matrix in (alpha_par, alpha_perp) for one redshift bin.
+def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amps, noise,
+                pairs, volume):
+    """BAO-only Fisher in (alpha_par, alpha_perp) from a set of measured pair spectra.
 
-    `K`, `MU` are the (k, mu) grid (mu over [-1, 1] with Gauss-Legendre weights
-    `wmu`); `pnw`, `wig`, `dwig` the no-wiggle power, wiggles and d(wiggles)/dk on
-    `k` at the reference redshift, scaled by the growth factor `g2`. `noise_FF` is
-    the forest's noise power on the grid. With `include_cross=False` this is the
-    standard single-tracer Fisher of a field with amplitude b_F (1 + beta_F mu^2)
-    and noise `noise_FF`, which is how a galaxy tracer reduces to it
-    (b_F -> b1, beta_F -> f/b1, noise_FF -> 1/nbar).
+    `amps[f]` is field f's amplitude on the (k, mu) grid (bias times RSD, times any
+    redshift-error kernel), `noise[f]` its noise power (fields' noises are
+    uncorrelated), and `pairs` the measured spectra P_fg. With the field covariance
+    C_fg = A_f A_g P_lin + delta_fg N_f, the Gaussian covariance of the measured
+    spectra per mode is Cov(P_fg, P_hl) = C_fh C_gl + C_fl C_gh, so a single field's
+    auto gives 2 C_ff^2. Only the wiggles move with alpha (BAO-only derivatives).
     """
     damp = np.exp(-0.5 * K ** 2 * (MU ** 2 * sigma_par ** 2 + (1 - MU ** 2) * sigma_perp ** 2))
     plin = g2 * (pnw[:, None] + wig[:, None] * damp)
     dP = -g2 * dwig[:, None] * damp * K                     # d wiggle / d k' * k
     dk = (MU ** 2, 1 - MU ** 2)                             # d k'/d alpha / (-k)
-    aF = b_F * (1 + beta_F * MU ** 2)
-    aQ = b_Q * (1 + beta_Q * MU ** 2)
-    L = 1.0 / (1.0 + (K * MU * sigma_z) ** 2)
-    C_FF = aF ** 2 * plin + noise_FF
-    C_FQ = aF * aQ * plin * L
-    C_QQ = aQ ** 2 * plin * L ** 2 + (1.0 / n_Q if n_Q > 0 else np.inf)
-    dFF = [aF ** 2 * dP * d for d in dk]
-    dFQ = [aF * aQ * L * dP * d for d in dk]
-    if include_auto and include_cross and np.isfinite(C_QQ).all():
-        S11, S12, S22 = 2 * C_FF ** 2, 2 * C_FF * C_FQ, C_FF * C_QQ + C_FQ ** 2
-        det = S11 * S22 - S12 ** 2
-        I11, I12, I22 = S22 / det, -S12 / det, S11 / det
-        integrand = lambda a, b: (dFF[a] * I11 * dFF[b] + dFF[a] * I12 * dFQ[b]
-                                  + dFQ[a] * I12 * dFF[b] + dFQ[a] * I22 * dFQ[b])
-    elif include_auto:
-        integrand = lambda a, b: dFF[a] * dFF[b] / (2 * C_FF ** 2)
-    else:
-        S22 = C_FF * C_QQ + C_FQ ** 2
-        integrand = lambda a, b: dFQ[a] * dFQ[b] / S22
+
+    def C(f, g):
+        c = amps[f] * amps[g] * plin
+        return c + noise[f] if f == g else c
+
+    n = len(pairs)
+    cov = np.empty(K.shape + (n, n))
+    for p, (f, g) in enumerate(pairs):
+        for q, (h, l) in enumerate(pairs):
+            cov[..., p, q] = C(f, h) * C(g, l) + C(f, l) * C(g, h)
+    icov = np.linalg.inv(cov)
+    d = [np.stack([amps[f] * amps[g] * dP * dka for f, g in pairs], axis=-1) for dka in dk]
     F = np.zeros((2, 2))
     for a in range(2):
         for b in range(a, 2):
-            val = np.trapz(K[:, 0] ** 2 * (integrand(a, b) * wmu).sum(1), k)
+            integrand = np.einsum("...p,...pq,...q->...", d[a], icov, d[b])
+            val = np.trapz(K[:, 0] ** 2 * (integrand * wmu).sum(1), k)
             F[a, b] = F[b, a] = volume / (4 * np.pi ** 2) * val
     return F
+
+
+def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F, beta_F,
+               noise_FF, volume, include_auto=True, include_cross=True, b_Q=np.nan,
+               beta_Q=np.nan, n_Q=0.0, sigma_z=SIGMA_Z_QSO, noise_FF_B=None):
+    """BAO-only Fisher for one redshift bin: the Lya forest and the quasars.
+
+    `noise_FF` is region A's forest noise power on the grid; `noise_FF_B`, if
+    given, is region B's (same Lya flux field, a separate set of sightlines), and
+    the spectra are DESI's four: A x A and A x B (auto), A x Q and B x Q (cross).
+    With `include_cross=False` and no region B this is the standard single-tracer
+    Fisher of a field b_F (1 + beta_F mu^2) with noise `noise_FF`, which is how a
+    galaxy tracer reduces to it (b_F -> b1, beta_F -> f/b1, noise_FF -> 1/nbar).
+    """
+    aF = b_F * (1 + beta_F * MU ** 2)
+    amps = {"A": aF, "B": aF}
+    noise = {"A": noise_FF, "B": noise_FF_B}
+    pairs = []
+    if include_auto:
+        pairs += [("A", "A")] + ([("A", "B")] if noise_FF_B is not None else [])
+    if include_cross and n_Q > 0:
+        amps["Q"] = b_Q * (1 + beta_Q * MU ** 2) / (1.0 + (K * MU * sigma_z) ** 2)
+        noise["Q"] = 1.0 / n_Q
+        pairs += [("A", "Q")] + ([("B", "Q")] if noise_FF_B is not None else [])
+    if not pairs:                     # cross only, in a bin with no quasars
+        return np.zeros((2, 2))
+    return pair_fisher(K, MU, k, wmu, pnw, wig, dwig, g2=g2, sigma_par=sigma_par,
+                       sigma_perp=sigma_perp, amps=amps, noise=noise, pairs=pairs, volume=volume)
 
 
 class LyaForecast:
@@ -171,7 +202,7 @@ class LyaForecast:
 
     def __init__(self, cosmo=None, inputs: Optional[LyaInputs] = None, *, kmin: float = 0.01,
                  kmax: float = 0.5, nk: int = 300, nmu: int = 64, include_auto: bool = True,
-                 include_cross: bool = True):
+                 include_cross: bool = True, include_region_b: bool = True):
         if not (include_auto or include_cross):
             raise ValueError("need at least one of include_auto / include_cross")
         from tracer_forecast_emulator.bao import core
@@ -180,6 +211,7 @@ class LyaForecast:
         self.cosmo = core._fiducial_cosmo() if cosmo is None else cosmo
         self.inp = LyaInputs.load() if inputs is None else inputs
         self.include_auto, self.include_cross = include_auto, include_cross
+        self.include_region_b = include_region_b
         self.k = np.geomspace(kmin, kmax, nk)
         x, w = np.polynomial.legendre.leggauss(nmu)
         self.mu, self.wmu = x, w                      # over [-1, 1]
@@ -188,6 +220,7 @@ class LyaForecast:
         keep = self.inp.coverage_hist.sum(1) > 0
         self.z, self._zlo, self._zhi = self.z[keep], ze[:-1][keep], ze[1:][keep]
         self._hist = self.inp.coverage_hist[keep]
+        self._hist_B = self.inp.coverage_hist_B[keep]
         self._build()
 
     # ------------------------------------------------------------------ setup
@@ -282,24 +315,32 @@ class LyaForecast:
         return np.interp(self.z, zz, nn, left=nn[0], right=0.0)
 
     # ------------------------------------------------------------- forecast
-    def n_eff(self, n_ratio: float = 1.0) -> np.ndarray:
-        """Effective sightline density per (h^-1 Mpc)^2 on (z, k, mu)."""
+    def n_eff(self, n_ratio: float = 1.0, region: str = "A") -> np.ndarray:
+        """Effective sightline density per (h^-1 Mpc)^2 on (z, k, mu), for region A or B."""
+        hist = {"A": self._hist, "B": self._hist_B}[region]
         p1d = self._p1d_r[:, :, :, None]
         w = p1d / (p1d + self._pn[:, None, None, :])
-        return n_ratio * (w * self._hist[:, None, None, :]).sum(-1) / self.a_perp[:, None, None]
+        return n_ratio * (w * hist[:, None, None, :]).sum(-1) / self.a_perp[:, None, None]
 
     def fisher(self, n_ratio: float = 1.0) -> Dict[str, np.ndarray]:
         """Fisher matrix in (alpha_par, alpha_perp), summed over z, and per-z pieces."""
         neff = self.n_eff(n_ratio)
+        neff_B = self.n_eff(n_ratio, "B") if self.include_region_b else None
         F = np.zeros((len(self.z), 2, 2))
         for i in range(len(self.z)):
+            noise_B = None
+            if neff_B is not None:
+                with np.errstate(divide="ignore"):
+                    noise_B = self._p1d_r[i] / neff_B[i]
+                if not np.all(np.isfinite(noise_B)):
+                    noise_B = None          # no region-B sightlines in this bin
             F[i] = bin_fisher(
                 self._K, self._MU, self.k, self.wmu, self._pnw, self._wig, self._dwig,
                 g2=self._g2[i], sigma_par=self.sigma_par[i], sigma_perp=self.sigma_perp[i],
                 b_F=self.b_F[i], beta_F=self.beta_F[i], noise_FF=self._p1d_r[i] / neff[i],
                 volume=self.volume[i], include_auto=self.include_auto,
                 include_cross=self.include_cross, b_Q=self.b_Q[i], beta_Q=self.beta_Q[i],
-                n_Q=n_ratio * self._nQ[i])
+                n_Q=n_ratio * self._nQ[i], noise_FF_B=noise_B)
         return dict(F=F.sum(0), F_z=F)
 
     def sigmas(self, n_ratio: float = 1.0) -> Dict[str, float]:
