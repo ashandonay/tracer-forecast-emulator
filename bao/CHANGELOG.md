@@ -9823,3 +9823,66 @@ Within 1.5% over r = 0.25-2, so §146's conclusion stands with region B.
 
   Its other checks now run with region B included. The region-A-only path was
   checked against §146-§148 once, at 3e-16; there is no test for it.
+
+## §150 — the cross: vega's Lorentzian, the catalog's quasar density, and what 531,000 counts (2026-11-16)
+
+§149 left the cross 1.08/0.83 of DESI's measured sigma(alpha_par/perp). Two
+of its inputs were wrong:
+
+- **Quasar velocity dispersion.** vega (andreicuceu/vega master 68a28c7,
+  `PowerSpectrum.compute_velocity_dispersion_lorentz`) multiplies P by
+  1/sqrt(1 + (k_par sigma)^2) per discrete tracer. `bin_fisher` used
+  1/(1 + (k_par sigma)^2), so it over-damped the cross. It now uses vega's form.
+- **Quasar density.** n_Q(z) had been stitched from two catalog totals and two
+  borrowed shapes. The DR1 Lya quasar catalog (VAC zlya v1.0, 856,767 rows,
+  ZWARN 0|4) has exactly 709,565 quasars at z > 1.77, Table 1's tracer count.
+  `survey/make_lya_qso_nz.py` vendors their counts per Delta z = 0.05
+  (`data/dr1/lya/dr1_lya_qso_tracer_counts.csv`). Against them the stitched
+  n_Q was 0.69x at z ~ 2.0-2.1 and 1.14-1.26x at z > 2.2.
+
+```
+DESI fiducial, A + B     sigma(a_par)  sigma(a_perp)   rho     model/DESI DR1
+combined                    2.063%        2.247%     -0.453    1.03 / 0.94   (§149: 1.06 / 0.93)
+auto                        2.920%        4.266%     -0.495    0.96 / 1.17   (unchanged)
+cross                       2.526%        2.494%     -0.447    1.03 / 0.83   (§149: 1.08 / 0.83)
+cross, sigma_z = 0          2.339%        2.436%     -0.452    0.95 / 0.81
+```
+
+The cross's alpha_par now matches. Its alpha_perp does not move: the quasar
+damping hardly touches alpha_perp, as the sigma_z = 0 row shows.
+
+The alpha_perp residuals mirror each other: the auto is 1.17 and the cross
+0.83. One untested hypothesis covers both. In the noise-dominated regime the
+auto's information goes as <n_eff^2> over the sky and the cross's roughly as
+<n_eff>, so DR1's uneven pass coverage, which the uniform-density model omits,
+tightens the auto more than the cross. Continuum-fitting distortion, also
+omitted, loosens alpha_perp in both. Together they would move the auto down
+and the cross up.
+
+sigma(N), geometric mean, against the x = 0.22 law:
+
+```
+r       0.10    0.25    0.50    1.144   2.00    4.00
+model   8.164   3.406   1.810   0.896   0.582   0.362
+law     8.377   3.459   1.820   0.897   0.590   0.385
+```
+
+Still within 1.5% over r = 0.25-2.
+
+**CORRECTION to the forest-quasar count.** In the 2026-11-16 check of bedcosmo
+PR #68 (not a changelog entry) I said DESI 2024 IV Table 1's 531,000 "Lya
+region A" count was the z > ~2.1 quasars. The catalog says otherwise: it is
+the **z > 1.988** count (530,670), every quasar whose region A (rest frame up
+to 1205 A) reaches 3600 A. The 1.99 < z < 2.1 quasars (~81,700) are also in the
+QSO BAO bin (0.8 < z < 2.1). For a fiber budget, the quasars beyond that bin
+are the **448,995 at z > 2.1**.
+
+bedcosmo's `LYA_FOREST_FRACTION['dr1'] = 531,000/709,565` therefore counts
+those fibers twice. With 448,995/709,565 the qso_coupled DR1 nominal design
+moves from [0.0385, 0.2737, 0.4243, 0.2635] to [0.0391, 0.2781, 0.4310,
+0.2518]. DR2's 824,989 is explicitly a z > 2.09 count, so the two releases'
+constants were on different definitions. Not changed here; it is a bedcosmo
+decision.
+
+- `tests/bao/test_lya_forecast.py`: the tracer table's header carries the
+  709,565 count, and its bins sum to it, less the 43 quasars above z = 4.6.
