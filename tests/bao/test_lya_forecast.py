@@ -98,3 +98,22 @@ def test_ratio_tracks_the_noise_power_law(forecast, r):
     g = lambda s: np.sqrt(s["sigma_alpha_par"] * s["sigma_alpha_perp"])
     ratio = g(forecast.sigmas(r)) / g(forecast.sigmas(1.0))
     assert ratio == pytest.approx((1 + 1 / (r * x)) / (1 + 1 / x), rel=0.03)
+
+
+@pytest.mark.slow
+def test_ratio_table_is_self_describing_and_reproduces_the_forecast(forecast, tmp_path):
+    path = tmp_path / "Lya_QSO.npz"
+    lya.write_ratio_table(path, forecast, n_ratio=np.array([0.5, 1.0, 2.0]), provenance="test")
+    t = np.load(path)
+    assert str(t["kind"]) == "table" and str(t["output"]) == "ratio_to_nominal"
+    assert list(t["param_names"]) == ["N_tracers"]
+    assert list(t["target_names"]) == list(lya.RATIO_TARGETS)
+    assert float(t["n_nominal"]) == 709_565
+    np.testing.assert_allclose(t["values"][1], [1.0, 1.0, 0.0], atol=1e-15)
+    nom, half = forecast.sigmas(1.0), forecast.sigmas(0.5)
+    np.testing.assert_allclose(
+        t["values"][0],
+        [half["sigma_alpha_par"] / nom["sigma_alpha_par"],
+         half["sigma_alpha_perp"] / nom["sigma_alpha_perp"], half["rho"] - nom["rho"]], rtol=1e-12)
+    with pytest.raises(ValueError, match="contain 1"):
+        lya.ratio_table(forecast, np.array([0.5, 2.0]))

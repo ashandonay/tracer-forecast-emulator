@@ -357,3 +357,61 @@ class LyaForecast:
         pF = (self.b_F[i] * (1 + self.beta_F[i] * self.mu[imu] ** 2)) ** 2 * plin
         noise = self._p1d_r[i, ik, imu] / self.n_eff(n_ratio)[i, ik, imu]
         return float(pF / noise)
+
+
+# ---------------------------------------------------------------- deployable table
+TABLE_KIND = "table"
+TABLE_OUTPUTS = ("ratio_to_nominal", "absolute")
+RATIO_TARGETS = ("ratio_sigma_DH_over_rd", "ratio_sigma_DM_over_rd", "delta_rho")
+
+
+def ratio_table(forecast: Optional[LyaForecast] = None,
+                n_ratio: Optional[np.ndarray] = None) -> Dict[str, np.ndarray]:
+    """sigma(N)/sigma(N_nominal) per component, and rho(N) - rho(N_nominal), on a grid.
+
+    At a fixed cosmology the forecast depends on N only through the sightline and
+    quasar densities, so this one curve is the whole N-dependence; a consumer
+    interpolates it in log(n_ratio) instead of evaluating the Fisher. The grid
+    must contain 1 (the nominal point).
+    """
+    forecast = LyaForecast() if forecast is None else forecast
+    r = np.logspace(-3, 2, 101) if n_ratio is None else np.asarray(n_ratio, float)
+    if not np.any(np.isclose(r, 1.0, rtol=0, atol=1e-12)):
+        raise ValueError("the n_ratio grid must contain 1")
+    if np.any(np.diff(r) <= 0):
+        raise ValueError("the n_ratio grid must be increasing")
+    rows = [forecast.sigmas(float(x)) for x in r]
+    nom = rows[int(np.argmin(np.abs(r - 1.0)))]
+    vals = np.array([[s["sigma_alpha_par"] / nom["sigma_alpha_par"],
+                      s["sigma_alpha_perp"] / nom["sigma_alpha_perp"],
+                      s["rho"] - nom["rho"]] for s in rows])
+    return dict(n_ratio=r, values=vals, nominal=nom)
+
+
+def write_ratio_table(path, forecast: Optional[LyaForecast] = None,
+                      n_ratio: Optional[np.ndarray] = None, provenance: str = "") -> Dict:
+    """Write the self-describing Lya_QSO table bedcosmo loads in place of a checkpoint.
+
+    Keys a consumer must honor: `kind` ("table"), `output` ("ratio_to_nominal":
+    multiply a reference covariance's sigma_DH, sigma_DM by the two ratios and add
+    delta_rho to its correlation), `param_names` (["N_tracers"]), `n_nominal` (the N
+    the ratios are relative to), `target_names`, and the grid `log_n_ratio`/`values`.
+    """
+    forecast = LyaForecast() if forecast is None else forecast
+    t = ratio_table(forecast, n_ratio)
+    nom = t["nominal"]
+    out = dict(
+        kind=np.str_(TABLE_KIND), output=np.str_("ratio_to_nominal"), tracer_bin=np.str_("Lya_QSO"),
+        param_names=np.array(["N_tracers"]), target_names=np.array(RATIO_TARGETS),
+        n_nominal=np.float64(N_QSO_TRACERS_DR1), log_n_ratio=np.log(t["n_ratio"]), values=t["values"],
+        cosmology=np.str_("DESI fiducial (core._fiducial_cosmo); no theta dependence"),
+        spectra=np.str_("LyaA x LyaA, LyaA x LyaB, LyaA x QSO, LyaB x QSO"
+                        if forecast.include_region_b else "LyaA x LyaA, LyaA x QSO"),
+        kmax=np.float64(forecast.k[-1]),
+        nominal_sigma_alpha_par=np.float64(nom["sigma_alpha_par"]),
+        nominal_sigma_alpha_perp=np.float64(nom["sigma_alpha_perp"]),
+        nominal_rho=np.float64(nom["rho"]), nominal_z_eff=np.float64(nom["z_eff"]),
+        provenance=np.str_(provenance),
+    )
+    np.savez(path, **out)
+    return out
