@@ -59,7 +59,7 @@ forecast should either carry that correction or bin the sky.
 
 Usage (from survey/, emulator env):
     python make_lya_noise.py --check            # build into --out-dir, print summary
-    python make_lya_noise.py --install          # -> data/dr1/lya_noise/
+    python make_lya_noise.py --install          # -> data/dr1/lya/
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ import numpy as np
 from astropy.io import fits
 
 _SRC = Path.home() / "data" / "desi" / "lya_dr1" / "delta-lya-0-0"
-_INSTALL = Path(__file__).resolve().parent.parent / "data" / "dr1" / "lya_noise"
+_INSTALL = Path(__file__).resolve().parent.parent / "data" / "dr1" / "lya"
 _LYA_REST = 1215.67
 
 # Absorber-redshift bins. The forest window is 3600-5772 A observed, z 1.961-3.748.

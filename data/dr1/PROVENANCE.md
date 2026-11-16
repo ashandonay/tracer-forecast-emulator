@@ -17,7 +17,8 @@ nothing here is hand-edited.
 | \`{tracer}_desi_nx.csv\` | \`nbar_desi_nx\` = selection-weighted <NX>, \`S1_weight\` = sum WEIGHT, per slice (2411.12020 Eqs. 8.1-8.3) | reduced from DESI v1.5 **randoms** |
 | \`desi_data.csv\` | per-tracer \`passed\` counts + published BAO sigma | DESI 2024 III/V tables |
 | \`desi_tracers.csv\` | per-component targets/comp/efficiency, for bins declaring \`components\` | DESI 2024 V Table 1 |
-| `lya_noise/Lya_QSO_forest_noise.npz` | Lya forest pixel-noise power P_N per sightline segment, histogrammed in log10(P_N/Å) per absorber-redshift bin (coverage-weighted), plus footprint area and picca's eta/var_lss | `survey/make_lya_noise.py` from the DR1 VAC **lya-deltas v1.0** (`delta-lya-0-0`, 5.5 GB) |
+| `lya/Lya_QSO_forest_noise.npz` | Lya forest pixel-noise power P_N per sightline segment, histogrammed in log10(P_N/Å) per absorber-redshift bin (coverage-weighted), plus footprint area and picca's eta/var_lss | `survey/make_lya_noise.py` from the DR1 VAC **lya-deltas v1.0** (`delta-lya-0-0`, 5.5 GB) |
+| `lya/dr1_p1d_smooth.csv`, `lya/dr1_lya_flux_params.csv` | DR1 Lya P_1D (smoothed, blinded; z, k [s/km], P [km/s]) and beta_F(z) + Arinyo-i-Prats parameters | `survey/make_lya_p1d.py` from Karacayli+2025 (arXiv:2505.07974), doi:10.5281/zenodo.16943723 (CC-BY-4.0) |
 
 ## The Lya forest noise table
 
