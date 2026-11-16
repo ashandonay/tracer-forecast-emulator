@@ -9886,3 +9886,45 @@ decision.
 
 - `tests/bao/test_lya_forecast.py`: the tracer table's header carries the
   709,565 count, and its bins sum to it, less the 43 quasars above z = 4.6.
+
+## §151 — the Lya forecast as a deployable sigma(N) table (2026-11-16)
+
+bedcosmo's `Lya_QSO` emulator slot was null, so its Lya block fell back to
+DESI's nominal block, rescaled by the one-factor noise-power law. At a fixed
+cosmology the forecast depends on N only through the sightline and quasar
+densities, so no network is needed: `lya.ratio_table` tabulates it once, and
+a consumer interpolates.
+
+`lya.write_ratio_table` (CLI `bao/make_lya_table.py`) writes a
+self-describing `.npz`:
+- `kind = "table"` and `output = "ratio_to_nominal"`;
+- `param_names = ["N_tracers"]` and `n_nominal = 709,565`;
+- `target_names = (ratio_sigma_DH_over_rd, ratio_sigma_DM_over_rd, delta_rho)`;
+- `log_n_ratio` on n_ratio in [1e-3, 1e2] at 0.05 dex, and the `values`;
+- the nominal sigmas and rho, the spectra, kmax and provenance.
+
+"ratio_to_nominal" means: multiply a reference block's sigma_DH and sigma_DM
+by the ratios and add delta_rho to its correlation. bedcosmo applies it to
+DESI's measured Lya block, the 2026-11-16 choice. Absolute forecast sigma
+waits on the alpha_perp residual of §150. Trained checkpoints carry no
+`output` key and mean absolute.
+
+Deployed from b24230f (clean tree) to
+`$SCRATCH/bedcosmo/num_tracers/emulator/bao/models/dr1/base/lya/v1_ratio_to_nominal/Lya_QSO.npz`:
+
+```
+n_ratio        0.01     0.10    0.50    1.00    2.00    10.0
+ratio_DH      73.76     7.665   1.754   1       0.6066  0.2513
+ratio_DM      85.41     8.696   1.859   1       0.5611  0.1841
+delta_rho    -0.0054  -0.0049 -0.0026   0      +0.0040 +0.0183
+nominal: sigma(alpha_par/perp) 2.063% / 2.247%, rho -0.4528
+```
+
+D_M degrades faster than D_H as quasars are removed, and improves faster as
+they are added. A single-factor law cannot represent that; rho barely moves.
+
+- `tests/bao/test_lya_forecast.py` checks:
+  - the table's metadata;
+  - that it reproduces `LyaForecast.sigmas` at its grid points to 1e-12;
+  - (1, 1, 0) at nominal;
+  - that a grid without 1 is refused.
