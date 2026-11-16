@@ -1226,16 +1226,6 @@ def _sigma_nl_pre_from_pk(
     return sigma_perp_pre, sigma_par_pre
 
 
-def _lya_flux_bias(
-    z: float,
-    bF0: float = -0.117,
-    z_ref: float = 2.334,
-    gamma: float = 2.9,
-) -> float:
-    """Compute Ly-alpha flux bias b_F(z)."""
-    return float(bF0) * ((1.0 + float(z)) / (1.0 + float(z_ref))) ** float(gamma)
-
-
 def _sigma_nl_post_from_recon(
     pk_lin_1d,
     b1: float,
@@ -1720,62 +1710,6 @@ def _shifted_random_noise_cov(
     return _diag_block_matrix(blocks, factor_ll, N_modes, len(k_centers), len(ells))
 
 
-def _get_lya_qso_bao_params(
-    cfg: Dict[str, float],
-    z_eff: float,
-    sigma8_delta: float,
-    f: float,
-    nbar_comoving: float,
-    base_volume: float,
-    area: float,
-    ) -> Dict[str, float]:
-    """Return Ly-alpha QSO BAO nuisance parameters for Fisher forecasts."""
-    b1 = _lya_flux_bias(
-        z=z_eff,
-        bF0=float(cfg.get("bF0", -0.117)),
-        gamma=float(cfg.get("gamma_bF", 2.9)),
-    )
-
-    Sigma_perp_fid = float(cfg.get("Sigma_perp_fid", 5.0))
-    Sigma_par_fid  = float(cfg.get("Sigma_par_fid", 10.0))
-
-    sigma8_fid = float(cfg.get("sigma8_fid", 0.83))
-    f_fid      = float(cfg.get("f_fid", 0.97))
-
-    growth_ratio = sigma8_delta / sigma8_fid
-    f_ratio = f / f_fid
-
-    sigma_perp_lya = Sigma_perp_fid * growth_ratio
-    sigma_par_lya = Sigma_par_fid * growth_ratio * f_ratio**0.5
-
-    # Effective white-noise power:
-    # P_N_eff = sigma2_pix * delta_r_pix / n_sightline_3D, then nbar_eff = 1 / P_N_eff.
-    P_N_eff = cfg.get("P_N_eff", None)
-    if P_N_eff is None:
-        sigma2_pix = float(cfg.get("sigma2_pix", 1.0))
-        delta_r_pix = float(cfg.get("delta_r_pix", 1.0))
-        P_N_eff = sigma2_pix * delta_r_pix / max(nbar_comoving, 1.0e-30)
-    P_N_eff = float(P_N_eff)
-    if P_N_eff <= 0:
-        raise ValueError(f"P_N_eff must be > 0 for LyA tracer, got {P_N_eff}")
-    nbar_eff = 1.0 / P_N_eff
-
-    # Convert effective 3D nbar back to an angular density (the footprint's size is density x area).
-    N_eff = nbar_eff * float(base_volume)
-    nbar_for_footprint = N_eff / area
-
-    return {
-        "is_lya": True,
-        "b1": b1,
-        "sigmaper_post": sigma_perp_lya,
-        "sigmapar_post": sigma_par_lya,
-        "sigmas_post": 0.0,  # Lya: no FoG/streaming
-        "nbar_eff": nbar_eff,
-        "P_N_eff": P_N_eff,
-        "nbar_for_footprint": nbar_for_footprint,
-    }
-
-
 def _get_standard_tracer_bao_params(
     cfg: Dict[str, float],
     fo,
@@ -1863,7 +1797,6 @@ def _get_standard_tracer_bao_params(
     nbar_for_footprint = nbar_ang
 
     return {
-        "is_lya": False,
         "b1": b1,
         "sigmaper_post": sigma_perp_post,
         "sigmapar_post": sigma_par_post,
@@ -2098,7 +2031,6 @@ def build_bao_likelihood(
     the cov and Fisher properly reflect the FKP-effective survey rather
     than the full geometric volume. n(z) shape is cosmology-independent;
     V_eff varies with cosmology because the comoving bin volumes do.
-    Lya_QSO keeps V_shell since it has no n(z) FKP weighting.
 
     Returns a dict with:
         likelihood : ObservablesGaussianLikelihood
@@ -2106,7 +2038,6 @@ def build_bao_likelihood(
         rd         : float, sound horizon in Mpc/h
         params     : dict of fiducial {b1, sigmaper, sigmapar}
         observable : TracerPowerSpectrumMultipolesObservable
-        is_lya     : bool
     """
     # `area=None` means "look it up", matching `fourier_space._resolve_area`.
     # The old default was a hard-coded 14000.0 -- not any DESI number and ~2.4x
@@ -2127,12 +2058,14 @@ def build_bao_likelihood(
                 "coords='fiducial' needs windowed_cov=True, lean=False and no "
                 f"cov_params (got windowed_cov={windowed_cov}, lean={lean}, "
                 f"cov_params={cov_params})")
-        if tracer_bin == "Lya_QSO":
-            raise NotImplementedError("coords='fiducial' is not built for Lya_QSO")
 
     # Load tracer-specific configuration from tracers.yaml
     # (bias, smoothing scale, z-bin, fiducial number-density range, etc.)
     cfg = get_tracer_config(tracer_bin, data_release=data_release)
+    if tracer_bin == "Lya_QSO":
+        # The forest is not a point tracer (measured beta_F, aliasing noise,
+        # auto + cross); its forecast is bao/lya.py, not this galaxy path.
+        raise NotImplementedError("Lya_QSO is forecast by bao/lya.py, not build_bao_likelihood")
 
     # Allow caller-side overrides of tracer config entries.
     if tracer_config is not None:
@@ -2189,7 +2122,7 @@ def build_bao_likelihood(
     # kernels) and the lean config path never do, yet both ran it -- per-slice HOD
     # solves and a Brent root-find, every sample.
     _need_footprint_density = not (lean or windowed_cov)
-    if tracer_bin != "Lya_QSO" and _need_footprint_density:
+    if _need_footprint_density:
         try:
             z_mid_slice, z_edges_slice, frac_slice, _ = _load_nz_slice_fractions(
                 tracer_bin, data_release=data_release)
@@ -2439,41 +2372,24 @@ def build_bao_likelihood(
     # TRACER-SPECIFIC EFFECTIVE NOISE / RECONSTRUCTION MODEL
     # ------------------------------------------------------------------
 
-    # Lyα forest tracers use an effective white-noise model rather than
-    # standard galaxy shot noise.
-    if tracer_bin == "Lya_QSO":
-
-        tracer_settings = _get_lya_qso_bao_params(
-            cfg=cfg,
-            z_eff=z,
-            sigma8_delta=sigma8_delta,
-            f=f,
-            nbar_comoving=nbar_comoving,
-            base_volume=v_survey,
-            area=area,
-        )
-
-    # Standard galaxy tracers: LRG, ELG, BGS, QSO
-    else:
-        tracer_settings = _get_standard_tracer_bao_params(
-            cfg=cfg,
-            fo=fo,
-            f=f,
-            pk_lin_1d=pk_lin_1d,
-            nbar_comoving=nbar_comoving,
-            nbar_ang=nbar_ang,
-            cosmo=cosmo,
-            z=z,
-            sv2_1loop=sv2_1loop,
-            sv2_1loop_dot=sv2_1loop_dot,
-            sv2_1loop_ddot=sv2_1loop_ddot,
-            n_iter=n_iter,
-            include_fog=include_fog,
-        )
+    # Galaxy and QSO tracers (Lya_QSO is refused above; see bao/lya.py).
+    tracer_settings = _get_standard_tracer_bao_params(
+        cfg=cfg,
+        fo=fo,
+        f=f,
+        pk_lin_1d=pk_lin_1d,
+        nbar_comoving=nbar_comoving,
+        nbar_ang=nbar_ang,
+        cosmo=cosmo,
+        z=z,
+        sv2_1loop=sv2_1loop,
+        sv2_1loop_dot=sv2_1loop_dot,
+        sv2_1loop_ddot=sv2_1loop_ddot,
+        n_iter=n_iter,
+        include_fog=include_fog,
+    )
 
     # Extract nuisance / reconstruction parameters.
-    is_lya = bool(tracer_settings["is_lya"])
-
     b1 = float(tracer_settings["b1"])
 
     sigma_perp_post = float(tracer_settings["sigmaper_post"])
@@ -2619,27 +2535,20 @@ def build_bao_likelihood(
     # analytic Gaussian-only cov (no window-aware RascalC terms) and is the
     # §34 work item.
     bb_kwargs = {"broadband": "pcs"}
-    if is_lya:
-        theory = DampedBAOWigglesTracerPowerSpectrumMultipoles(
-            template=template,
-            model="fog-damping",
-            **bb_kwargs,
-        )
-    else:
-        # In fiducial coordinates the smooth part sits at q' and only the
-        # wiggles move with the q's (FixedSmoothBAOWigglesPowerSpectrumMultipoles).
-        pt = ({} if coords_q is None else dict(
-            pt=FixedSmoothBAOWigglesPowerSpectrumMultipoles(smooth_q=(
-                (coords_q["qiso"],) * 2 if apmode == "qiso"
-                else (coords_q["qpar"], coords_q["qper"])))))
-        theory = DampedBAOWigglesTracerPowerSpectrumMultipoles(
-            template=template,
-            mode="recsym",
-            smoothing_radius=float(cfg["smoothing_scale"]),
-            model="fog-damping",
-            **pt,
-            **bb_kwargs,
-        )
+    # In fiducial coordinates the smooth part sits at q' and only the
+    # wiggles move with the q's (FixedSmoothBAOWigglesPowerSpectrumMultipoles).
+    pt = ({} if coords_q is None else dict(
+        pt=FixedSmoothBAOWigglesPowerSpectrumMultipoles(smooth_q=(
+            (coords_q["qiso"],) * 2 if apmode == "qiso"
+            else (coords_q["qpar"], coords_q["qper"])))))
+    theory = DampedBAOWigglesTracerPowerSpectrumMultipoles(
+        template=template,
+        mode="recsym",
+        smoothing_radius=float(cfg["smoothing_scale"]),
+        model="fog-damping",
+        **pt,
+        **bb_kwargs,
+    )
 
     # Observable power-spectrum multipoles used in the Fisher forecast. An
     # isotropic (qiso) fit uses the monopole only (DESI's BGS/QSO convention);
@@ -2766,7 +2675,7 @@ def build_bao_likelihood(
         # VOLUME and recovers nbar_3d = size/volume, so size = n_eff × V_shell
         # (written as angular density × area) lands nbar_3d at n_eff while
         # footprint.volume stays the physical shell volume.
-        # If the V_eff block did not run (Lya, missing n(z)), the upstream
+        # If the V_eff block did not run (missing n(z)), the upstream
         # angular density is left in place.
         if (nbar_3d_eff is not None and v_shell_for_footprint is not None
                 and float(area) > 0):
@@ -2794,7 +2703,6 @@ def build_bao_likelihood(
             volume=v_survey,
             attrs={
                 "tracer_bin": tracer_bin,
-                "is_lya": is_lya,
                 "bias_recon": cfg.get("bias_recon"),
                 "smoothing_scale": cfg.get("smoothing_scale"),
                 "nbar_comoving": nbar_comoving,
@@ -2818,7 +2726,7 @@ def build_bao_likelihood(
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}
     if windowed_cov:
-        # Keys kept, values zero -- see the S112 note at the `if not is_lya`
+        # Keys kept, values zero -- see the S112 note at the `if not windowed_cov`
         # block below for why the non-Gaussian terms are dropped when windowed.
         _z = np.zeros_like(C_gauss_arr)
         cov_components["C_SSC"] = _z.copy()
@@ -2850,7 +2758,7 @@ def build_bao_likelihood(
     # `_shifted_random_noise_cov` is 0.90% of the unwindowed total on LRG1, the
     # same order. Both are recorded as zeros rather than omitted so
     # `cov_components` keeps a stable set of keys for the regress harness.
-    if not is_lya and not windowed_cov:
+    if not windowed_cov:
 
         ell_tuple = tuple(int(ell) for ell in observable.ells)
         k_centers = np.asarray(observable.k[0], dtype=np.float64)
@@ -3005,8 +2913,7 @@ def build_bao_likelihood(
         _k_fit = np.arange(0.001, 0.35, 0.001)
         _ref_theory = DampedBAOWigglesTracerPowerSpectrumMultipoles(
             template=template, k=_k_fit, ells=tuple(sorted(klim)),
-            **({} if is_lya else dict(mode="recsym",
-                                      smoothing_radius=float(cfg["smoothing_scale"]))),
+            mode="recsym", smoothing_radius=float(cfg["smoothing_scale"]),
             model="fog-damping", **bb_kwargs,
         )
         _keep = {str(q) for q in _ref_theory.all_params if str(q)[:2] in ("al", "bl")}
@@ -3037,7 +2944,7 @@ def build_bao_likelihood(
     # stay ours (physics), not DESI's mock-fit Table 6 values. Floating Σ opens
     # the Σ–B amplitude degeneracy that is naturally present in the BAO fit.
     # Lyα QSO is pre-recon so we don't float the damping scales.
-    if float_sigma_bao and not is_lya:
+    if float_sigma_bao:
         likelihood.all_params["sigmaper"].update(
             fixed=False,
             prior={
@@ -3055,7 +2962,7 @@ def build_bao_likelihood(
             },
         )
 
-    if apmode == "qiso" and not is_lya:
+    if apmode == "qiso":
         # A monopole-only fit has no RSD information, and DESI fixes dbeta = 1
         # whenever the quadrupole is not fitted (DESI 2024 III Table 5;
         # desi-y1-kp y1_data_fits_tools.py, keyed on the FITTED ells). desilike's
@@ -3063,15 +2970,6 @@ def build_bao_likelihood(
         # the windowed theory is evaluated at (0, 2, 4), so dbeta stayed free on
         # that path until bao/§125 (sigma_DV +0.28% BGS, +0.06% QSO). Config space
         # already drops it for qiso.
-        likelihood.all_params["dbeta"].update(fixed=True)
-
-    if is_lya:
-        # For Lyα: b1 is negative (~-0.12) which falls outside the yaml prior
-        # [0.2, 4.0]. Fixing it avoids prior-bounds issues in the Fisher
-        # differentiation and removes the b1-dbeta degeneracy.
-        # dbeta is also degenerate with b1 in a BAO-only amplitude rescaling
-        # and has no physical meaning without reconstruction.
-        likelihood.all_params["b1"].update(fixed=True)
         likelihood.all_params["dbeta"].update(fixed=True)
 
     rd = hrdrag / _H_FID
@@ -3082,7 +2980,6 @@ def build_bao_likelihood(
         "rd": rd,
         "params": params,
         "observable": observable,
-        "is_lya": is_lya,
         "cov_components": cov_components,
         # Surfaced so callers can see WHICH z_eff was used -- it is derived
         # here unless pinned, and it moves with N_tracers (§37) but not with

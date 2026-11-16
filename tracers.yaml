@@ -66,10 +66,8 @@
 #   nz_slices        (optional) Basename of the n(z) slice file if it differs
 #                    from the bin key: ~/data/desi/nz_slices/<name>_nz_slices.csv.
 #   supported        (optional, default true) False marks a bin as gated off;
-#                    get_tracer_config raises for it. Only Lya_QSO, whose
-#                    bF0/gamma_bF/Sigma_*_fid/f_fid/sigma8_fid/sigma2_pix/
-#                    delta_r_pix keys feed the Lya provider in bao/core.py --
-#                    real code, reachable only once Lya is un-gated.
+#                    get_tracer_config raises for it. Only Lya_QSO: the forest
+#                    is not a point tracer, and its forecast is bao/lya.py.
 #
 # Emulator-sampler config (used only by the training-set generator, not
 # by the physics pipeline):
@@ -233,8 +231,9 @@ QSO:
 
 Lya_QSO:
   analyses: [bao]                # Lya is a BAO-only probe (and gated off below)
-  # Marked unsupported until a proper Lyα forecast (Arinyo-i-Prats bias
-  # + β_F + pixel-noise P_N) is wired in.
+  # Gated off for the galaxy pipeline (core.build_bao_likelihood, the label
+  # generators): the forest's measured beta_F, aliasing noise and auto + cross
+  # measurement are modelled in bao/lya.py instead, from its own DR1 inputs.
   supported: false
   zrange: [1.8, 4.2]
   data_release:
@@ -242,19 +241,6 @@ Lya_QSO:
     # No area_deg2: Lya bypasses the n(z)/footprint derivation entirely, which
     # is why the loader treats that key as optional per release.
     dr1:
-      z_eff: 2.33                  # Lyα currently bypasses the n(z) derivation.
+      z_eff: 2.33                  # DESI 2024 IV's Lya z_eff
       low: 0.5
       high: 1.5
-  # Lyα flux-bias parameters (Arinyo-i-Prats 2015 model)
-  bF0: -0.117
-  gamma_bF: 2.9
-  # Empirical BAO damping scales at z_ref (placeholder; replace with
-  # cosmology-derived values when Lyα is supported)
-  Sigma_perp_fid: 5.0
-  Sigma_par_fid: 10.0
-  # Fiducial growth values used to rescale damping
-  sigma8_fid: 0.83
-  f_fid: 0.97
-  # Effective pixel-noise model
-  sigma2_pix: 1.0
-  delta_r_pix: 1.0
