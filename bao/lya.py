@@ -18,7 +18,8 @@ Model, per absorber-redshift bin of the vendored noise tables:
 
 with P_lin split into a no-wiggle part (Wallisch 2018, as core.py) and wiggles
 damped by the pre-reconstruction Sigma_perp, Sigma_par of core._sigma_nl_pre_from_pk
-(the forest is not reconstructed). L is a Lorentzian quasar redshift-error kernel.
+(the forest is not reconstructed). L = 1/sqrt(1 + (k_par sigma_z)^2) is the quasar
+velocity-dispersion kernel per quasar, as in DESI's fitting code (vega).
 The forest is sampled by two sets of sightlines: region A (rest frame 1040-1205 A)
 and region B (920-1020 A, noisier: Lyb absorption from higher redshift counts as
 noise). They are one flux field F with separate noise, so the spectra are DESI's
@@ -38,9 +39,8 @@ INPUTS (all vendored in data/dr1/lya/ or fixed constants below):
   * b_F, beta_F, b_Q, sigma_z at z_eff = 2.33 from DESI 2024 IV Table 5 (combined fit),
     b_F's redshift exponent 2.96 from Karacayli+2025 -- nuisance parameters, which the
     no-fudge rule admits; DESI's Lya BAO sigma itself is never an input;
-  * the quasar density: DR1 catalog counts (709,565 tracers at z > 1.77, 531,000 at
-    z > ~2.1; DESI 2024 IV Table 1) distributed in z by the vendored QSO n(z) below
-    2.1 and the forest table's quasar-redshift histogram above it.
+  * the quasar density: the DR1 Lya quasar catalog's 709,565 tracers at z > 1.77
+    (DESI 2024 IV Table 1; survey/make_lya_qso_nz.py), per redshift bin.
 
 N_TRACERS. A design changes the number of quasars by n_ratio = N / N_nominal. Both
 populations scale with it: the sightline coverage (each sightline keeps its pixel
@@ -79,9 +79,8 @@ B_Q_ZEFF = 3.408
 SIGMA_Z_QSO = 3.67          # h^-1 Mpc, Lorentzian quasar redshift-error scale
 # Karacayli+2025 (arXiv:2505.07974): b_F(z) = -0.218 ((1+z)/4)^2.96.
 B_F_GAMMA = 2.96
-# DESI 2024 IV Table 1: quasar tracers at z > 1.77, and Lya region-A quasars (z > ~2.1).
+# DESI 2024 IV Table 1: quasar tracers at z > 1.77 (reproduced by the vendored counts).
 N_QSO_TRACERS_DR1 = 709_565
-N_QSO_FOREST_DR1 = 531_000
 
 
 @dataclass(frozen=True)
@@ -100,8 +99,9 @@ class LyaInputs:
     p1d: np.ndarray            # (nz_p1d, nk_p1d), km/s
     beta_z: np.ndarray
     beta: np.ndarray
-    qso_nz_zmid: np.ndarray
-    qso_nz_nbar: np.ndarray
+    qso_z_lo: np.ndarray           # Lya x QSO tracer counts per redshift bin (zlya catalog)
+    qso_z_hi: np.ndarray
+    qso_counts: np.ndarray
 
     @classmethod
     def load(cls, data_dir: Path = _DATA) -> "LyaInputs":
@@ -118,15 +118,13 @@ class LyaInputs:
             raise ValueError("dr1_p1d_smooth.csv: k grids differ between redshifts")
         p1d = np.array([p[p[:, 0] == z, 2][:n] for z in zs])
         fp = np.loadtxt(data_dir / "lya" / "dr1_lya_flux_params.csv", delimiter=",")
-        import pandas as pd
-
-        q = pd.read_csv(data_dir / "nz_slices" / "QSO_nz_slices.csv")
+        q = np.loadtxt(data_dir / "lya" / "dr1_lya_qso_tracer_counts.csv", delimiter=",")
         return cls(z_edges=d["z_edges"], logpn_edges=d["logpn_edges"],
                    coverage_hist=d["coverage_hist"], coverage_hist_B=dB["coverage_hist"],
                    area_deg2=float(d["area_deg2"]),
                    zq_edges=d["zq_edges"], zq_counts=d["zq_counts"].astype(float),
                    p1d_z=zs, p1d_k=ks[0][:n], p1d=p1d, beta_z=fp[:, 0], beta=fp[:, 1],
-                   qso_nz_zmid=q["zmid"].to_numpy(), qso_nz_nbar=q["nbar_file"].to_numpy())
+                   qso_z_lo=q[:, 0], qso_z_hi=q[:, 1], qso_counts=q[:, 2])
 
 
 def _interp_clamped(x, xp, fp):
@@ -188,7 +186,8 @@ def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F,
     if include_auto:
         pairs += [("A", "A")] + ([("A", "B")] if noise_FF_B is not None else [])
     if include_cross and n_Q > 0:
-        amps["Q"] = b_Q * (1 + beta_Q * MU ** 2) / (1.0 + (K * MU * sigma_z) ** 2)
+        # vega's Lorentzian velocity dispersion: 1/sqrt(1 + (k_par sigma)^2) per discrete tracer.
+        amps["Q"] = b_Q * (1 + beta_Q * MU ** 2) / np.sqrt(1.0 + (K * MU * sigma_z) ** 2)
         noise["Q"] = 1.0 / n_Q
         pairs += [("A", "Q")] + ([("B", "Q")] if noise_FF_B is not None else [])
     if not pairs:                     # cross only, in a bin with no quasars
@@ -291,28 +290,16 @@ class LyaForecast:
         return np.exp((1 - t) * lp[0] + t * lp[1]).reshape(kv.shape) * self.drdv[i]
 
     def _qso_density(self):
-        """Quasar tracer density n_Q(z) [(h/Mpc)^3] at the forest redshifts, nominal N."""
-        c, inp = self.cosmo, self.inp
-        # z > 2.1: forest-quasar redshift histogram, normalized to all region-A quasars.
-        # The 2.0-2.1 bin holds only the forests that start inside it, so it is dropped.
-        sel = inp.zq_edges[:-1] >= 2.1 - 1e-9
-        lo_e, hi_e = inp.zq_edges[:-1][sel], inp.zq_edges[1:][sel]
-        zq_mid = 0.5 * (lo_e + hi_e)
-        vq = np.array([self.core.comoving_shell_volume(c, (lo, hi), inp.area_deg2)
-                       for lo, hi in zip(lo_e, hi_e)])
-        counts = inp.zq_counts[sel]
-        hi_n = counts / counts.sum() * N_QSO_FOREST_DR1 / vq
-        # 1.77 < z < 2.1: the vendored QSO n(z) shape, normalized to the remaining tracers.
-        lo_sel = inp.qso_nz_zmid > 1.77
-        zl = inp.qso_nz_zmid[lo_sel]
-        dz = np.diff(inp.qso_nz_zmid).mean()
-        vl = np.array([self.core.comoving_shell_volume(c, (z - dz / 2, z + dz / 2), inp.area_deg2)
-                       for z in zl])
-        nl = inp.qso_nz_nbar[lo_sel]
-        nl = nl * (N_QSO_TRACERS_DR1 - N_QSO_FOREST_DR1) / float((nl * vl).sum())
-        zz = np.concatenate([zl, zq_mid])
-        nn = np.concatenate([nl, hi_n])
-        return np.interp(self.z, zz, nn, left=nn[0], right=0.0)
+        """Quasar tracer density n_Q(z) [(h/Mpc)^3] at the forest redshifts, nominal N.
+
+        The DR1 zlya catalog's z > 1.77 quasars (709,565, the cross-correlation's
+        tracer sample) per redshift bin, over the footprint's comoving volume.
+        """
+        inp = self.inp
+        vol = np.array([self.core.comoving_shell_volume(self.cosmo, (lo, hi), inp.area_deg2)
+                        for lo, hi in zip(inp.qso_z_lo, inp.qso_z_hi)])
+        mid = 0.5 * (inp.qso_z_lo + inp.qso_z_hi)
+        return np.interp(self.z, mid, inp.qso_counts / vol)
 
     # ------------------------------------------------------------- forecast
     def n_eff(self, n_ratio: float = 1.0, region: str = "A") -> np.ndarray:

@@ -31,6 +31,11 @@ def test_noise_table_reproduces_the_dr1_forest_count():
     assert int(dB["n_forests"]) == 137_432
     assert int(dB["n_nonpositive_noise_pixels"]) == 0
     assert inp.coverage_hist_B.shape == inp.coverage_hist.shape
+    with open(lya._DATA / "lya" / "dr1_lya_qso_tracer_counts.csv") as f:
+        header = f.readline()
+    # DESI 2024 IV Table 1: 709,565 Lya x QSO tracers at z > 1.77.
+    assert "709565 tracers" in header
+    assert inp.qso_counts.sum() <= 709_565 and inp.qso_counts.sum() > 709_000
 
 
 def test_p1d_and_flux_params_are_well_formed():
