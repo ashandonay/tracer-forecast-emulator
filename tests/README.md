@@ -1,7 +1,7 @@
 # Tests
 
 ```bash
-python -m pytest tests/          # 104 tests, ~7 min
+python -m pytest tests/          # both suites
 python -m pytest tests/bao       # or one suite
 ```
 
