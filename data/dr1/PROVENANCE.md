@@ -1,7 +1,7 @@
 # DR1 reference tables (vendored)
 
 Small DESI-derived tables committed to the repo so a fresh checkout runs the
-forecast with **no downloads**. 39 KB total. These are the SINGLE source of
+forecast with **no downloads**. These are the SINGLE source of
 truth, not a fallback — there is deliberately no `~/data/desi` path (util.py
 :214); point `DESI_REF_DATA_DIR` elsewhere to override.
 

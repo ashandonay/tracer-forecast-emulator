@@ -86,12 +86,11 @@ from neither tree — analysis-specific objects are passed in by the caller.
 python -m pytest tests/
 ```
 
-One process, both suites: **104 passed in ~7 min** (verified 2026-09-15; the
-`SCRATCH` unset/set check dates from 2026-09-08). `-m "not slow"` deselects the
-19 tests that build real forecasts: the windowed eval path against stored
-labels, and the closure-equals-labels check (both frames, Fourier in both
-coordinate systems, six tracers). Deselect
-them while iterating, not when deciding whether a change is safe.
+One process runs both suites. `-m "not slow"` deselects the tests that build
+real forecasts: among them the windowed eval path against stored labels and
+the closure-equals-labels check (both frames, Fourier in both coordinate
+systems, six tracers). Deselect them while iterating, not when deciding whether
+a change is safe.
 
 > `tests/README.md` covers the markers, the collision history and why the
 > suites now share a process.
