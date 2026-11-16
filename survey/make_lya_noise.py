@@ -38,6 +38,22 @@ weighted estimate). Its coverage is n_valid / n_grid, the fraction of the bin's
 wavelength grid the forest supplies after masks (DLA, BAL, sky lines) and the
 forest's own rest-frame window, so partial segments count fractionally.
 
+REGION B
+--------
+DESI also uses a second stretch of each spectrum, region B (rest frame
+920-1020 A, delta-lyb-0-0; quasars at z > ~2.6), in Lya(A) x Lya(B) and
+Lya(B) x QSO. A region-B pixel at observed lambda carries Lya absorption at
+z = lambda/1215.67 - 1, the same absorbers region A sees, plus Lyb absorption
+from higher-redshift gas that is uncorrelated with them. Its picca weight is
+1 / (eta_B sigma2_pipe + var_lss_B), with var_lss_B containing both. For the Lya
+signal everything except the Lya forest's own variance is noise, so `--region B`
+uses
+
+    sigma2_N,B = 1 / w - var_lss_A(lambda)
+
+with var_lss_A from region A's delta_attributes at the same wavelength. The Lyb
+part is treated as white noise.
+
 P_N is kept in observed-frame Angstrom so the table is cosmology-independent; the
 forecast converts with dr = c dlambda / (lambda H(z)) at its own cosmology.
 
@@ -77,7 +93,9 @@ for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 import numpy as np
 from astropy.io import fits
 
-_SRC = Path.home() / "data" / "desi" / "lya_dr1" / "delta-lya-0-0"
+_SRC = {"A": Path.home() / "data" / "desi" / "lya_dr1" / "delta-lya-0-0",
+        "B": Path.home() / "data" / "desi" / "lya_dr1" / "delta-lyb-0-0"}
+_OUT_NAME = {"A": "Lya_QSO_forest_noise.npz", "B": "Lya_QSO_forest_noise_regionB.npz"}
 _INSTALL = Path(__file__).resolve().parent.parent / "data" / "dr1" / "lya"
 _LYA_REST = 1215.67
 
@@ -159,8 +177,13 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def build(src: Path, workers: int):
+def build(src: Path, workers: int, region: str = "A", src_a: Path = _SRC["A"]):
     loglam_nodes, eta_nodes, var_lss_nodes = _var_func(src)
+    sub_loglam, sub_var_lss = loglam_nodes, var_lss_nodes
+    if region == "B":
+        # Region B's own VAR_FUNC is still checked (its weights carry it), but the
+        # variance subtracted is the Lya forest's, from region A.
+        sub_loglam, _, sub_var_lss = _var_func(src_a)
     files = sorted(glob.glob(str(src / "Delta" / "delta-*.fits.gz")))
     if not files:
         raise FileNotFoundError(f"no delta files under {src / 'Delta'}")
@@ -170,7 +193,7 @@ def build(src: Path, workers: int):
     tot = dict(n_forest=0, n_valid_pix=0, n_nonpos=0)
     ra, dec, zq, snr, dlams = [], [], [], [], set()
     with Pool(workers, maxtasksperchild=50) as pool:
-        for r in pool.imap(_one_file, [(f, loglam_nodes, var_lss_nodes) for f in files],
+        for r in pool.imap(_one_file, [(f, sub_loglam, sub_var_lss) for f in files],
                                      chunksize=4):
             hist += r["hist"]
             n_seg += r["n_seg"]
@@ -182,7 +205,7 @@ def build(src: Path, workers: int):
         raise ValueError(f"delta files disagree on the pixel width: {sorted(dlams)}")
     ra, dec, zq, snr = (np.concatenate(a) for a in (ra, dec, zq, snr))
     cell_areas = np.array([_area_deg2(ra, dec, c) for c in _AREA_CELLS_DEG2])
-    return dict(
+    out = dict(
         z_edges=_Z_EDGES, logpn_edges=_LOGPN_EDGES, coverage_hist=hist, n_segments=n_seg,
         n_forests=np.int64(tot["n_forest"]), n_valid_pixels=np.int64(tot["n_valid_pix"]),
         n_nonpositive_noise_pixels=np.int64(tot["n_nonpos"]), dlambda_A=np.float64(dlams.pop()),
@@ -192,10 +215,16 @@ def build(src: Path, workers: int):
         zq_counts=np.histogram(zq, bins=np.round(np.arange(2.0, 4.6 + 1e-9, 0.1), 2))[0],
         meansnr_percentiles=np.percentile(snr, [10, 25, 50, 75, 90]),
         var_func_loglam=loglam_nodes, var_func_eta=eta_nodes, var_func_var_lss=var_lss_nodes,
-        source=np.str_("DESI DR1 VAC lya-deltas v1.0, delta-lya-0-0 "
-                       "(https://data.desi.lbl.gov/public/dr1/vac/dr1/lya-deltas/v1.0/delta-lya-0-0/)"),
+        source=np.str_(f"DESI DR1 VAC lya-deltas v1.0, {src.name} "
+                       f"(https://data.desi.lbl.gov/public/dr1/vac/dr1/lya-deltas/v1.0/{src.name}/)"),
         delta_attributes_sha256=np.str_(_sha256(src / "Log" / "delta_attributes.fits.gz")),
     )
+    if region == "B":
+        out.update(region=np.str_("B"),
+                   noise_definition=np.str_("1/w - var_lss_A(lambda): Lyb absorption counted as noise"),
+                   var_lss_subtracted_from=np.str_(f"{src_a.name} VAR_FUNC"),
+                   delta_attributes_A_sha256=np.str_(_sha256(src_a / "Log" / "delta_attributes.fits.gz")))
+    return out
 
 
 def summarize(d) -> str:
@@ -220,7 +249,9 @@ def summarize(d) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--src", type=Path, default=_SRC)
+    ap.add_argument("--region", choices=("A", "B"), default="A",
+                    help="forest region: A (1040-1205 A rest) or B (920-1020 A rest)")
+    ap.add_argument("--src", type=Path, default=None, help="deltas directory (default per region)")
     ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--check", action="store_true", help="build into --out-dir and print a summary")
     ap.add_argument("--install", action="store_true", help=f"write to {_INSTALL}")
@@ -229,10 +260,10 @@ def main() -> int:
     a = ap.parse_args()
     if a.check == a.install:
         ap.error("pass exactly one of --check / --install")
-    d = build(a.src, a.workers)
+    d = build(a.src or _SRC[a.region], a.workers, region=a.region)
     out = _INSTALL if a.install else a.out_dir
     out.mkdir(parents=True, exist_ok=True)
-    p = out / "Lya_QSO_forest_noise.npz"
+    p = out / _OUT_NAME[a.region]
     np.savez_compressed(p, **d)
     print(summarize(d))
     print(f"wrote {p}")
