@@ -16,37 +16,13 @@ isolated check while still being wrong end-to-end -- desilike recomputes those
 attributes on every pipeline evaluation. So this test drives the full public
 entry point, not the template.
 """
-import sys
-from pathlib import Path
+import importlib
 import numpy as np
 import pytest
 
-_BAO = Path(__file__).resolve().parents[2] / "bao"
-
 
 def _load_bao(name):
-    """Import a bao/ module BY PATH, never via sys.path.
-
-    `bao/` and `shapefit/` both define core, mcmc, fourier_space,
-    desi_reference, comparison_plots, model and three more -- nine colliding
-    names -- so putting either on sys.path silently shadows the other's.
-    Putting `bao/` on it here made `bao/mcmc.py:56`'s bare
-    `from desi_reference import _recon_sigmas` resolve to SHAPEFIT's module,
-    which has no such name, and took down three unrelated tests. The symptom
-    never names the collision: elsewhere the same clash surfaced as a GLIBCXX
-    library error. `shapefit/core.py:_load_bao_module` exists for this reason.
-
-    Registered under a `bao_` prefix so it cannot collide in sys.modules either.
-    """
-    import importlib.util
-    key = f"bao_{name}"
-    if key in sys.modules:
-        return sys.modules[key]
-    spec = importlib.util.spec_from_file_location(key, _BAO / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[key] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    return importlib.import_module(f"tracer_forecast_emulator.bao.{name}")
 
 C_KMS = 299792.458
 

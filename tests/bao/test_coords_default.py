@@ -7,14 +7,10 @@ wrong default here would put a dataset in the wrong folder without anything
 raising.
 """
 import sys
-from pathlib import Path
 
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
 # Repo root only, for `import util` (see test_fourier_eval_windowed.py).
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from tracer_forecast_emulator.bao import generate_covar_data as g  # noqa: E402
 

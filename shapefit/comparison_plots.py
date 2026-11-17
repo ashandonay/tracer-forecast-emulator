@@ -108,7 +108,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import sys
 import warnings
 from pathlib import Path
 
@@ -119,8 +118,6 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.shapefit import desi_reference as desi_ref
@@ -128,16 +125,15 @@ from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.compare_to_desi import (FID_SAMPLE, _cov_path, our_forecast,
                              read_desi_cov)
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
-from util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
-from plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
+from tracer_forecast_emulator.util import jeffreys, ntracers, plots_dir, subset_tag, tracer_area
+from tracer_forecast_emulator.plotting.conventions import (LW_DESI, LW_FISHER, MARKER_DESI,
                                   MARKER_FISHER, MARKER_MCMC, MS_DESI,
                                   MS_FISHER, MS_MCMC, Z_FISHER, Z_MCMC)
-from plotting.closure import Panel, Series, closure_figure
-from plotting.score import ScoreRow, score_figure
+from tracer_forecast_emulator.plotting.closure import Panel, Series, closure_figure
+from tracer_forecast_emulator.plotting.score import ScoreRow, score_figure
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _DISPLAY = {}
-_HERE = Path(__file__).resolve().parent
 
 _RHO_NAMES = [n for n in sf_core.TARGET_NAMES if n.startswith("rho_")]
 
@@ -1121,7 +1117,7 @@ def _desi_cfg_sweep(config="marg", windowed=True):
     Incomplete sweeps are skipped -- a single-tracer diagnostic run is not a
     default -- and ties break on mtime, newest first.
     """
-    from util import logs_dir
+    from tracer_forecast_emulator.util import logs_dir
     best = None
     for run in sorted(Path(logs_dir("shapefit")).glob("mcmc_sweep_*")):
         meta = run / "RUN.md"
@@ -1194,7 +1190,7 @@ def _load_mcmc(tracers, run_dir=None, config="marg", pre_s126d=True,
         print(f"  [mcmc] source: {run_dir}/mcmc_{config}_*.json "
               f"({len(paths)} files){why}")
     else:
-        from util import logs_dir
+        from tracer_forecast_emulator.util import logs_dir
         paths = sorted(Path(logs_dir("shapefit")).glob("shapefit_mcmc_*.json"))
         print(f"  [mcmc] source: LEGACY {logs_dir('shapefit')}/"
               f"shapefit_mcmc_*.json ({len(paths)} files) -- pass --mcmc-dir "
@@ -1273,29 +1269,8 @@ _DESICFG_CACHE: dict = {}
 
 
 def _load_shapefit_mcmc():
-    """Import shapefit's `mcmc` BY PATH, never by bare name.
-
-    `bao/` and `shapefit/` both define `mcmc` (and core, fourier_space,
-    desi_reference and six more), so a bare `import mcmc` resolves to whichever
-    directory is earlier on sys.path. That is not hypothetical here: building
-    our windowed covariance goes through `core._load_bao_module("windowed_cov")`,
-    whose `_load_geometry` inserts `bao/` into sys.path -- so by the time
-    `_desi_config_targets` runs in the same process, a bare import lands on
-    `bao/mcmc.py`, which then fails on `from desi_reference import
-    _recon_sigmas` (a name only bao's module has). S144c shipped with that bug
-    and it fires exactly when `--fisher-cosmo desi` is used with the windowed
-    covariance, i.e. the main case.
-    """
-    import importlib.util
-    key = "shapefit_mcmc"
-    if key in sys.modules:
-        return sys.modules[key]
-    spec = importlib.util.spec_from_file_location(
-        key, Path(__file__).resolve().parent / "mcmc.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[key] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    from tracer_forecast_emulator.shapefit import mcmc
+    return mcmc
 
 
 def _fisher_targets_from_info(info):

@@ -35,7 +35,7 @@ Usage (from bao/, emulator env):
     ... comparison_plots.py theory
 """
 from __future__ import annotations
-import argparse, json, os, sys, warnings
+import argparse, json, os, warnings
 from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
@@ -44,17 +44,15 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import matplotlib.pyplot as plt
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import core
 from tracer_forecast_emulator.bao import config_space as cc
 from tracer_forecast_emulator.bao import fourier_space
 from tracer_forecast_emulator.bao import desi_reference as desi_ref
-from util import get_tracer_config, jeffreys, plots_dir, tracer_area
-from plotting.closure import Panel, Series, closure_figure
-from plotting.score import ScoreRow, dj_equiv_sigma, score_figure
+from tracer_forecast_emulator.util import get_tracer_config, jeffreys, plots_dir, tracer_area
+from tracer_forecast_emulator.plotting.closure import Panel, Series, closure_figure
+from tracer_forecast_emulator.plotting.score import ScoreRow, dj_equiv_sigma, score_figure
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _HERE = Path(__file__).resolve().parent
@@ -166,7 +164,7 @@ def _resolve_mcmc(name, run_dir=None, windowed=False, cosmology="fiducial"):
     # point and left half the plot NaN. Newer entries win per (tracer, cov,
     # seed); `_load_mcmc` flags staleness per entry, which is what makes
     # combining sweeps safe to do and visible when it happens.
-    from util import logs_dir
+    from tracer_forecast_emulator.util import logs_dir
     raw, srcs = {}, []
     for d in sorted(Path(logs_dir("bao")).glob("mcmc_sweep_*"), reverse=True):
         got = _read(d)
@@ -433,7 +431,7 @@ def _gather_config(mcmc_dir=None, cosmology="fiducial"):
 
 def _has_bao_kernel(tracer, kmax_cov=None):
     """Is there a cached thecov kernel for this tracer on the BAO fit grid?"""
-    from util import thecov_kernel_path
+    from tracer_forecast_emulator.util import thecov_kernel_path
     return thecov_kernel_path(
         tracer, 1.0, 0.01, "bao",
         core.LABEL_KMAX_COV if kmax_cov is None else float(kmax_cov)).exists()

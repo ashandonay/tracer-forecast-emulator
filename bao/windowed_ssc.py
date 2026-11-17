@@ -39,17 +39,12 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
-import sys
 import time
 import warnings
 from pathlib import Path
 
 import numpy as np
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
-sys.path.insert(0, str(_HERE.parent / "shapefit"))
 warnings.filterwarnings("ignore")
 
 _FIT_KMIN, _KMAX, _DK = 0.02, 0.2, 0.005
@@ -127,7 +122,7 @@ def main() -> int:
     sf_core = ctd.sf_core
     from tracer_forecast_emulator.bao import windowed_cov as wcov
     from tracer_forecast_emulator.bao import window_factor_per_tracer as wf
-    from util import ntracers
+    from tracer_forecast_emulator.util import ntracers
 
     k_ext = np.arange(_KERNEL_KMIN + _DK / 2, _KMAX, _DK)
 
@@ -162,7 +157,7 @@ def main() -> int:
         # which is just as well, since the pickle drops it.
         import logging
         import pickle
-        from util import thecov_kernels_dir
+        from tracer_forecast_emulator.util import thecov_kernels_dir
         _cache = thecov_kernels_dir() / f"ssc_windowpower_{t}.npz"
         t0 = time.time()
         if _cache.exists():

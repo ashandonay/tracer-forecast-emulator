@@ -20,7 +20,6 @@ if os.environ.get("_PREP_COVAR_WORKER") == "1":
     os.dup2(_devnull_fd, 2)
     os.close(_devnull_fd)
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import numpy as np
 from functools import lru_cache as _lru_cache
@@ -47,7 +46,7 @@ from desilike.theories.galaxy_clustering.bao import (
 )
 from desilike.theories.primordial_cosmology import get_cosmo
 
-from util import (
+from tracer_forecast_emulator.util import (
     HOD_CONFIGS,
     TRACER_CONFIGS,
     get_tracer_config,
@@ -805,7 +804,7 @@ def _slice_nx_hist(tracer_bin: str, data_release: str = "dr1"):
     Cached: `build_bao_likelihood` runs once per sampled cosmology, and this is
     a fixed property of the randoms.
     """
-    from util import reference_table_path
+    from tracer_forecast_emulator.util import reference_table_path
     from pathlib import Path as _P
     d = np.load(_P(reference_table_path(data_release, "desi_data.csv")).parent
                 / "fkp_moments" / f"{tracer_bin}_fkp_moments.npz")
@@ -2044,7 +2043,7 @@ def build_bao_likelihood(
     # the LRG footprint. Every one of the 15 call sites overrode it, so it was a
     # trap for the next caller rather than a live bug; resolving here removes it.
     if area is None:
-        from util import tracer_area as _tracer_area_lookup
+        from tracer_forecast_emulator.util import tracer_area as _tracer_area_lookup
         area = float(_tracer_area_lookup(tracer_bin, data_release))
 
     if coords not in COORDS:

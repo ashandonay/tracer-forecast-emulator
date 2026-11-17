@@ -21,16 +21,13 @@ So the assertions that matter here are `backward()` completing WITH the clamps
 set, and numpy/torch agreeing to the bit.
 """
 
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-import scale_data  # noqa: E402
-import util  # noqa: E402
+from tracer_forecast_emulator import scale_data  # noqa: E402
+from tracer_forecast_emulator import util  # noqa: E402
 
 torch = pytest.importorskip("torch")
 

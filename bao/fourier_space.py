@@ -37,8 +37,6 @@ import numpy as np
 
 warnings.filterwarnings("ignore")
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from desilike.theories.galaxy_clustering import BAOPowerSpectrumTemplate
 
@@ -59,7 +57,7 @@ from tracer_forecast_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFi
     cov_keep_from_fisher,
     fisher_matrix,
 )
-from util import (
+from tracer_forecast_emulator.util import (
     TRACER_TYPE_CHOICES,
     get_default_save_path,
     get_tracer_config,
@@ -454,7 +452,7 @@ def fixed_template_fisher(sample, tracer_bin="LRG2", zrange=None, z_eff=None, ar
     """
     from scipy.optimize import least_squares
     from tracer_forecast_emulator.bao import config_space as cs
-    import util
+    from tracer_forecast_emulator import util
 
     N = float(sample["N_tracers"])
     theta, hrdrag = _to_bao_cosmo_params(sample)
@@ -681,7 +679,7 @@ def _build_prod_info(N_tracers, theta_cosmo, hrdrag, tracer_bin="LRG2",
     # Everything the builder actually resolved, defaults included, minus the
     # per-sample inputs: what DEFINES the build. The regression harness records
     # this instead of describing the configuration in words (shapefit/§164).
-    from util import resolved_call
+    from tracer_forecast_emulator.util import resolved_call
     info["build_args"] = resolved_call(build_bao_likelihood, call,
                                        exclude=("N_tracers", "theta_cosmo", "hrdrag"))
     return info

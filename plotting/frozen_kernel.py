@@ -7,9 +7,7 @@ different targets (3 sigmas + 1 rho against 4 + 6) and run on different grids.
 Everything except that difference is shared, and lives here.
 
 The analysis passes itself in as an `Analysis`: its `frozen_kernel_check` module
-plus the target metadata. This file imports neither package, because `bao/` and
-`shapefit/` both define `core`, `fourier_space` and `comparison_plots`, and
-whichever is on `sys.path` first wins.
+plus the target metadata, so this file stays analysis-agnostic.
 
 ALL error views are SIGNED RELATIVE percentages, `arm/true - 1`. The sign is
 information -- on both grids the error crosses zero at the reference point and
@@ -93,7 +91,7 @@ def _arm_record(an, arm, ref):
 # ---------------------------------------------------------------------------
 def collect_cosmology(an: Analysis, tracers, omegas, refresh=False, iso=None):
     """frozen / frozen+full against kernels built at that Omega_m."""
-    from util import thecov_kernel_path
+    from tracer_forecast_emulator.util import thecov_kernel_path
     data = load(an)
     for t in tracers:
         for om in omegas:
@@ -134,7 +132,7 @@ def collect_density(an: Analysis, tracers, n_factors, refresh=False, iso=None):
     Both arms at the FIDUCIAL cosmology, so the geometry is identical and this
     isolates the rescale -- where the cosmology sweep isolates frozen geometry.
     """
-    from util import thecov_kernel_path
+    from tracer_forecast_emulator.util import thecov_kernel_path
     data = load(an)
     for t in tracers:
         for nf in n_factors:
@@ -179,7 +177,7 @@ def _clear(an):
     """Drop the cached geometries: each is a multi-GB pickle and a full sweep
     would otherwise hold one per (tracer, Omega_m)."""
     try:
-        import windowed_cov
+        from tracer_forecast_emulator.bao import windowed_cov
         windowed_cov.clear_cache()
     except Exception:
         pass
@@ -664,7 +662,7 @@ def run_cli(an: Analysis, argv=None, *, prefix, doc, omega_default,
     extends it to the CLI, which had drifted out of it.
     """
     import argparse
-    from util import plots_dir
+    from tracer_forecast_emulator.util import plots_dir
 
     ap = argparse.ArgumentParser(
         description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)

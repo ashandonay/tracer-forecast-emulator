@@ -48,17 +48,12 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
-import sys
 import time
 import warnings
 from pathlib import Path
 
 import numpy as np
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
-sys.path.insert(0, str(_HERE.parent / "shapefit"))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
@@ -94,7 +89,7 @@ def _fiducial_multipoles(k, theory_name="rept"):
         REPTVelocileptorsTracerPowerSpectrumMultipoles)
     from desilike.theories.primordial_cosmology import get_cosmo
     from tracer_forecast_emulator.bao import config_space as _cs
-    from util import ntracers, tracer_area
+    from tracer_forecast_emulator.util import ntracers, tracer_area
 
     ours = ctd.our_forecast(_TRACER, theory=theory_name)
     theta = ctd.sf_core._to_shapefit_cosmo_params(

@@ -9,24 +9,18 @@ where the missing window cancels.
 These tests are cheap (no sampling) and assert on the returned likelihood
 object, not on the flag.
 """
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-for _p in (str(_ROOT), str(_ROOT / "shapefit")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
 TRACER = "LRG2"
 
 
 def _kernels_present():
     try:
-        import compare_to_desi as ctd  # noqa: F401
-        from util import thecov_kernel_path
+        from tracer_forecast_emulator.shapefit import compare_to_desi as ctd  # noqa: F401
+        from tracer_forecast_emulator.util import thecov_kernel_path
     except Exception:
         return False
     return thecov_kernel_path(TRACER, 1.0, 0.01, "shapefit").exists()
@@ -40,7 +34,7 @@ needs_kernels = pytest.mark.skipif(
 @needs_kernels
 def test_windowed_cov_flag_reaches_the_likelihood():
     """windowed_cov=True must produce thecov's covariance, not desilike's."""
-    import mcmc
+    from tracer_forecast_emulator.shapefit import mcmc
 
     off = mcmc.build(TRACER, cosmo="dr1_map", windowed_cov=False)
     # windowed_cov with no wmatrix is S149's covariance-only corner, which
@@ -67,7 +61,7 @@ def test_windowed_cov_flag_reaches_the_likelihood():
 @needs_kernels
 def test_cov_override_wins_and_is_labelled():
     """An explicit covariance must not be silently replaced by either path."""
-    import mcmc
+    from tracer_forecast_emulator.shapefit import mcmc
 
     base = mcmc.build(TRACER, cosmo="dr1_map", windowed_cov=False)
     n = np.asarray(base["cov_components"]["C_total"], float).shape[0]
@@ -81,7 +75,7 @@ def test_cov_override_wins_and_is_labelled():
 @needs_kernels
 def test_sweep_stamps_the_covariance_into_its_result():
     """The JSON must record WHICH covariance was sampled (S135 provenance)."""
-    import mcmc
+    from tracer_forecast_emulator.shapefit import mcmc
 
     out = mcmc.sweep(TRACER, seeds=[42], nwalkers=None, niter=4, burn=0.5,
                      theory="rept", cosmo="dr1_map", windowed_cov=True,

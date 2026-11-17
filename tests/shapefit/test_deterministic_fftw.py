@@ -12,17 +12,12 @@ and too machine-dependent to run in the suite.
 from __future__ import annotations
 
 import os
-import sys
-from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import pytest
 
-_REPO = Path(__file__).resolve().parents[2]
-if str(_REPO) not in sys.path:
-    sys.path.insert(0, str(_REPO))
 
 pytest.importorskip("desilike",
                     reason="needs the emulator env (~/miniconda3/envs/emulator/bin/python)")

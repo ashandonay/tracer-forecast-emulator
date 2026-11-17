@@ -59,22 +59,19 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
 import contextlib
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.shapefit import core as sf_core  # noqa: E402  (before h5py-importing modules)
 import numpy as np               # noqa: E402
 from tracer_forecast_emulator.shapefit import fourier_space as fs  # noqa: E402
 from tracer_forecast_emulator.shapefit import window_matrix as wmx  # noqa: E402
 from tracer_forecast_emulator.shapefit.compare_to_desi import FID_SAMPLE  # noqa: E402
-from util import (get_tracer_config, tracer_area, ntracers,  # noqa: E402
+from tracer_forecast_emulator.util import (get_tracer_config, tracer_area, ntracers,  # noqa: E402
                   jeffreys,
                   thecov_kernel_path)
 
 bao_core = sf_core.bao_core
-wc = sf_core._load_bao_module("windowed_cov")
+from tracer_forecast_emulator.bao import windowed_cov as wc  # noqa: E402
 
 TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 KMAX_COV = 0.2
@@ -119,8 +116,8 @@ def _spy(extra):
     compared across arms, which is the check that would catch an arm differing
     in something unintended (the §145c failure mode).
 
-    Patching the module object is sound because `core._load_bao_module` caches
-    in `sys.modules` and re-looks-up the attribute on every call.
+    Patching the module object is sound because `core.py` imports
+    `windowed_cov` inside the call, so it re-looks-up the attribute every time.
     """
     orig = wc.windowed_gaussian_cov
     cap = {}

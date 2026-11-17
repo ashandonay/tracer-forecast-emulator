@@ -38,16 +38,11 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import pickle
-import sys
 import warnings
 from pathlib import Path
 
 import numpy as np
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
-sys.path.insert(0, str(_HERE.parent / "shapefit"))
 warnings.filterwarnings("ignore")
 
 _CACHE = Path.home() / "scratch" / "thecov_cache" / "nsweep"
@@ -85,7 +80,7 @@ def _cosmo():
     if not _COSMO:
         from desilike.theories.primordial_cosmology import get_cosmo
         from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
-        from util import ntracers
+        from tracer_forecast_emulator.util import ntracers
         theta = ctd.sf_core._to_shapefit_cosmo_params(
             {**ctd.FID_SAMPLE, "N_tracers": ntracers(_TRACER, "dr1")})
         _COSMO.append(get_cosmo(("DESI", dict(theta))))
@@ -132,7 +127,7 @@ def main() -> int:
     # kernels at fiducial (a few percent). They differ by ~100x.
     from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
     from tracer_forecast_emulator.bao import config_space as _cs
-    from util import ntracers, tracer_area
+    from tracer_forecast_emulator.util import ntracers, tracer_area
     slices, _ = _cs._nz_slices_nx(
         _TRACER, _cosmo(), tracer_area(_TRACER, "dr1"),
         float(ntracers(_TRACER, "dr1")), data_release="dr1")

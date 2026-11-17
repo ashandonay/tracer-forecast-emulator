@@ -42,7 +42,7 @@ _NMESH = 256
 
 
 def window_path(tracer_bin: str) -> Path:
-    from util import thecov_kernel_path
+    from tracer_forecast_emulator.util import thecov_kernel_path
     return (thecov_kernel_path(tracer_bin, 1.0, 0.01, "shapefit").parent.parent
             / "window_matrices" / f"win_{tracer_bin}.npy")
 
@@ -50,11 +50,6 @@ def window_path(tracer_bin: str) -> Path:
 def build_window(tracer_bin: str, out: Path | None = None) -> Path:
     """Smooth window from the randoms, stitched over three box sizes."""
     import re
-    import sys
-    _here = Path(__file__).resolve().parent
-    for p in (str(_here), str(_here.parent), str(_here.parent / "bao")):
-        if p not in sys.path:
-            sys.path.insert(0, p)
     from tracer_forecast_emulator.bao.thecov_kernels import _load_randoms
     from tracer_forecast_emulator.bao.windowed_cov import _LSS_DIR
     from tracer_forecast_emulator.shapefit.compare_to_desi import _DESI_SAMPLE

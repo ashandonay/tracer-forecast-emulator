@@ -37,13 +37,11 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import argparse
 import pickle
 import re
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np  # noqa: E402
-from util import thecov_kernels_dir  # noqa: E402
+from tracer_forecast_emulator.util import thecov_kernels_dir  # noqa: E402
 
 # Measured seconds per row, from the build logs. Keyed (tracer, omega_m); the
 # nearest known Omega_m for that tracer is used as a fallback, and cost rises

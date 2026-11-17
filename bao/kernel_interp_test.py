@@ -40,16 +40,10 @@ import os
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-import sys
 import warnings
-from pathlib import Path
 
 import numpy as np
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
-sys.path.insert(0, str(_HERE.parent / "shapefit"))
 warnings.filterwarnings("ignore")
 
 _NS = [0.35, 0.5, 0.75, 1.0, 1.25, 1.5]
@@ -165,7 +159,7 @@ def main() -> int:
     ax.legend(fontsize=8)
     ax.grid(alpha=0.3)
 
-    from util import plots_dir
+    from tracer_forecast_emulator.util import plots_dir
     out = plots_dir() / "shapefit_kernel_interp_in_N.png"
     fig.savefig(out, dpi=140)
     print(f"\nwrote {out}")

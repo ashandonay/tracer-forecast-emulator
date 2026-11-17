@@ -6,45 +6,24 @@ import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 import numpy as np
 import torch
-import sys
 import os
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__))))
-try:
-    # Package context (deployed as bedcosmo.num_tracers.emulator).
-    from .util import (
-        latin_hypercube_samples,
-        get_default_save_path,
-        get_pipeline,
-        TRACER_TYPE_CHOICES,
-        load_model,
-        standardize_emulator_inputs,
-        decode_emulator_outputs,
-        decode_and_unscale,
-        unscale_targets,
-        emulator_per_target_error,
-        mlflow_tracking_uri as util_mlflow_tracking_uri,
-    )
-except ImportError:
-    # Script context (run directly from this dir; sys.path.insert above puts it first).
-    from util import (
-        latin_hypercube_samples,
-        get_default_save_path,
-        get_pipeline,
-        TRACER_TYPE_CHOICES,
-        load_model,
-        standardize_emulator_inputs,
-        decode_emulator_outputs,
-        decode_and_unscale,
-        unscale_targets,
-        emulator_per_target_error,
-        mlflow_tracking_uri as util_mlflow_tracking_uri,
-    )
+from tracer_forecast_emulator.util import (
+    latin_hypercube_samples,
+    get_default_save_path,
+    get_pipeline,
+    TRACER_TYPE_CHOICES,
+    load_model,
+    standardize_emulator_inputs,
+    decode_emulator_outputs,
+    decode_and_unscale,
+    unscale_targets,
+    emulator_per_target_error,
+    mlflow_tracking_uri as util_mlflow_tracking_uri,
+)
 
 # Axis-scale decisions live in plotting/ so this module and
 # plotting/visualize_training_data.py cannot disagree about whether an axis is log.
-# The sys.path.insert above puts the repo root first, so the bare form works in
-# both the package and the script context.
-from plotting.scales import log_bins, pick_scale, set_log_or_symlog  # noqa: E402
+from tracer_forecast_emulator.plotting.scales import log_bins, pick_scale, set_log_or_symlog  # noqa: E402
 
 
 def _set_plain_formatter(ax) -> None:

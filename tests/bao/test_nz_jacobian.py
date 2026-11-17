@@ -4,39 +4,14 @@ The kernels are frozen in the fiducial frame, so a design point at another
 cosmology carries a comoving density off by dV_fid/dV_new(z). These check the
 two properties that make folding it into the shot-noise rescale safe.
 """
-import importlib.util
-import sys
-from pathlib import Path
+import importlib
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-
 
 def _load_bao(name):
-    """Import a bao/ module BY PATH, never via sys.path.
-
-    `bao/` and `shapefit/` both define mcmc, core, fourier_space,
-    desi_reference, comparison_plots, model and three more -- nine colliding
-    names. Putting either directory on sys.path shadows the other's modules
-    silently, and the symptom never looks like a name collision: this file's
-    earlier `sys.path.insert` made an unrelated test import bao/mcmc.py and fail
-    with a GLIBCXX library error. `shapefit/core.py:_load_bao_module` exists for
-    the same reason and states it: "bao/ is deliberately kept off sys.path,
-    because both analyses have a `fourier_space` and whichever directory came
-    first would win."
-
-    Registered under a `bao_` prefix so it cannot collide even in sys.modules.
-    """
-    key = f"bao_{name}"
-    if key in sys.modules:
-        return sys.modules[key]
-    spec = importlib.util.spec_from_file_location(key, _ROOT / "bao" / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[key] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    return importlib.import_module(f"tracer_forecast_emulator.bao.{name}")
 
 
 def test_jacobian_is_one_at_the_fiducial():

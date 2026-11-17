@@ -289,7 +289,7 @@ def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
     """
     from tracer_forecast_emulator.shapefit import core as sf_core
     from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
-    from util import ntracers
+    from tracer_forecast_emulator.util import ntracers
 
     argv = ["--tracer-bin", tracer_bin, "--data-release", data_release,
             "--windowed" if windowed else "--no-windowed"]

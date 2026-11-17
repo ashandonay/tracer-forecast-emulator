@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import glob
 import os
-import sys
 import textwrap
 from pathlib import Path
 
@@ -27,10 +26,9 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from plotting.scales import log_bins, pick_scale, set_log_or_symlog  # noqa: E402
-from plotting.visualize_training_data import _display_range  # noqa: E402
-from util import load_scale_expressions, plots_dir, unscale_targets  # noqa: E402
+from tracer_forecast_emulator.plotting.scales import log_bins, pick_scale, set_log_or_symlog  # noqa: E402
+from tracer_forecast_emulator.plotting.visualize_training_data import _display_range  # noqa: E402
+from tracer_forecast_emulator.util import load_scale_expressions, plots_dir, unscale_targets  # noqa: E402
 
 # Default linear: IQR fencing already pulls the frame onto the bulk, so a
 # multi-decade sigma no longer needs a log axis to stay readable. Pass

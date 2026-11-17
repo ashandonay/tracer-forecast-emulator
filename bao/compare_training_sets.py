@@ -42,15 +42,13 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
-import sys
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.bao import core  # noqa: E402
-from util import NBAR_P0, dr1_ntracers, plots_dir        # noqa: E402
+from tracer_forecast_emulator.util import NBAR_P0, dr1_ntracers, plots_dir        # noqa: E402
 
 ROOT = Path("/home/ashandonay/scratch/bedcosmo/num_tracers/emulator/bao"
             "/training_data/dr1/base")

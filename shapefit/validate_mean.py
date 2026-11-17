@@ -55,13 +55,9 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
-import sys
 import warnings
-from pathlib import Path
 from typing import Dict, List
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
@@ -69,7 +65,7 @@ import numpy as np
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
-from util import ntracers
+from tracer_forecast_emulator.util import ntracers
 
 TRACERS_ALL = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 

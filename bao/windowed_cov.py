@@ -141,14 +141,7 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     if key in _GEOM_CACHE:
         return _GEOM_CACHE[key]
 
-    import sys
-    from pathlib import Path
-    _here = Path(__file__).resolve().parent
-    for p in (str(_here), str(_here.parent), str(_here.parent / "shapefit")):
-        if p not in sys.path:
-            sys.path.insert(0, p)
-
-    from util import thecov_kernel_path
+    from tracer_forecast_emulator.util import thecov_kernel_path
     from tracer_forecast_emulator.bao.thecov_kernels import _load_randoms, validate_kernel_grid
 
     path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis, kmax,
@@ -807,9 +800,6 @@ def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
     if hit is not None:
         return hit
 
-    import sys as _sys
-    from pathlib import Path as _P
-    _sys.path.insert(0, str(_P(__file__).resolve().parent.parent / "shapefit"))
     from tracer_forecast_emulator.shapefit.window_matrix import load_wmatrix
 
     kout = np.arange(fit_kmin + dk / 2.0, kmax, dk)

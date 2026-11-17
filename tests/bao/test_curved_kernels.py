@@ -1,19 +1,14 @@
 """Curved reference kernels (bao/§136, §140): thecov's box is Euclidean, so a
 curved build places the randoms at radius chi or D_M, and the two are named
 and resolved apart from every flat kernel."""
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
 # Repo root only, for `import util` (see test_fourier_eval_windowed.py).
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from tracer_forecast_emulator.bao import thecov_kernels as tk  # noqa: E402
-import util  # noqa: E402
+from tracer_forecast_emulator import util  # noqa: E402
 
 
 def test_curved_names_carry_omega_k_and_placement():

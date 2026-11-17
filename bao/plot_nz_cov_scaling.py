@@ -30,8 +30,6 @@ Run (from bao/, emulator env):
 """
 from __future__ import annotations
 import os
-import sys
-from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
@@ -40,14 +38,11 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
 
 from tracer_forecast_emulator.bao import core
 from tracer_forecast_emulator.bao import config_space as cc
 from tracer_forecast_emulator.bao.fourier_space import _q_fisher_from_bao_likelihood_info
-from util import (TRACER_COLORS, TRACER_CONFIGS, get_tracer_config,
+from tracer_forecast_emulator.util import (TRACER_COLORS, TRACER_CONFIGS, get_tracer_config,
                   ntracers, plots_dir,
                   tracer_area)
 from desilike.theories.primordial_cosmology import get_cosmo

@@ -31,20 +31,17 @@ from __future__ import annotations
 
 import argparse
 import os
-import sys
-from pathlib import Path
 from typing import Dict, List, Tuple
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np  # noqa: E402
 
 from tracer_forecast_emulator.shapefit import core as sf_core  # noqa: E402
 from tracer_forecast_emulator.shapefit import fourier_space as fs  # noqa: E402
-from util import ntracers, tracer_area, nz_slices_path  # noqa: E402
+from tracer_forecast_emulator.util import ntracers, tracer_area, nz_slices_path  # noqa: E402
 
 _ALL = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 

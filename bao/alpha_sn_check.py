@@ -22,8 +22,7 @@ Usage (from bao/, emulator env):
         ~/miniconda3/envs/emulator/bin/python alpha_sn_check.py
 """
 from __future__ import annotations
-import os, sys, warnings
-from pathlib import Path
+import os, warnings
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
@@ -31,14 +30,12 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import numpy as np
 from scipy.optimize import minimize_scalar
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import core
 from tracer_forecast_emulator.bao import config_space as cc
 from tracer_forecast_emulator.bao import desi_reference as desi_ref
-from util import TRACER_CONFIGS, get_tracer_config, plots_dir, tracer_area
+from tracer_forecast_emulator.util import TRACER_CONFIGS, get_tracer_config, plots_dir, tracer_area
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _QS = [("DH_over_rs", "DH/rd"), ("DM_over_rs", "DM/rd"), ("DV_over_rs", "DV/rd")]

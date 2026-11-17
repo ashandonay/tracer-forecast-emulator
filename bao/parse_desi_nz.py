@@ -37,9 +37,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-import sys
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from util import plots_dir
+from tracer_forecast_emulator.util import plots_dir
 
 
 # Match these to your BAO tracer-bin definitions in util/tracers.yaml.

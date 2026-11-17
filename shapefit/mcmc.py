@@ -48,15 +48,13 @@ from typing import Dict, List, Sequence
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.shapefit import core as sf_core
 from tracer_forecast_emulator.shapefit import fourier_space as fs
 from tracer_forecast_emulator.shapefit import desi_reference as dr
-from util import ntracers
+from tracer_forecast_emulator.util import ntracers
 
 _TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 _PARAMS = ("qiso", "qap", "f_sigmar", "m")

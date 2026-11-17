@@ -43,9 +43,12 @@ pip install -e .
 The repo root **is** the package `tracer_forecast_emulator` (flat layout — see
 `pyproject.toml`), so `bao/` and `shapefit/` import as
 `tracer_forecast_emulator.bao.<module>` /
-`tracer_forecast_emulator.shapefit.<module>`. Use those qualified names in new code: both trees define eleven same-named modules
-(`core`, `mcmc`, `fourier_space`, …), and a bare `import core` resolves to
-whichever analysis imported first.
+`tracer_forecast_emulator.shapefit.<module>`, and the root modules as
+`tracer_forecast_emulator.util` etc. Every import in the repo uses those
+qualified names and nothing edits `sys.path`, so the scripts need the editable
+install. Both trees define eleven same-named modules (`core`, `mcmc`,
+`fourier_space`, …), and a bare `import core` would resolve to whichever
+analysis imported first.
 
 Requires `desilike` and its dependencies. The forecast pipelines are pinned to
 desilike @ `4cfd6bec` and cosmoprimo @ `1b100803` (plus `lsstypes`, and

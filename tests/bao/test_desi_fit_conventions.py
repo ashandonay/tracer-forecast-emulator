@@ -35,7 +35,7 @@ def test_config_prior_widths_follow_desi_table5():
 
 def test_fourier_prior_widths_follow_desi_table5():
     from tracer_forecast_emulator.bao import core
-    import util
+    from tracer_forecast_emulator import util
     th, hr = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY})
     info = core.build_bao_likelihood(
         N_tracers=util.ntracers("LRG2", "dr1"), theta_cosmo=th, hrdrag=hr, tracer_bin="LRG2",
@@ -48,7 +48,7 @@ def test_fourier_prior_widths_follow_desi_table5():
 
 def _lean_info(tracer):
     from tracer_forecast_emulator.bao import config_space as cs, core
-    import util
+    from tracer_forecast_emulator import util
     gen = cs.XiSigmaGenerator(tracer)
     n = util.ntracers(tracer, "dr1")
     th, hr = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY})
@@ -98,7 +98,7 @@ def test_monopole_only_fit_has_no_spline_terms():
 @pytest.mark.slow
 def test_windowed_qiso_fourier_fixes_dbeta():
     from tracer_forecast_emulator.bao import core, windowed_cov as wc
-    import util
+    from tracer_forecast_emulator import util
     if not util.thecov_kernel_path("QSO", 1.0, 0.01, "bao", 0.30).exists():
         pytest.skip("no BAO thecov kernel for QSO")
     th, hr = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, **core.FID_COSMOLOGY})

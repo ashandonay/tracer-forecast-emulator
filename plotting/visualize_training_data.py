@@ -38,7 +38,6 @@ from __future__ import annotations
 import argparse
 import glob
 import os
-import sys
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 import matplotlib.pyplot as plt
@@ -47,8 +46,7 @@ import numpy as np
 # The repo root is the importable package (flat layout), so put it on the path
 # to support both `python plotting/visualize_training_data.py <dir>` and
 # `from plotting.visualize_training_data import plot_training_data`.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from plotting.scales import log_bins, pick_scale, set_log_or_symlog  # noqa: E402
+from tracer_forecast_emulator.plotting.scales import log_bins, pick_scale, set_log_or_symlog  # noqa: E402
 
 DIAG_SUBDIR = "diagnostics_plots"
 

@@ -55,7 +55,6 @@ a uniform mean underestimates the information; see survey/make_lya_noise.py).
 from __future__ import annotations
 
 import os
-import sys
 from dataclasses import dataclass
 from functools import cached_property
 from pathlib import Path
@@ -64,8 +63,6 @@ from typing import Dict, Optional
 import numpy as np
 
 _HERE = Path(__file__).resolve().parent
-if str(_HERE.parent) not in sys.path:
-    sys.path.insert(0, str(_HERE.parent))
 
 _DATA = Path(os.environ.get("DESI_REF_DATA_DIR", _HERE.parent / "data" / "dr1"))
 _C_KMS = 299792.458

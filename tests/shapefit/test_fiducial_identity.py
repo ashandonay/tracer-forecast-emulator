@@ -22,17 +22,12 @@ Run:  pytest tests/ -q
 from __future__ import annotations
 
 import os
-import sys
-from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import pytest
 
-_REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "shapefit"))
 
 cosmoprimo = pytest.importorskip(
     "cosmoprimo",
@@ -44,7 +39,7 @@ cosmoprimo = pytest.importorskip(
 def check():
     """The assertion lives in validate_forecast so the manual CLI and the test
     can never disagree about what the fiducial is supposed to be."""
-    import validate_forecast
+    from tracer_forecast_emulator.shapefit import validate_forecast
 
     return validate_forecast
 

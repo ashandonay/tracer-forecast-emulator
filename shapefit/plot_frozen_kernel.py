@@ -23,15 +23,13 @@ import os
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.shapefit import core as sf_core  # noqa: E402
 from tracer_forecast_emulator.shapefit import frozen_kernel_check as fkc  # noqa: E402
-from plotting import frozen_kernel as fk                # noqa: E402
-from util import NBAR_P0, TRACER_COLORS                 # noqa: E402
+from tracer_forecast_emulator.plotting import frozen_kernel as fk                # noqa: E402
+from tracer_forecast_emulator.util import NBAR_P0, TRACER_COLORS                 # noqa: E402
 
 _SIG = ("$\\sigma(q_{\\rm iso})$", "$\\sigma(q_{\\rm ap})$",
         "$\\sigma(f\\sigma_r)$", "$\\sigma(m)$")

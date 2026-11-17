@@ -16,17 +16,14 @@ import os
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
 from tracer_forecast_emulator.shapefit import core as sf_core
 from tracer_forecast_emulator.shapefit import fourier_space as fs
 from tracer_forecast_emulator.shapefit import window_matrix as wmx
 from tracer_forecast_emulator.shapefit import frozen_kernel_check as fkc
 from tracer_forecast_emulator.shapefit.compare_to_desi import FID_SAMPLE
-from util import get_tracer_config, tracer_area, ntracers
+from tracer_forecast_emulator.util import get_tracer_config, tracer_area, ntracers
 
 # LRG2 is the only tracer with off-density kernels on the CORRECTED kmin=0.01
 # grid (n0.35 and n1.5, which bracket its full tracers.yaml design box). The

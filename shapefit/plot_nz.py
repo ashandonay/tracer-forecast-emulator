@@ -14,15 +14,12 @@ from __future__ import annotations
 
 import argparse
 import os
-import sys
 from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 _HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
 
 import warnings  # noqa: E402
 warnings.filterwarnings("ignore")
@@ -32,7 +29,7 @@ import matplotlib as mpl  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 from tracer_forecast_emulator.shapefit import core as sf_core  # noqa: E402
-from util import ntracers, tracer_area  # noqa: E402
+from tracer_forecast_emulator.util import ntracers, tracer_area  # noqa: E402
 
 bao_core = sf_core.bao_core
 
@@ -89,7 +86,7 @@ def gather(n_factor: float):
     # bin got, recovered from the bin itself rather than recomputed, so the
     # decomposition keeps summing correctly at any --n-factor.
     import pandas as pd
-    from util import nz_slices_path
+    from tracer_forecast_emulator.util import nz_slices_path
     comb = pd.read_csv(nz_slices_path("LRG3_ELG1_desi_nx.csv", "dr1"))
     alpha = float(np.median(out["LRG3_ELG1"]["nbar"]
                             / comb["nbar_total"].to_numpy(dtype=np.float64)))

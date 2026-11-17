@@ -18,7 +18,6 @@ from __future__ import annotations
 import argparse
 import math
 import os
-import sys
 from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
@@ -29,8 +28,7 @@ import torch
 
 # Repo root is the importable package (flat layout); support both
 # `python plotting/compare_emulators.py` and package imports.
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from util import (  # noqa: E402
+from tracer_forecast_emulator.util import (  # noqa: E402
     _scratch_root,
     decode_and_unscale,
     emulator_per_target_error,

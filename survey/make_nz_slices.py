@@ -53,13 +53,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
 
 warnings.filterwarnings("ignore")
 
-from util import ntracers, tracer_area  # noqa: E402
+from tracer_forecast_emulator.util import ntracers, tracer_area  # noqa: E402
 
 CAT_DIR = Path.home() / "data" / "desi" / "lss_dr1"
 # Output goes into the REPO (S80): these tables are version-controlled inputs,

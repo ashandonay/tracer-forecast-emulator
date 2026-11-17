@@ -52,14 +52,11 @@ for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS",
     os.environ.setdefault(_v, "1")
 
 import argparse
-import sys
 import time
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 HRDRAG_FID = 99.08
 _CTX = {}
@@ -77,38 +74,11 @@ AXES = {
                       lo=None, hi=None, n=150),   # per-tracer, from the box
 }
 
-_BAO = str(Path(__file__).resolve().parent)
-
-
-def _pin_bao_path():
-    """Force bao/ to the front and evict any same-named shapefit module.
-
-    `bao/` and `shapefit/` both define `core`, `fourier_space` and
-    `windowed_cov` as TOP-LEVEL module names, so which one an `import` resolves
-    to is a property of sys.path order rather than of this file. In a spawn
-    worker that order is inherited from the parent and is not reliably bao's:
-    the first run of this scan loaded shapefit's `fourier_space`, whose
-    `run_fisher` takes no `kmax_cov`, and every one of the 141 points died with
-    a TypeError in 3 seconds. Pinning the path here makes the worker's imports
-    independent of how it was started.
-    """
-    while _BAO in sys.path:
-        sys.path.remove(_BAO)
-    sys.path.insert(0, _BAO)
-    import sys as _s
-    for name in ("core", "fourier_space", "windowed_cov", "util"):
-        mod = _s.modules.get(name)
-        if mod is not None and name != "util" and not str(
-                getattr(mod, "__file__", "")).startswith(_BAO):
-            del _s.modules[name]
-
-
 def _init(tracer, kmax, axis):
     """One wmatrix per worker. Building it is the expensive part and it does not
     depend on ANY of the three axes -- the kernel geometry is frozen at the
     fiducial cosmology and DR1 density, which is exactly the production
     configuration this scan is probing."""
-    _pin_bao_path()
     from tracer_forecast_emulator.bao import core
     from tracer_forecast_emulator.bao import windowed_cov as wc
     apmode = "qiso" if core.is_iso_tracer_bin(tracer, "dr1") else "qparqper"
@@ -117,11 +87,9 @@ def _init(tracer, kmax, axis):
 
 
 def _one(value):
-    _pin_bao_path()
     from tracer_forecast_emulator.bao import core
     from tracer_forecast_emulator.bao import fourier_space as fs
-    assert fs.__file__.startswith(_BAO), fs.__file__
-    from util import get_tracer_config, tracer_area, dr1_ntracers
+    from tracer_forecast_emulator.util import get_tracer_config, tracer_area, dr1_ntracers
     t, axis = _CTX["tracer"], _CTX["axis"]
     cfg = get_tracer_config(t, data_release="dr1")
     # Two axes pinned at the reference point, the third swept. `N_tracers` is
@@ -173,7 +141,7 @@ def _box_from_training(tracer, version="fourier/v1"):
     outside the prior for some tracers and inside it for others. Falls back to
     a conservative window if the set is not on this machine.
     """
-    from util import dr1_ntracers, get_default_save_path
+    from tracer_forecast_emulator.util import dr1_ntracers, get_default_save_path
     quantity, ver = version.split("/", 1)
     # Built through the util helper, never by hand: the layout is
     # {analysis}/training_data/{release}/{cosmo_model}/{quantity}/v{N} and the
@@ -217,7 +185,7 @@ def main() -> int:
     ap.add_argument("--plot-only", action="store_true")
     a = ap.parse_args()
 
-    from util import plots_dir
+    from tracer_forecast_emulator.util import plots_dir
     spec = AXES[a.axis]
     npt = a.num or spec["n"]
     cache = (Path(__file__).resolve().parent

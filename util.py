@@ -16,12 +16,7 @@ from scipy.stats import qmc
 from scipy.stats import truncnorm
 import matplotlib.pyplot as plt
 
-try:
-    # Installed as the tracer_forecast_emulator package (pip install -e).
-    from tracer_forecast_emulator.architectures import ARCHITECTURE_REGISTRY
-except ModuleNotFoundError:
-    # Run as a script from the repo root.
-    from architectures import ARCHITECTURE_REGISTRY  # type: ignore[reportMissingImports]
+from tracer_forecast_emulator.architectures import ARCHITECTURE_REGISTRY
 
 _THIS_DIR = Path(__file__).resolve().parent
 _TRACER_CONFIG_PATH = _THIS_DIR / "tracers.yaml"
@@ -791,15 +786,6 @@ def parse_priors(priors_json: str) -> Dict[str, Dict[str, float]]:
     return raw
 
 
-def _load_module(name: str, path: str):
-    """Load a Python module from an explicit file path (avoids name collisions)."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location(name, path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
 def fiducial_sample(analysis: str) -> Dict[str, float]:
     """Cosmology dict at the DESI fiducial, without ``N_tracers``.
 
@@ -855,7 +841,6 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
     are not targets: shapefit covar's ``z_eff``, ``f_sigmar_fid``, ``m_fid``;
     bao's ``{DH,DM,DV}_over_rd_fid``. Read targets through ``target_names``.
     """
-    _here = os.path.dirname(os.path.abspath(__file__))
 
     tracer_bin_cfg = (get_tracer_config(tracer_bin, data_release="dr1")
                       if tracer_bin else None)
@@ -869,11 +854,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             raise ValueError(
                 "shapefit eval requires a tracer_bin (per-tracer z_eff / N box)."
             )
-        # Load via explicit file paths with distinct module names: both bao/
-        # and shapefit/ carry core.py + fourier_space.py, so a bare
-        # `import core` here would collide with the bao branch in-process.
-        sf_fs = _load_module(
-            "shapefit_fourier", os.path.join(_here, "shapefit", "fourier_space.py"))
+        from tracer_forecast_emulator.shapefit import fourier_space as sf_fs
         sf_core = sf_fs.sf_core
 
         if quantity == "covar":
@@ -945,11 +926,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             raise ValueError(
                 "bao eval requires a tracer_bin (the σ generator needs the tracer geometry)."
             )
-        # Lazy + heavy: pulls desilike + the DESI bundles. Imported by PACKAGE
-        # path, not bare name: bao/ and shapefit/ have eleven same-named modules,
-        # and a bare `import core` caches bao's under the key "core" for the
-        # whole process -- which then hands shapefit's callers the wrong module.
-        # get_pipeline serves BOTH analyses, so it is exactly where that bites.
+        # Lazy + heavy: pulls desilike + the DESI bundles.
         from tracer_forecast_emulator.bao import core as bao_core
 
         target_names = list(bao_core.emulator_target_names(tracer_bin, data_release="dr1"))
@@ -2217,13 +2194,7 @@ def scale_factors_for(
     """
     if not scale_expressions:
         return None
-    # Package-qualified so consumers that import ``tracer_forecast_emulator.util``
-    # (bedcosmo) resolve the sibling module. The bare name only works when the
-    # repo root is on ``sys.path`` (CLI scripts / pytest path hacks).
-    try:
-        from tracer_forecast_emulator.scale_data import scale_factor_matrix
-    except ImportError:  # pragma: no cover
-        from scale_data import scale_factor_matrix
+    from tracer_forecast_emulator.scale_data import scale_factor_matrix
 
     return scale_factor_matrix(
         list(scale_expressions), x_raw, list(param_names), list(target_names),

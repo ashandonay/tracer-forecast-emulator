@@ -32,8 +32,7 @@ import shutil
 import sys
 import time
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from util import (  # noqa: E402
+from tracer_forecast_emulator.util import (  # noqa: E402
     deploy_checkpoint_path,
     get_default_save_path,
     mlflow_tracking_dir,

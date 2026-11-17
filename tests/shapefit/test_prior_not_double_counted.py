@@ -7,18 +7,14 @@ as width s/sqrt(2); measured at Fisher level that is 8.8-9.8% too tight on
 sigma(m). Uniform priors are immune, so the tests below have to use a
 GAUSSIAN-priored parameter off its centre or they pass either way.
 """
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shapefit"))
-
 
 @pytest.fixture(scope="module")
 def built():
-    import mcmc
+    from tracer_forecast_emulator.shapefit import mcmc
     info = mcmc.build("LRG2", "rept", cosmo="dr1_map", marg_linear=True)
     lik = info["likelihood"]
     log_prob, names, fid = mcmc.make_log_prob(lik, info["params"])

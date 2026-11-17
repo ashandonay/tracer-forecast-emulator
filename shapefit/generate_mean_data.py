@@ -31,14 +31,11 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import argparse
 import sys
 import traceback
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
-from util import (
+from tracer_forecast_emulator.util import (
     TRACER_TYPE_CHOICES,
     get_default_save_path,
     get_tracer_config,
