@@ -8,8 +8,10 @@ drift from what training / eval score against: every point is
 
 Spaces map to the training-data quantity segment:
 
-  bao       config | fourier | covar
-            (config = Grieb ξ; fourier = windowed thecov; covar = unwindowed P(k))
+  bao       config | fourier | fourier_fidcoords | covar
+            (config = Grieb ξ; fourier = windowed thecov in θ coordinates;
+             fourier_fidcoords = the same in DESI's fiducial coordinates, the
+             label default; covar = unwindowed P(k))
   shapefit  fourier | covar
             (both resolve to quantity ``covar``; the generator's windowed default.
              shapefit has no config-space arm.)
@@ -30,6 +32,10 @@ Opt-in overlays (both layouts): ``--desi`` (DESI DR1 stat-only σ at x = 1, from
 each tree's ``desi_reference``), ``--emulator`` (a trained checkpoint set over
 the same sweep, unscaled through its ``scale_expressions``), ``--shade-box``
 (each tracer's training N box; always on in the talk layout).
+
+Each sweep is saved to ``--cache-dir`` ($SCRATCH/check_nz_scaling_cache) and
+re-read on the next call with the same N rows, so restyling a figure reruns no
+forecasts; ``--refresh`` recomputes after a pipeline change.
 
 Usage (emulator env, LD_LIBRARY_PATH set — see plotting/README.md):
 
@@ -127,9 +133,9 @@ def resolve_quantity(analysis: str, space: str) -> str:
     """Map CLI ``--space`` onto ``get_pipeline``'s quantity name."""
     space = space.strip().lower()
     if analysis == "bao":
-        if space not in ("config", "fourier", "covar"):
+        if space not in ("config", "fourier", "fourier_fidcoords", "covar"):
             raise ValueError(
-                f"bao --space must be config|fourier|covar; got {space!r}"
+                f"bao --space must be config|fourier|fourier_fidcoords|covar; got {space!r}"
             )
         return space
     if analysis == "shapefit":
@@ -238,6 +244,59 @@ def sweep(
                   for k in keys}
         out[tracer] = (N, y, names, extras)
     return out, list(target_names)
+
+
+def _pipeline_commit() -> str:
+    """HEAD of the checkout the analysis code is imported from ("unknown" if none)."""
+    import subprocess
+    from tracer_forecast_emulator.bao import core as bao_core
+    try:
+        return subprocess.run(
+            ["git", "-C", str(Path(bao_core.__file__).resolve().parent), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def default_cache_dir() -> Path:
+    return Path(_scratch_root()) / "check_nz_scaling_cache"
+
+
+def cached_sweep(analysis, quantity, tracers, n_points, workers, extend=1.0,
+                 include_dr1=False, cache_dir: Path | None = None,
+                 refresh: bool = False):
+    """`sweep`, read from / written to a pickle so re-plotting needs no forecasts.
+
+    The key is everything that sets the N rows (analysis, quantity, tracers,
+    n_points, extend, include_dr1). The pipeline commit is stored beside the
+    data and a mismatch is reported, not silently reused: the cache does not
+    know about code changes, so pass ``--refresh`` after the pipeline changes.
+    """
+    import pickle
+
+    if cache_dir is None:
+        return sweep(analysis, quantity, tracers, n_points, workers,
+                     extend=extend, include_dr1=include_dr1)
+    key = (f"{analysis}_{quantity}_{'-'.join(tracers)}_n{n_points}"
+           f"_ext{extend:g}{'_dr1' if include_dr1 else ''}.pkl")
+    path = Path(cache_dir) / key
+    commit = _pipeline_commit()
+    if path.exists() and not refresh:
+        with open(path, "rb") as f:
+            blob = pickle.load(f)
+        if blob.get("commit") != commit:
+            print(f"  cache {path.name} was made at {blob.get('commit', '?')[:10]}, "
+                  f"pipeline now at {commit[:10]}; pass --refresh if the labels "
+                  "could have changed", file=sys.stderr)
+        print(f"Loaded cached sweep {path}")
+        return blob["data"], blob["target_names"]
+    data, names = sweep(analysis, quantity, tracers, n_points, workers,
+                        extend=extend, include_dr1=include_dr1)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "wb") as f:
+        pickle.dump({"data": data, "target_names": names, "commit": commit}, f)
+    print(f"Saved sweep cache {path}")
+    return data, names
 
 
 # ---------------------------------------------------------------------------
@@ -555,8 +614,9 @@ _TALK_SIGMA_TEX = {
 _TALK_TITLE = {
     ("bao", "config"): r"BAO, configuration space ($\xi$)",
     ("bao", "fourier"): r"BAO, Fourier space ($P(k)$, windowed)",
+    ("bao", "fourier_fidcoords"): r"BAO, flat $\Lambda$CDM",
     ("bao", "covar"): r"BAO, Fourier space ($P(k)$, unwindowed)",
-    ("shapefit", "covar"): r"ShapeFit, Fourier space ($P(k)$, windowed)",
+    ("shapefit", "covar"): r"ShapeFit, flat $\Lambda$CDM",
 }
 
 
@@ -588,7 +648,8 @@ def talk_panel_data(analysis: str, choice: str, sweep_data: dict,
 
 
 def plot_talk(panels: list[dict], out_path: Path, normalise: bool = True,
-              show_guides: bool = True, emulator_note: str = "") -> list[Path]:
+              show_guides: bool = True, emulator_note: str = "",
+              show_box: bool = True) -> list[Path]:
     """One panel per analysis; one curve per tracer in its `TRACER_COLORS` colour.
 
     Each ``panels`` entry: ``analysis``, ``quantity``, ``data``
@@ -644,7 +705,7 @@ def plot_talk(panels: list[dict], out_path: Path, normalise: bool = True,
             # Training N box per tracer: a rug of bars along the bottom edge.
             # Six overlapping vertical bands would read as one grey smear.
             trans = mtransforms.blended_transform_factory(ax.transData, ax.transAxes)
-            drawn = [t for t in tracers if t in data]
+            drawn = [t for t in tracers if t in data] if show_box else []
             for k, tracer in enumerate(drawn):
                 lo, hi = ntracers_range(tracer, "dr1")
                 N_fid = float(ntracers(tracer, "dr1"))
@@ -657,20 +718,23 @@ def plot_talk(panels: list[dict], out_path: Path, normalise: bool = True,
                 yranges.append((float(allv.min()), float(allv.max())))
         ax.axvline(1.0, color="0.6", lw=0.8, ls="-", zorder=0)
         ax.grid(alpha=0.25, ls="--", lw=0.6, which="both")
-        ax.set_xlabel(r"$N_{\rm tracers} / N_{\rm DR1}$", fontsize=13)
+        ax.set_xlabel(r"$N / N_{\rm DR1}$", fontsize=13)
         tex = _TALK_SIGMA_TEX.get(panel["requested_key"], panel["requested_key"])
         if normalise:
-            ax.set_ylabel(rf"$\sigma({tex})\;/\;\sigma({tex})$ at $N_{{\rm DR1}}$",
+            ax.set_ylabel(rf"$\sigma({tex})\;/\;\sigma(N_{{\rm DR1}})$",
                           fontsize=13)
         else:
             ax.set_ylabel(rf"$\sigma({tex})$", fontsize=13)
+        # The sweep holds θ at the fiducial; say so, as the Ω_m companion
+        # figure says which N it holds.
         ax.set_title(_TALK_TITLE.get((panel["analysis"], panel["quantity"]),
-                                     f"{panel['analysis']} / {panel['quantity']}"),
-                     fontsize=13)
+                                     f"{panel['analysis']} / {panel['quantity']}")
+                     + r", fiducial $\theta$", fontsize=13)
         ax.tick_params(labelsize=11)
         # Lower left, above the box rug: the curves fall from upper left to
         # lower right and the DESI markers sit at x = 1, so this corner is free.
-        ax.legend(loc="lower left", bbox_to_anchor=(0.0, 0.035 + 0.022 * len(tracers)),
+        ax.legend(loc="lower left",
+                  bbox_to_anchor=(0.0, 0.035 + 0.022 * len(tracers) if show_box else 0.0),
                   fontsize=10, frameon=False, ncol=2, handlelength=1.6,
                   columnspacing=1.0)
         _plain_log_ticks(ax.xaxis, (0.2, 0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5))
@@ -685,23 +749,39 @@ def plot_talk(panels: list[dict], out_path: Path, normalise: bool = True,
             span = hi_y / lo_y
             for k in g:
                 ax = axes.ravel()[k]
-                ax.set_ylim(lo_y / span ** 0.25, hi_y * span ** 0.06)
+                ax.set_ylim(lo_y / span ** (0.25 if show_box else 0.06), hi_y * span ** 0.06)
                 if normalise:
-                    _plain_log_ticks(ax.yaxis, (0.6, 0.7, 0.8, 0.9, 1, 1.2, 1.4, 1.6, 2)
-                                     if span < 3 else (0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5))
+                    # Even steps in log (x1.25), so equal ratios read as
+                    # equal gaps; plain-number steps look uneven on log y.
+                    ticks = ((0.5, 0.64, 0.8, 1, 1.25, 1.6, 2, 2.5, 3.2)
+                             if span < 4 else (0.3, 0.5, 0.7, 1, 1.5, 2, 3, 5))
+                    _plain_log_ticks(ax.yaxis, ticks)
+                    ax.yaxis.set_minor_locator(mticker.NullLocator())
+                    if not show_box:
+                        # End the axis on labelled ticks (no box rug needs
+                        # room below), so the range reads at a glance.
+                        below = [t for t in ticks if t <= lo_y * 0.98]
+                        above = [t for t in ticks if t >= hi_y * 1.02]
+                        if below and above:
+                            ax.set_ylim(below[-1], above[0])
 
-    handles = [Line2D([0], [0], color="0.2", lw=2.2, label="forecast")]
-    if any(r["emu"] is not None for p_ in panels for r in p_["data"].values()):
+    # "forecast" only earns a legend entry when something else is drawn beside it.
+    has_emu = any(r["emu"] is not None for p_ in panels for r in p_["data"].values())
+    has_desi = any(r["desi"] is not None for p_ in panels for r in p_["data"].values())
+    handles = ([Line2D([0], [0], color="0.2", lw=2.2, label="forecast")]
+               if (has_emu or has_desi) else [])
+    if has_emu:
         handles.append(Line2D([0], [0], color="0.2", **_EMU_STYLE, label="emulator"))
-    if any(r["desi"] is not None for p_ in panels for r in p_["data"].values()):
+    if has_desi:
         handles.append(Line2D([0], [0], color="0.2", ls="none", marker=MARKER_DESI,
                               ms=MS_DESI + 1.5, mew=LW_DESI + 0.4,
                               label="DESI DR1 (stat-only)"))
     if show_guides:
         handles.append(Line2D([0], [0], color="0.25", lw=1.1, ls=":",
-                              label=r"$\propto N_{\rm tracers}^{-1/2}$"))
-    handles.append(Line2D([0], [0], color="0.5", lw=3.2, alpha=0.55,
-                          solid_capstyle="butt", label=r"training $N$ box"))
+                              label=r"$\propto N^{-1/2}$"))
+    if show_box:
+        handles.append(Line2D([0], [0], color="0.5", lw=3.2, alpha=0.55,
+                              solid_capstyle="butt", label=r"training $N$ box"))
     ncol = len(handles) if n > 1 else min(len(handles), 3)
     if emulator_note:
         fig.text(0.99, 0.005, emulator_note, ha="right", va="bottom",
@@ -817,8 +897,19 @@ def main(argv=None):
                         "combination of the 2×2 on anisotropic bins.")
     p.add_argument("--shapefit-sigma", choices=SHAPEFIT_SIGMA_CHOICES,
                    default="f_sigmar", help="Talk layout: the shapefit σ per tracer.")
+    p.add_argument("--no-box", action="store_true",
+                   help="Talk layout: omit the training N box bars.")
     p.add_argument("--absolute", action="store_true",
                    help="Talk layout: absolute σ instead of σ / σ(N_DR1).")
+    p.add_argument("--cache-dir", type=Path, default=default_cache_dir(),
+                   help="Where sweep results are saved and re-read, so a figure "
+                        "can be restyled without rerunning the forecasts "
+                        "(default: $SCRATCH/check_nz_scaling_cache).")
+    p.add_argument("--refresh", action="store_true",
+                   help="Recompute the sweep and overwrite its cache entry "
+                        "(after any change to the pipeline).")
+    p.add_argument("--no-cache", action="store_true",
+                   help="Neither read nor write the sweep cache.")
     p.add_argument(
         "--out", type=Path, default=None,
         help="Output PNG (default: plots_dir()/"
@@ -844,8 +935,11 @@ def main(argv=None):
         tracers = _usable_tracers(analysis, args.tracers, only_own=len(analyses) > 1)
         if not tracers:
             raise SystemExit(f"No usable tracers for {analysis}.")
-        data, _ = sweep(analysis, quantities[analysis], tracers, args.n_points,
-                        args.workers, extend=args.n_extend, include_dr1=include_dr1)
+        data, _ = cached_sweep(
+            analysis, quantities[analysis], tracers, args.n_points, args.workers,
+            extend=args.n_extend, include_dr1=include_dr1,
+            cache_dir=None if args.no_cache else args.cache_dir,
+            refresh=args.refresh)
         desi = desi_reference(data, analysis) if args.desi else None
         emu = (emulator_overlay(data, analysis, quantities[analysis], emus[analysis])
                if emus[analysis] else None)
@@ -909,6 +1003,7 @@ def main(argv=None):
         + (f"_ext{args.n_extend:g}" if args.n_extend != 1.0 else "")
     out = args.out or (plots_dir() / f"{stem}_ntracers_talk_{sig}{extra}{tag}.png")
     plot_talk(panels, out, normalise=normalise, show_guides=not args.no_guides,
+              show_box=not args.no_box,
               emulator_note=_emu_label() if args.emulator else "")
 
 
