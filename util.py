@@ -520,6 +520,25 @@ def build_model(analysis: str, architecture: str, **kwargs) -> nn.Module:
     return registry[architecture](**kwargs)
 
 
+# What a deployed model file is and what its outputs mean. Every file a consumer
+# (bedcosmo) loads declares both: `kind` says how to evaluate it, `output` how to
+# apply what it returns. "absolute": the targets are the forecast's own sigmas/rho.
+# "ratio_to_nominal": sigma(N)/sigma(N_nominal) and rho(N) - rho(N_nominal), to be
+# applied to a reference covariance (bao/lya.py's table). Checkpoints written
+# before these keys existed have neither and are absolute networks.
+MODEL_KINDS = ("network", "table")
+MODEL_OUTPUTS = ("absolute", "ratio_to_nominal")
+NETWORK_CHECKPOINT_IDENTITY = {"kind": "network", "output": "absolute"}
+
+
+def checkpoint_output(ckpt) -> str:
+    """A model file's declared `output`, "absolute" for files that predate the key."""
+    out = str(ckpt["output"]) if "output" in ckpt else "absolute"
+    if out not in MODEL_OUTPUTS:
+        raise ValueError(f"unknown model output {out!r}; expected one of {MODEL_OUTPUTS}")
+    return out
+
+
 def load_model(ckpt: dict) -> nn.Module:
     """The trained network a checkpoint holds, weights loaded, in eval mode.
 

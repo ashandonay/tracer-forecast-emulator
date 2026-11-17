@@ -360,8 +360,9 @@ class LyaForecast:
 
 
 # ---------------------------------------------------------------- deployable table
+# The model-file vocabulary is util's (MODEL_KINDS, MODEL_OUTPUTS); a Lya table
+# is kind "table" with output "ratio_to_nominal".
 TABLE_KIND = "table"
-TABLE_OUTPUTS = ("ratio_to_nominal", "absolute")
 RATIO_TARGETS = ("ratio_sigma_DH_over_rd", "ratio_sigma_DM_over_rd", "delta_rho")
 
 

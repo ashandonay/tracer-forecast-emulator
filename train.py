@@ -30,6 +30,7 @@ try:
         emulator_covariance_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
         mlflow_tracking_dir as util_mlflow_tracking_dir,
+        NETWORK_CHECKPOINT_IDENTITY,
     )
     from .eval import run_eval
 except ImportError:
@@ -51,6 +52,7 @@ except ImportError:
         emulator_covariance_error,
         mlflow_tracking_uri as util_mlflow_tracking_uri,
         mlflow_tracking_dir as util_mlflow_tracking_dir,
+        NETWORK_CHECKPOINT_IDENTITY,
     )
     from eval import run_eval
 
@@ -792,6 +794,9 @@ def main() -> None:
 
     def _make_payload(state_dict, epoch=None, test_loss=None):
         payload = {
+            # kind="network", output="absolute": what this file is and how a
+            # consumer applies its outputs (util.NETWORK_CHECKPOINT_IDENTITY).
+            **NETWORK_CHECKPOINT_IDENTITY,
             "state_dict": state_dict,
             "x_mu": torch.from_numpy(stats["x_mu"]),
             "x_sigma": torch.from_numpy(stats["x_sigma"]),

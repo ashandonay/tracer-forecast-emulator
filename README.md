@@ -269,3 +269,10 @@ records the raw training box as `x_train_min`/`x_train_max`. Anything that feeds
 a checkpoint raw inputs goes through `util.standardize_emulator_inputs`, which
 applies both transforms; a hand-written `(x - x_mu) / x_sigma` gives a
 log-input net linear N and returns wrong σ without raising.
+
+Every model file also declares `kind` and `output`: what it is and how a
+consumer applies its outputs (`util.MODEL_KINDS`, `util.MODEL_OUTPUTS`).
+`train.py` writes `kind="network"`, `output="absolute"`. `bao/lya.py`'s Lya table
+is `kind="table"`, `output="ratio_to_nominal"`, rescaling a reference covariance.
+Checkpoints from before the keys existed read as absolute networks
+(`util.checkpoint_output`).
