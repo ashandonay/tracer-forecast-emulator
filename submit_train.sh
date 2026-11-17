@@ -40,6 +40,9 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Every Python this script starts imports tracer_forecast_emulator from THIS
+# checkout, not whichever one the editable install points at.
+export PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
 
 # Ensure SCRATCH is set (logs, MLflow, models — same as ~/bedcosmo/submit.sh).
 if [[ -z "${SCRATCH:-}" ]]; then
@@ -221,7 +224,7 @@ export LD_LIBRARY_PATH="${CRAY_MPICH_DIR}/lib-abi-mpich:${LD_LIBRARY_PATH:-}"
 
 cd __SCRIPT_DIR__
 
-python __SCRIPT_DIR__/train.py __TRAIN_ARGS__
+python __SCRIPT_DIR__/src/tracer_forecast_emulator/train.py __TRAIN_ARGS__
 
 echo ""
 echo "Training complete."
@@ -275,9 +278,9 @@ run_one_local() {
         py="python"
     fi
     if (( PARALLEL > 1 )); then
-        "$py" "$SCRIPT_DIR/train.py" "${args[@]}" >> "$log_file" 2>&1
+        "$py" "$SCRIPT_DIR/src/tracer_forecast_emulator/train.py" "${args[@]}" >> "$log_file" 2>&1
     else
-        "$py" "$SCRIPT_DIR/train.py" "${args[@]}" > >(tee -a "$log_file") 2>&1
+        "$py" "$SCRIPT_DIR/src/tracer_forecast_emulator/train.py" "${args[@]}" > >(tee -a "$log_file") 2>&1
     fi
 }
 
@@ -328,8 +331,7 @@ if [[ -n "${MLFLOW_EXP:-}" ]]; then
     if python - "$ANALYSIS" "$MLFLOW_EXP" <<'_PY'
 import sys
 import mlflow
-sys.path.insert(0, "${SCRIPT_DIR}")
-from util import mlflow_tracking_uri
+from tracer_forecast_emulator.util import mlflow_tracking_uri
 
 analysis, name = sys.argv[1], sys.argv[2]
 mlflow.set_tracking_uri(mlflow_tracking_uri(analysis))

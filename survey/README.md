@@ -1,7 +1,7 @@
 # survey/ — builders for the vendored DESI survey tables
 
 Offline scripts that reduce DESI's DR1 catalogues and randoms into the small
-tables committed under `data/dr1/`. Both analyses (`bao/`, `shapefit/`) read those
+tables committed under `src/tracer_forecast_emulator/data/dr1/` (`data/dr1/` below). Both analyses (`bao/`, `shapefit/`) read those
 tables; nothing here is imported at runtime. What each table holds, and why it is
 vendored rather than regenerated on the fly, is in `data/dr1/PROVENANCE.md`.
 
@@ -15,7 +15,7 @@ vendored rather than regenerated on the fly, is in `data/dr1/PROVENANCE.md`.
 | `make_lya_qso_nz.py` | `data/dr1/lya/dr1_lya_qso_tracer_counts.csv` — Lya x QSO tracer counts per redshift bin | DR1 VAC zlya quasar catalog (`~/data/desi/lya_dr1/zlya_v1.0`) |
 | `make_lya_p1d.py` | `data/dr1/lya/dr1_p1d_smooth.csv`, `dr1_lya_flux_params.csv` — DR1 P_1D, beta_F(z), Arinyo parameters | DR1 P1D Zenodo release (`~/data/desi/lya_dr1/p1d_karacayli2025`) |
 
-Fetch the inputs with `python init_desi_data.py` (repo root; `--what randoms` for
+Fetch the inputs with `python -m tracer_forecast_emulator.init_desi_data` (`--what randoms` for
 the randoms). Every builder has a `--check` or `--out-dir` mode that rebuilds without
 overwriting — use it and diff before `--install`, since these tables become
 training labels.

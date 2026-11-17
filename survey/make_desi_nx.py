@@ -50,13 +50,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-_HERE = Path(__file__).resolve().parent
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.util import nz_slices_path, reference_table_path  # noqa: E402
 
 CAT_DIR = Path.home() / "data" / "desi" / "lss_dr1"
-REPO_DATA = _HERE.parent / "data"
+REPO_DATA = Path(__file__).resolve().parents[1] / "src" / "tracer_forecast_emulator" / "data"
 
 # Same mapping as make_nz_slices.STEM -- the parent catalogue each bin is cut
 # from. LRG1/2/3 share the LRG catalogue and differ only by slice edges.

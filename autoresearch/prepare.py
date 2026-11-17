@@ -19,8 +19,7 @@ from torch.utils.data import DataLoader, TensorDataset
 # The production target transform, imported rather than reimplemented. The
 # sandbox previously carried its own copy that handled only sigma_ columns
 # correctly (see _symlog_targets' removal below).
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from util import transform_emulator_targets_forward  # noqa: E402
+from tracer_forecast_emulator.util import transform_emulator_targets_forward  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Constants (fixed, do not modify)

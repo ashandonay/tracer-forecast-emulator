@@ -17,7 +17,7 @@ import pytest
 from tracer_forecast_emulator import util  # noqa: E402
 
 torch = pytest.importorskip("torch")
-train = pytest.importorskip("train")
+train = pytest.importorskip("tracer_forecast_emulator.train")
 
 PARAMS = ["N_tracers", "Om", "hrdrag"]
 TARGETS = ["sigma_DH_over_rd", "sigma_DM_over_rd", "rho_DH_DM"]

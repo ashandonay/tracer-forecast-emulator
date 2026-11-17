@@ -51,6 +51,10 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PKG_DIR="$SCRIPT_DIR/src/tracer_forecast_emulator"
+# Every Python this script starts imports tracer_forecast_emulator from THIS
+# checkout, not whichever one the editable install points at.
+export PYTHONPATH="$SCRIPT_DIR/src${PYTHONPATH:+:$PYTHONPATH}"
 
 # Interpreter for the login-node version resolution below (the jobs themselves
 # activate the conda env). util.py uses `X | None` annotations, so a system
@@ -115,7 +119,7 @@ case "$ANALYSIS" in
     bao)
         SPACE="${SPACE:-config}"
         QUANTITY="$SPACE"
-        GEN_SCRIPT="$SCRIPT_DIR/bao/generate_covar_data.py"
+        GEN_SCRIPT="$PKG_DIR/bao/generate_covar_data.py"
         GEN_QUANTITY_FLAG="--space $SPACE"
         COSMO_MODEL="${COSMO_MODEL:-base_omegak_w_wa}"
         ;;
@@ -124,8 +128,8 @@ case "$ANALYSIS" in
         COSMO_MODEL="${COSMO_MODEL:-base}"
         GEN_QUANTITY_FLAG=""
         case "$QUANTITY" in
-            covar) GEN_SCRIPT="$SCRIPT_DIR/shapefit/generate_covar_data.py" ;;
-            mean)  GEN_SCRIPT="$SCRIPT_DIR/shapefit/generate_mean_data.py" ;;
+            covar) GEN_SCRIPT="$PKG_DIR/shapefit/generate_covar_data.py" ;;
+            mean)  GEN_SCRIPT="$PKG_DIR/shapefit/generate_mean_data.py" ;;
             *) echo "ERROR: --quantity must be covar or mean for shapefit (got '$QUANTITY')" >&2; exit 2 ;;
         esac
         if [[ -n "$SPACE" ]]; then
@@ -164,8 +168,7 @@ if [[ -z "$VERSION" ]]; then
     VERSION="$("$PYBIN" - "$SCRIPT_DIR" "$ANALYSIS" "$QUANTITY" "$COSMO_MODEL" "$DATA_RELEASE" "$SAVE_PATH" <<'PY'
 import os, sys
 script_dir, analysis, quantity, cosmo_model, data_release, save_path = sys.argv[1:7]
-sys.path.insert(0, os.path.abspath(script_dir))
-from util import get_default_save_path, _next_version
+from tracer_forecast_emulator.util import get_default_save_path, _next_version
 root = save_path or get_default_save_path(
     analysis=analysis, quantity=quantity, cosmo_model=cosmo_model,
     data_release=data_release)

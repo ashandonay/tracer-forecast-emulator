@@ -33,6 +33,9 @@ set -euo pipefail
 # --- env (emulator conda env; cwd must be the bao/ dir) ---------------------
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
+# Every Python this script starts imports tracer_forecast_emulator from THIS
+# checkout, not whichever one the editable install points at.
+export PYTHONPATH="$(cd "$HERE/../.." && pwd)${PYTHONPATH:+:$PYTHONPATH}"
 PYBIN="${PYBIN:-$HOME/miniconda3/envs/emulator/bin/python}"
 export LD_LIBRARY_PATH="$HOME/miniconda3/envs/emulator/lib:${LD_LIBRARY_PATH:-}"
 
@@ -77,12 +80,8 @@ save_args=()
 # can point at another checkout. A batch whose tracers resolve to different
 # quantities cannot share one v{N}, so it is refused.
 QUANTITY="$("$PYBIN" - "$SPACE" "$TRACERS" "${EXTRA[@]}" <<'PY'
-import importlib.util, os, sys
-sys.path.insert(0, os.path.dirname(os.getcwd()))   # repo root (parent of bao/)
-spec = importlib.util.spec_from_file_location(
-    "_gcd_driver", os.path.join(os.getcwd(), "generate_covar_data.py"))
-gcd = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(gcd)
+import sys
+from tracer_forecast_emulator.bao import generate_covar_data as gcd
 space, tracers, *extra = sys.argv[1:]
 got = {t: gcd._quantity(gcd._build_arg_parser().parse_args(
            ["--space", space, "--tracer-bin", t, *extra])) for t in tracers.split()}
@@ -94,9 +93,8 @@ PY
 )"
 if [[ -z "$VERSION" ]]; then
   VERSION="$("$PYBIN" - "$QUANTITY" "$COSMO_MODEL" "$DATA_RELEASE" "$SAVE_PATH" <<'PY'
-import os, sys
-sys.path.insert(0, os.path.dirname(os.getcwd()))   # repo root (parent of bao/)
-from util import get_default_save_path, _next_version
+import sys
+from tracer_forecast_emulator.util import get_default_save_path, _next_version
 quantity, cosmo_model, data_release, save_path = sys.argv[1:5]
 root = save_path or get_default_save_path(
     analysis="bao", quantity=quantity, cosmo_model=cosmo_model,

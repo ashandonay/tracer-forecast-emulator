@@ -2,8 +2,7 @@
 
 Both analyses draw the same figures from different numbers. The drawing lives
 here once; each pipeline supplies its own data. This package is
-`tracer_forecast_emulator.plotting` (the repo root is the importable package, flat
-layout).
+`tracer_forecast_emulator.plotting`, at `src/tracer_forecast_emulator/plotting/`.
 
 **Import rule.** Nothing here may import from `bao/` or `shapefit/`, so the
 figures stay analysis-agnostic. Anything analysis-specific is passed *in* by
@@ -27,7 +26,7 @@ The library functions write to whatever `out_path` the caller gives them; every 
 Run from the analysis directory, in the emulator env:
 
 ```bash
-cd ~/tracer-forecast-emulator/bao        # or shapefit/
+cd ~/tracer-forecast-emulator/src/tracer_forecast_emulator/bao   # or shapefit/
 ~/miniconda3/envs/emulator/bin/python comparison_plots.py forecast
 ```
 
@@ -464,7 +463,7 @@ across others, and the block rescale that carries a kernel across **densities**.
 Run through the drivers, not directly:
 
 ```bash
-cd bao/       # or shapefit/
+cd src/tracer_forecast_emulator/bao/   # or shapefit/
 python plot_frozen_kernel.py --collect                    # scan, cache, draw
 python plot_frozen_kernel.py                              # redraw from cache
 python plot_frozen_kernel.py --collect --axis density

@@ -62,7 +62,7 @@ CAT_DIR = Path.home() / "data" / "desi" / "lss_dr1"
 # Output goes into the REPO (S80): these tables are version-controlled inputs,
 # so regenerating them should produce a reviewable diff, not a silent change to
 # a file outside the tree.
-NZ_DIR = Path(__file__).resolve().parent.parent / "data"
+NZ_DIR = Path(__file__).resolve().parents[1] / "src" / "tracer_forecast_emulator" / "data"
 
 # Release -> (catalogue dir, LSS run, LSS version). S62c item (3): everything
 # else in this script -- STEM, the slice edges, the areas, the counts and the

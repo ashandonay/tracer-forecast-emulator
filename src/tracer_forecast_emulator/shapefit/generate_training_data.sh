@@ -31,6 +31,9 @@ set -euo pipefail
 # --- env (emulator conda env; cwd must be the shapefit/ dir) ----------------
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
+# Every Python this script starts imports tracer_forecast_emulator from THIS
+# checkout, not whichever one the editable install points at.
+export PYTHONPATH="$(cd "$HERE/../.." && pwd)${PYTHONPATH:+:$PYTHONPATH}"
 PYBIN="${PYBIN:-$HOME/miniconda3/envs/emulator/bin/python}"
 export LD_LIBRARY_PATH="$HOME/miniconda3/envs/emulator/lib:${LD_LIBRARY_PATH:-}"
 
@@ -76,9 +79,8 @@ save_args=()
 # must NOT let each per-tracer save_dataset() call auto-increment on its own.
 if [[ -z "$VERSION" ]]; then
   VERSION="$("$PYBIN" - "$QUANTITY" "$COSMO_MODEL" "$DATA_RELEASE" "$SAVE_PATH" <<'PY'
-import os, sys
-sys.path.insert(0, os.path.dirname(os.getcwd()))   # repo root (parent of shapefit/)
-from util import get_default_save_path, _next_version
+import sys
+from tracer_forecast_emulator.util import get_default_save_path, _next_version
 quantity, cosmo_model, data_release, save_path = sys.argv[1:5]
 root = save_path or get_default_save_path(
     analysis="shapefit", quantity=quantity, cosmo_model=cosmo_model,
@@ -104,8 +106,7 @@ fi
 # live so an interactive run still shows progress.
 LOG_FILE="$("$PYBIN" - "$QUANTITY" "$VERSION" <<'PYLOG'
 import os, sys
-sys.path.insert(0, os.path.dirname(os.getcwd()))   # repo root (parent of shapefit/)
-from util import logs_dir
+from tracer_forecast_emulator.util import logs_dir
 quantity, version = sys.argv[1:3]
 print(os.path.join(logs_dir("shapefit"), f"shapefit_{quantity}_v{version}.log"))
 PYLOG

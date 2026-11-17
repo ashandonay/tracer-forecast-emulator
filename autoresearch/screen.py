@@ -26,13 +26,12 @@ import argparse, math, os, sys, time
 import torch, torch.nn as nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from prepare import IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_mse
 # One token format for both drivers: validate.py owns the parser.
 from validate import (  # noqa: E402
     DETECT_CAP, _decode_context, complete_configs, cov_score, parse_config, resolve_arch,
     sigma_score)
-from util import covariance_layout, model_label  # noqa: E402
+from tracer_forecast_emulator.util import covariance_layout, model_label  # noqa: E402
 
 # --- compressed screening schedule (relative ranking only) ---
 SCHED_EPOCHS = 1200

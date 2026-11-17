@@ -37,7 +37,7 @@ from pathlib import Path
 import numpy as np
 
 _SRC = Path.home() / "data" / "desi" / "lya_dr1" / "p1d_karacayli2025"
-_INSTALL = Path(__file__).resolve().parent.parent / "data" / "dr1" / "lya"
+_INSTALL = Path(__file__).resolve().parents[1] / "src" / "tracer_forecast_emulator" / "data" / "dr1" / "lya"
 _P1D_FILE = "desi_y1_baseline_p1d_sb1subt_qmle_power_estimate_contcorr_v3.fits"
 
 

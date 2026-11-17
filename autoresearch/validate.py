@@ -55,11 +55,10 @@ import numpy as np
 import torch, torch.nn as nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import prepare
 from prepare import TOTAL_EPOCHS, IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_mse
 import model as arch_module
-from util import (
+from tracer_forecast_emulator.util import (
     DEFAULT_BANDS,
     band_label,
     band_mask,
@@ -443,7 +442,8 @@ if __name__ == "__main__":
     # The schedule production trains with: the analysis's model_config.yaml block,
     # then any explicit flag. lr_mult()/run() read these module globals.
     import yaml
-    _cfg_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    import tracer_forecast_emulator as _tfe
+    _cfg_path = os.path.join(os.path.dirname(os.path.abspath(_tfe.__file__)),
                              args.analysis, "model_config.yaml")
     with open(_cfg_path) as _fh:
         _blocks = yaml.safe_load(_fh) or {}

@@ -29,6 +29,9 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Every Python this script starts imports tracer_forecast_emulator from THIS
+# checkout, not whichever one the editable install points at.
+export PYTHONPATH="$(cd "$HERE/../.." && pwd)${PYTHONPATH:+:$PYTHONPATH}"
 PY="${PY:-$HOME/miniconda3/envs/emulator/bin/python}"
 TRACERS="${TRACERS:-BGS LRG1 LRG2 LRG3 ELG2 QSO}"
 SEEDS="${SEEDS:-42 43 44 45}"
@@ -97,7 +100,7 @@ COVARGS=""
 [ "$MARG_LINEAR" = "1" ] && COVARGS="$COVARGS --marg-linear"
 [ "$POOL" -gt 1 ] 2>/dev/null && COVARGS="$COVARGS --pool $POOL"
 
-LOGDIR="$("$PY" -c "import sys; sys.path.insert(0, '$HERE/..'); from util import logs_dir; print(logs_dir('shapefit'))")"
+LOGDIR="$("$PY" -c "from tracer_forecast_emulator.util import logs_dir; print(logs_dir('shapefit'))")"
 RUNDIR="$LOGDIR/mcmc_sweep_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$RUNDIR"
 

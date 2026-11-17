@@ -97,7 +97,7 @@ shapes far from the fiducial; DESI's measured values are ~0.05.
 ## Environment
 
 ```bash
-cd ~/tracer-forecast-emulator/shapefit
+cd ~/tracer-forecast-emulator/src/tracer_forecast_emulator/shapefit
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
   ~/miniconda3/envs/emulator/bin/python <script.py> [args]
 ```
