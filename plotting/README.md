@@ -349,7 +349,7 @@ LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
 | flag | default | effect |
 |---|---|---|
 | `--analysis {bao,shapefit}` | required | which pipeline; both only with `--layout talk`. |
-| `--space` | required | bao: `config` / `fourier` / `covar`; shapefit: `fourier` or `covar` (both → windowed `covar`). With two analyses, `bao=X shapefit=Y`. |
+| `--space` | required | bao: `config` / `fourier` / `fourier_fidcoords` / `covar`; shapefit: `fourier` or `covar` (both → windowed `covar`). With two analyses, `bao=X shapefit=Y`. |
 | `--tracers` | all for analysis | subset; filename gets `subset_tag`. With two analyses, each keeps only its own bins. |
 | `--n-points` | `9` | geomspace over `ntracers_range`. |
 | `--workers` | `1` | spawn pool size (`maxtasksperchild=8`). |
@@ -363,6 +363,10 @@ LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
 | `--bao-sigma {DV,DH,DM}` | `DV` | talk layout: the one BAO σ per tracer. |
 | `--shapefit-sigma {qiso,qap,f_sigmar,m}` | `f_sigmar` | talk layout: the one ShapeFit σ per tracer. |
 | `--absolute` | off | talk layout: absolute σ instead of `σ / σ(N_DR1)`. |
+| `--no-box` | off | talk layout: omit the training-N rug. |
+| `--cache-dir DIR` | `$SCRATCH/check_nz_scaling_cache` | where sweeps are saved and re-read. |
+| `--refresh` | off | recompute the sweep and overwrite its cache entry. |
+| `--no-cache` | off | neither read nor write the cache. |
 
 Output (via `util.plots_dir()`):
 
@@ -425,16 +429,28 @@ layer is applied after it.
 a version name under `emulator/{analysis}/models/dr1/base/{quantity}/`;
 `analysis=SPEC` per analysis. Which version bedcosmo actually deploys is
 bedcosmo's `experiments/num_tracers/emulators.yaml` — read it there, do not
-assume. Predictions go through `util.load_model` and `decode_and_unscale`, so
-`scale_expressions` such as `sigma_*:hrdrag` are divided back out. A checkpoint
+assume. Predictions go through `util.load_model`,
+`util.standardize_emulator_inputs` (so a `log_inputs` checkpoint gets log
+inputs) and `decode_and_unscale` (so `scale_expressions` such as
+`sigma_*:hrdrag` are divided back out), the path `eval.py` uses. A checkpoint
 whose recorded `quantity` differs from the sweep's is refused (the frame trap in
 `AGENTS.md`). The overlay is drawn **inside the training box only**: past it the
-net extrapolates. The live curve is today's generator and the emulator learned
+net extrapolates. The box is the N range the checkpoint records
+(`x_train_min`/`x_train_max`), or `ntracers_range` on checkpoints without it;
+the talk layout's rug always shows `ntracers_range`. The live curve is today's generator and the emulator learned
 labels from the day its dataset was written, so an emulator trained on a
 dataset older than a label-moving change (the 2026-08 n(z) rework was one for
 BAO) sits off the curve by that shift. That offset is
 stale labels, not emulator error: judge a dataset by its date before reading it
 as one.
+
+**Sweep cache.** Each sweep is pickled under `--cache-dir`, keyed on what sets
+its N rows (analysis, quantity, tracers, `--n-points`, `--n-extend`, whether
+`N_DR1` is added), so restyling a figure or adding an overlay reruns no
+forecasts. The cache does not track code: the pipeline commit is stored with
+each entry and a mismatch is printed, and `--refresh` is how a pipeline change
+reaches the figure.
+
 This supersedes the fiducial arm of `bao/plot_nz_cov_scaling.py` and
 `shapefit/plot_ntracers_dependence.py` for cross-analysis checks; those scripts
 still exist for analysis-local extras (n(z) / nP panels, training-set bands).
