@@ -2142,7 +2142,7 @@ def desi_dr1_stat_sigmas(analysis: str, tracer_bin: str, fid: Dict[str, float]) 
         `compare_to_desi.py` uses.
     """
     if analysis == "bao":
-        from desilike_emulator.bao import desi_reference as ref
+        from tracer_forecast_emulator.bao import desi_reference as ref
         s = ref._recon_sigmas(tracer_bin, fid)
         return {
             "sigma_DH_over_rd": float(s["DH_over_rs"]),
@@ -2151,7 +2151,7 @@ def desi_dr1_stat_sigmas(analysis: str, tracer_bin: str, fid: Dict[str, float]) 
             "rho_DH_DM": float(ref._recon_rho(tracer_bin)),
         }
     if analysis == "shapefit":
-        from desilike_emulator.shapefit import desi_reference as ref
+        from tracer_forecast_emulator.shapefit import desi_reference as ref
         t = dict(ref.sigma_targets(tracer_bin))
         t["sigma_f_sigmar"] = float(t.pop("sigma_f_sigmar_frac")) * float(fid["f_sigmar_fid"])
         return t
