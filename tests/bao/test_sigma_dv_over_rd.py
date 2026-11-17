@@ -64,7 +64,7 @@ def test_broadcasts_over_rows():
 
 def test_matches_label_side_triplet():
     """Same number as `fourier_space._cov_to_sigma_triplet` from the 2×2 cov."""
-    fourier_space = pytest.importorskip("desilike_emulator.bao.fourier_space")
+    fourier_space = pytest.importorskip("tracer_forecast_emulator.bao.fourier_space")
     s_dh, s_dm, rho = 0.512, 0.262, -0.40
     targets = {
         "cov_DH_over_rd_DH_over_rd": s_dh ** 2,
@@ -81,7 +81,7 @@ def test_matches_desi_side_triplet(tracer):
     """DESI's own σ(D_V) (from the full q covariance) equals the combination of
     its σ_DH, σ_DM, ρ -- so the talk figure's DESI marker and forecast curve
     are the same quantity."""
-    desi_reference = pytest.importorskip("desilike_emulator.bao.desi_reference")
+    desi_reference = pytest.importorskip("tracer_forecast_emulator.bao.desi_reference")
     path = desi_reference._LIK_DIR / desi_reference._BAO_RECON_FILE[tracer]
     if not path.exists():
         pytest.skip(f"needs the DESI bao-recon bundle: {path}")
