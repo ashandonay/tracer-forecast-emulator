@@ -78,6 +78,7 @@ from util import (  # noqa: E402
     load_model,
     ntracers,
     ntracers_range,
+    standardize_emulator_inputs,
     plots_dir,
     sigma_dv_over_rd,
     subset_tag,
@@ -321,10 +322,14 @@ def emulator_dir(analysis: str, quantity: str, spec: str) -> Path:
 
 
 def emulator_predict(ckpt_path: Path, analysis: str, quantity: str,
-                     N: np.ndarray) -> tuple[list[str], np.ndarray]:
+                     N: np.ndarray) -> tuple[list[str], np.ndarray, tuple[float, float] | None]:
     """Physical emulator targets at the fiducial cosmology, one row per N.
 
-    The same decode eval.py and bedcosmo use: standardise, forward, then
+    Also returns the checkpoint's trained N_tracers range (``x_train_min`` /
+    ``x_train_max``), or None on checkpoints that predate those keys.
+
+    The same decode eval.py and bedcosmo use: `standardize_emulator_inputs`
+    (which applies any ``log_inputs``), forward, then
     `decode_and_unscale`, which divides any ``scale_expressions`` (e.g.
     ``sigma_*:hrdrag``) back out. A checkpoint trained on a different quantity
     is refused -- scoring config labels against a Fourier sweep reports the
@@ -351,10 +356,9 @@ def emulator_predict(ckpt_path: Path, analysis: str, quantity: str,
             raise SystemExit(f"{ckpt_path}: no fiducial value for {missing}")
         rows.append([sample[p] for p in param_names])
     x_raw = np.asarray(rows, dtype=np.float32)
-    x_mu = ckpt["x_mu"].cpu().numpy()
-    x_sigma = ckpt["x_sigma"].cpu().numpy()
+    x_norm = standardize_emulator_inputs(x_raw, ckpt)
     with torch.no_grad():
-        y_norm = model(torch.from_numpy((x_raw - x_mu) / x_sigma)).cpu().numpy()
+        y_norm = model(torch.from_numpy(x_norm)).cpu().numpy()
     y_lin = ckpt.get("y_linthresh")
     y = decode_and_unscale(
         y_norm, ckpt["y_mu"].cpu().numpy(), ckpt["y_sigma"].cpu().numpy(),
@@ -364,7 +368,11 @@ def emulator_predict(ckpt_path: Path, analysis: str, quantity: str,
         scale_expressions=ckpt.get("scale_expressions") or [],
         x_raw=x_raw, param_names=param_names,
     )
-    return target_names, np.asarray(y, dtype=np.float64)
+    box = None
+    if "x_train_min" in ckpt and "N_tracers" in param_names:
+        j = param_names.index("N_tracers")
+        box = (float(ckpt["x_train_min"][j]), float(ckpt["x_train_max"][j]))
+    return target_names, np.asarray(y, dtype=np.float64), box
 
 
 def emulator_overlay(sweep_data: dict, analysis: str, quantity: str,
@@ -373,7 +381,9 @@ def emulator_overlay(sweep_data: dict, analysis: str, quantity: str,
 
     Evaluated on the live sweep's own N rows (so σ(D_V) can reuse that row's
     fiducial D/r_d), and masked to the training box: past it the net is
-    extrapolating, which is not what this overlay claims to show.
+    extrapolating, which is not what this overlay claims to show. The box is
+    the checkpoint's recorded N range where it has one (wide-N sets train far
+    past `ntracers_range`), else `ntracers_range`.
     """
     d = emulator_dir(analysis, quantity, spec)
     out = {}
@@ -383,8 +393,8 @@ def emulator_overlay(sweep_data: dict, analysis: str, quantity: str,
             print(f"  emulator: no {path.name} in {d}, {tracer} skipped",
                   file=sys.stderr)
             continue
-        names, y = emulator_predict(path, analysis, quantity, N)
-        lo, hi = ntracers_range(tracer, "dr1")
+        names, y, box = emulator_predict(path, analysis, quantity, N)
+        lo, hi = box if box is not None else ntracers_range(tracer, "dr1")
         inbox = (N >= lo * (1 - 1e-9)) & (N <= hi * (1 + 1e-9))
         y[~inbox] = np.nan
         out[tracer] = (N, y, names)
