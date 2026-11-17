@@ -260,7 +260,7 @@ then
 fi
 
 echo "task $SLURM_ARRAY_TASK_ID: $LABEL parent=$PARENT z=($ZMIN,$ZMAX) P0=$P0 n=$NF"
-srun -n 1 -c "${SLURM_CPUS_PER_TASK:-128}" python bao/thecov_kernels.py \
+srun -n 1 -c "${SLURM_CPUS_PER_TASK:-128}" python src/tracer_forecast_emulator/bao/thecov_kernels.py \
     --label "$LABEL" --parent "$PARENT" \
     --zmin "$ZMIN" --zmax "$ZMAX" --fkp-p0 "$P0" --n-factor "$NF" \
     --lss-dir "$LSS_DIR" --out "$OUT" \

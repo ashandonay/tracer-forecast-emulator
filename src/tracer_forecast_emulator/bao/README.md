@@ -109,7 +109,7 @@ python comparison_plots.py score --space frames
 All scripts run from `bao/` with the emulator conda env:
 
 ```bash
-cd ~/tracer-forecast-emulator/bao
+cd ~/tracer-forecast-emulator/src/tracer_forecast_emulator/bao
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
   ~/miniconda3/envs/emulator/bin/python <script.py> [args]
 ```

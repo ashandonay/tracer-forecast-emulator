@@ -8,17 +8,18 @@ version = "0.1.0"
 description = "Neural emulator utilities and training scripts for num_tracers BAO/shapefit covariances."
 requires-python = ">=3.10"
 
-# Flat repo layout: the top-level directory is the importable package
-# `tracer_forecast_emulator` (build_model / decode_emulator_outputs live in util.py).
-[tool.setuptools]
-packages = ["tracer_forecast_emulator", "tracer_forecast_emulator.bao",
-            "tracer_forecast_emulator.shapefit", "tracer_forecast_emulator.plotting"]
+# src layout: the package is src/tracer_forecast_emulator. Its YAML configs and
+# the vendored DESI tables under data/ are read at runtime via __file__, so they
+# ship as package data.
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
 
-[tool.setuptools.package-dir]
-tracer_forecast_emulator = "."
-"tracer_forecast_emulator.bao" = "bao"
-"tracer_forecast_emulator.shapefit" = "shapefit"
-"tracer_forecast_emulator.plotting" = "plotting"
+[tool.setuptools.package-data]
+tracer_forecast_emulator = ["*.yaml", "data/**/*"]
+"tracer_forecast_emulator.bao" = ["*.yaml", "*.json", "*.sh", "*.md"]
+"tracer_forecast_emulator.shapefit" = ["*.yaml", "*.json", "*.sh", "*.md"]
+"tracer_forecast_emulator.plotting" = ["*.md"]
 
 # pytest is not needed to run any pipeline -- only `pytest tests/`.
 [project.optional-dependencies]
@@ -26,19 +27,13 @@ dev = ["pytest>=7"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# test_cov_scaling.py is a PLOTTING script, not a test, despite the name --
-# it is an argparse CLI and pytest would fail collecting it. `testpaths` already
-# confines a bare `pytest` to tests/, which handles it.
-#
-# `norecursedirs` matches on the directory BASENAME, so listing "bao"/"shapefit"
-# here also pruned tests/bao and tests/shapefit -- a bare `pytest` collected
-# ZERO tests, silently, and every test in this repo only ran when its directory
-# was named explicitly. Use --ignore (which is path-anchored, not basename) for
-# the source trees instead: it stops `pytest .` from collecting
-# bao/kernel_interp_test.py, which is what the entry was actually protecting
-# against, without touching tests/.
+# `norecursedirs` matches on the directory BASENAME, so listing a source tree
+# there would also prune the same-named tests/ subdirectory (it once did for
+# tests/bao and tests/shapefit, and a bare `pytest` collected zero tests).
+# --ignore is path-anchored: it keeps `pytest .` out of src/ (e.g.
+# bao/kernel_interp_test.py) and scripts/ without touching tests/.
 norecursedirs = ["autoresearch", "emulator", "training_data"]
-addopts = "--ignore=bao --ignore=shapefit --ignore=plotting --ignore=test_cov_scaling.py"
+addopts = "--ignore=src --ignore=scripts"
 markers = [
     # Needs the DESI bundles / cached thecov kernels and computes a real
     # forecast, so it costs ~40 s rather than ~3 s. Deselect with -m "not slow".

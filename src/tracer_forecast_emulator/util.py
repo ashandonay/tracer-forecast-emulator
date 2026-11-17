@@ -1039,8 +1039,15 @@ def _scratch_root() -> str:
     return os.environ.get("SCRATCH") or os.path.expanduser("~/scratch")
 
 
+# The checkout root when running from a source tree (src/ layout), else None.
+_REPO_ROOT = _THIS_DIR.parents[1] if _THIS_DIR.parent.name == "src" else None
+
+
 def plots_dir() -> Path:
     """Repo-level `plots/` directory, created on demand.
+
+    That is `plots/` at the checkout root; for an install outside a source tree
+    it is `plots/` under the current directory.
 
     Every diagnostic figure lands here rather than beside the script that made
     it, so the analysis directories stay code-only. The whole tree is
@@ -1054,7 +1061,7 @@ def plots_dir() -> Path:
     are already unambiguous (`alpha_sn_cov_compare`, the `normalized_nz_*`
     catalogue parses) are left alone.
     """
-    d = _THIS_DIR / "plots"
+    d = (_REPO_ROOT or Path.cwd()) / "plots"
     d.mkdir(exist_ok=True)
     return d
 

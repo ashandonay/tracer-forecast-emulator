@@ -9,9 +9,14 @@ standing rules are, and which traps have already cost real time.
 
 Two DESI forecast pipelines (`bao/`, `shapefit/`) that compute Fisher/MCMC
 errors as a function of `(cosmology, N_tracers)`, plus the PyTorch emulator
-stack (repo root: `train.py`, `eval.py`, `util.py`) that learns those errors for
+stack (`train.py`, `eval.py`, `util.py`) that learns those errors for
 bedcosmo's `num_tracers` experiment. `plotting/` is the shared figure layer,
 `autoresearch/` the architecture-search sandbox, `tests/` the regression suite.
+
+The package lives in `src/tracer_forecast_emulator/`. Below, `bao/`,
+`shapefit/`, `plotting/`, `data/` and the modules `train.py`, `eval.py`,
+`util.py` mean paths under it; `tests/`, `survey/`, `scripts/` and
+`autoresearch/` are at the repo root.
 
 Public repo. Omit session links from commits and PRs (`Co-Authored-By` is fine).
 
@@ -53,7 +58,7 @@ the pins before generating training data there.
 Run pipeline CLIs from their own directory, with the env's libstdc++ ahead:
 
 ```bash
-cd ~/tracer-forecast-emulator/bao        # or shapefit/
+cd ~/tracer-forecast-emulator/src/tracer_forecast_emulator/bao   # or shapefit/
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
     ~/miniconda3/envs/emulator/bin/python <script>.py [args]
 ```
@@ -77,10 +82,12 @@ the wrong module — a class of bug whose symptoms never name the cause.
 **Every repo-local import is package-qualified**, the repo-root modules
 included: `from tracer_forecast_emulator.util import …`,
 `from tracer_forecast_emulator.bao import core`. Nothing puts a source directory
-on `sys.path` and nothing loads a module by file path, so the editable install
-(flat layout: repo root *is* `tracer_forecast_emulator`, see `pyproject.toml`)
-is what makes the package importable, from any cwd. `autoresearch/` is a
-sandbox outside the package and still adds the repo root to `sys.path`.
+on `sys.path` and nothing loads a module by file path, so the install
+(`pip install -e .`, src layout, see `pyproject.toml`) is what makes the
+package importable, from any cwd. The shell drivers put their own checkout's
+`src/` first on `PYTHONPATH`, so a run launched from a worktree uses that
+worktree's code; do the same (`PYTHONPATH=<checkout>/src`) when running
+Python by hand in a checkout the editable install does not point at.
 `plotting/` may import from neither tree — analysis-specific objects are passed
 in by the caller.
 

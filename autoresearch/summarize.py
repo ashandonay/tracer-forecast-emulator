@@ -45,8 +45,7 @@ from collections import defaultdict
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from util import (  # noqa: E402
+from tracer_forecast_emulator.util import (  # noqa: E402
     DEFAULT_BANDS,
     band_mask,
     emulator_error_summary,

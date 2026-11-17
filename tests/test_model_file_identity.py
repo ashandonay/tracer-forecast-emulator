@@ -12,7 +12,7 @@ import pytest
 
 from tracer_forecast_emulator import util
 
-_REPO = Path(__file__).resolve().parents[1]
+_PKG = Path(util.__file__).resolve().parent
 
 
 def test_vocabulary():
@@ -33,7 +33,7 @@ def test_train_payload_carries_the_network_identity():
     The payload is built inside main(), so this checks the source rather than
     running a training job.
     """
-    tree = ast.parse((_REPO / "train.py").read_text())
+    tree = ast.parse((_PKG / "train.py").read_text())
     fn = next(n for n in ast.walk(tree)
               if isinstance(n, ast.FunctionDef) and n.name == "_make_payload")
     payloads = [n for n in ast.walk(fn) if isinstance(n, ast.Dict)]

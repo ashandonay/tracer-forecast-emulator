@@ -29,7 +29,7 @@ from pathlib import Path
 import numpy as np
 
 _SRC = Path.home() / "data" / "desi" / "lya_dr1" / "zlya_v1.0" / "qso_cat_dr1_main_dark_healpix_zlya-v0.fits"
-_INSTALL = Path(__file__).resolve().parent.parent / "data" / "dr1" / "lya"
+_INSTALL = Path(__file__).resolve().parents[1] / "src" / "tracer_forecast_emulator" / "data" / "dr1" / "lya"
 _Z_TRACER_MIN = 1.77
 _EDGES = np.round(np.arange(1.75, 4.60 + 1e-9, 0.05), 3)
 

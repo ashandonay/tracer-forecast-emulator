@@ -79,7 +79,7 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
    `artifacts/checkpoints/model_best.pt`, which is what `summarize.py` and
    `deploy.py` read. So confirmation runs (rule 3 below) cost nothing but GPU time
    and cannot disturb a deployed model.
-6. **Deploy**, separately and deliberately: `python deploy.py --mlflow-exp <experiment>`
+6. **Deploy**, separately and deliberately: `python -m tracer_forecast_emulator.deploy --mlflow-exp <experiment>`
    resolves one run per tracer and writes `models/`, stamping the source run id and
    experiment into each file. Until 2026-09-17 `train.py` deployed on EVERY run, with
    the path derived from `--data-dir` alone -- so experiments overwrote each other,

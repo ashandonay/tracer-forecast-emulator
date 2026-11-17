@@ -6,9 +6,9 @@ plots/
 # (S79/S80). Without this negation `git add -A` silently skips them and a fresh
 # clone has no n(z) tables and no N_tracers box at all -- which is exactly what
 # happened, and was invisible because the files existed locally as untracked.
-!data/**/*.csv
+!src/tracer_forecast_emulator/data/**/*.csv
 # but not make_nz_slices.py --install's backups
-data/**/*.bak
+src/tracer_forecast_emulator/data/**/*.bak
 __pycache__/
 *.egg-info/
 *.log
@@ -20,29 +20,32 @@ autoresearch/worktrees/
 autoresearch/dev/
 
 # regress_sigmas.py / regress_report.py outputs (regenerable; dumps are ~18 MB)
-bao/*.npz
-shapefit/*.npz
-bao/regress_report*.md
+src/tracer_forecast_emulator/bao/*.npz
+src/tracer_forecast_emulator/shapefit/*.npz
+src/tracer_forecast_emulator/bao/regress_report*.md
 
 # Regression dumps: ~25 MB of binaries per set, regenerated on demand
 # with `regress_sigmas.py dump`. Deliberately untracked in a public repo.
-bao/regress_dumps/
-shapefit/regress_dumps/
+src/tracer_forecast_emulator/bao/regress_dumps/
+src/tracer_forecast_emulator/shapefit/regress_dumps/
 
 # MCMC chains + in-flight checkpoints. Pre-2026-08-30 runs wrote here; the
 # path is now util.chains_dir("bao") in the scratch tree. Kept ignored so an
 # older tree cannot commit hundreds of MB of chains to a public repo.
-bao/chains_fourier/
+src/tracer_forecast_emulator/bao/chains_fourier/
 
 # Sweep runner stdout. The per-job logs and RUN.md live in the sweep's own
 # RUNDIR under logs_dir(); this is just the launcher's console output.
-bao/sweep_*.out
+src/tracer_forecast_emulator/bao/sweep_*.out
 
 # Legacy in-repo MCMC caches. Results now live in the sweep RUNDIR under
 # logs_dir("bao"); `comparison_plots --mcmc-dir` selects one and the
 # default finds the newest matching sweep. These are kept only as an
 # audible fallback and must never be committed -- they were untracked
 # AND unignored, one `git add -A` from landing in a public repo.
-bao/mcmc_config.json
-bao/mcmc_fourier.json
-bao/mcmc_fourier_windowed.json
+src/tracer_forecast_emulator/bao/mcmc_config.json
+src/tracer_forecast_emulator/bao/mcmc_fourier.json
+src/tracer_forecast_emulator/bao/mcmc_fourier_windowed.json
+
+# pip wheel / setuptools build tree
+build/

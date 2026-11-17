@@ -27,6 +27,9 @@
 # costs one chain instead of the sweep. Per-entry provenance survives the merge.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Every Python this script starts imports tracer_forecast_emulator from THIS
+# checkout, not whichever one the editable install points at.
+export PYTHONPATH="$(cd "$HERE/../.." && pwd)${PYTHONPATH:+:$PYTHONPATH}"
 PY="${PY:-$HOME/miniconda3/envs/emulator/bin/python}"
 
 TRACERS="${TRACERS:-BGS LRG1 LRG2 LRG3_ELG1 ELG2 QSO}"
@@ -47,7 +50,7 @@ EXTRA="--cosmology $COSMO"
 [ "$WINDOWED" = "1" ] && EXTRA="$EXTRA --windowed"
 [ "$MARG" = "1" ] && EXTRA="$EXTRA --marg-linear"
 
-LOGDIR="$("$PY" -c "import sys; sys.path.insert(0,'$HERE/..'); from util import logs_dir; print(logs_dir('bao'))")"
+LOGDIR="$("$PY" -c "from tracer_forecast_emulator.util import logs_dir; print(logs_dir('bao'))")"
 RUNDIR="$LOGDIR/mcmc_sweep_$(date +%Y%m%d_%H%M%S)"
 mkdir -p "$RUNDIR"
 

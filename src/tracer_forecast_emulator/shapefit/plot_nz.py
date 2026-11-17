@@ -19,7 +19,6 @@ from pathlib import Path
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-_HERE = Path(__file__).resolve().parent
 
 import warnings  # noqa: E402
 warnings.filterwarnings("ignore")
@@ -29,6 +28,7 @@ import matplotlib as mpl  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 from tracer_forecast_emulator.shapefit import core as sf_core  # noqa: E402
+from tracer_forecast_emulator.util import plots_dir  # noqa: E402
 from tracer_forecast_emulator.util import ntracers, tracer_area  # noqa: E402
 
 bao_core = sf_core.bao_core
@@ -111,7 +111,7 @@ def main() -> int:
     ap.add_argument("--n-factor", type=float, default=1.0,
                     help="multiple of the DR1 count (the design axis)")
     ap.add_argument("--out", type=Path,
-                    default=_HERE.parent / "plots" / "nz_by_tracer.png")
+                    default=plots_dir() / "nz_by_tracer.png")
     a = ap.parse_args()
 
     data = gather(a.n_factor)

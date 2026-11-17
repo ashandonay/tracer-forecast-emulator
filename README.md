@@ -31,7 +31,9 @@ working in the repo.
 | `data/dr1/` | Vendored DESI tables, committed; see `PROVENANCE.md` |
 | `survey/` | Offline builders that regenerate the `data/dr1/` tables from DESI's catalogues and randoms |
 | `notebooks/` | Exploration — training curves, errors, the ShapeFit extractor |
-| root | `train.py`, `eval.py`, `util.py`, `scale_data.py`, the submit drivers |
+| `src/tracer_forecast_emulator/` | The package: `bao/`, `shapefit/`, `plotting/`, `data/`, `tracers.yaml`, `hod.yaml`, and `train.py`, `eval.py`, `util.py`, `scale_data.py` |
+| `scripts/` | NERSC kernel job lists and launchers |
+| root | the submit drivers (`submit_train.sh`, `submit_generate_training_data.sh`) |
 
 ## Install
 
@@ -40,13 +42,16 @@ conda activate emulator
 pip install -e .
 ```
 
-The repo root **is** the package `tracer_forecast_emulator` (flat layout — see
-`pyproject.toml`), so `bao/` and `shapefit/` import as
+The package is `src/tracer_forecast_emulator/` (src layout — see
+`pyproject.toml`); outside the Layout table, `bao/`, `shapefit/`, `plotting/`,
+`data/` and the module files in this README mean paths under it. `bao/` and
+`shapefit/` import as
 `tracer_forecast_emulator.bao.<module>` /
 `tracer_forecast_emulator.shapefit.<module>`, and the root modules as
 `tracer_forecast_emulator.util` etc. Every import in the repo uses those
 qualified names and nothing edits `sys.path`, so the scripts need the editable
-install. Both trees define eleven same-named modules (`core`, `mcmc`,
+install (the submit drivers instead put their own checkout's `src/` first on
+`PYTHONPATH`). Both trees define eleven same-named modules (`core`, `mcmc`,
 `fourier_space`, …), and a bare `import core` would resolve to whichever
 analysis imported first.
 
@@ -118,8 +123,8 @@ download**. `init_desi_data.py` fetches the larger public DR1 products
 scripts:
 
 ```bash
-python init_desi_data.py --dry-run   # sizes of whatever is missing
-python init_desi_data.py             # lss + bao + fs + cov (not randoms)
+python -m tracer_forecast_emulator.init_desi_data --dry-run   # sizes of whatever is missing
+python -m tracer_forecast_emulator.init_desi_data             # lss + bao + fs + cov (not randoms)
 ```
 
 ## Workflow
@@ -156,7 +161,7 @@ you can also call directly per tracer.
 *live* forecast pipeline as ground truth, and writes diagnostic plots.
 
 ```bash
-python eval.py --run-id <mlflow_run_id> --analysis bao --tracer-bin LRG2
+python -m tracer_forecast_emulator.eval --run-id <mlflow_run_id> --analysis bao --tracer-bin LRG2
 ```
 
 `--run-id`, `--run-dir` and `--model-path` identify the checkpoint, in that
@@ -220,7 +225,7 @@ Rewrites a directory of `.npz` files with `y` multiplied by a function of the
 inputs — used when raw targets span too many decades to standardize well.
 
 ```bash
-python scale_data.py <data_dir> <expr1> [expr2 ...]
+python -m tracer_forecast_emulator.scale_data <data_dir> <expr1> [expr2 ...]
 ```
 
 Each expression is infix over `+ - * / ^ **`, parentheses, `exp()`, `log()`,
@@ -240,7 +245,7 @@ over target names — to leave the other targets alone. A bare expression applie
 to all of them.
 
 ```bash
-python scale_data.py .../fourier/v2 'sigma_*:hrdrag'
+python -m tracer_forecast_emulator.scale_data .../fourier/v2 'sigma_*:hrdrag'
 ```
 
 **Scope it whenever the targets are not the same kind of quantity.** In the bao
