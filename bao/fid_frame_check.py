@@ -79,12 +79,9 @@ import argparse
 import contextlib
 import json
 import pickle
-import sys
 from pathlib import Path
 from typing import NamedTuple
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.bao import core  # noqa: E402
 import numpy as np  # noqa: E402
@@ -93,9 +90,9 @@ from tracer_forecast_emulator.bao import windowed_cov as wc  # noqa: E402
 from tracer_forecast_emulator.bao import frozen_kernel_check as fkc  # noqa: E402
 from tracer_forecast_emulator.bao import thecov_kernels as tk  # noqa: E402
 from tracer_forecast_emulator.shapefit import window_matrix as wmod  # noqa: E402
-import util as _util  # noqa: E402
+from tracer_forecast_emulator import util as _util  # noqa: E402
 from tracer_forecast_emulator import util as _pkg_util  # noqa: E402
-from util import (get_tracer_config, logs_dir, ntracers, plots_dir,  # noqa: E402
+from tracer_forecast_emulator.util import (get_tracer_config, logs_dir, ntracers, plots_dir,  # noqa: E402
                   thecov_kernel_path, tracer_area)
 
 KMAX = fkc.KMAX_COV

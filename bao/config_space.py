@@ -37,20 +37,18 @@ import numpy as np
 import pandas as pd
 from numpy.polynomial.legendre import leggauss
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import core
 from tracer_forecast_emulator.fisher_guard import NonPositiveFisher, require_positive_definite  # noqa: F401
-from util import TRACER_CONFIGS, effective_redshift, get_tracer_config
+from tracer_forecast_emulator.util import TRACER_CONFIGS, effective_redshift, get_tracer_config
 from desilike.theories.galaxy_clustering import (
     DampedBAOWigglesTracerCorrelationFunctionMultipoles,
     DampedBAOWigglesTracerPowerSpectrumMultipoles,
 )
 from tracer_forecast_emulator.bao.fkp_analytic_cov import (NZSlices, _fkp_integrals, P_FKP_DEFAULT,
                               fkp_p0_for, load_nz_slices)
-from util import tracer_area as _tracer_area
+from tracer_forecast_emulator.util import tracer_area as _tracer_area
 
 # ---------------------------------------------------------------------------
 # Fixed analysis settings
@@ -254,7 +252,7 @@ def pcs2_spline_columns(template, bundle, n_k=4096):
 
 def _get_ntracers(tracer):
     """Delegates to util.ntracers (S80) -- see the note in bao/mcmc.py."""
-    from util import ntracers
+    from tracer_forecast_emulator.util import ntracers
     return ntracers(tracer, "dr1")
 
 

@@ -9,18 +9,13 @@ side `desi_reference._triplet_from_recon_cov` (from bao-recon's q covariance).
 If it did not, the DESI marker and the forecast curve would be different
 quantities on one axis.
 """
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
 # Repo root only, for `import util` (see test_fourier_eval_windowed.py).
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
-from util import sigma_dv_over_rd  # noqa: E402
+from tracer_forecast_emulator.util import sigma_dv_over_rd  # noqa: E402
 
 # LRG2-like fiducial D/r_d at z = 0.706 (DESI 2024 V Table 11).
 _Z, _DM, _DH = 0.706, 17.6976, 20.1727
@@ -85,7 +80,7 @@ def test_matches_desi_side_triplet(tracer):
     path = desi_reference._LIK_DIR / desi_reference._BAO_RECON_FILE[tracer]
     if not path.exists():
         pytest.skip(f"needs the DESI bao-recon bundle: {path}")
-    from util import desi_dr1_stat_sigmas
+    from tracer_forecast_emulator.util import desi_dr1_stat_sigmas
     fid = {"DH_over_rd_fid": _DH, "DM_over_rd_fid": _DM, "DV_over_rd_fid": _DV}
     d = desi_dr1_stat_sigmas("bao", tracer, fid)
     got = sigma_dv_over_rd(d["sigma_DH_over_rd"], d["sigma_DM_over_rd"],
@@ -96,7 +91,7 @@ def test_matches_desi_side_triplet(tracer):
 def test_talk_representative_sigma():
     """The talk layout's pick: D_V combined on anisotropic bins, read directly on
     isotropic ones, and a DH/DM request on an isotropic bin falls back to D_V."""
-    from plotting.check_nz_scaling import representative_sigma
+    from tracer_forecast_emulator.plotting.check_nz_scaling import representative_sigma
 
     extras = {"DH_over_rd_fid": np.array([_DH, _DH]),
               "DM_over_rd_fid": np.array([_DM, _DM]),

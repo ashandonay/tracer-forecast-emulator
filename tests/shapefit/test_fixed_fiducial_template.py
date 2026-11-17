@@ -22,8 +22,6 @@ The live-forecast tests are `slow`: each builds real windowed covariances.
 from __future__ import annotations
 
 import os
-import sys
-from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
@@ -31,9 +29,6 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import numpy as np
 import pytest
 
-_REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "shapefit"))
 
 pytest.importorskip(
     "desilike",
@@ -54,7 +49,7 @@ def fiducial_build(mod):
     """One windowed likelihood at the fiducial cosmology and DR1 density."""
     sf_core, fourier_space = mod
     from tracer_forecast_emulator.shapefit import window_matrix
-    from util import ntracers, effective_redshift
+    from tracer_forecast_emulator.util import ntracers, effective_redshift
 
     N = float(ntracers(_TRACER, "dr1"))
     z_eff = float(effective_redshift(_TRACER, n_tracers=N))
@@ -70,7 +65,7 @@ def test_fiducial_sample_has_one_definition(mod):
     """Three modules used to carry their own copy of the fiducial cosmology."""
     sf_core, _ = mod
     from tracer_forecast_emulator.shapefit import validate_forecast
-    import generate_mean_data
+    from tracer_forecast_emulator.shapefit import generate_mean_data
 
     assert validate_forecast.FID_SAMPLE is sf_core.FIDUCIAL_SAMPLE
     assert generate_mean_data._FID_SAMPLE is sf_core.FIDUCIAL_SAMPLE
@@ -187,7 +182,7 @@ def test_ap_remap_matches_the_extractor(mod):
     """
     sf_core, fourier_space = mod
     from desilike.theories.primordial_cosmology import get_cosmo
-    from util import ntracers, effective_redshift
+    from tracer_forecast_emulator.util import ntracers, effective_redshift
 
     sample = {**sf_core.PARAM_DEFAULTS, **sf_core.FIDUCIAL_SAMPLE,
               "omega_cdm": 0.1564, "N_tracers": float(ntracers(_TRACER, "dr1"))}
@@ -210,7 +205,7 @@ def test_ap_remap_matches_the_extractor(mod):
 def test_generator_defaults_to_the_label_convention():
     """The flag is opt-in, and it refuses the unwindowed arm rather than
     silently producing a cell nothing has been validated in."""
-    import generate_covar_data as g
+    from tracer_forecast_emulator.shapefit import generate_covar_data as g
 
     args = g._build_arg_parser().parse_args(["--tracer-bin", _TRACER])
     assert args.fixed_template is False

@@ -68,7 +68,6 @@ from __future__ import annotations
 import argparse
 import os
 import re
-import sys
 import warnings
 from pathlib import Path
 
@@ -78,13 +77,11 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import matplotlib.pyplot as plt
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.shapefit import mcmc as mc
 from tracer_forecast_emulator.shapefit import fourier_space as fs
-from util import plots_dir, subset_tag
+from tracer_forecast_emulator.util import plots_dir, subset_tag
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 _KEYS = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar_frac", "sigma_m"]

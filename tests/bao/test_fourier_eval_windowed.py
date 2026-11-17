@@ -24,19 +24,11 @@ call that windows the WRONG thing:
      (semantics -- needs the kernels and the v2 training set).
 """
 import os
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-# Repo root only, for `import util`. Deliberately NOT bao/ or shapefit/: those
-# trees hold eleven same-named modules, and putting either on sys.path binds
-# them under bare keys that shadow the other's for the rest of the session.
-# Everything else here goes through tracer_forecast_emulator.<tree>.<module>.
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 TRACER = "LRG2"          # anisotropic: qparqper, 3 targets
 ISO_TRACER = "QSO"       # isotropic: qiso, monopole-only, 1 target
@@ -70,7 +62,7 @@ def _v2_dir():
     path against REAL stored labels, while reporting a cause that was not true.
     """
     try:
-        import util
+        from tracer_forecast_emulator import util
         scratch = util._scratch_root()
     except Exception:                                          # pragma: no cover
         scratch = os.environ.get("SCRATCH")
@@ -83,7 +75,7 @@ def _v2_dir():
 
 def test_unknown_quantity_still_rejected():
     """The guard must keep rejecting typos rather than defaulting to something."""
-    import util
+    from tracer_forecast_emulator import util
     with pytest.raises(ValueError, match="Unknown quantity for bao"):
         util.get_pipeline("bao", "windowed", tracer_bin=TRACER)
 
@@ -97,11 +89,8 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
     data vector to land on -- and BGS/QSO are two of the six tracers this
     emulator serves, so the branch is not hypothetical.
     """
-    import util
-    # Imported by PACKAGE path, which is what util.get_pipeline now uses -- the
-    # bare-name modules are DIFFERENT sys.modules objects, so patching those
-    # would patch something the code under test never looks at. No sys.path
-    # manipulation is needed at all any more.
+    from tracer_forecast_emulator import util
+    # The modules util.get_pipeline imports, so the patches reach the code under test.
     from tracer_forecast_emulator.bao import fourier_space
     from tracer_forecast_emulator.bao import windowed_cov
 
@@ -182,7 +171,7 @@ def test_fourier_reproduces_the_stored_windowed_labels():
         pytest.skip("needs the windowed fourier/v2 training set "
                     "(bao/training_data/dr1/base/fourier/v2)")
     try:
-        import util
+        from tracer_forecast_emulator import util
     except Exception as exc:                                   # pragma: no cover
         pytest.skip(f"util unavailable: {exc}")
 
@@ -250,8 +239,8 @@ def test_ground_truth_works_with_only_the_varied_params(quantity):
     Both bao Fourier quantities are covered; `covar` had the bug first.
     """
     try:
-        import util
-        from util import latin_hypercube_samples
+        from tracer_forecast_emulator import util
+        from tracer_forecast_emulator.util import latin_hypercube_samples
     except Exception as exc:                                   # pragma: no cover
         pytest.skip(f"util unavailable: {exc}")
     try:

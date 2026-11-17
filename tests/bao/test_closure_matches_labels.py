@@ -23,16 +23,10 @@ of the label worker. Two tests hold that in place:
      fiducial, for both frames (Fourier in both coordinate systems) and all
      six tracers.
 """
-import sys
 from pathlib import Path
 
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-# Repo root only, for `import util`; see test_fourier_eval_windowed.py for why
-# bao/ and shapefit/ must not go on sys.path.
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 # Stated, not imported from the code under test.
@@ -46,7 +40,7 @@ def _generator_task(space, tracer, *extra):
     builds for a base-model sample at DR1's N and the fiducial -- from the
     generator's PURE defaults, so a closure that overrode one would diverge.
     `extra` is further CLI arguments, e.g. ("--coords", "fiducial")."""
-    import util
+    from tracer_forecast_emulator import util
     from tracer_forecast_emulator.bao import core
     from tracer_forecast_emulator.bao import generate_covar_data as gcd
     args = gcd._build_arg_parser().parse_args(
@@ -66,7 +60,7 @@ class _Captured(Exception):
 @pytest.mark.parametrize("coords", [None, "theta", "fiducial"])
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, coords):
-    import util
+    from tracer_forecast_emulator import util
     from tracer_forecast_emulator.bao import desi_reference, fourier_space, windowed_cov
 
     calls = []
@@ -103,7 +97,7 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, c
 
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_config_closure_calls_sigma_triplet_like_the_labels(monkeypatch, tracer):
-    import util
+    from tracer_forecast_emulator import util
     from tracer_forecast_emulator.bao import config_space, desi_reference
 
     calls = []
@@ -171,7 +165,7 @@ def _capture_build(monkeypatch):
 
 
 def _derived(tracer):
-    import util
+    from tracer_forecast_emulator import util
     return util.effective_redshift(tracer, n_tracers=util.ntracers(tracer, "dr1"),
                                    data_release="dr1")
 

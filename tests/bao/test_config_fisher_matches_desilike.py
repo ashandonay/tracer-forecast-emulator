@@ -13,15 +13,11 @@ Measured over all six tracers, Ω_m 0.2-0.5 and N×0.6-1.3 (§128): σ_q ≤3.4e
 Parameters are set on the THEORY's init.params before the pipeline is built;
 updates made through a built likelihood's all_params did not take effect.
 """
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 _BUNDLE_DIR = Path.home() / "data" / "desi" / "bao_dr1" / "likelihoods"
 
@@ -66,7 +62,7 @@ def _desilike_cov_q(gen, info, C):
                     reason="DESI DR1 correlation bundles not available")
 @pytest.mark.parametrize("tracer,Om", [("LRG2", 0.3152), ("LRG2", 0.4), ("BGS", 0.25)])
 def test_hand_config_fisher_equals_desilike(tracer, Om):
-    import util
+    from tracer_forecast_emulator import util
     from tracer_forecast_emulator.bao import config_space as cs, core
     gen = cs.xi_sigma_generator(tracer)
     N = gen._N_fid

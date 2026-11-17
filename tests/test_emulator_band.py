@@ -8,17 +8,12 @@ the intersection.
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-_REPO = Path(__file__).resolve().parents[1]
-if str(_REPO) not in sys.path:
-    sys.path.insert(0, str(_REPO))
 
-import util
+from tracer_forecast_emulator import util
 
 NAMES = ["N_tracers", "omega_cdm", "h"]
 X = np.array([[1.0, 0.12, 0.67],    # in both ranges

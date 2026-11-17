@@ -65,15 +65,13 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import core
 from tracer_forecast_emulator.bao import config_space
 from tracer_forecast_emulator.bao import fourier_space
-from util import ntracers, record_build_args, resolved_call, regression_provenance, report_provenance, resolve_regress_dump
+from tracer_forecast_emulator.util import ntracers, record_build_args, resolved_call, regression_provenance, report_provenance, resolve_regress_dump
 
 # Where `compare baseline` looks (util.resolve_regress_dump). Gitignored.
 DUMPS_DIR = Path(__file__).resolve().parent / "regress_dumps"

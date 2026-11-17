@@ -29,8 +29,6 @@ Two tests hold that in place:
 from __future__ import annotations
 
 import os
-import sys
-from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
@@ -38,10 +36,6 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import numpy as np
 import pytest
 
-_REPO = Path(__file__).resolve().parents[2]
-if str(_REPO) not in sys.path:
-    sys.path.insert(0, str(_REPO))
-sys.path.insert(0, str(_REPO / "shapefit"))
 
 pytest.importorskip(
     "desilike",
@@ -64,7 +58,7 @@ def _generator_task(tracer):
     closure that overrode one would diverge."""
     from tracer_forecast_emulator.shapefit import core as sf_core
     from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
-    from util import ntracers
+    from tracer_forecast_emulator.util import ntracers
 
     args = gcd._build_arg_parser().parse_args(["--tracer-bin", tracer])
     zrange, z_eff, param_defaults, area = gcd._task_inputs(args)
@@ -105,7 +99,7 @@ def test_generator_cell_is_what_the_closure_claims(tracer):
     published comparison means.
     """
     from tracer_forecast_emulator.shapefit import desi_reference as dr
-    from util import ntracers, tracer_area, get_tracer_config
+    from tracer_forecast_emulator.util import ntracers, tracer_area, get_tracer_config
 
     (sample, tracer_bin, zrange, z_eff, param_defaults, area,
      data_release, windowed, fixed_template) = dr._label_task(tracer)

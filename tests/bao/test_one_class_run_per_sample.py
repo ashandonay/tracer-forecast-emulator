@@ -10,14 +10,10 @@ reuses its computed engine. The labels are bit-identical either way (§126).
 The count is of CLASS engines created for the SAMPLED parameters; engines for the
 fixed DESI fiducial (window, volumes) only compute background and are cheap.
 """
-import sys
 from pathlib import Path
 
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 _BUNDLE_DIR = Path.home() / "data" / "desi" / "bao_dr1" / "likelihoods"
 _OM = 0.2235  # away from the DESI fiducial, so its engines are distinguishable
@@ -55,7 +51,7 @@ def test_config_sample_runs_class_once(monkeypatch):
 
 @pytest.mark.slow
 def test_fourier_sample_runs_class_once(monkeypatch):
-    import util
+    from tracer_forecast_emulator import util
     if not util.thecov_kernel_path("LRG2", 1.0, 0.01, "bao", 0.30).exists():
         pytest.skip("no BAO thecov kernel for LRG2")
     assert _sampled_engines(monkeypatch, "fourier", "LRG2") == 1

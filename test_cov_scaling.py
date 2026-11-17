@@ -11,8 +11,6 @@ Usage (from this directory):
 from __future__ import annotations
 
 import argparse
-import os
-import sys
 import warnings
 from pathlib import Path
 
@@ -34,11 +32,10 @@ from desilike.theories.galaxy_clustering import (
 from desilike.theories.primordial_cosmology import get_cosmo
 
 # Allow running directly from source tree without installing package.
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__))))
 
-from bao import prep_covar as bao_prep_covar
-from util import TRACER_CONFIGS, get_tracer_config, ntracers_range, plots_dir
-from scale_data import (
+from tracer_forecast_emulator.bao import prep_covar as bao_prep_covar
+from tracer_forecast_emulator.util import TRACER_CONFIGS, get_tracer_config, ntracers_range, plots_dir
+from tracer_forecast_emulator.scale_data import (
     eval_scale_expression,
     scale_expression_latex,
     scale_expression_suffix,

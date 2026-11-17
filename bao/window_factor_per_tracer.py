@@ -42,16 +42,11 @@ import argparse
 import logging
 import pickle
 import re
-import sys
 import warnings
 from pathlib import Path
 
 import numpy as np
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
-sys.path.insert(0, str(_HERE.parent / "shapefit"))
 warnings.filterwarnings("ignore")
 
 _KERNELS = (Path.home() / "scratch" / "bedcosmo" / "num_tracers" / "emulator"
@@ -83,7 +78,7 @@ def _multipoles_and_slices(tracer, k):
         REPTVelocileptorsTracerPowerSpectrumMultipoles as _REPT)
     from desilike.theories.primordial_cosmology import get_cosmo
     from tracer_forecast_emulator.bao import config_space as _cs
-    from util import ntracers, tracer_area
+    from tracer_forecast_emulator.util import ntracers, tracer_area
 
     ours = ctd.our_forecast(tracer, theory="rept")
     theta = ctd.sf_core._to_shapefit_cosmo_params(

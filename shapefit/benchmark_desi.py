@@ -28,15 +28,11 @@ from pathlib import Path
 
 import numpy as np
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
-sys.path.insert(0, str(_HERE.parent / "bao"))
 
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import core as bao_core  # noqa: E402  (bao/core.py)
-from util import effective_redshift, ntracers, tracer_area  # noqa: E402
+from tracer_forecast_emulator.util import effective_redshift, ntracers, tracer_area  # noqa: E402
 
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 

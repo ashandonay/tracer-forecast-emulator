@@ -34,16 +34,10 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
-import sys
 import warnings
-from pathlib import Path
 
 import numpy as np
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
-sys.path.insert(0, str(_HERE.parent / "bao"))
 warnings.filterwarnings("ignore")
 
 _ELLS = (0, 2)
@@ -165,7 +159,7 @@ def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
 
 def _plot_diag(res, label, tag):
     import matplotlib.pyplot as plt
-    from util import plots_dir
+    from tracer_forecast_emulator.util import plots_dir
 
     n = len(res)
     fig, axes = plt.subplots(2, n, figsize=(3.7 * n, 6.6), squeeze=False)
@@ -209,7 +203,7 @@ def _plot_diag(res, label, tag):
 def _plot_matrix(res, label, tag):
     """Correlation matrices, one ROW per tracer, three series across."""
     import matplotlib.pyplot as plt
-    from util import plots_dir
+    from tracer_forecast_emulator.util import plots_dir
 
     n = len(res)
     fig, axes = plt.subplots(n, 3, figsize=(12.5, 4.1 * n), squeeze=False)
@@ -273,7 +267,7 @@ def _plot_cov4(res, label, tag):
     """
     import matplotlib.pyplot as plt
     from matplotlib.colors import SymLogNorm
-    from util import plots_dir
+    from tracer_forecast_emulator.util import plots_dir
 
     n = len(res)
     fig, axes = plt.subplots(n, 4, figsize=(16.5, 4.3 * n), squeeze=False)
@@ -358,7 +352,7 @@ def _plot_targets(res, label, tag, theory="rept"):
     """
     import matplotlib.pyplot as plt
     from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
-    from util import plots_dir
+    from tracer_forecast_emulator.util import plots_dir
 
     names = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar", "sigma_m"]
     lab = [r"$q_{\rm iso}$", r"$q_{\rm ap}$", r"$f\sigma_r$", r"$m$"]
@@ -415,7 +409,7 @@ def main() -> int:
     args = p.parse_args()
 
     from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
-    from util import subset_tag
+    from tracer_forecast_emulator.util import subset_tag
 
     label = ("rotated+thetacut" if args.rotated
              else ("thetacut" if args.thetacut else "plain")).replace("+", "_")

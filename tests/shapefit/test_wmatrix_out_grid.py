@@ -20,16 +20,10 @@ guard unable to catch what it exists for:
   1. both window flavours are READABLE, and the bundle's grid is accepted;
   2. a window on a genuinely different grid is still REJECTED.
 """
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-for _p in (str(_ROOT), str(_ROOT / "shapefit")):
-    if _p not in sys.path:
-        sys.path.insert(0, _p)
 
 TRACER = "LRG1"
 
@@ -37,7 +31,7 @@ TRACER = "LRG1"
 def _bundle_window():
     """DESI's rotated bundle window, or None if the bundle is not on disk."""
     try:
-        from compare_to_desi import fs_bundle, rotated_window
+        from tracer_forecast_emulator.shapefit.compare_to_desi import fs_bundle, rotated_window
         return rotated_window(fs_bundle(TRACER, "full"))
     except Exception:
         return None
@@ -45,7 +39,7 @@ def _bundle_window():
 
 def _our_window():
     try:
-        import window_matrix as wmx
+        from tracer_forecast_emulator.shapefit import window_matrix as wmx
         return wmx.fit_wmatrix(TRACER)
     except Exception:
         return None
@@ -53,7 +47,7 @@ def _our_window():
 
 def test_both_window_flavours_are_readable():
     """pypower's xout and lsstypes' observable are the same quantity."""
-    import core
+    from tracer_forecast_emulator.shapefit import core
 
     ours, bundle = _our_window(), _bundle_window()
     if ours is None or bundle is None:
@@ -70,7 +64,7 @@ def test_both_window_flavours_are_readable():
 
 def test_an_unreadable_window_is_reported_not_crashed():
     """The guard must name the fault, not IndexError while formatting it."""
-    import core
+    from tracer_forecast_emulator.shapefit import core
 
     grid, kind = core._wmatrix_out_grid(object())
     assert grid is None and kind is None
@@ -79,14 +73,11 @@ def test_an_unreadable_window_is_reported_not_crashed():
 def test_the_bundle_window_builds_a_likelihood():
     """The end-to-end case the guard was rejecting: bundle cov + its window.
 
-    Built through `compare_to_desi` rather than through `comparison_plots`,
-    which is one of the twelve module names bao/ and shapefit/ BOTH define --
-    `import comparison_plots` gets whichever directory is earlier on sys.path,
-    and in a full-suite run that was bao's. `compare_to_desi` is shapefit-only,
-    so this reaches the guard directly instead of through the plotting layer.
+    Built through `compare_to_desi` rather than through `comparison_plots`, so
+    this reaches the guard directly instead of through the plotting layer.
     """
     try:
-        from compare_to_desi import (fs_bundle, our_forecast, read_desi_bundle,
+        from tracer_forecast_emulator.shapefit.compare_to_desi import (fs_bundle, our_forecast, read_desi_bundle,
                                      rotated_window)
     except Exception:
         pytest.skip("shapefit compare_to_desi unavailable")
@@ -112,7 +103,7 @@ def test_a_genuinely_wrong_grid_is_still_rejected():
     the failure the guard exists to catch, and the one a loose tolerance would
     wave through.
     """
-    import core
+    from tracer_forecast_emulator.shapefit import core
 
     ours = _our_window()
     if ours is None:

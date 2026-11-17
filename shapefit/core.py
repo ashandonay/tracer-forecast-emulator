@@ -60,7 +60,6 @@ if os.environ.get("_PREP_COVAR_WORKER") == "1":
     os.dup2(_devnull_fd, 2)
     os.close(_devnull_fd)
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 import numpy as np
 from scipy.optimize import brentq
@@ -127,40 +126,10 @@ from desilike.theories.galaxy_clustering import (
 )
 from desilike.theories.primordial_cosmology import get_cosmo
 
-from util import effective_redshift, get_tracer_config, tracer_area
+from tracer_forecast_emulator.util import effective_redshift, get_tracer_config, tracer_area
 
 # Shared survey-physics + sampling machinery from the production BAO pipeline.
-# Imported as a module (never `import core` — that would self-import when the
-# scripts run with cwd=shapefit/). bao/ stays untouched and regression-frozen.
-try:
-    from tracer_forecast_emulator.bao import core as bao_core
-except (ImportError, ModuleNotFoundError):
-    import importlib.util
-
-    _spec = importlib.util.spec_from_file_location(
-        "bao_core", str(Path(__file__).resolve().parent.parent / "bao" / "core.py")
-    )
-    bao_core = importlib.util.module_from_spec(_spec)
-    sys.modules["bao_core"] = bao_core
-    _spec.loader.exec_module(bao_core)
-
-def _load_bao_module(name: str):
-    """Import a module from bao/ by path, cached in sys.modules.
-
-    Same mechanism as bao_core above and for the same reason: bao/ is
-    deliberately kept off sys.path, because both analyses have a
-    `fourier_space` and whichever directory came first would win.
-    """
-    if name in sys.modules:
-        return sys.modules[name]
-    import importlib.util
-
-    spec = importlib.util.spec_from_file_location(
-        name, str(Path(__file__).resolve().parent.parent / "bao" / f"{name}.py"))
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules[name] = mod
-    spec.loader.exec_module(mod)
-    return mod
+from tracer_forecast_emulator.bao import core as bao_core
 
 
 warnings.filterwarnings("default")
@@ -1082,10 +1051,7 @@ def build_shapefit_likelihood(
     # it is DESI's data vector. The extra evaluation is cheap next to the
     # covariance assembly, which is itself 0.14 s once the geometry is cached.
     if windowed_cov:
-        # Loaded by PATH, exactly as bao_core is above, and for the same reason:
-        # bao/ is deliberately not on sys.path, and putting it there would
-        # shadow shapefit's own fourier_space with bao's.
-        _wc = _load_bao_module("windowed_cov")
+        from tracer_forecast_emulator.bao import windowed_cov as _wc
         _dk = float(klim_spec[2])
         _k_ext = np.arange(kernel_kmin + _dk / 2.0, float(klim_spec[1]), _dk)
         # ells=(0,2,4): the Gaussian covariance of P0 and P2 couples to P4, so

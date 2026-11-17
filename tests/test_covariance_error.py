@@ -9,17 +9,12 @@ not a covariance is refused rather than guessed at.
 """
 from __future__ import annotations
 
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-_REPO = Path(__file__).resolve().parents[1]
-if str(_REPO) not in sys.path:
-    sys.path.insert(0, str(_REPO))
 
-import util
+from tracer_forecast_emulator import util
 
 BAO = ["sigma_DH_over_rd", "sigma_DM_over_rd", "rho_DH_DM"]
 SHAPEFIT = ["sigma_qiso", "sigma_qap", "sigma_f_sigmar", "sigma_m",

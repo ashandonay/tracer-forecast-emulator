@@ -6,14 +6,8 @@
    vendored randoms-derived table, and a missing table raises instead of falling
    back to a sky-averaged slice sum it no longer has.
 """
-import sys
-from pathlib import Path
 
 import pytest
-
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 
 def test_config_space_refuses_non_dr1():

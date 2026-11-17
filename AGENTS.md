@@ -74,11 +74,15 @@ the same way at 3.4.30. Set it always.
 on the name, so whichever analysis imported first won and the other silently got
 the wrong module — a class of bug whose symptoms never name the cause.
 
-**Write new cross-module imports as `tracer_forecast_emulator.<tree>.<module>.`** The
-editable install provides the package (flat layout: repo root *is*
-`tracer_forecast_emulator`, see `pyproject.toml`). Each module keeps its `sys.path`
-bootstrap, so running a CLI with `cwd=bao/` still works. `plotting/` may import
-from neither tree — analysis-specific objects are passed in by the caller.
+**Every repo-local import is package-qualified**, the repo-root modules
+included: `from tracer_forecast_emulator.util import …`,
+`from tracer_forecast_emulator.bao import core`. Nothing puts a source directory
+on `sys.path` and nothing loads a module by file path, so the editable install
+(flat layout: repo root *is* `tracer_forecast_emulator`, see `pyproject.toml`)
+is what makes the package importable, from any cwd. `autoresearch/` is a
+sandbox outside the package and still adds the repo root to `sys.path`.
+`plotting/` may import from neither tree — analysis-specific objects are passed
+in by the caller.
 
 ## Tests
 

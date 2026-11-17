@@ -42,9 +42,10 @@ missing. A skip is not a pass: check the reason is one you expect.
 keys them on the name alone, so whichever analysis imported first won and the
 other silently got the wrong module.
 
-It is structurally impossible now: 173 statements across 52 files import as
-`tracer_forecast_emulator.<tree>.<module>`, which are distinct `sys.modules` keys.
-**Write new imports that way.** A bare `import core` in either tree brings the
+It is structurally impossible now: every repo-local import is
+`tracer_forecast_emulator.<tree>.<module>` (or `tracer_forecast_emulator.util`
+for the root modules), which are distinct `sys.modules` keys, and no module or
+test puts a source directory on `sys.path`. **Write new imports that way.** A bare `import core` in either tree brings the
 hazard back, and it will not announce itself — the failures never named the
 cause:
 
@@ -55,9 +56,9 @@ cause:
 - three `test_mcmc_covariance_wiring` failures, from an unrelated test file's
   `sys.path.insert`
 
-Importing by path is not sufficient on its own, which is why the old workaround
-did not hold: it guards the outer import, but the loaded module's own bare
-imports still resolve through `sys.path`.
+Do not load a module by file path (`importlib.util.spec_from_file_location`)
+either: it makes a second copy under another name, with its own module-level
+caches, and the copy's own bare imports still resolve through `sys.path`.
 
 ## `pytest` used to collect zero tests
 

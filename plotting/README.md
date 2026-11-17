@@ -5,9 +5,8 @@ here once; each pipeline supplies its own data. This package is
 `tracer_forecast_emulator.plotting` (the repo root is the importable package, flat
 layout).
 
-**Import rule.** Nothing here may import from `bao/` or `shapefit/`. Both define
-`core`, `fourier_space`, `comparison_plots` and friends, so whichever directory
-came first on `sys.path` would win. Anything analysis-specific is passed *in* by
+**Import rule.** Nothing here may import from `bao/` or `shapefit/`, so the
+figures stay analysis-agnostic. Anything analysis-specific is passed *in* by
 the caller — see `frozen_kernel.Analysis`.
 
 There are two kinds of thing in here:

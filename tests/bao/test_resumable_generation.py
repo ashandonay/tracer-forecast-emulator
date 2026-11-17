@@ -3,15 +3,11 @@ uninterrupted run returns what the in-memory loop always did, a run killed
 partway and resumed returns the same dataset as an uninterrupted one, and a
 resume under different arguments is refused."""
 import json
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from tracer_forecast_emulator.bao import core  # noqa: E402
 from tracer_forecast_emulator.bao.generation_checkpoint import (  # noqa: E402
@@ -21,7 +17,7 @@ from tracer_forecast_emulator.bao.generation_checkpoint import (  # noqa: E402
     partial_path,
     run_config_from_args,
 )
-import util  # noqa: E402
+from tracer_forecast_emulator import util  # noqa: E402
 
 N_PRIOR = {"dist": "uniform", "low": 1e5, "high": 2e5}
 

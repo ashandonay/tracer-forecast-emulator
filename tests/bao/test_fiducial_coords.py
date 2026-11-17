@@ -5,16 +5,11 @@ The pieces are checked against closed forms. The assembled forecast is scored
 against references rebuilt at theta by `fid_frame_check.py score` (bao/§137,
 §139), which needs thecov kernels and windows at off-fiducial points.
 """
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
 # Repo root only, for `import util` (see test_fourier_eval_windowed.py).
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 from tracer_forecast_emulator.bao import core  # noqa: E402
 

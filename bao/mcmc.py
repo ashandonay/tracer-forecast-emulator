@@ -34,7 +34,6 @@ import functools
 import datetime as _dt
 import json
 import os
-import sys
 import warnings
 from pathlib import Path
 
@@ -48,13 +47,11 @@ import numpy as np
 import pandas as pd
 from scipy.special import spherical_jn
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import core
 from tracer_forecast_emulator.bao.desi_reference import _recon_sigmas
-from util import (TRACER_CONFIGS, get_tracer_config, tracer_area, chains_dir,
+from tracer_forecast_emulator.util import (TRACER_CONFIGS, get_tracer_config, tracer_area, chains_dir,
                   effective_redshift)
 
 _HERE = Path(__file__).resolve().parent
@@ -281,7 +278,7 @@ def _get_ntracers(data_release, tracer):
     from ~/data -- which the repo no longer ships to, so it would have failed on
     a fresh checkout while util.ntracers worked. Verified identical on all six
     DR1 bins before switching."""
-    from util import ntracers
+    from tracer_forecast_emulator.util import ntracers
     return ntracers(tracer, data_release)
 
 
@@ -442,7 +439,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                     "Gaussian would be built and then discarded, leaving only "
                     "windowed derivatives -- the half-set core.py refuses.")
             from tracer_forecast_emulator.bao import windowed_cov as _wc
-            from util import thecov_kernel_path
+            from tracer_forecast_emulator.util import thecov_kernel_path
             _kp = thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30)
             if not _kp.exists():
                 raise FileNotFoundError(

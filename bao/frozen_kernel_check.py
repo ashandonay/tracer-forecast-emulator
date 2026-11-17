@@ -55,16 +55,13 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
 import contextlib
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.bao import core  # noqa: E402  (before h5py-importing modules)
 import numpy as np               # noqa: E402
 from tracer_forecast_emulator.bao import fourier_space as fs  # noqa: E402
 from tracer_forecast_emulator.bao import windowed_cov as wc  # noqa: E402
-from util import (get_tracer_config, tracer_area, ntracers,  # noqa: E402
+from tracer_forecast_emulator.util import (get_tracer_config, tracer_area, ntracers,  # noqa: E402
                   jeffreys,
                   thecov_kernel_path)
 

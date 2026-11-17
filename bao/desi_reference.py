@@ -16,15 +16,13 @@ this pipeline is actually compared against, and offering a second, differently
 defined σ under an inviting name is how the wrong one gets used.
 """
 from __future__ import annotations
-import os, sys, json, warnings
+import os, json, warnings
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 from pathlib import Path
 
 import h5py
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import core
@@ -51,7 +49,7 @@ _LIK_DIR = _DR1_DIR / "likelihoods"
 
 def _get_ntracers(tracer):
     """Delegates to util.ntracers (S80) -- see the note in bao/mcmc.py."""
-    from util import ntracers
+    from tracer_forecast_emulator.util import ntracers
     return ntracers(tracer, "dr1")
 
 
@@ -158,7 +156,7 @@ def _prod_fourier_targets(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
     if kmax_cov is None:
         kmax_cov = _LABEL_KMAX_COV
     if windowed:
-        from util import thecov_kernel_path
+        from tracer_forecast_emulator.util import thecov_kernel_path
         _kx = float(kmax_cov)
         _kp = thecov_kernel_path(tracer, 1.0, 0.01, "bao", _kx)
         if not _kp.exists():

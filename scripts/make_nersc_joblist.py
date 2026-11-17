@@ -21,12 +21,8 @@ from __future__ import annotations
 
 import argparse
 import re
-import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bao"))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shapefit"))
 
 def _n_factors(tracer, n_points):
     """N_tracers sample points spanning THIS tracer's own design box.
@@ -41,7 +37,7 @@ def _n_factors(tracer, n_points):
     analysis is against fiducial, so the reference point has to exist.
     """
     import numpy as np
-    from util import ntracers, ntracers_range
+    from tracer_forecast_emulator.util import ntracers, ntracers_range
     n1 = ntracers(tracer, "dr1")
     lo, hi = (x / n1 for x in ntracers_range(tracer, "dr1"))
     # Space each side of 1.0 separately rather than appending 1.0 to a linspace
@@ -90,16 +86,16 @@ def main() -> int:
     p.add_argument("--out", default="scripts/nersc_joblist.tsv")
     args = p.parse_args()
 
-    import fkp_analytic_cov as fac
+    from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
 
     # shapefit and BAO do NOT share the 0.8<z<1.1 bin: BAO fits the combined
     # LRG3_ELG1, shapefit fits LRG3 alone (DESI 2024 V Sec 2). Emitting
     # shapefit's map for a BAO run would build a kernel for a bin BAO never
     # uses and skip the one it does.
     if args.analysis == "bao":
-        from windowed_cov import _BAO_SAMPLE as _SAMPLE
+        from tracer_forecast_emulator.bao.windowed_cov import _BAO_SAMPLE as _SAMPLE
     else:
-        from compare_to_desi import _DESI_SAMPLE as _SAMPLE
+        from tracer_forecast_emulator.shapefit.compare_to_desi import _DESI_SAMPLE as _SAMPLE
 
     rows = []
     for tracer, sample in _SAMPLE.items():

@@ -84,15 +84,12 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
-import sys
 import warnings
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
@@ -100,7 +97,7 @@ import h5py
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
-from util import ntracers, plots_dir, subset_tag, tracer_area
+from tracer_forecast_emulator.util import ntracers, plots_dir, subset_tag, tracer_area
 
 _LIK_DIR = Path.home() / "data" / "desi" / "bao_dr1" / "likelihoods"
 _COV_DIR = _LIK_DIR / "covariance"
@@ -685,7 +682,6 @@ def _windowed_analytic_cov(tracer: str, win: Dict, P_ells: np.ndarray,
     not measured clustering.
     """
     from desilike.theories.primordial_cosmology import get_cosmo
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bao"))
     from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
 
     from tracer_forecast_emulator.bao import config_space as _cs
@@ -721,7 +717,6 @@ def _analytic_cov_on_obs_grid(tracer: str, ours: Dict) -> np.ndarray:
     from desilike.theories.galaxy_clustering import (
         ShapeFitPowerSpectrumTemplate, KaiserTracerPowerSpectrumMultipoles)
     from desilike.theories.primordial_cosmology import get_cosmo
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "bao"))
     from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
 
     base = ours["base"]

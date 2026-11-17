@@ -110,7 +110,7 @@ def fkp_p0_for(tracer_bin: str, data_release: str = "dr1") -> float:
     if key in _P0_CACHE:
         return _P0_CACHE[key]
 
-    from util import nz_slices_path
+    from tracer_forecast_emulator.util import nz_slices_path
 
     path = nz_slices_path(f"{tracer_bin}_desi_nx.csv", data_release)
     try:
@@ -236,7 +236,7 @@ def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
     """
     import numpy as _np
     from pathlib import Path as _Path
-    from util import reference_table_path
+    from tracer_forecast_emulator.util import reference_table_path
     d = _np.load(_Path(reference_table_path("dr1", "desi_data.csv")).parent
                  / "fkp_moments" / f"{tracer_bin}_fkp_moments.npz")
     nz = _np.asarray(d["nx"], dtype=_np.float64) * float(n_factor)
@@ -457,7 +457,7 @@ def load_nz_slices(
     import pandas as pd
     from pathlib import Path
 
-    from util import nz_slices_path
+    from tracer_forecast_emulator.util import nz_slices_path
 
     path = nz_slices_path(f"{tracer_bin}_nz_slices.csv", data_release,
                           base_dir=nz_slices_dir)

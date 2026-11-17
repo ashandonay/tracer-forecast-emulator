@@ -11,7 +11,7 @@ training label's redshift, not a refactor.
 import numpy as np
 import pytest
 
-import util
+from tracer_forecast_emulator import util
 
 # (N at the low edge of the design box, DR1 N, high edge)
 REF = {

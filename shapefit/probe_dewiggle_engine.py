@@ -29,12 +29,10 @@ from __future__ import annotations
 
 import argparse
 import itertools
-import sys
 from typing import Dict, List
 
 import numpy as np
 
-sys.path.insert(0, str(__file__.rsplit("/", 1)[0]))
 
 from tracer_forecast_emulator.shapefit import core as sf_core  # noqa: E402
 from tracer_forecast_emulator.shapefit import fourier_space as fs  # noqa: E402

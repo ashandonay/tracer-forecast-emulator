@@ -19,19 +19,15 @@ import os
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
-import sys
 import traceback
 import warnings
 from collections import OrderedDict
-from pathlib import Path
 from typing import Dict, List, Tuple
 
 import numpy as np
 
 warnings.filterwarnings("ignore")
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFisher re-exported)
     NonPositiveFisher,
@@ -39,21 +35,9 @@ from tracer_forecast_emulator.fisher_guard import (  # noqa: F401 (NonPositiveFi
     fisher_matrix,
 )
 from tracer_forecast_emulator.shapefit import desi_reference
-from util import describe_value, resolved_call
+from tracer_forecast_emulator.util import describe_value, resolved_call
 
-# Robust import of the sibling core module (never a bare `import core`, which
-# is ambiguous once both bao/ and shapefit/ have been put on sys.path).
-try:
-    from tracer_forecast_emulator.shapefit import core as sf_core
-except (ImportError, ModuleNotFoundError):
-    import importlib.util
-
-    _spec = importlib.util.spec_from_file_location(
-        "shapefit_core", str(Path(__file__).resolve().parent / "core.py")
-    )
-    sf_core = importlib.util.module_from_spec(_spec)
-    sys.modules["shapefit_core"] = sf_core
-    _spec.loader.exec_module(sf_core)
+from tracer_forecast_emulator.shapefit import core as sf_core
 
 TARGET_NAMES = sf_core.TARGET_NAMES
 _PHYS_NAMES = sf_core._PHYS_NAMES
@@ -260,7 +244,7 @@ def fixed_template_fisher(
     template at θ).
     """
     from scipy.optimize import least_squares
-    import util
+    from tracer_forecast_emulator import util
 
     if param_defaults:
         sample = {**param_defaults, **sample}

@@ -42,10 +42,7 @@ os.environ.setdefault("JAX_PLATFORMS", "cpu")
 import argparse
 import sys
 import traceback
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from tracer_forecast_emulator.bao.core import (
     CONSTRAINTS,
@@ -65,7 +62,7 @@ from tracer_forecast_emulator.bao.generation_checkpoint import (
     partial_path,
     run_config_from_args,
 )
-from util import (
+from tracer_forecast_emulator.util import (
     TRACER_TYPE_CHOICES,
     get_default_save_path,
     get_tracer_config,

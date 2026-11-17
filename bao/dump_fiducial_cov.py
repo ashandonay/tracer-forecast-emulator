@@ -35,17 +35,14 @@ os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
 
 import argparse
-import sys
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from tracer_forecast_emulator.bao import core as pc  # noqa: E402
 from tracer_forecast_emulator.bao import windowed_cov as wc  # noqa: E402
-from util import (effective_redshift, get_tracer_config, ntracers,  # noqa: E402
+from tracer_forecast_emulator.util import (effective_redshift, get_tracer_config, ntracers,  # noqa: E402
                   tracer_area)
 
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO")

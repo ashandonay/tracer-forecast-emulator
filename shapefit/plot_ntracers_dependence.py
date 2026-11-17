@@ -43,12 +43,10 @@ import multiprocessing as mp
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 
-from util import (TRACER_COLORS, get_default_save_path, ntracers,
+from tracer_forecast_emulator.util import (TRACER_COLORS, get_default_save_path, ntracers,
                   ntracers_range, plots_dir)
 
 # Fiducial-sweep bins are the shapefit samples (LRG3, not the BAO LRG3+ELG1).

@@ -67,8 +67,7 @@ import matplotlib.ticker as mticker
 import matplotlib.transforms as mtransforms
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from util import (  # noqa: E402
+from tracer_forecast_emulator.util import (  # noqa: E402
     TRACER_COLORS,
     _scratch_root,
     decode_and_unscale,
@@ -84,7 +83,7 @@ from util import (  # noqa: E402
     subset_tag,
     tracers_for,
 )
-from plotting.conventions import LW_DESI, MARKER_DESI, MS_DESI, Z_DESI  # noqa: E402
+from tracer_forecast_emulator.plotting.conventions import LW_DESI, MARKER_DESI, MS_DESI, Z_DESI  # noqa: E402
 
 DISPLAY = {"LRG3_ELG1": "LRG3+ELG1", "Lya_QSO": "Lya QSO"}
 
@@ -843,7 +842,7 @@ def _usable_tracers(analysis: str, requested, only_own: bool) -> list[str]:
     ``--tracers`` list can serve both analyses (LRG3_ELG1 is bao's, LRG3
     shapefit's).
     """
-    from util import get_tracer_config
+    from tracer_forecast_emulator.util import get_tracer_config
 
     tracers = list(requested) if requested else tracers_for(analysis)
     if requested and only_own:

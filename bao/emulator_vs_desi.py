@@ -37,7 +37,7 @@ Usage (from bao/, emulator env):
     ... emulator_vs_desi.py --models-dir /path/to/models/dr1/base
 """
 from __future__ import annotations
-import argparse, os, sys, warnings
+import argparse, os, warnings
 from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
@@ -48,17 +48,14 @@ from matplotlib.lines import Line2D
 import numpy as np
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import config_space as cc
 from tracer_forecast_emulator.bao import desi_reference as rs
-from util import decode_emulator_outputs, load_model, plots_dir, standardize_emulator_inputs
+from tracer_forecast_emulator.util import decode_emulator_outputs, load_model, plots_dir, standardize_emulator_inputs
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _DISPLAY = {"LRG3_ELG1": "LRG3+ELG1"}
-_HERE = Path(__file__).resolve().parent
 _DEFAULT_MODELS = Path.home() / "scratch/bedcosmo/num_tracers/emulator/bao/models/dr1/base/config/v4"
 
 _QUANTITIES = [

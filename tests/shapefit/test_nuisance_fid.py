@@ -5,13 +5,10 @@ build moves the derivatives while C_gauss is already constructed, so a
 "derivatives only" and a "both channels" arm come out byte-identical and the
 measurement silently answers a different question than it claims.
 """
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "shapefit"))
 
 TR = "LRG2"
 NF = {"alpha0p": 12.5, "sn2p": -5.0}      # ~1 sigma of their priors
@@ -19,7 +16,7 @@ NF = {"alpha0p": 12.5, "sn2p": -5.0}      # ~1 sigma of their priors
 
 @pytest.fixture(scope="module")
 def builds():
-    import mcmc
+    from tracer_forecast_emulator.shapefit import mcmc
     a = mcmc.build(TR, "rept", cosmo="fiducial")
     b = mcmc.build(TR, "rept", cosmo="fiducial", nuisance_fid=NF)
     return a, b
@@ -46,7 +43,7 @@ def test_data_vector_also_moves(builds):
 
 def test_none_is_a_no_op(builds):
     """The default must reproduce the pre-S147 build exactly."""
-    import mcmc
+    from tracer_forecast_emulator.shapefit import mcmc
     a, _ = builds
     c = mcmc.build(TR, "rept", cosmo="fiducial", nuisance_fid=None)
     Ca = np.asarray(a["cov_components"]["C_total"], dtype=float)
@@ -56,7 +53,7 @@ def test_none_is_a_no_op(builds):
 
 def test_unknown_name_raises():
     """A typo must fail loudly, not be silently ignored."""
-    import mcmc
+    from tracer_forecast_emulator.shapefit import mcmc
     with pytest.raises(ValueError, match="not in the theory"):
         mcmc.build(TR, "rept", cosmo="fiducial",
                    nuisance_fid={"alpha0p": 1.0, "not_a_param": 2.0})

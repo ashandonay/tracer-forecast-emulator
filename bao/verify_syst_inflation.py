@@ -13,8 +13,7 @@ Usage (from bao/, emulator env):
         ~/miniconda3/envs/emulator/bin/python verify_syst_inflation.py
 """
 from __future__ import annotations
-import os, sys, warnings
-from pathlib import Path
+import os, warnings
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 os.environ.setdefault("JAX_PLATFORMS", "cpu")
@@ -23,10 +22,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from util import plots_dir
+from tracer_forecast_emulator.util import plots_dir
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import config_space as cc
@@ -34,7 +31,6 @@ from tracer_forecast_emulator.bao import desi_reference as rs
 
 _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _DISPLAY = {"LRG3_ELG1": "LRG3+ELG1"}
-_HERE = Path(__file__).resolve().parent
 _QUANTITIES = [
     ("DH_over_rs", r"$\sigma(D_H/r_d)$"),
     ("DM_over_rs", r"$\sigma(D_M/r_d)$"),

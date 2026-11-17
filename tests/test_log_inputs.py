@@ -9,15 +9,12 @@ exactly what training fed the net. They also pin that checkpoints without the
 key keep linear inputs, and that the torch path keeps gradients finite.
 """
 
-import sys
-from pathlib import Path
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-import util  # noqa: E402
+from tracer_forecast_emulator import util  # noqa: E402
 
 torch = pytest.importorskip("torch")
 train = pytest.importorskip("train")

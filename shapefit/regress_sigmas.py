@@ -70,14 +70,12 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
-from util import ntracers, record_build_args, regression_provenance, report_provenance, tracer_area, resolve_regress_dump
+from tracer_forecast_emulator.util import ntracers, record_build_args, regression_provenance, report_provenance, tracer_area, resolve_regress_dump
 
 # Where `compare baseline` looks (util.resolve_regress_dump). Gitignored.
 DUMPS_DIR = Path(__file__).resolve().parent / "regress_dumps"
@@ -193,7 +191,7 @@ def _dump_mean(out: Dict[str, np.ndarray], tracer: str) -> None:
 
     cosmo_fid = get_cosmo(("DESI", dict(theta_fid)))
     fo_fid = cosmo_fid.get_fourier()
-    from util import get_tracer_config, ntracers
+    from tracer_forecast_emulator.util import get_tracer_config, ntracers
 
     # DR1-only harness (COSMO_GRID is a DR1 box), so the release is pinned.
     cfg = get_tracer_config(tracer, data_release="dr1")

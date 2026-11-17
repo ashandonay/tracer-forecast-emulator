@@ -10,51 +10,26 @@ import numpy as np
 import torch
 from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__))))
-try:
-    # Package context (deployed as bedcosmo.num_tracers.emulator).
-    from .util import (
-        git_provenance as _git_provenance,
-        get_default_save_path,
-        _next_version,
-        TRACER_TYPE_CHOICES,
-        build_model,
-        model_label,
-        decode_emulator_outputs,
-        decode_and_unscale,
-        load_scale_expressions,
-        unscale_targets,
-        transform_emulator_targets_forward,
-        transform_emulator_inputs,
-        covariance_layout,
-        emulator_covariance_error,
-        mlflow_tracking_uri as util_mlflow_tracking_uri,
-        mlflow_tracking_dir as util_mlflow_tracking_dir,
-        NETWORK_CHECKPOINT_IDENTITY,
-    )
-    from .eval import run_eval
-except ImportError:
-    # Script context (run directly from this dir; sys.path.insert above puts it first).
-    from util import (
-        git_provenance as _git_provenance,
-        get_default_save_path,
-        _next_version,
-        TRACER_TYPE_CHOICES,
-        build_model,
-        model_label,
-        decode_emulator_outputs,
-        decode_and_unscale,
-        load_scale_expressions,
-        unscale_targets,
-        transform_emulator_targets_forward,
-        transform_emulator_inputs,
-        covariance_layout,
-        emulator_covariance_error,
-        mlflow_tracking_uri as util_mlflow_tracking_uri,
-        mlflow_tracking_dir as util_mlflow_tracking_dir,
-        NETWORK_CHECKPOINT_IDENTITY,
-    )
-    from eval import run_eval
+from tracer_forecast_emulator.util import (
+    git_provenance as _git_provenance,
+    get_default_save_path,
+    _next_version,
+    TRACER_TYPE_CHOICES,
+    build_model,
+    model_label,
+    decode_emulator_outputs,
+    decode_and_unscale,
+    load_scale_expressions,
+    unscale_targets,
+    transform_emulator_targets_forward,
+    transform_emulator_inputs,
+    covariance_layout,
+    emulator_covariance_error,
+    mlflow_tracking_uri as util_mlflow_tracking_uri,
+    mlflow_tracking_dir as util_mlflow_tracking_dir,
+    NETWORK_CHECKPOINT_IDENTITY,
+)
+from tracer_forecast_emulator.eval import run_eval
 
 def load_data(data_path: str, tracer_bin: str | None = None) -> Dict[str, np.ndarray]:
     if tracer_bin and os.path.isfile(f"{data_path}/{tracer_bin}_train.npz"):
@@ -82,7 +57,7 @@ def create_scheduler(optimizer, run_args):
     steps_per_cycle = run_args["total_steps"] // run_args["n_cycles"]
     initial_lr = run_args["initial_lr"]
     final_lr = run_args["final_lr"]
-    
+
     # Get warmup fraction, defaulting to 0.0 (no warmup)
     warmup_fraction = run_args.get("warmup_fraction", 0.0)
     warmup_steps = int(warmup_fraction * run_args["total_steps"])
@@ -136,7 +111,7 @@ def create_scheduler(optimizer, run_args):
                     adjusted_total_steps = run_args["total_steps"] - warmup_steps
                     if adjusted_total_steps <= 1:
                         return final_lr / initial_lr
-                    
+
                     progress = adjusted_step / (adjusted_total_steps - 1)
                     end_factor = final_lr / initial_lr
                     return 1.0 + (end_factor - 1.0) * progress
@@ -150,16 +125,16 @@ def create_scheduler(optimizer, run_args):
                     if final_lr != 0:
                         raise ValueError("Cannot use 'linear' scheduler for warmup from initial_lr=0, as the optimizer's base LR is 0.")
                     return 1.0  # LR is 0 and stays 0.
-                
+
                 if total_steps <= 1:
                     return final_lr / initial_lr
-                
+
                 progress = step / (total_steps - 1)
                 end_factor = final_lr / initial_lr
-                
+
                 # Linear interpolation of the multiplicative factor
                 return 1.0 + (end_factor - 1.0) * progress
-            
+
             scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, lr_lambda)
     elif run_args["scheduler_type"] == "exponential":
         if warmup_steps > 0:
@@ -221,7 +196,7 @@ def create_scheduler(optimizer, run_args):
                 )
     else:
         raise ValueError(f"Unknown scheduler_type: {run_args['scheduler_type']}")
-    
+
     return scheduler
 
 def _drop_nonfinite_rows(data: Dict[str, np.ndarray]) -> None:

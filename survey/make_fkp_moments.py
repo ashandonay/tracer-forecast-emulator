@@ -72,8 +72,6 @@ for _v in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 _LSS = Path.home() / "data" / "desi" / "lss_dr1"
 _NBINS = 2000
@@ -100,7 +98,7 @@ SAMPLES = {
 
 
 def moments_dir() -> Path:
-    from util import reference_table_path
+    from tracer_forecast_emulator.util import reference_table_path
     return Path(reference_table_path("dr1", "desi_data.csv")).parent / "fkp_moments"
 
 
@@ -202,7 +200,7 @@ def _validate_combined(tracer, z, w, nx_tot):
     """`w` here must be WEIGHT*WEIGHT_FKP, matching make_desi_nx.py:199."""
     """Per-slice weighted mean of the reconstructed total vs `nbar_total`."""
     import pandas as pd
-    from util import nz_slices_path
+    from tracer_forecast_emulator.util import nz_slices_path
     tab = pd.read_csv(nz_slices_path(f"{tracer}_desi_nx.csv", "dr1"))
     edges = np.append(tab["zlow"].to_numpy(), tab["zhigh"].to_numpy()[-1])
     idx = np.clip(np.digitize(z, edges) - 1, 0, len(tab) - 1)

@@ -16,13 +16,8 @@ LRG3_ELG1 slice file, which `bao/` still needs.
 from __future__ import annotations
 
 import argparse
-import importlib.util
-import sys
 from pathlib import Path
 
-_HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(_HERE))
-sys.path.insert(0, str(_HERE.parent))
 
 _BIN = "LRG3"
 _ZRANGE = (0.8, 1.1)
@@ -30,14 +25,8 @@ _TARGETS = ["LRG"]          # LRG-only: the whole point
 
 
 def _load_parser_module():
-    """Import bao/parse_desi_nz.py by path (never `import parse_desi_nz`, which
-    would be ambiguous once both bao/ and shapefit/ are on sys.path)."""
-    path = _HERE.parent / "bao" / "parse_desi_nz.py"
-    spec = importlib.util.spec_from_file_location("bao_parse_desi_nz", str(path))
-    mod = importlib.util.module_from_spec(spec)
-    sys.modules["bao_parse_desi_nz"] = mod
-    spec.loader.exec_module(mod)
-    return mod
+    from tracer_forecast_emulator.bao import parse_desi_nz
+    return parse_desi_nz
 
 
 def main() -> int:
@@ -61,7 +50,7 @@ def main() -> int:
     targets[_BIN] = list(_TARGETS)
 
     # N_design: LRG3's own passed count, not the LRG3+ELG1 combination.
-    from util import ntracers
+    from tracer_forecast_emulator.util import ntracers
     n_design = float(ntracers(_BIN, "dr1"))
     print(f"{_BIN}: zrange={_ZRANGE}  targets={_TARGETS}  N_design={n_design:.0f}")
 

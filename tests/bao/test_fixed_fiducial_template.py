@@ -17,15 +17,11 @@ makes of universe θ: DESI's fiducial template and frame fitted to θ's data vec
    BAO is detected, the box's spread (0.4/√12) where the Fisher has no information,
    and never divergent.
 """
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-_ROOT = Path(__file__).resolve().parents[2]
-if str(_ROOT) not in sys.path:
-    sys.path.insert(0, str(_ROOT))
 
 _BUNDLE_DIR = Path.home() / "data" / "desi" / "bao_dr1" / "likelihoods"
 needs_bundles = pytest.mark.skipif(
@@ -57,7 +53,7 @@ def test_fit_recovers_alpha_from_its_own_template():
     from tracer_forecast_emulator.bao import config_space as cs, core
     gen = cs.xi_sigma_generator("LRG2")
     N = gen._N_fid
-    import util
+    from tracer_forecast_emulator import util
     z = float(util.effective_redshift("LRG2", n_tracers=N))
     info = core.build_bao_likelihood(
         N_tracers=N, theta_cosmo=gen._theta_fid, hrdrag=gen._hrdrag_fid, cosmo=gen._cosmo_fid,
@@ -89,7 +85,7 @@ def test_worker_returns_fit_diagnostics_off_fiducial():
 
 
 def test_save_dataset_splits_extras_with_rows(tmp_path):
-    import util
+    from tracer_forecast_emulator import util
     from sklearn.model_selection import train_test_split
     rng = np.random.default_rng(0)
     X = rng.normal(size=(50, 3)); y = rng.normal(size=(50, 2))
@@ -145,7 +141,7 @@ def test_fourier_fixed_template_equals_labels_at_fiducial(tracer):
     """Also guards the pipeline-root trap: evaluating the observable or the
     covariance theory directly after the likelihood exists drops the broadband
     pinning and inflates σ 1.5-2x (§127)."""
-    import util
+    from tracer_forecast_emulator import util
     from tracer_forecast_emulator.bao import generate_covar_data as g
     if not util.thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30).exists():
         pytest.skip(f"no BAO thecov kernel for {tracer}")

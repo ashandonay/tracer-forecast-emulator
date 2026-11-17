@@ -17,7 +17,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import sys
 from pathlib import Path
 
 os.environ.setdefault("MPLBACKEND", "Agg")
@@ -26,12 +25,10 @@ import matplotlib.pyplot as plt
 from scipy.integrate import quad
 
 _BAO = Path(__file__).resolve().parent
-sys.path.insert(0, str(_BAO))
-sys.path.insert(0, str(_BAO.parent))
 
 from tracer_forecast_emulator.bao import config_space as cc  # noqa: E402
 from tracer_forecast_emulator.bao import desi_reference as desi_ref  # noqa: E402
-from util import TRACER_CONFIGS, get_tracer_config, plots_dir    # noqa: E402
+from tracer_forecast_emulator.util import TRACER_CONFIGS, get_tracer_config, plots_dir    # noqa: E402
 
 _DEFAULT_DIR = "/home/ashandonay/scratch/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v1"
 TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
