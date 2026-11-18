@@ -53,7 +53,7 @@ from typing import Any
 
 import numpy as np
 
-# --- scale expression parsing / evaluation (also used by test_cov_scaling.py) ---
+# --- scale expression parsing / evaluation ---
 
 ALLOWED_VARS = frozenset({"N_tracers", "Om", "Ok", "w0", "wa", "hrdrag"})
 ALLOWED_FUNCS = frozenset({"exp", "log"})

@@ -34,14 +34,13 @@ desi_syst.py             DESI_SYST_INFLATION table + apply_desi_syst
 comparison_plots.py      comparison plots: [forecast|cov|theory] (default forecast)
 alpha_sn_check.py        α_SN fit to the bundle cov + amplitude/structure decomposition
 
-model.py                 production emulator architecture(s) (autoresearch promotion target)
 analyze_training_data.py physical sanity checks + plot for the generated training data
 plot_nz_cov_scaling.py   diagnostic: emulator inputs/outputs vs N_tracers, fiducial cosmo
 emulator_vs_desi.py      trained emulator's σ against the DESI reference
 ```
 
 Diagnostics and one-off validators not listed above — `audit_kernels.py`,
-`axis_scan.py`, `compare_training_sets.py`, `dump_fiducial_cov.py`,
+`axis_scan.py`, `dump_fiducial_cov.py`,
 `fid_frame_check.py`, `frozen_kernel_check.py`, `plot_frozen_kernel.py`, `i_integral_audit.py`,
 `kernel_interp_test.py`, `nsweep_sigma_impact.py`,
 `regress_report.py`, `validate_thecov_lrg2.py`,

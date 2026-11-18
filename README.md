@@ -26,7 +26,7 @@ working in the repo.
 | `bao/` | BAO forecast, two independent covariance frames (Fourier + config space) |
 | `shapefit/` | Full-shape (ShapeFit) forecast, Fourier space |
 | `plotting/` | Shared figure layer — one marker scheme, both analyses |
-| `autoresearch/` | Architecture-search sandbox; winners are promoted into `{bao,shapefit}/model.py` |
+| `autoresearch/` | Architecture-search sandbox; winners are promoted into `{bao,shapefit}/model_config.yaml` (and `architectures.py` when structurally new) |
 | `tests/` | `pytest tests/` — both suites in one process |
 | `data/dr1/` | Vendored DESI tables, committed; see `PROVENANCE.md` |
 | `survey/` | Offline builders that regenerate the `data/dr1/` tables from DESI's catalogues and randoms |
@@ -234,9 +234,8 @@ and variables drawn from the dataset's own `param_names` (`N_tracers`, `Om`,
 `scale_info.json`; `train.py` copies the expressions into the checkpoint
 (`scale_expressions`, also an MLflow param) and both it and `eval.py` divide
 them back out, so **a model trained on scaled data is still scored, plotted and
-compared in physical units.** `test_cov_scaling.py` covers the expression
-language — despite the name it is an argparse plotting script, not a pytest
-module.
+compared in physical units.** `tests/bao/test_target_scaling_roundtrip.py`
+covers the expression language and the scale/unscale round trip.
 
 ### Scope an expression to some targets
 
