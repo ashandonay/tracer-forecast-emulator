@@ -1396,6 +1396,20 @@ def chains_dir(analysis: str) -> Path:
     return d
 
 
+def regress_dumps_dir(analysis: str) -> Path:
+    """Directory holding `regress_sigmas.py` baselines, created on demand.
+
+    Sibling of logs/ and chains/ under emulator/{analysis}/. It sits in scratch,
+    not beside the script, so every checkout and worktree on a machine resolves
+    `compare baseline` to the same files. Dumps are only comparable within one
+    machine anyway (XLA's reductions depend on the thread count, shapefit/§165).
+    """
+    d = Path(_scratch_root()) / "bedcosmo" / "num_tracers" / "emulator" \
+        / analysis / "regress_dumps"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
     """Directory holding the cached thecov survey-window kernels.
 

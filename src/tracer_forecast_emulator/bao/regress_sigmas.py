@@ -16,10 +16,11 @@ Usage
     python regress_sigmas.py compare before.npz after.npz
     python regress_sigmas.py compare baseline after.npz   # against the current baseline
 
-`baseline` means the newest `regress_dumps/baseline_*.npz` taken on main from a
+`baseline` means the newest `baseline_*.npz` in `util.regress_dumps_dir("bao")`
+($SCRATCH/bedcosmo/num_tracers/emulator/bao/regress_dumps) taken on main from a
 clean tree, read from each dump's own provenance (util.resolve_regress_dump);
 `compare` prints which file that was. Name a new baseline
-`regress_dumps/baseline_main_<commit>.npz`.
+`baseline_main_<commit>.npz` there.
 
 `compare` tests exact equality and exits non-zero on any inequality; it reports
 max absolute and relative deltas so a real regression is separable from
@@ -60,7 +61,6 @@ for _v in _THREAD_VARS:
 
 import argparse
 import warnings
-from pathlib import Path
 from typing import Dict, List, Tuple
 
 import numpy as np
@@ -71,10 +71,7 @@ warnings.filterwarnings("ignore")
 from tracer_forecast_emulator.bao import core
 from tracer_forecast_emulator.bao import config_space
 from tracer_forecast_emulator.bao import fourier_space
-from tracer_forecast_emulator.util import ntracers, record_build_args, resolved_call, regression_provenance, report_provenance, resolve_regress_dump
-
-# Where `compare baseline` looks (util.resolve_regress_dump). Gitignored.
-DUMPS_DIR = Path(__file__).resolve().parent / "regress_dumps"
+from tracer_forecast_emulator.util import ntracers, record_build_args, resolved_call, regression_provenance, report_provenance, resolve_regress_dump, regress_dumps_dir
 
 
 # ---------------------------------------------------------------------------
@@ -257,8 +254,8 @@ def cmd_dump(args: argparse.Namespace) -> int:
 # Compare
 # ---------------------------------------------------------------------------
 def cmd_compare(args: argparse.Namespace) -> int:
-    a = np.load(resolve_regress_dump(args.a, DUMPS_DIR))
-    b = np.load(resolve_regress_dump(args.b, DUMPS_DIR))
+    a = np.load(resolve_regress_dump(args.a, regress_dumps_dir("bao")))
+    b = np.load(resolve_regress_dump(args.b, regress_dumps_dir("bao")))
     keys_a = {k for k in a.files if not k.startswith("provenance/")}
     keys_b = {k for k in b.files if not k.startswith("provenance/")}
 
@@ -376,7 +373,8 @@ def main() -> int:
 
     c = sub.add_parser("compare", help="exact-equality compare of two dumps")
     c.add_argument("a", help="a dump, or 'baseline' for the newest "
-                               "regress_dumps/baseline_*.npz taken on clean main")
+                               "baseline_*.npz in util.regress_dumps_dir('bao') "
+                               "taken on clean main")
     c.add_argument("b", help="a dump, or 'baseline'")
     c.add_argument("--max-report", type=int, default=25)
     c.set_defaults(func=cmd_compare)
