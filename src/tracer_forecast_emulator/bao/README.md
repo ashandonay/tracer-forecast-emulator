@@ -26,7 +26,6 @@ generate_training_data.sh   all-tracer driver -> shared auto-versioned folder
 mcmc.py                 unified BAO MCMC                      (--space fourier|config)
 
 windowed_cov.py          thecov survey-kernel covariance (the --windowed default)
-windowed_ssc.py          SSC term on the windowed path
 thecov_kernels.py        build / cache the per-tracer thecov kernels
 
 desi_reference.py        DESI reference σ (bao-recon) + --regen-syst — frame-agnostic
@@ -39,7 +38,7 @@ plot_nz_cov_scaling.py   diagnostic: emulator inputs/outputs vs N_tracers, fiduc
 
 Diagnostics and one-off validators not listed above — `audit_kernels.py`,
 `axis_scan.py`, `dump_fiducial_cov.py`,
-`fid_frame_check.py`, `frozen_kernel_check.py`, `plot_frozen_kernel.py`, `i_integral_audit.py`,
+`fid_frame_check.py`, `frozen_kernel_check.py`, `plot_frozen_kernel.py`,
 `kernel_interp_test.py`, `nsweep_sigma_impact.py`,
 `regress_report.py`, `validate_thecov_lrg2.py`,
 `validate_thecov_survey_lrg2.py`,
