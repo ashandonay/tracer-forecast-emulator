@@ -703,9 +703,9 @@ def save_dataset(
     param_names: List[str],
     X: np.ndarray,
     y: np.ndarray,
+    target_names: List[str],
     test_size: float = 0.2,
     random_state: int = 1,
-    target_names: List[str] | None = None,
     name: str = "",
     version: int | None = None,
     extras: Dict[str, np.ndarray] | None = None,
@@ -717,8 +717,6 @@ def save_dataset(
 
     `metadata`: optional JSON-serialisable dict written beside the splits as
     `{name}_meta.json` (e.g. where the cosmology samples came from)."""
-    if target_names is None:
-        target_names = TARGET_NAMES
     if version is None:
         version = _next_version(save_path)
     versioned_path = os.path.join(save_path, f"v{version}")
