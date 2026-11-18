@@ -46,7 +46,7 @@ from pathlib import Path
 
 import numpy as np
 
-from tracer_forecast_emulator.util import (TRACER_COLORS, get_default_save_path, ntracers,
+from tracer_forecast_emulator.util import (TRACER_COLORS, _next_version, get_default_save_path, ntracers,
                   ntracers_range, plots_dir)
 
 # Fiducial-sweep bins are the shapefit samples (LRG3, not the BAO LRG3+ELG1).
@@ -127,6 +127,19 @@ def run_sweep(tracers, n_points: int, workers: int) -> dict:
 # ===========================================================================
 # Training-set read
 # ===========================================================================
+def resolve_version(version: str | None, data_release: str = "dr1",
+                    cosmo_model: str = "base") -> str:
+    """`version` as given, or the newest `v{N}` of the covar training data."""
+    if version is not None:
+        return version
+    base = get_default_save_path(analysis="shapefit", quantity="covar",
+                                 cosmo_model=cosmo_model, data_release=data_release)
+    newest = _next_version(base) - 1
+    if newest < 1:
+        raise SystemExit(f"No shapefit covar training sets under {base}.")
+    return f"v{newest}"
+
+
 def load_training(version: str, data_release: str = "dr1",
                   cosmo_model: str = "base") -> dict:
     """{tracer: (N, y[n,10])} pooled over the train and test splits."""
@@ -254,8 +267,9 @@ def main():
     p.add_argument("--n-points", type=int, default=9,
                    help="N_tracers grid points per tracer (fiducial sweep).")
     p.add_argument("--workers", type=int, default=12)
-    p.add_argument("--version", default="v100",
-                   help="covar training-set version for the training figure.")
+    p.add_argument("--version", default=None,
+                   help="covar training-set version for the training figure "
+                        "(default: the newest v{N}).")
     p.add_argument("--nbins", type=int, default=6,
                    help="N_tracers bins for the training-set medians.")
     args = p.parse_args()
@@ -275,9 +289,10 @@ def main():
                   f"1/sqrt(N) would give {np.sqrt(N[-1]/N[0]):.2f}x)")
 
     if args.figure in ("training", "both"):
-        train, names = load_training(args.version)
+        version = resolve_version(args.version)
+        train, names = load_training(version)
         figure_training(train, names, pd / "shapefit_ntracers_training.png",
-                        args.version, args.nbins)
+                        version, args.nbins)
 
 
 if __name__ == "__main__":
