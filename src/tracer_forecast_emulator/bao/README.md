@@ -44,8 +44,9 @@ Diagnostics and one-off validators not listed above — `audit_kernels.py`,
 `window_factor_per_tracer.py` — are each documented by their own module
 docstring and the CHANGELOG section that prompted them.
 
-The N_tracers box itself is anchored by `ntracers_range` in the repo-root
-`util.py`, reading repo-root `tracers.yaml` / `hod.yaml` (shared with `../train.py`).
+The N_tracers box itself is `ntracers_range` in the package-root `util.py`: the
+range of N each bin takes over the release's design budget, read from
+package-root `design_budget.yaml` and the vendored DESI tables.
 
 ### Dependency direction (acyclic)
 
@@ -160,8 +161,8 @@ python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG
   system's label quantity (`fourier_fidcoords` or `fourier`, below),
   with `target_names = [sigma_DH_over_rd, sigma_DM_over_rd, sigma_DV_over_rd]`
   and the cosmo + `N_tracers` inputs in `x`.
-- `--data-release` ∈ {`dr1`, `dr2`} picks the DESI release whose `passed` count anchors
-  the `N_tracers` box (`tracers.yaml low/high` are factors x that count) and forms
+- `--data-release` ∈ {`dr1`, `dr2`} picks the DESI release whose design budget sets
+  the `N_tracers` box (`util.ntracers_range`, drawn log-uniform by default) and forms
   the `{data_release}` path segment. Train with the matching `train.py --data-release`.
 - `--cosmo-model` ∈ {`base`, `base_w`, `base_w_wa`, `base_omegak`, `base_omegak_w_wa`}
   selects which cosmology parameters vary.

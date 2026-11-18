@@ -830,7 +830,7 @@ def main() -> None:
     parser.add_argument(
         "--data-release", type=str, default="dr1", choices=["dr1", "dr2"],
         help="DESI release whose 'passed' counts anchor the N_tracers box "
-             "(box = tracers.yaml low/high FACTORS x passed[data_release]).",
+             "(box = util.ntracers_range over that release's design budget, design_budget.yaml).",
     )
     parser.add_argument(
         "--ntracers-range",
@@ -839,7 +839,7 @@ def main() -> None:
         default=None,
         metavar=("NTRACERS_LOW", "NTRACERS_HIGH"),
         help="Override the N_tracers prior with ABSOLUTE bounds. Default is "
-             "tracers.yaml low/high factors x the --data-release passed count.",
+             "util.ntracers_range: the range of N over the --data-release design budget.",
     )
     parser.add_argument(
         "--priors-json",
@@ -895,7 +895,7 @@ def main() -> None:
         nt_low, nt_high = args.ntracers_range
     else:
         nt_low, nt_high = ntracers_range(args.tracer_bin, args.data_release)
-    priors["N_tracers"] = {"dist": "uniform", "low": nt_low, "high": nt_high}
+    priors["N_tracers"] = {"dist": "loguniform", "low": nt_low, "high": nt_high}
 
     all_cosmo_keys = {"Om", "Ok", "w0", "wa", "hrdrag"}
     fixed_keys = all_cosmo_keys - set(model_params)

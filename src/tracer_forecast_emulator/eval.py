@@ -363,6 +363,15 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
           + (f"  (from checkpoint)" if ckpt.get("quantity") == quantity else "  (default/CLI)"))
 
     default_priors, target_names, ground_truth_fn, setup = get_pipeline(analysis, quantity, tracer_bin=tracer_bin, param_names=param_names)
+    # Live draws cover the box this checkpoint was trained on, not the current
+    # design box (util.ntracers_range), which can differ from an older dataset's.
+    if "N_tracers" in default_priors and ckpt.get("x_train_min") is not None:
+        i_n = list(param_names).index("N_tracers")
+        log_n = "N_tracers" in (ckpt.get("log_inputs") or [])
+        default_priors["N_tracers"] = {
+            "dist": "loguniform" if log_n else "uniform",
+            "low": float(ckpt["x_train_min"].reshape(-1)[i_n]),
+            "high": float(ckpt["x_train_max"].reshape(-1)[i_n])}
 
     if source not in ("test-split", "live"):
         raise ValueError(f"source must be 'test-split' or 'live', got {source!r}")

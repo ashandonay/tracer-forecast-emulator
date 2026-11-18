@@ -27,30 +27,24 @@ from pathlib import Path
 def _n_factors(tracer, n_points):
     """N_tracers sample points spanning THIS tracer's own design box.
 
-    The boxes are per-tracer and differ substantially -- BGS 0.45-1.60,
-    QSO 0.28-1.25, ELG2 0.45-1.35 against 0.35-1.50 for the LRG bins. A single
-    hardcoded list samples outside some boxes while missing the edges of
-    others, which is node-hours spent measuring nothing. `ntracers_range`
-    returns absolute counts; the factors are those over the DR1 passed count.
+    The boxes are per-tracer (util.ntracers_range, from design_budget.yaml) and
+    differ by bin, so a single hardcoded list would sample outside some boxes and
+    miss the edges of others. `ntracers_range` returns absolute counts; the
+    factors are those over the DR1 passed count.
 
-    1.0 is forced in even when it is not on the grid: every ratio in the
-    analysis is against fiducial, so the reference point has to exist.
+    The box spans decades, so the points are log-spaced, each side of 1.0
+    separately and in proportion to that side's width in log N. 1.0 is always a
+    point: every ratio in the analysis is against fiducial.
     """
     import numpy as np
     from tracer_forecast_emulator.util import ntracers, ntracers_range
     n1 = ntracers(tracer, "dr1")
     lo, hi = (x / n1 for x in ntracers_range(tracer, "dr1"))
-    # Space each side of 1.0 separately rather than appending 1.0 to a linspace
-    # over the whole box. Appending produced near-duplicates wherever the grid
-    # happened to land close to fiducial -- BGS got 1.0 and 1.025, QSO 1.0 and
-    # 1.0075 -- which is two ~2h node-hours measuring the same point. The boxes
-    # are asymmetric about 1.0, so the points are split in proportion to each
-    # side's width.
-    span_lo, span_hi = 1.0 - lo, hi - 1.0
+    span_lo, span_hi = -np.log(lo), np.log(hi)
     n_lo = max(2, int(round((n_points - 1) * span_lo / (span_lo + span_hi))) + 1)
     n_hi = max(2, n_points - n_lo + 1)
-    pts = np.concatenate([np.linspace(lo, 1.0, n_lo),
-                          np.linspace(1.0, hi, n_hi)])
+    pts = np.concatenate([np.geomspace(lo, 1.0, n_lo),
+                          np.geomspace(1.0, hi, n_hi)])
     return sorted({round(float(x), 4) for x in pts})
 
 

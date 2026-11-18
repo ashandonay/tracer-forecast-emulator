@@ -1,0 +1,46 @@
+# The fiber-budget design space the emulators must cover, per data release.
+#
+# util.ntracers_range derives every bin's N_tracers training box from this file
+# and the vendored DESI tables (data/{release}/desi_tracers.csv, desi_data.csv):
+#
+#   A design gives each class (BGS, LRG, ELG, QSO) a fraction f of the release's
+#   fiber budget, the fractions summing to 1. A class's fibers are shared among its
+#   tracers in proportion to their observed counts, and each tracer keeps its
+#   redshift efficiency, so a bin's N is affine in the design:
+#
+#       N_bin(f) = budget * sum_{t in bin} f_class(t) * observed_t / observed_class(t) * efficiency_t
+#
+#   At the nominal design (f = each class's observed share) this is DESI's passed
+#   count. The box is [min, max] of N_bin over the design simplex: every class at
+#   its floor for the low end, and for the high end the vertex where the class (or,
+#   for a mixed bin, the classes) feeding the bin take everything the others'
+#   floors leave. The margin widens it on both ends.
+#
+# This is the same map as bedcosmo's ExperimentNumTracers._passed_map, computed
+# here from tfe's own copy of the DESI tables so the generators need no bedcosmo
+# install. The box is a bound, not a label: it must contain every design's N, and
+# the margin absorbs small differences between the two copies. bedcosmo checks
+# each checkpoint's recorded box against the design pool before a run.
+#
+# Keys per release:
+#   lya_accounting     How the Lya QSO row's fibers enter the budget:
+#                        outside      - not in the budget;
+#                        qso_coupled  - only its forest fibers (lya_forest_tracers
+#                                       of its passed count) sit in the QSO class.
+#                      Match bedcosmo's lya_accounting for the runs the emulators serve.
+#   lya_forest_tracers Lya QSO tracers beyond the QSO bin (z > 2.1), whose fibers are
+#                      not already counted in it. Read off the vendored catalog
+#                      summary data/{release}/lya/dr1_lya_qso_tracer_counts.csv.
+#   floor              Each class's smallest design fraction, as fractions of this
+#                      accounting's budget (bedcosmo's design-pool floors).
+#   margin             The box is [N_min / margin, N_max * margin].
+
+dr1:
+  lya_accounting: qso_coupled
+  lya_forest_tracers: 448995
+  floor:
+    BGS: 0.000391
+    LRG: 0.002781
+    ELG: 0.004310
+    QSO: 0.002518
+  margin: 1.1

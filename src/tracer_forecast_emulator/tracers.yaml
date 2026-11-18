@@ -69,32 +69,15 @@
 #                    get_tracer_config raises for it. Only Lya_QSO: the forest
 #                    is not a point tracer, and its forecast is bao/lya.py.
 #
-# Emulator-sampler config (used only by the training-set generator, not
-# by the physics pipeline):
+# Per-release values:
 #
 #   data_release     Per-release values, keyed by release (dr1|dr2). Selected by
 #                    util.get_tracer_config(data_release=), which RAISES if the
-#                    requested release is absent -- it never falls back, because
-#                    a silently-wrong N box is the S58 failure mode.
+#                    requested release is absent -- it never falls back.
 #
-#     low, high      N_tracers LHS bounds as MULTIPLICATIVE FACTORS on the DESI
-#                    "passed" count: the absolute box is
-#                        [low * passed, high * passed]
-#                    where passed is read at runtime from
-#                    data/{release}/desi_data.csv; see util.ntracers_range.
-#
-#                    These are NOT release-portable, which an earlier version of
-#                    this comment wrongly claimed ("the same factors transparently
-#                    rescale to DR1 or DR2"). Only the ANCHOR is per-release; the
-#                    FACTORS depend on bedcosmo's per-class design bounds, which
-#                    differ between releases (design_args_dr1 vs _dr2: every class
-#                    but ELG moves, QSO at both ends). Hence the per-release block.
-#
-#                    DR1 values are set from the achievable design range
-#                    (S94): high anchored to target availability where it binds
-#                    (a survey fact -- 1/comp, i.e. every target observed), low
-#                    left generous because bedcosmo's floors are hand-set policy
-#                    constants that can move without a physics change.
+# The N_tracers training box is NOT here. util.ntracers_range derives it from
+# design_budget.yaml: the range of N each bin takes over the release's design
+# space, in absolute tracer counts.
 #
 # Derived quantities NOT listed here (computed inside the pipeline from
 # n(z) slices + cosmology):
@@ -116,12 +99,9 @@ BGS:
   smoothing_scale: 15.0
   f_interloper: 0.0              # bright low-z sample, essentially no line confusion
   data_release:
-    # design 0.537-1.572; 1.572 = every BGS target observed (1/comp), a hard ceiling
     dr1:
       area_deg2: 7473  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 0.295                   # DESI DR1 published; reference only (see header)
-      low: 0.45
-      high: 1.6
 
 LRG1:
   tracer_type: LRG
@@ -130,12 +110,9 @@ LRG1:
   smoothing_scale: 15.0
   f_interloper: 0.002            # Adame+24 Table 2; LRGs essentially clean
   data_release:
-    # design 0.425-1.443; 1.443 = every LRG target observed (1/comp)
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 0.510                   # DESI DR1 published; reference only (see header)
-      low: 0.35
-      high: 1.5
 
 LRG2:
   tracer_type: LRG
@@ -144,12 +121,9 @@ LRG2:
   smoothing_scale: 15.0
   f_interloper: 0.002            # Adame+24 Table 2
   data_release:
-    # design 0.425-1.443; 1.443 = every LRG target observed (1/comp)
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 0.706                   # DESI DR1 published; reference only (see header)
-      low: 0.35
-      high: 1.5
 
 LRG3_ELG1:
   # BAO ONLY. DESI's BAO analysis combines LRG3 + ELG1 in 0.8-1.1; the ELG1
@@ -164,12 +138,9 @@ LRG3_ELG1:
   smoothing_scale: 15.0
   f_interloper: 0.03             # bias-weighted blend of LRG3 (~0.002) and ELG1 (~0.05)
   data_release:
-    # design total 0.899-1.299 (two anti-correlated parents); margin kept
     dr1:
       area_deg2: 5740                # DESI 2024 II Table 2, LRG-dominated combined bin
       z_eff: 0.930                   # DESI DR1 published; reference only (see header)
-      low: 0.5
-      high: 1.45
 
 LRG3:
   # FULL SHAPE ONLY. DESI 2024 V Sec 2: "for the Full-Shape type of analyses
@@ -187,12 +158,9 @@ LRG3:
   components: [LRG3]             # N from desi_tracers.csv, not desi_data.csv
   nz_slices: LRG3                # LRG-only slices, not the LRG+ELG1 combination
   data_release:
-    # design 0.425-1.443; 1.443 = every LRG target observed (1/comp)
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 0.919                   # FALLBACK ONLY; DESI 2024 V Table 1 (LRG3)
-      low: 0.35
-      high: 1.5
 
 ELG2:
   tracer_type: ELG
@@ -201,12 +169,9 @@ ELG2:
   smoothing_scale: 15.0
   f_interloper: 0.07             # Adame+24 / Yang+24: [OII] vs OIII/Hβ confusion ~5-10%
   data_release:
-    # design 0.561-1.218; ceiling is the 0.5-of-budget CAP, not targets (soft)
     dr1:
       area_deg2: 5924  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 1.317                   # DESI DR1 published; reference only (see header)
-      low: 0.45
-      high: 1.35
 
 QSO:
   tracer_type: QSO
@@ -222,12 +187,9 @@ QSO:
   # precision and the contribution is negligible.
   z_error_kms: 600.0
   data_release:
-    # design 0.348-1.144; 1.144 = every QSO target observed (1/comp)
     dr1:
       area_deg2: 7249  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 1.491                   # DESI DR1 published; reference only (see header)
-      low: 0.28
-      high: 1.25
 
 Lya_QSO:
   analyses: [bao]                # Lya is a BAO-only probe (and gated off below)
@@ -242,5 +204,3 @@ Lya_QSO:
     # is why the loader treats that key as optional per release.
     dr1:
       z_eff: 2.33                  # DESI 2024 IV's Lya z_eff
-      low: 0.5
-      high: 1.5

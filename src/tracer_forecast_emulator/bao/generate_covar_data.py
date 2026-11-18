@@ -176,18 +176,18 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--data-release", type=str, default="dr1", choices=["dr1", "dr2"],
         help="DESI release whose 'passed' counts anchor the N_tracers box "
-             "(box = tracers.yaml low/high FACTORS x passed[data_release]).",
+             "(box = util.ntracers_range over that release's design budget, design_budget.yaml).",
     )
     p.add_argument(
         "--ntracers-range", type=float, nargs=2, default=None,
         metavar=("NTRACERS_LOW", "NTRACERS_HIGH"),
         help="Override the N_tracers prior with ABSOLUTE bounds. Default is "
-             "tracers.yaml low/high factors x the --data-release passed count.",
+             "util.ntracers_range: the range of N over the --data-release design budget.",
     )
     p.add_argument(
-        "--ntracers-dist", choices=("uniform", "loguniform"), default="uniform",
-        help="How N_tracers is spread over its box. 'loguniform' gives every "
-             "decade the same number of rows; use it when the box spans several "
+        "--ntracers-dist", choices=("uniform", "loguniform"), default="loguniform",
+        help="How N_tracers is spread over its box. 'loguniform' (default) gives "
+             "every decade the same number of rows; the design box spans several "
              "decades, where uniform puts nearly all rows in the top one.",
     )
     p.add_argument(
