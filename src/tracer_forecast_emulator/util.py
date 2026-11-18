@@ -251,19 +251,19 @@ _DATASET_AREA_FALLBACK = {"dr1": 7500.0, "dr2": 14000.0}
 # -- see data/dr1/PROVENANCE.md for what regenerates each one.
 #
 # Set DESI_REF_DATA_DIR to point elsewhere (a scratch regeneration, say).
-REPO_DATA_DIR = Path(os.environ.get(
+PACKAGE_DATA_DIR = Path(os.environ.get(
     "DESI_REF_DATA_DIR", Path(__file__).resolve().parent / "data"))
 
 
 def reference_table_path(data_release: str, *parts: str) -> Path:
     """Path to a vendored reference table, raising with the regeneration
     recipe rather than a bare FileNotFoundError."""
-    p = REPO_DATA_DIR.joinpath(str(data_release), *parts)
+    p = PACKAGE_DATA_DIR.joinpath(str(data_release), *parts)
     if not p.exists():
         raise FileNotFoundError(
             f"Missing reference table {p}. These ship with the repo; if it is "
             "absent the checkout is incomplete or DESI_REF_DATA_DIR points "
-            f"somewhere wrong (currently {REPO_DATA_DIR}). Regeneration "
+            f"somewhere wrong (currently {PACKAGE_DATA_DIR}). Regeneration "
             "recipes are in data/dr1/PROVENANCE.md.")
     return p
 
