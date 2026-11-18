@@ -23,8 +23,9 @@ noise's P_1D (DR1, DLAs masked as in the BAO deltas) already contains their powe
 `hcd_fiducial=False` drops it.
 
 P_lin is split into a no-wiggle part (Wallisch 2018, as core.py) and wiggles
-damped by the pre-reconstruction Sigma_perp, Sigma_par of core._sigma_nl_pre_from_pk
-(the forest is not reconstructed). L = 1/sqrt(1 + (k_par sigma_z)^2) is the quasar
+damped by exp(-k^2 (mu^2 Sigma_par^2 + (1 - mu^2) Sigma_perp^2) / 2), with Sigma =
+sqrt(2) times core._sigma_nl_pre_from_pk's displacement dispersion (pre-reconstruction:
+the forest is not reconstructed). L = 1/sqrt(1 + (k_par sigma_z)^2) is the quasar
 velocity-dispersion kernel per quasar, as in DESI's fitting code (vega).
 The forest is sampled by two sets of sightlines: region A (rest frame 1040-1205 A)
 and region B (920-1020 A, noisier: Lyb absorption from higher redshift counts as
@@ -413,11 +414,16 @@ class LyaForecast:
         self.volume = np.array([core.comoving_shell_volume(c, (lo, hi), self.inp.area_deg2)
                                 for lo, hi in zip(self._zlo, self._zhi)])
         self.a_perp = area_sr * chi ** 2                       # (Mpc/h)^2
-        # Damping (pre-reconstruction) per z.
+        # Damping (pre-reconstruction) per z. core returns the Zel'dovich displacement
+        # dispersion sigma_v (sigma_v^2 = int P dk / 6 pi^2, times (1 + f)^2 along the
+        # line of sight). The wiggles decay as exp(-k^2 sigma_v^2), so in this module's
+        # exp(-k^2 Sigma^2 / 2) form Sigma = sqrt(2) sigma_v (Eisenstein, Seo & White
+        # 2007). At z = 2.33 that is Sigma_perp, Sigma_par = 3.14, 6.17 h^-1 Mpc, against
+        # the 3.26, 6.42 of eBOSS DR16's Lya fit (du Mas des Bourboux+2020, Eq. 29).
         sig = []
         for z, f in zip(self.z, self.f):
             sig.append(core._sigma_nl_pre_from_pk(core._linear_pk_1d(fo, z), f=f))
-        self.sigma_perp, self.sigma_par = np.array(sig).T
+        self.sigma_perp, self.sigma_par = np.sqrt(2.0) * np.array(sig).T
 
         # Nuisance parameters per z.
         self.b_F = B_F_ZEFF * ((1 + self.z) / (1 + zref)) ** B_F_GAMMA
