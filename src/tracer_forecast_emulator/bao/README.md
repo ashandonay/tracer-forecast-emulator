@@ -36,7 +36,6 @@ alpha_sn_check.py        α_SN fit to the bundle cov + amplitude/structure decom
 
 model.py                 production emulator architecture(s) (autoresearch promotion target)
 analyze_training_data.py physical sanity checks + plot for the generated training data
-parse_desi_nz.py         parse DESI _nz.txt -> BAO-bin redshift slices (input prep)
 plot_nz_cov_scaling.py   diagnostic: emulator inputs/outputs vs N_tracers, fiducial cosmo
 emulator_vs_desi.py      trained emulator's σ against the DESI reference
 ```

@@ -1058,8 +1058,7 @@ def plots_dir() -> Path:
     concept more than one analysis has (covariance, forecast, scaling, training
     data, emulator-vs-DESI, ...) must carry its analysis as a prefix:
     `bao_forecast_comparison_*.png` vs `shapefit_rho_vs_desi.png`. Names that
-    are already unambiguous (`alpha_sn_cov_compare`, the `normalized_nz_*`
-    catalogue parses) are left alone.
+    are already unambiguous (`alpha_sn_cov_compare`) are left alone.
     """
     d = (_REPO_ROOT or Path.cwd()) / "plots"
     d.mkdir(exist_ok=True)
