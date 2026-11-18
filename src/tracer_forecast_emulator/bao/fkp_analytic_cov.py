@@ -272,7 +272,7 @@ def _fkp_integrals(slices: NZSlices | None, P_FKP: float = P_FKP_DEFAULT,
     with n_i the SKY-AVERAGED density in slice i, but the integrals want
     int dV n^a -- and by Jensen <n^a> >= <n>^a, so a sky average biases every
     moment low, worse for higher a and for a patchier selection function.
-    Measured against the randoms (`bao/i_integral_audit.py`):
+    Measured against the randoms (shapefit CHANGELOG S108):
 
         QSO   I22 1.011      completeness near-uniform (highest fibre priority)
         LRG   I22 1.020      moderate
