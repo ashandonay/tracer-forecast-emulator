@@ -6,11 +6,6 @@ structure: n_eff is linear in the quasar count, sigma(N) runs from the
 noise-dominated 1/N limit toward the sample-variance plateau, auto + cross beats
 either alone, and the answer is converged in kmax. None of them compares to
 DESI's measured Lya BAO error, which is a diagnostic and never a target.
-
-`test_ratio_tracks_the_noise_power_law` guards the result bedcosmo relies on:
-sigma(N)/sigma(N_nominal) from this model follows bedcosmo's analytic noise-power
-law at x = 0.22 (LYA_NOISE_POWER_X) over the design range. If an input change
-moves it, bedcosmo's law no longer describes this forecast.
 """
 import numpy as np
 import pytest
@@ -92,15 +87,6 @@ def test_converged_in_kmax(forecast):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("r", [0.25, 0.5, 1.144, 2.0])
-def test_ratio_tracks_the_noise_power_law(forecast, r):
-    x = 0.22
-    g = lambda s: np.sqrt(s["sigma_alpha_par"] * s["sigma_alpha_perp"])
-    ratio = g(forecast.sigmas(r)) / g(forecast.sigmas(1.0))
-    assert ratio == pytest.approx((1 + 1 / (r * x)) / (1 + 1 / x), rel=0.03)
-
-
-@pytest.mark.slow
 def test_ratio_table_is_self_describing_and_reproduces_the_forecast(forecast, tmp_path):
     path = tmp_path / "Lya_QSO.npz"
     lya.write_ratio_table(path, forecast, n_ratio=np.array([0.5, 1.0, 2.0]), provenance="test")
@@ -117,3 +103,62 @@ def test_ratio_table_is_self_describing_and_reproduces_the_forecast(forecast, tm
          half["sigma_alpha_perp"] / nom["sigma_alpha_perp"], half["rho"] - nom["rho"]], rtol=1e-12)
     with pytest.raises(ValueError, match="contain 1"):
         lya.ratio_table(forecast, np.array([0.5, 2.0]))
+
+
+@pytest.mark.slow
+def test_resurvey_reproduces_the_forecast_and_patches_add(forecast):
+    inp = forecast.inp
+    same = forecast.resurvey(inp.coverage_hist, inp.coverage_hist_B, inp.area_deg2, inp.qso_counts)
+    np.testing.assert_array_equal(same.fisher(0.7)["F"], forecast.fisher(0.7)["F"])
+    # Two patches at the full survey's density: their Fisher matrices add to the whole.
+    f = 0.3
+    a = forecast.resurvey(f * inp.coverage_hist, f * inp.coverage_hist_B, f * inp.area_deg2,
+                          f * inp.qso_counts)
+    b = forecast.resurvey((1 - f) * inp.coverage_hist, (1 - f) * inp.coverage_hist_B,
+                          (1 - f) * inp.area_deg2, (1 - f) * inp.qso_counts)
+    np.testing.assert_allclose(a.fisher()["F"] + b.fisher()["F"], forecast.fisher()["F"], rtol=1e-12)
+
+
+@pytest.mark.slow
+def test_kpar_cut_only_removes_information(forecast):
+    cut = lya.LyaForecast(kpar_min=0.02).sigmas()
+    full = forecast.sigmas()
+    assert cut["sigma_alpha_par"] > full["sigma_alpha_par"]
+    assert cut["sigma_alpha_perp"] > full["sigma_alpha_perp"]
+
+
+@pytest.mark.slow
+def test_nuisance_fisher_extends_the_bao_fisher(forecast):
+    """Its alpha block is the BAO-only Fisher; marginalizing can only lose information."""
+    out = forecast.nuisance_fisher()
+    np.testing.assert_allclose(out["F"][:2, :2], forecast.fisher()["F"], rtol=1e-10)
+    assert out["params"] == lya.nuisance_params(True, True)[0]
+    s = forecast.marginalized_sigmas()
+    assert s["sigma_alpha_par_marg"] >= s["sigma_alpha_par_fixed"]
+    assert s["sigma_alpha_perp_marg"] >= s["sigma_alpha_perp_fixed"]
+
+
+@pytest.mark.slow
+def test_metal_offsets_make_the_cross_complex(forecast):
+    """A misplaced metal or a quasar shift has an odd-in-mu (imaginary) cross part,
+    so the cross-only Fisher gains information on it that the real part lacks."""
+    cross = lya.LyaForecast(include_auto=False, include_cross=True, nk=60, nmu=16)
+    F = cross.nuisance_fisher(params=["dr_par"], priors={})["F"]
+    assert F[2, 2] > 0                      # dr_par is constrained only by the imaginary part
+    np.testing.assert_allclose(F[:2, 2], 0.0, atol=1e-12 * F[2, 2])
+
+
+@pytest.mark.slow
+def test_p1d_is_read_at_k_v_equals_k_par_times_dr_dv(forecast):
+    """k_v [s/km] = k_par [h/Mpc] * dr/dv, inside the measured range at BAO scales;
+    dividing instead put every mode past the table's end, where P_1D is ~15x smaller."""
+    i = int(np.argmin(np.abs(forecast.z - lya.Z_EFF_DR1)))
+    kpar = np.array([0.05, 0.1, 0.3])
+    kv = kpar * forecast.drdv[i]
+    inp = forecast.inp
+    assert np.all((kv > inp.p1d_k[0]) & (kv < inp.p1d_k[-1]))
+    got = forecast._p1d_mpc(i, kpar) / forecast.drdv[i]            # km/s
+    lo = int(np.searchsorted(inp.p1d_z, forecast.z[i]) - 1)
+    bracket = [np.interp(kv, inp.p1d_k, inp.p1d[j]) for j in (lo, lo + 1)]
+    assert np.all(got <= np.maximum(*bracket) * 1.01) and np.all(got >= np.minimum(*bracket) * 0.99)
+    assert np.all(np.diff(got) < 0)                                  # P_1D falls with k

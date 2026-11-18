@@ -10,13 +10,19 @@ sigma(D_M/r_d), rho triplet as the other bao tracers.
 
 Model, per absorber-redshift bin of the vendored noise tables:
 
-    P_FF = b_F^2 (1 + beta_F mu^2)^2 P_lin(k)
-    P_FQ = b_F (1 + beta_F mu^2) b_Q (1 + beta_Q mu^2) P_lin(k) L(k mu sigma_z)
+    A_F  = b_F (1 + beta_F mu^2) + b_HCD exp(-L_HCD |k mu|) (1 + beta_HCD mu^2)
+    P_FF = A_F^2 P_lin(k)
+    P_FQ = A_F b_Q (1 + beta_Q mu^2) P_lin(k) L(k mu sigma_z)
     P_QQ = b_Q^2 (1 + beta_Q mu^2)^2 P_lin(k) L^2
     N_FF = P_1D(k mu) / n_eff(k mu),   n_eff = (1/A_perp) sum_i P_1D / (P_1D + P_N,i)
     N_QQ = 1 / n_Q
 
-with P_lin split into a no-wiggle part (Wallisch 2018, as core.py) and wiggles
+The HCD term is the unmasked high-column-density absorbers (LLS, sub-DLAs, missed
+DLAs), as in DESI's fitting code (vega). It belongs in the signal because the
+noise's P_1D (DR1, DLAs masked as in the BAO deltas) already contains their power;
+`hcd_fiducial=False` drops it.
+
+P_lin is split into a no-wiggle part (Wallisch 2018, as core.py) and wiggles
 damped by the pre-reconstruction Sigma_perp, Sigma_par of core._sigma_nl_pre_from_pk
 (the forest is not reconstructed). L = 1/sqrt(1 + (k_par sigma_z)^2) is the quasar
 velocity-dispersion kernel per quasar, as in DESI's fitting code (vega).
@@ -36,7 +42,8 @@ INPUTS (all vendored in data/dr1/lya/ or fixed constants below):
   * pixel-noise histograms for regions A and B, and the footprint area
     (survey/make_lya_noise.py, DR1 deltas);
   * DR1 P_1D and beta_F(z) (survey/make_lya_p1d.py, Karacayli+2025);
-  * b_F, beta_F, b_Q, sigma_z at z_eff = 2.33 from DESI 2024 IV Table 5 (combined fit),
+  * b_F, beta_F, b_Q, sigma_z, b_HCD, beta_HCD, L_HCD at z_eff = 2.33 from DESI 2024 IV
+    Table 5 (combined fit),
     b_F's redshift exponent 2.96 from Karacayli+2025 -- nuisance parameters, which the
     no-fudge rule admits; DESI's Lya BAO sigma itself is never an input;
   * the quasar density: the DR1 Lya quasar catalog's 709,565 tracers at z > 1.77
@@ -48,9 +55,10 @@ noise) and n_Q. Nothing else depends on N.
 
 NOT MODELLED (each would move sigma by a few percent or less at BAO scales):
 the Arinyo-i-Prats D_NL (its DR1 parameters are vendored but their mapping onto
-the k_v/k_p form is unconfirmed), HCD and metal contamination, continuum-fitting
-distortion, and sky inhomogeneity of the sightline density (with n_eff^2 weighting,
-a uniform mean underestimates the information; see survey/make_lya_noise.py).
+the k_v/k_p form is unconfirmed), metal contamination in the fiducial covariance
+(`nuisance_fisher` marginalizes metals and the HCD parameters), continuum-fitting
+distortion (`kpar_min` bounds it),
+and sky inhomogeneity of the sightline density (bao/lya_sky_check.py measures it).
 """
 from __future__ import annotations
 
@@ -129,7 +137,7 @@ def _interp_clamped(x, xp, fp):
 
 
 def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amps, noise,
-                pairs, volume):
+                pairs, volume, kpar_min=0.0):
     """BAO-only Fisher in (alpha_par, alpha_perp) from a set of measured pair spectra.
 
     `amps[f]` is field f's amplitude on the (k, mu) grid (bias times RSD, times any
@@ -138,6 +146,9 @@ def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amp
     C_fg = A_f A_g P_lin + delta_fg N_f, the Gaussian covariance of the measured
     spectra per mode is Cov(P_fg, P_hl) = C_fh C_gl + C_fl C_gh, so a single field's
     auto gives 2 C_ff^2. Only the wiggles move with alpha (BAO-only derivatives).
+
+    Modes with |k_par| < `kpar_min` contribute nothing: a bound on what continuum
+    fitting removes, since every measured spectrum here involves the forest.
     """
     damp = np.exp(-0.5 * K ** 2 * (MU ** 2 * sigma_par ** 2 + (1 - MU ** 2) * sigma_perp ** 2))
     plin = g2 * (pnw[:, None] + wig[:, None] * damp)
@@ -159,6 +170,8 @@ def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amp
     for a in range(2):
         for b in range(a, 2):
             integrand = np.einsum("...p,...pq,...q->...", d[a], icov, d[b])
+            if kpar_min > 0:
+                integrand = np.where(np.abs(K * MU) >= kpar_min, integrand, 0.0)
             val = np.trapz(K[:, 0] ** 2 * (integrand * wmu).sum(1), k)
             F[a, b] = F[b, a] = volume / (4 * np.pi ** 2) * val
     return F
@@ -166,8 +179,12 @@ def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amp
 
 def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F, beta_F,
                noise_FF, volume, include_auto=True, include_cross=True, b_Q=np.nan,
-               beta_Q=np.nan, n_Q=0.0, sigma_z=SIGMA_Z_QSO, noise_FF_B=None):
+               beta_Q=np.nan, n_Q=0.0, sigma_z=SIGMA_Z_QSO, noise_FF_B=None, kpar_min=0.0,
+               b_hcd=0.0, beta_hcd=0.0, l_hcd=0.0):
     """BAO-only Fisher for one redshift bin: the Lya forest and the quasars.
+
+    The forest amplitude is b_F (1 + beta_F mu^2) + b_hcd exp(-l_hcd |k_par|)
+    (1 + beta_hcd mu^2): unmasked high-column-density absorbers, as in vega.
 
     `noise_FF` is region A's forest noise power on the grid; `noise_FF_B`, if
     given, is region B's (same Lya flux field, a separate set of sightlines), and
@@ -177,6 +194,8 @@ def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F,
     galaxy tracer reduces to it (b_F -> b1, beta_F -> f/b1, noise_FF -> 1/nbar).
     """
     aF = b_F * (1 + beta_F * MU ** 2)
+    if b_hcd:
+        aF = aF + b_hcd * np.exp(-l_hcd * np.abs(K * MU)) * (1 + beta_hcd * MU ** 2)
     amps = {"A": aF, "B": aF}
     noise = {"A": noise_FF, "B": noise_FF_B}
     pairs = []
@@ -190,7 +209,153 @@ def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F,
     if not pairs:                     # cross only, in a bin with no quasars
         return np.zeros((2, 2))
     return pair_fisher(K, MU, k, wmu, pnw, wig, dwig, g2=g2, sigma_par=sigma_par,
-                       sigma_perp=sigma_perp, amps=amps, noise=noise, pairs=pairs, volume=volume)
+                       sigma_perp=sigma_perp, amps=amps, noise=noise, pairs=pairs, volume=volume,
+                       kpar_min=kpar_min)
+
+
+# --------------------------------------------------------- nuisance marginalization
+# DESI 2024 IV Table 5, combined fit: fiducials of the contaminants DESI marginalizes.
+# Metal rest wavelengths [A] and biases; beta_metal = 0.5 as in vega.
+METALS = {"SiII(1190)": (1190.42, -4.50e-3), "SiII(1193)": (1193.29, -3.05e-3),
+          "SiII(1260)": (1260.42, -4.02e-3), "SiIII(1207)": (1206.50, -9.79e-3)}
+BETA_METAL = 0.5
+B_HCD_ZEFF, BETA_HCD, L_HCD = -0.0563, 0.625, 6.51      # L_HCD in h^-1 Mpc
+XI_TP, LAMBDA_UV = 0.395, 300.0                         # transverse proximity, r0 = 1 h^-1 Mpc
+# Gaussian priors (Table 5): beta_HCD always; b_Q only in the cross-only fit.
+PRIOR_BETA_HCD, PRIOR_B_Q_CROSS = 0.09, 0.1
+
+
+def nuisance_params(include_auto: bool, include_cross: bool):
+    """The parameters DESI's DR1 fit of this spectrum set frees, and their Gaussian priors.
+
+    Table 5: the auto frees b_F, beta_F, four Si biases, b_HCD, beta_HCD; the cross
+    adds b_Q, Delta r_par, sigma_z, xi_TP; the combined also frees L_HCD. CIV (a tight
+    prior, and its shift is far outside the fit range) and the auto's zero-separation
+    a_noise are not modeled.
+    """
+    names = ["b_F", "beta_F", *METALS, "b_HCD", "beta_HCD"]
+    priors = {"beta_HCD": PRIOR_BETA_HCD}
+    if include_cross:
+        names += ["b_Q", "dr_par", "sigma_z", "xi_TP"]
+        if not include_auto:
+            priors["b_Q"] = PRIOR_B_Q_CROSS
+    if include_auto and include_cross:
+        names += ["L_HCD"]
+    return names, priors
+
+
+def nuisance_bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F,
+                        beta_F, f, drdv, bias_scale, noise_FF, volume, params,
+                        include_auto=True, include_cross=True, b_Q=np.nan, n_Q=0.0,
+                        sigma_z=SIGMA_Z_QSO, noise_FF_B=None, kpar_min=0.0,
+                        hcd_fiducial=False):
+    """Fisher in (alpha_par, alpha_perp, *params) for one redshift bin, before priors.
+
+    The observed forest field is the Lya flux plus high-column-density absorbers and
+    metals, as in vega:
+
+        A_F = b_F (1 + beta_F mu^2) + b_HCD F_HCD(k_par) (1 + beta_HCD mu^2)
+              + sum_m b_m (1 + beta_m mu^2) exp(i k_par dr_m),   F_HCD = exp(-L_HCD |k_par|)
+
+    with dr_m the comoving line-of-sight offset at which metal m is misplaced by
+    being read as Lya; the quasar field is A_Q = (b_Q + f mu^2) L(k_par sigma_z)
+    exp(i k_par dr_par), and the cross also carries the transverse proximity term
+    xi_TP (r0/r)^2 exp(-r/lambda_UV), whose transform is 4 pi r0^2 arctan(k lambda)/k.
+    The nuisance derivatives act on the whole model spectrum (DESI's baseline fit
+    has no broadband terms); alpha moves only the wiggles, as in `pair_fisher`.
+
+    The fiducial covariance has real amplitudes: the forest's is b_F (1 + beta_F mu^2),
+    plus the HCD term if `hcd_fiducial`; metals, the offsets and the proximity term
+    enter the derivatives only. Shifts make the cross-spectra complex. With a real
+    fiducial their real parts (even in mu) carry the alpha information and their
+    imaginary parts (odd in mu) only nuisance information, with
+    Cov(Re P_fg, Re P_hl) proportional to C_fh C_gl + C_fl C_gh and
+    Cov(Im P_fg, Im P_hl) to C_fh C_gl - C_fl C_gh.
+    """
+    KPAR = K * MU
+    akp = np.abs(KPAR)
+    damp = np.exp(-0.5 * K ** 2 * (MU ** 2 * sigma_par ** 2 + (1 - MU ** 2) * sigma_perp ** 2))
+    plin = g2 * (pnw[:, None] + wig[:, None] * damp)
+    dP = -g2 * dwig[:, None] * damp * K
+    b_hcd = B_HCD_ZEFF * bias_scale
+    F_hcd = np.exp(-L_HCD * akp)
+    aF = b_F * (1 + beta_F * MU ** 2)
+    if hcd_fiducial:
+        aF = aF + b_hcd * F_hcd * (1 + BETA_HCD * MU ** 2)
+    lor = 1.0 / np.sqrt(1.0 + (KPAR * sigma_z) ** 2)
+    aQ = (b_Q + f * MU ** 2) * lor
+    amps = {"A": aF, "B": aF, "Q": aQ}
+    noise = {"A": noise_FF, "B": noise_FF_B, "Q": (1.0 / n_Q) if n_Q > 0 else np.inf}
+
+    pairs = []
+    if include_auto:
+        pairs += [("A", "A")] + ([("A", "B")] if noise_FF_B is not None else [])
+    if include_cross and n_Q > 0:
+        pairs += [("A", "Q")] + ([("B", "Q")] if noise_FF_B is not None else [])
+    npar = 2 + len(params)
+    if not pairs:
+        return np.zeros((npar, npar))
+
+    # Field-amplitude derivatives (complex); the forest's are shared by regions A and B.
+    zero = np.zeros_like(K)
+    dF, dQ = {}, {}
+    dF["b_F"] = 1 + beta_F * MU ** 2
+    dF["beta_F"] = b_F * MU ** 2
+    for name, (lam, b_m) in METALS.items():
+        dr_m = drdv * _C_KMS * np.log(lam / _LYA_REST)
+        dF[name] = (1 + BETA_METAL * MU ** 2) * np.exp(1j * KPAR * dr_m)
+    dF["b_HCD"] = F_hcd * (1 + BETA_HCD * MU ** 2)
+    dF["beta_HCD"] = b_hcd * F_hcd * MU ** 2
+    dF["L_HCD"] = -akp * b_hcd * F_hcd * (1 + BETA_HCD * MU ** 2)
+    dQ["b_Q"] = lor
+    dQ["sigma_z"] = (b_Q + f * MU ** 2) * (-(KPAR ** 2) * sigma_z) * lor ** 3
+    dQ["dr_par"] = 1j * KPAR * aQ
+    tp = 4 * np.pi * np.arctan(K * LAMBDA_UV) / K       # d P_FQ / d xi_TP, r0 = 1 h^-1 Mpc
+
+    def dspec(name, f_, g_):
+        """d P_fg / d name on the grid, P_fg = A_f conj(A_g) P_lin (+ proximity)."""
+        df = dF.get(name, zero) if f_ != "Q" else dQ.get(name, zero)
+        dg = dF.get(name, zero) if g_ != "Q" else dQ.get(name, zero)
+        out = (df * amps[g_] + amps[f_] * np.conj(dg)) * plin
+        if name == "xi_TP" and "Q" in (f_, g_) and f_ != g_:
+            out = out + tp
+        return out
+
+    def C(f_, g_):
+        c = amps[f_] * amps[g_] * plin
+        return c + noise[f_] if f_ == g_ else c
+
+    def inv_cov(sel, sign):
+        n = len(sel)
+        cov = np.empty(K.shape + (n, n))
+        for p, (f_, g_) in enumerate(sel):
+            for q, (h, l) in enumerate(sel):
+                cov[..., p, q] = C(f_, h) * C(g_, l) + sign * C(f_, l) * C(g_, h)
+        return np.linalg.inv(cov)
+
+    dk = (MU ** 2, 1 - MU ** 2)
+    dR = [np.stack([amps[f_] * amps[g_] * dP * dka for f_, g_ in pairs], -1) for dka in dk]
+    dR += [np.stack([dspec(n, f_, g_).real for f_, g_ in pairs], -1) for n in params]
+    sectors = [(dR, inv_cov(pairs, +1))]
+    cross = [p for p in pairs if "Q" in p]
+    if cross:
+        dI = [np.zeros(K.shape + (len(cross),))] * 2
+        dI += [np.stack([dspec(n, f_, g_).imag for f_, g_ in cross], -1) for n in params]
+        sectors.append((dI, inv_cov(cross, -1)))
+
+    F = np.zeros((npar, npar))
+    mask = (akp >= kpar_min) if kpar_min > 0 else None
+    for d, icov in sectors:
+        for a in range(npar):
+            for b in range(a, npar):
+                integrand = np.einsum("...p,...pq,...q->...", d[a], icov, d[b])
+                if mask is not None:
+                    integrand = np.where(mask, integrand, 0.0)
+                val = np.trapz(K[:, 0] ** 2 * (integrand * wmu).sum(1), k)
+                F[a, b] += volume / (4 * np.pi ** 2) * val
+                if b != a:
+                    F[b, a] = F[a, b]
+    return F
 
 
 class LyaForecast:
@@ -198,9 +363,12 @@ class LyaForecast:
 
     def __init__(self, cosmo=None, inputs: Optional[LyaInputs] = None, *, kmin: float = 0.01,
                  kmax: float = 0.5, nk: int = 300, nmu: int = 64, include_auto: bool = True,
-                 include_cross: bool = True, include_region_b: bool = True):
+                 include_cross: bool = True, include_region_b: bool = True,
+                 kpar_min: float = 0.0, hcd_fiducial: bool = True):
         if not (include_auto or include_cross):
             raise ValueError("need at least one of include_auto / include_cross")
+        self.kpar_min = kpar_min
+        self.hcd_fiducial = hcd_fiducial
         from tracer_forecast_emulator.bao import core
 
         self.core = core
@@ -281,7 +449,7 @@ class LyaForecast:
         z = float(np.clip(self.z[i], zp[0], zp[-1]))
         j = int(np.clip(np.searchsorted(zp, z) - 1, 0, len(zp) - 2))
         t = (z - zp[j]) / (zp[j + 1] - zp[j])
-        kv = np.clip(kpar / self.drdv[i], self.inp.p1d_k[0], self.inp.p1d_k[-1])
+        kv = np.clip(kpar * self.drdv[i], self.inp.p1d_k[0], self.inp.p1d_k[-1])
         lk = np.log(kv.ravel())
         lp = [(np.interp(lk, np.log(self.inp.p1d_k), np.log(self.inp.p1d[jj]))) for jj in (j, j + 1)]
         return np.exp((1 - t) * lp[0] + t * lp[1]).reshape(kv.shape) * self.drdv[i]
@@ -300,11 +468,17 @@ class LyaForecast:
 
     # ------------------------------------------------------------- forecast
     def n_eff(self, n_ratio: float = 1.0, region: str = "A") -> np.ndarray:
-        """Effective sightline density per (h^-1 Mpc)^2 on (z, k, mu), for region A or B."""
-        hist = {"A": self._hist, "B": self._hist_B}[region]
-        p1d = self._p1d_r[:, :, :, None]
-        w = p1d / (p1d + self._pn[:, None, None, :])
-        return n_ratio * (w * hist[:, None, None, :]).sum(-1) / self.a_perp[:, None, None]
+        """Effective sightline density per (h^-1 Mpc)^2 on (z, k, mu), for region A or B.
+
+        Linear in n_ratio, so the n_ratio = 1 density is computed once and cached.
+        """
+        cache = self.__dict__.setdefault("_neff1", {})
+        if region not in cache:
+            hist = {"A": self._hist, "B": self._hist_B}[region]
+            p1d = self._p1d_r[:, :, :, None]
+            w = p1d / (p1d + self._pn[:, None, None, :])
+            cache[region] = (w * hist[:, None, None, :]).sum(-1) / self.a_perp[:, None, None]
+        return n_ratio * cache[region]
 
     def fisher(self, n_ratio: float = 1.0) -> Dict[str, np.ndarray]:
         """Fisher matrix in (alpha_par, alpha_perp), summed over z, and per-z pieces."""
@@ -312,6 +486,8 @@ class LyaForecast:
         neff_B = self.n_eff(n_ratio, "B") if self.include_region_b else None
         F = np.zeros((len(self.z), 2, 2))
         for i in range(len(self.z)):
+            if not np.all(neff[i] > 0):
+                continue                    # no region-A sightlines here: no forest spectrum
             noise_B = None
             if neff_B is not None:
                 with np.errstate(divide="ignore"):
@@ -324,8 +500,88 @@ class LyaForecast:
                 b_F=self.b_F[i], beta_F=self.beta_F[i], noise_FF=self._p1d_r[i] / neff[i],
                 volume=self.volume[i], include_auto=self.include_auto,
                 include_cross=self.include_cross, b_Q=self.b_Q[i], beta_Q=self.beta_Q[i],
-                n_Q=n_ratio * self._nQ[i], noise_FF_B=noise_B)
+                n_Q=n_ratio * self._nQ[i], noise_FF_B=noise_B, kpar_min=self.kpar_min,
+                **self._hcd_kw(i))
         return dict(F=F.sum(0), F_z=F)
+
+    def _hcd_kw(self, i):
+        """The HCD term of the forest amplitude in bin i, if this forecast includes it."""
+        if not self.hcd_fiducial:
+            return {}
+        return dict(b_hcd=B_HCD_ZEFF * self.b_F[i] / B_F_ZEFF, beta_hcd=BETA_HCD, l_hcd=L_HCD)
+
+    def nuisance_fisher(self, n_ratio: float = 1.0, *, hcd_fiducial: Optional[bool] = None,
+                        params=None, priors=None) -> Dict[str, object]:
+        """Fisher in (alpha_par, alpha_perp, *nuisances), summed over z, priors added.
+
+        The nuisances default to what DESI's DR1 fit of this spectrum set frees
+        (`nuisance_params`). Contaminant biases follow b_F's redshift evolution.
+        """
+        dflt_names, dflt_priors = nuisance_params(self.include_auto, self.include_cross)
+        params = list(dflt_names if params is None else params)
+        priors = dict(dflt_priors if priors is None else priors)
+        neff = self.n_eff(n_ratio)
+        neff_B = self.n_eff(n_ratio, "B") if self.include_region_b else None
+        F = np.zeros((2 + len(params),) * 2)
+        for i in range(len(self.z)):
+            if not np.all(neff[i] > 0):
+                continue
+            noise_B = None
+            if neff_B is not None:
+                with np.errstate(divide="ignore"):
+                    noise_B = self._p1d_r[i] / neff_B[i]
+                if not np.all(np.isfinite(noise_B)):
+                    noise_B = None
+            F += nuisance_bin_fisher(
+                self._K, self._MU, self.k, self.wmu, self._pnw, self._wig, self._dwig,
+                g2=self._g2[i], sigma_par=self.sigma_par[i], sigma_perp=self.sigma_perp[i],
+                b_F=self.b_F[i], beta_F=self.beta_F[i], f=self.f[i], drdv=self.drdv[i],
+                bias_scale=self.b_F[i] / B_F_ZEFF, noise_FF=self._p1d_r[i] / neff[i],
+                volume=self.volume[i], params=params, include_auto=self.include_auto,
+                include_cross=self.include_cross, b_Q=self.b_Q[i], n_Q=n_ratio * self._nQ[i],
+                noise_FF_B=noise_B, kpar_min=self.kpar_min,
+                hcd_fiducial=self.hcd_fiducial if hcd_fiducial is None else hcd_fiducial)
+        for name, s in priors.items():
+            if name in params:
+                j = 2 + params.index(name)
+                F[j, j] += 1.0 / s ** 2
+        return dict(F=F, params=params)
+
+    def marginalized_sigmas(self, n_ratio: float = 1.0, **kw) -> Dict[str, float]:
+        """sigma(alpha_par), sigma(alpha_perp), rho: nuisances fixed and marginalized."""
+        out = self.nuisance_fisher(n_ratio, **kw)
+        F = out["F"]
+        res = {}
+        for tag, C in (("fixed", np.linalg.inv(F[:2, :2])), ("marg", np.linalg.inv(F)[:2, :2])):
+            s = np.sqrt(np.diag(C))
+            res.update({f"sigma_alpha_par_{tag}": float(s[0]),
+                        f"sigma_alpha_perp_{tag}": float(s[1]),
+                        f"rho_{tag}": float(C[0, 1] / (s[0] * s[1]))})
+        return res
+
+    def resurvey(self, coverage_hist, coverage_hist_B, area_deg2, qso_counts) -> "LyaForecast":
+        """The same forecast on a different survey: one sky patch, say.
+
+        Replaces the sightline coverage (regions A and B, on this forecast's z and
+        log10 P_N bins), the area and the quasar counts per redshift bin, and
+        recomputes what depends on them. The cosmology, P_1D and nuisances are
+        shared, so this costs only the Fisher sums. Fisher matrices of disjoint
+        patches add.
+        """
+        import copy
+        from dataclasses import replace
+
+        new = copy.copy(self)
+        new.inp = replace(self.inp, coverage_hist=np.asarray(coverage_hist, float),
+                          coverage_hist_B=np.asarray(coverage_hist_B, float),
+                          area_deg2=float(area_deg2), qso_counts=np.asarray(qso_counts, float))
+        keep = self.inp.coverage_hist.sum(1) > 0
+        new._hist, new._hist_B = new.inp.coverage_hist[keep], new.inp.coverage_hist_B[keep]
+        scale = new.inp.area_deg2 / self.inp.area_deg2
+        new.a_perp, new.volume = self.a_perp * scale, self.volume * scale
+        new._nQ = new._qso_density()
+        new._neff1 = {}
+        return new
 
     def sigmas(self, n_ratio: float = 1.0) -> Dict[str, float]:
         """sigma(alpha_par), sigma(alpha_perp), rho and the D/r_d triplet at z_eff."""
@@ -351,7 +607,12 @@ class LyaForecast:
         ik = int(np.argmin(np.abs(self.k - k)))
         imu = int(np.argmin(np.abs(self.mu - mu)))
         plin = self._g2[i] * (self._pnw[ik] + self._wig[ik])
-        pF = (self.b_F[i] * (1 + self.beta_F[i] * self.mu[imu] ** 2)) ** 2 * plin
+        mu, kpar = self.mu[imu], abs(self.k[ik] * self.mu[imu])
+        aF = self.b_F[i] * (1 + self.beta_F[i] * mu ** 2)
+        if self.hcd_fiducial:
+            h = self._hcd_kw(i)
+            aF += h["b_hcd"] * np.exp(-h["l_hcd"] * kpar) * (1 + h["beta_hcd"] * mu ** 2)
+        pF = aF ** 2 * plin
         noise = self._p1d_r[i, ik, imu] / self.n_eff(n_ratio)[i, ik, imu]
         return float(pF / noise)
 

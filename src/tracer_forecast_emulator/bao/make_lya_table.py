@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Write the Lya_QSO ratio table bedcosmo loads into its emulator slot.
 
-    python make_lya_table.py --out $SCRATCH/bedcosmo/num_tracers/emulator/bao/models/dr1/base/lya/v1_ratio_to_nominal/Lya_QSO.npz
+    python make_lya_table.py --out $SCRATCH/bedcosmo/num_tracers/emulator/bao/models/dr1/base/lya/v2_ratio_to_nominal/Lya_QSO.npz
 
 The table is sigma(N)/sigma(N_nominal) for sigma(D_H/r_d) and sigma(D_M/r_d), and
 rho(N) - rho(N_nominal), from bao/lya.py's DR1 forecast at DESI's fiducial
