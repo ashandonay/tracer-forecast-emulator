@@ -9929,6 +9929,212 @@ they are added. A single-factor law cannot represent that; rho barely moves.
   - (1, 1, 0) at nominal;
   - that a grid without 1 is refused.
 
+## §152 — CORRECTION of §146-§151: the forest's aliasing noise read P_1D at the wrong k (2026-11-18)
+
+`LyaForecast._p1d_mpc` converted k_par [h/Mpc] to the P_1D table's k_v [s/km] as
+k_par / (dr/dv). The conversion is k_v = k_par * (dr/dv), with dr/dv ~ 0.0095
+h^-1 Mpc per km/s at z ~ 2.3. Every BAO-scale k_par (0.01-0.5 h/Mpc) therefore
+landed at k_v ~ 1-50 s/km, far past the table's end (0.053 s/km), and was clamped
+there. The forest's 1D power, P_1D ~ 1.8 km/s, stood in for the ~20-30 km/s it is
+at BAO scales. That made the aliasing noise P_1D / n_eff more than 10x too small,
+and it down-weighted every sightline in n_eff. It was found while checking whether
+P_1D carries HCD power (§154). Fixed; a test now reads P_1D at known k_par.
+
+**Every Lya number in §146-§151 was measured with the bug.** The fix loosens
+the nominal forecast (model/DESI DR1, sigma(alpha_par) / sigma(alpha_perp)):
+
+```
+                    §150 (bug)      fixed
+combined           1.03 / 0.94     1.28 / 1.19
+auto               0.96 / 1.17     1.35 / 1.76
+cross              1.03 / 0.83     1.21 / 1.02
+```
+
+§154 adds the HCD term the forest amplitude was missing, which brings these back
+toward DESI.
+
+**The deployed table (§151) is off by up to 4% inside the wide pool.** It was
+written with the bug. sigma(r)/sigma(1), par / perp:
+
+```
+r        deployed (bug)    fixed             fixed + HCD (§154)
+0.1      7.665 / 8.696     8.035 / 8.896     7.651 / 8.625
+0.25     3.244 / 3.576     3.361 / 3.640     3.241 / 3.553
+0.5      1.758 / 1.863     1.794 / 1.883     1.757 / 1.856
+1.144    0.903 / 0.890     0.898 / 0.888     0.903 / 0.891
+2        0.606 / 0.560     0.591 / 0.552     0.605 / 0.564
+2.78     0.489 / 0.433     0.471 / 0.423     0.489 / 0.438
+4        0.394 / 0.332     0.374 / 0.320     0.394 / 0.337
+```
+
+With the fix alone, the ratio moves 2-4% at r >= 2. With the fix and the HCD term,
+it moves less than 1%. The two errors nearly cancel in the ratio: both raise the
+signal-to-noise. The table has not been regenerated; which of the two models to
+deploy is open (§154).
+
+**SUPERSEDES** the noise-power-law confirmations in §146, §149 and §150 (x = 0.22).
+The fixed model implies x = 0.16-0.20 over r = 0.25-2. bedcosmo no longer uses the
+law, so `test_ratio_tracks_the_noise_power_law` is removed.
+
+## §153 — sky coverage and continuum fitting: neither moves the sigma(N) ratio by more than ~2% (2026-11-18)
+
+§146 and §150 left two omissions in `bao/lya.py`: the sightline and quasar
+densities are uniform over the footprint, and every k_par mode is kept. Either
+could change sigma(N)/sigma(N_nominal), which is all bedcosmo uses, and either
+could move the auto/cross alpha_perp split. Both are measured here at the DESI
+fiducial, with §152's fix. A first pass with the bug gave the same factors to
+within 1%.
+
+**Code.**
+- `survey/make_lya_sky_segments.py` keeps every forest segment's sky position,
+  log10 P_N and coverage, computed as in `make_lya_noise.py` (3,796,011 region-A
+  and 906,687 region-B segments), plus the 709,565 quasar tracer positions.
+  It writes a scratch file; nothing is vendored. Summed over the sky, the
+  segments reproduce the vendored histograms to 2e-8.
+- `LyaForecast.resurvey(coverage_hist, coverage_hist_B, area_deg2, qso_counts)`
+  runs the same forecast on a sub-survey, sharing the cosmology and nuisances.
+  Fisher matrices of disjoint patches add.
+- `LyaForecast(kpar_min=...)` drops modes with |k_par| < kpar_min.
+- `n_eff` caches its n_ratio = 1 density (it is linear in n_ratio).
+- `fisher` skips a redshift bin with no region-A sightlines (a patch can have
+  none). Neither change moves the nominal forecast.
+- `bao/lya_sky_check.py sky | continuum` runs both checks.
+
+**Sky coverage.** The footprint is cut into equal-area (RA, sin Dec) cells. Each
+cell's area is its occupied 0.25 deg^2 sub-cells (10,343 deg^2 in total), and
+each gets its own region-A and region-B coverage and quasar counts. The Fisher is
+summed over cells and compared with a uniform forecast with the same totals and
+area. Treating a cell as locally uniform overstates the effect once cells are
+smaller than the informative modes, and small cells add Poisson scatter, so the
+cell sweep brackets it. A 4 deg^2 cell is about 140 h^-1 Mpc across at z ~ 2.3.
+(k, mu) grid: nk = 100, nmu = 32 (absolute sigma 4-6% off the default grid,
+sigma ratios 0.5%), the same for both arms.
+
+```
+sky / uniform at nominal N     64 deg2         16 deg2         4 deg2
+                               par    perp     par    perp     par    perp
+combined                      0.983  0.972    0.979  0.967    0.976  0.962
+auto                          0.971  0.960    0.964  0.950    0.953  0.935
+cross                         0.980  0.971    0.978  0.965    0.978  0.962
+```
+
+Delta rho <= 0.003 everywhere. sigma(r)/sigma(1), combined, uniform -> sky:
+
+```
+r        uniform par/perp    64 deg2         16 deg2         4 deg2
+0.25     3.381/3.651         3.320/3.608     3.305/3.597     3.284/3.579
+0.5      1.800/1.887         1.782/1.874     1.778/1.870     1.772/1.865
+2        0.588/0.550         0.595/0.555     0.596/0.556     0.599/0.559
+4        0.371/0.319         0.379/0.325     0.381/0.326     0.383/0.329
+```
+
+Uneven coverage helps most where the forecast is noise-dominated, at low N, so
+it flattens sigma(N) slightly. Over the design range (r = 0.5-2) the ratio moves
+by 0.7-1.9%, and by 1.4-3.2% at r = 0.25 and 4.
+
+**Continuum fitting.** A forest is about 400 h^-1 Mpc long at z ~ 2.3, so the fit's
+mean and slope removal reaches k_par ~ 0.016 h/Mpc. Dropping every mode below the
+cut is an upper bound on that (default grid):
+
+```
+kpar_min    combined par/perp   auto par/perp    cross par/perp   d_rho (comb.)
+0.010         1.016 / 1.075     1.012 / 1.046    1.017 / 1.081      -0.026
+0.016         1.024 / 1.117     1.018 / 1.073    1.026 / 1.126      -0.039
+0.030         1.054 / 1.260     1.042 / 1.164    1.058 / 1.281      -0.074
+```
+
+sigma(r)/sigma(1) moves by at most 0.4% at any cut, r = 0.25-4, in all three
+spectra: the cut removes the same modes at every N.
+
+**Neither explains the auto/cross split.** Sky coverage tightens the auto's
+alpha_perp by 5-7% and the cross's by 3-4%; the continuum loosens them by 7% and
+13%. Applied to the fixed forecast (§152), the split widens slightly. §150's
+hypothesis, that uneven coverage tightens the auto much more than the cross, is
+refuted.
+
+**For bedcosmo** both omissions move the ratio by less than 2% over the design
+range. Continuum fitting matters only for absolute sigma_perp (+12% at the forest
+scale).
+
+- `tests/bao/test_lya_forecast.py` also checks:
+  - `resurvey` with the full inputs reproduces the Fisher exactly;
+  - two complementary patches at the survey's density add to the whole;
+  - a k_par cut only loosens sigma.
+
+## §154 — nuisance marginalization costs alpha under 1%; the forest amplitude was missing HCDs (2026-11-18)
+
+The auto/cross alpha_perp split was still open after §153. One reading was that
+DESI's auto-only and cross-only fits lose alpha to nuisance parameters that a
+BAO-only Fisher does not marginalize.
+
+**Code** (`bao/lya.py`):
+- `nuisance_bin_fisher` builds the Fisher in (alpha_par, alpha_perp, nuisances).
+  The observed forest is Lya + HCD (`exp(-L_HCD k_par)`) + four Si metals, each
+  shifted by its line-of-sight offset (21-103 h^-1 Mpc). The quasar field carries
+  sigma_z and the shift Delta r_par; the cross carries the transverse proximity
+  term.
+- Nuisance derivatives act on the whole spectrum, since DESI's baseline has no
+  broadband. Shifts make the cross complex: the imaginary (odd-in-mu) part
+  constrains the nuisances but not alpha.
+- `nuisance_params` frees what DESI 2024 IV Table 5 frees for each fit, with its
+  Gaussian priors (beta_HCD; b_Q for cross-only). Fiducials are Table 5's
+  combined fit. CIV and the auto's a_noise are not modeled.
+- `LyaForecast.nuisance_fisher` and `marginalized_sigmas` sum over z.
+- `hcd_fiducial=True` puts the HCD term into the fiducial forest amplitude.
+
+**Marginalization.** Model/DESI DR1, sigma(alpha_par) / sigma(alpha_perp), with
+§152's fix:
+
+```
+            amplitude b_F(1+beta_F mu^2)       + HCD term
+            fixed          marginalized        fixed          marginalized
+combined    1.28 / 1.19    1.29 / 1.19         1.08 / 0.87    1.08 / 0.87
+auto        1.35 / 1.76    1.37 / 1.78         1.02 / 1.05    1.03 / 1.06
+cross       1.21 / 1.02    1.22 / 1.02         1.05 / 0.77    1.06 / 0.77
+```
+
+Marginalizing moves sigma by at most 1.5%. Every alpha-nuisance correlation is
+|r| < 0.02, except SiII(1260) at 0.06-0.15. Its 103 h^-1 Mpc offset sits at the
+BAO scale along the line of sight.
+
+The Fisher constrains the smooth nuisances 2-5x tighter than DESI's posteriors
+(b_F, beta_F, xi_TP, b_HCD). It is Gaussian Fourier-space to k = 0.5 with no D_NL,
+where DESI fits config space at r > 10 h^-1 Mpc. Those parameters are orthogonal
+to alpha, so loosening them would not matter. SiII(1260), the one that couples,
+comes out at 0.69-0.74 of DESI's error. (Correlations and nuisance errors were
+taken before §152's fix; the alpha columns above are after it.)
+
+**The per-fit ratios are not a nuisance artifact.**
+
+**HCDs belong in the forest amplitude.** DESI's observed forest field is
+b_F + b_HCD F_HCD(k_par), with b_HCD = -0.0563: half of b_F as k_par -> 0. The
+noise term already carries that power:
+- DR1 P_1D (Karacayli+2025) masks DLAs above N_HI = 2e20 with a 20%-transmission
+  rule and its high-completeness catalog.
+- It leaves unmasked HCDs (LLS, sub-DLAs, missed DLAs) in the reported P_1D and
+  gives them only a systematic error.
+- The BAO deltas mask the same DLAs, with a 50%-probability, SNR > 3 catalog.
+  b_HCD models what remains.
+- So P_1D contains the residual HCD power, slightly less of it than the BAO
+  deltas.
+
+A b_F-only signal against that noise undercounts the signal, so the
+self-consistent model has `hcd_fiducial=True`. Linear theory puts the HCD part of
+the forest's 1D power at 1.5-2x the Lya part for k_par < 0.1 h/Mpc.
+
+With the HCD term the auto matches DESI (1.02 / 1.05). The split now sits in the
+cross alone, whose alpha_perp is 0.77. Composing §153's factors (4-16 deg^2 sky,
+the 0.016 cut, measured without HCD) gives roughly combined 1.08 / 0.94, auto
+1.00 / 1.06, cross 1.05 / 0.84. The cross's alpha_perp is still ~15% too tight.
+
+**For bedcosmo** §156 makes the HCD term the default and regenerates the table.
+With it, the sigma(N) ratio is within 1% of the v1 table (§152).
+
+- `tests/bao/test_lya_forecast.py`: the alpha block of the nuisance Fisher equals
+  the BAO-only Fisher exactly, and marginalizing never tightens; Delta r_par is
+  constrained by the imaginary cross part and decouples from alpha; P_1D is read
+  at k_v = k_par * dr/dv.
+
 ## §155 — the N_tracers box comes from the design budget, in absolute counts (2026-11-18)
 
 SUPERSEDES the per-release `low`/`high` factors of §94. They were multiples of
@@ -9997,3 +10203,35 @@ Alongside:
 
 Quote the box as counts or budget fractions from here on ("BGS trained on
 3k-3.0M tracers covers f <= 0.39 of the DR1 budget"), not as multiples of nominal.
+
+## §156 — the HCD term is the forecast default; Lya table v2 (2026-11-18)
+
+`LyaForecast(hcd_fiducial=True)` is now the default. `fisher`, `sigmas`,
+`ratio_table` and `effective_nbarP` all use the forest amplitude
+b_F (1 + beta_F mu^2) + b_HCD exp(-L_HCD |k_par|) (1 + beta_HCD mu^2), with Table 5's
+combined-fit b_HCD, beta_HCD and L_HCD. b_HCD follows b_F's redshift evolution.
+`bin_fisher` takes the term as `b_hcd`/`beta_hcd`/`l_hcd` (default 0, so the galaxy
+limit of §148 is unchanged). §154 gives the reason: the noise's P_1D already
+contains the residual HCD power.
+
+Written to `$SCRATCH/bedcosmo/num_tracers/emulator/bao/models/dr1/base/lya/v2_ratio_to_nominal/Lya_QSO.npz`
+with the same keys as v1 (§151). v1 is left in place.
+
+```
+n_ratio        0.01     0.10    0.50    1.00    2.00    10.0
+ratio_DH      73.58     7.651   1.754   1       0.6064  0.2497
+ratio_DM      84.63     8.625   1.852   1       0.5646  0.1897
+delta_rho    -0.0046  -0.0042 -0.0022   0      +0.0032 +0.0130
+nominal: sigma(alpha_par/perp) 2.154% / 2.077%, rho -0.4321
+```
+
+Against v1:
+- r = 0.25-2.78 (every pool so far): the ratios move by at most 0.11% in D_H and
+  0.88% in D_M, and delta_rho by 0.0012.
+- At r >= 4 the differences grow, up to +7% in D_M at r = 100.
+
+The nominal sigma is not used by bedcosmo, which anchors on DESI's measured block;
+it is 1.08 / 0.87 of DESI's.
+
+The table's provenance names the commit that adds this entry. bedcosmo still
+points at v1 (`experiments/num_tracers/emulators.yaml`).
