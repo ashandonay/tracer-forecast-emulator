@@ -37,7 +37,6 @@ desi_reference.py        DESI 2024 V App. A datavectors + 4×4 covariances,
                          and App. C Table 11 fiducials (the comparison anchor)
 compare_to_desi.py       forecast vs DESI data products (shot, pk, cov, sigma)
 comparison_plots.py      sigma / rho / rhomat / mean / score plots vs DESI
-model.py                 emulator architecture (registered for analysis=shapefit)
 model_config.yaml        NN hyperparameters (key "default" = all cosmo models)
 ```
 

@@ -3,7 +3,8 @@
 Architecture-search sandbox (after Karpathy's `autoresearch`) for the desilike
 NN σ-emulators. An agent searches over architectures here on its own branch, then
 **promotes the winner into the production pipeline for its analysis** —
-`{bao,shapefit}/model.py` + `{bao,shapefit}/model_config.yaml`. `prepare.py`
+an entry in `{bao,shapefit}/model_config.yaml`, plus a class in
+`architectures.py` when the winner is structurally new. `prepare.py`
 stays read-only.
 
 **Both analyses use this sandbox.** Nothing here is bao-specific: `prepare.py`
