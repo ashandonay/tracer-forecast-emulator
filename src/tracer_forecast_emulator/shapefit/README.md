@@ -210,7 +210,8 @@ python regress_sigmas.py compare before.npz after.npz
 
 Exact-equality compare over a fixed 6-tracer × 8-cosmology grid. Run
 before/after any desilike/cosmoprimo/scipy/numpy change — these outputs are
-emulator training labels. Baseline: `golden_post_pr7.npz` (gitignored).
+emulator training labels. `compare baseline <dump>` compares against the
+newest `baseline_*.npz` in `util.regress_dumps_dir("shapefit")`, under `$SCRATCH`.
 **Always verify a new baseline is reproducible** by dumping twice and comparing
 — that bit-exactness is the harness's entire purpose.
 

@@ -9,64 +9,23 @@ or numpy upgrade (same rationale as bao/regress_sigmas.py: these outputs are
 emulator training labels; a silent numeric shift mislabels every dataset
 generated afterwards).
 
-Usage
------
-    python regress_sigmas.py dump    --out before.npz     # then change the dep
-    python regress_sigmas.py dump    --out after.npz
-    python regress_sigmas.py compare before.npz after.npz
-    python regress_sigmas.py compare baseline after.npz   # against the current baseline
-
-`baseline` means the newest `baseline_*.npz` in `util.regress_dumps_dir("shapefit")`
-($SCRATCH/bedcosmo/num_tracers/emulator/shapefit/regress_dumps) taken on main from a
-clean tree, read from each dump's own provenance (util.resolve_regress_dump);
-`compare` prints which file that was. Name a new baseline
-`baseline_main_<commit>.npz` there.
-
-`compare` tests exact equality and exits non-zero on any inequality; it
-reports max absolute and relative deltas so a real regression is separable
-from last-bit noise, but deliberately auto-accepts neither.
-
 The covar arm runs the PRODUCTION cell (windowed covariance + convolved
 derivatives, S162), so it needs this tracer's thecov kernels and window matrix
 on disk. Dumps written before S162 are the unwindowed cell, and ones written
 before S164 record no `build_args`; `compare` refuses either kind as a
 baseline rather than reporting a thousand differing arrays.
 
-Threading is pinned to one BLAS thread below, and that is load-bearing rather
-than a performance choice: multi-threaded reduction order is not fixed, so the
-Fisher step alone moves by ~1e-10 relative between thread counts. That is small
-in absolute terms but it lands squarely on top of the signal this harness
-exists to detect, and it is amplified by the near-degenerate f_sigmar-m
-direction (sigma moves ~1e-12 while rho_f_sigmar_m moves ~2e-10). Unpinned, an
-otherwise byte-identical rerun reports hundreds of differing arrays -- which is
-exactly the false FAIL that surfaced comparing the S92 and S98 dumps (S99).
-The generators pin this already, in bao.core._worker_init, but that runs in the
-spawn pool and never covered this single-process harness.
-
 Run from the ``shapefit/`` directory.
 """
 
 from __future__ import annotations
 
-import os
-import sys
-
-# Must precede `import numpy`: BLAS reads these at load time, so setting them
-# afterwards is a silent no-op. Forced rather than setdefault -- an inherited
-# OMP_NUM_THREADS is precisely what would defeat the pin -- but audible, since
-# overriding the caller's environment without saying so is its own trap (S96).
-_THREAD_VARS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS",
-                "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")
-for _v in _THREAD_VARS:
-    _prev = os.environ.get(_v)
-    if _prev not in (None, "1"):
-        print(f"NOTE: {_v}={_prev} overridden to 1 -- this harness requires "
-              f"deterministic BLAS reduction order (S99).", file=sys.stderr)
-    os.environ[_v] = "1"
+# First, before anything loads numpy: importing regress pins BLAS to one thread.
+from tracer_forecast_emulator.regress import cli, record, write_dump
 
 import argparse
 import warnings
-from typing import Dict, List, Tuple
+from typing import Dict, Tuple
 
 import numpy as np
 
@@ -75,7 +34,7 @@ warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
-from tracer_forecast_emulator.util import ntracers, record_build_args, regression_provenance, report_provenance, tracer_area, resolve_regress_dump, regress_dumps_dir
+from tracer_forecast_emulator.util import ntracers, record_build_args, tracer_area
 
 
 # ---------------------------------------------------------------------------
@@ -125,11 +84,6 @@ def _sample_for(row) -> Dict[str, float]:
 # ---------------------------------------------------------------------------
 # Dump
 # ---------------------------------------------------------------------------
-def _record(out: Dict[str, np.ndarray], key: str, value) -> None:
-    """Store as float64 so equality is checked at full precision."""
-    out[key] = np.asarray(value, dtype=np.float64)
-
-
 def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
     """Error-pipeline path: build the likelihood, capture the raw desilike
     surfaces (C_gauss / C_SSC / C_total, observable k-grid and data vector)
@@ -157,24 +111,24 @@ def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
 
         # Raw desilike surfaces.
         for name, arr in info["cov_components"].items():
-            _record(out, f"{pfx}/cov/{name}", arr)
+            record(out, f"{pfx}/cov/{name}", arr)
         observable = info["observable"]
-        _record(out, f"{pfx}/obs_k",
+        record(out, f"{pfx}/obs_k",
                 np.concatenate([np.asarray(k) for k in observable.k]))
-        _record(out, f"{pfx}/obs_ells", np.asarray(observable.ells))
-        _record(out, f"{pfx}/obs_flatdata", observable.flatdata)
+        record(out, f"{pfx}/obs_ells", np.asarray(observable.ells))
+        record(out, f"{pfx}/obs_flatdata", observable.flatdata)
 
         # Template fiducials + derived z_eff.
-        _record(out, f"{pfx}/z_eff", info["z_eff"])
-        _record(out, f"{pfx}/f_sigmar_fid", info["f_sigmar_fid"])
-        _record(out, f"{pfx}/m_fid", info["m_fid"])
+        record(out, f"{pfx}/z_eff", info["z_eff"])
+        record(out, f"{pfx}/f_sigmar_fid", info["f_sigmar_fid"])
+        record(out, f"{pfx}/m_fid", info["m_fid"])
 
         # Marginalized physical 4x4 and the emulator targets.
         cov_phys = fourier_space._sf_fisher_reduction(info)
-        _record(out, f"{pfx}/cov_phys", cov_phys)
+        record(out, f"{pfx}/cov_phys", cov_phys)
         targets = fourier_space.fisher_cov_to_emulator_targets(cov_phys)
         for name, val in zip(fourier_space.TARGET_NAMES, targets):
-            _record(out, f"{pfx}/{name}", val)
+            record(out, f"{pfx}/{name}", val)
 
     record_build_args(out, tracer, "covar", _cells)
 
@@ -206,7 +160,7 @@ def _dump_mean(out: Dict[str, np.ndarray], tracer: str) -> None:
         )
     except (FileNotFoundError, ValueError):
         z_eff = float(cfg["z_eff"])
-    _record(out, f"mean/{tracer}/z_eff", z_eff)
+    record(out, f"mean/{tracer}/z_eff", z_eff)
 
     N_fid = float(ntracers(tracer, "dr1"))
     for row in COSMO_GRID:
@@ -221,7 +175,7 @@ def _dump_mean(out: Dict[str, np.ndarray], tracer: str) -> None:
         if vals is None:
             raise RuntimeError(f"mean extractor failed for {tracer}/{label}:\n{tb}")
         for name, val in zip(sf_core.MEAN_TARGET_NAMES, vals):
-            _record(out, f"mean/{tracer}/{label}/{name}", val)
+            record(out, f"mean/{tracer}/{label}/{name}", val)
     # The extractor's resolved configuration (S164); one per tracer, the same
     # on every row by construction.
     record_build_args(out, tracer, "mean", [fourier_space.mean_build_args()])
@@ -236,87 +190,20 @@ def cmd_dump(args: argparse.Namespace) -> int:
         if not args.mean_only:
             print(f"[dump] {tracer} covar ...", flush=True)
             _dump_covar(out, tracer)
-    for _k, _v in regression_provenance(
-        "covar: windowed thecov covariance + convolved derivatives "
-        "(the production cell, S162); mean: ShapeFitPowerSpectrumExtractor").items():
-        out[f"provenance/{_k}"] = np.array(_v)
-    np.savez(args.out, **out)
-    print(f"[dump] wrote {len(out)} arrays -> {args.out}")
+    write_dump(out,
+               "covar: windowed thecov covariance + convolved derivatives "
+               "(the production cell, S162); mean: ShapeFitPowerSpectrumExtractor",
+               args.out)
     return 0
 
 
-# ---------------------------------------------------------------------------
-# Compare (verbatim logic from bao/regress_sigmas.py)
-# ---------------------------------------------------------------------------
-def cmd_compare(args: argparse.Namespace) -> int:
-    a = np.load(resolve_regress_dump(args.a, regress_dumps_dir("shapefit")))
-    b = np.load(resolve_regress_dump(args.b, regress_dumps_dir("shapefit")))
-    keys_a = {k for k in a.files if not k.startswith("provenance/")}
-    keys_b = {k for k in b.files if not k.startswith("provenance/")}
-
-    rc = 0 if report_provenance(a, b) else 1
-    only_a, only_b = sorted(keys_a - keys_b), sorted(keys_b - keys_a)
-    for label, keys in (("only in A", only_a), ("only in B", only_b)):
-        if keys:
-            rc = 1
-            print(f"KEY MISMATCH ({label}): {len(keys)} keys, e.g. {keys[:5]}")
-
-    diffs: List[Tuple[str, float, float]] = []
-    for key in sorted(keys_a & keys_b):
-        xa, xb = a[key], b[key]
-        if xa.shape != xb.shape:
-            rc = 1
-            print(f"SHAPE  {key}: {xa.shape} vs {xb.shape}")
-            continue
-        if np.array_equal(xa, xb):
-            continue
-        adiff = np.abs(xa - xb)
-        scale = np.maximum(np.abs(xa), np.abs(xb))
-        with np.errstate(divide="ignore", invalid="ignore"):
-            rdiff = np.where(scale > 0, adiff / scale, 0.0)
-        diffs.append((key, float(np.nanmax(adiff)), float(np.nanmax(rdiff))))
-
-    if diffs:
-        rc = 1
-        diffs.sort(key=lambda t: -t[2])
-        print(f"\n{len(diffs)} / {len(keys_a & keys_b)} arrays differ "
-              f"(sorted by max relative delta):\n")
-        for key, amax, rmax in diffs[:args.max_report]:
-            print(f"  {rmax:10.3e} rel  {amax:12.5e} abs   {key}")
-        if len(diffs) > args.max_report:
-            print(f"  ... and {len(diffs) - args.max_report} more")
-        print("\nFAIL: outputs are not identical. Trace each delta to a "
-              "specific line before adopting the new env -- these are "
-              "training labels, so 'it's only 1e-16' is not a pass.")
-    elif rc == 0:
-        print(f"OK: all {len(keys_a & keys_b)} arrays bit-identical.")
-
-    return rc
+def _add_dump_args(d: argparse.ArgumentParser) -> None:
+    d.add_argument("--mean-only", action="store_true",
+                   help="skip the covar path (much faster smoke run)")
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="cmd", required=True)
-
-    d = sub.add_parser("dump", help="evaluate the fixed grid and save to .npz")
-    d.add_argument("--out", required=True)
-    d.add_argument("--tracers", nargs="*", default=None,
-                   help=f"subset of {list(TRACERS)}; default all")
-    d.add_argument("--mean-only", action="store_true",
-                   help="skip the covar path (much faster smoke run)")
-    d.set_defaults(func=cmd_dump)
-
-    c = sub.add_parser("compare", help="exact-equality compare of two dumps")
-    c.add_argument("a", help="a dump, or 'baseline' for the newest "
-                               "baseline_*.npz in util.regress_dumps_dir('shapefit') "
-                               "taken on clean main")
-    c.add_argument("b", help="a dump, or 'baseline'")
-    c.add_argument("--max-report", type=int, default=25)
-    c.set_defaults(func=cmd_compare)
-
-    args = p.parse_args()
-    return args.func(args)
+    return cli("shapefit", __doc__, TRACERS, cmd_dump, add_dump_args=_add_dump_args)
 
 
 if __name__ == "__main__":

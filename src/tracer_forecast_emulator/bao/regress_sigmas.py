@@ -9,59 +9,20 @@ Worth the ceremony because these outputs become emulator training *labels*. A
 silent numerical shift does not announce itself; it mislabels every dataset
 generated afterwards, and the cost surfaces much later as a mis-trained model.
 
-Usage
------
-    python regress_sigmas.py dump    --out before.npz     # then change the dep
-    python regress_sigmas.py dump    --out after.npz
-    python regress_sigmas.py compare before.npz after.npz
-    python regress_sigmas.py compare baseline after.npz   # against the current baseline
-
-`baseline` means the newest `baseline_*.npz` in `util.regress_dumps_dir("bao")`
-($SCRATCH/bedcosmo/num_tracers/emulator/bao/regress_dumps) taken on main from a
-clean tree, read from each dump's own provenance (util.resolve_regress_dump);
-`compare` prints which file that was. Name a new baseline
-`baseline_main_<commit>.npz` there.
-
-`compare` tests exact equality and exits non-zero on any inequality; it reports
-max absolute and relative deltas so a real regression is separable from
-last-bit noise, but deliberately auto-accepts neither.
-
 A dump takes ~15 min for all 6 tracers (two Fourier arms, theta and fiducial
 coordinates); `--config-only` skips the slower Fourier
 path. Run from the ``bao/`` directory -- DESI bundle paths resolve relative to
 it.
-
-Threading is pinned to one BLAS thread below, and that is load-bearing rather
-than a performance choice: multi-threaded reduction order is not fixed, so
-Fisher-derived outputs move by ~1e-10 relative between thread counts. That is
-small in absolute terms but it lands squarely on top of the signal this harness
-exists to detect -- unpinned, an otherwise byte-identical rerun reports
-hundreds of differing arrays (S99, found via the shapefit harness). The
-generators pin this already, in core._worker_init, but that runs in the spawn
-pool and never covered this single-process harness.
 """
 
 from __future__ import annotations
 
-import os
-import sys
-
-# Must precede `import numpy`: BLAS reads these at load time, so setting them
-# afterwards is a silent no-op. Forced rather than setdefault -- an inherited
-# OMP_NUM_THREADS is precisely what would defeat the pin -- but audible, since
-# overriding the caller's environment without saying so is its own trap (S96).
-_THREAD_VARS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS",
-                "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")
-for _v in _THREAD_VARS:
-    _prev = os.environ.get(_v)
-    if _prev not in (None, "1"):
-        print(f"NOTE: {_v}={_prev} overridden to 1 -- this harness requires "
-              f"deterministic BLAS reduction order (S99).", file=sys.stderr)
-    os.environ[_v] = "1"
+# First, before anything loads numpy: importing regress pins BLAS to one thread.
+from tracer_forecast_emulator.regress import cli, record, write_dump
 
 import argparse
 import warnings
-from typing import Dict, List, Tuple
+from typing import Dict, Tuple
 
 import numpy as np
 
@@ -71,7 +32,7 @@ warnings.filterwarnings("ignore")
 from tracer_forecast_emulator.bao import core
 from tracer_forecast_emulator.bao import config_space
 from tracer_forecast_emulator.bao import fourier_space
-from tracer_forecast_emulator.util import ntracers, record_build_args, resolved_call, regression_provenance, report_provenance, resolve_regress_dump, regress_dumps_dir
+from tracer_forecast_emulator.util import ntracers, record_build_args, resolved_call
 
 
 # ---------------------------------------------------------------------------
@@ -118,11 +79,6 @@ def _sample_for(row) -> Tuple[Dict[str, float], float]:
 # ---------------------------------------------------------------------------
 # Dump
 # ---------------------------------------------------------------------------
-def _record(out: Dict[str, np.ndarray], key: str, value) -> None:
-    """Store as float64 so equality is checked at full precision."""
-    out[key] = np.asarray(value, dtype=np.float64)
-
-
 def _dump_config(out: Dict[str, np.ndarray], tracer: str) -> None:
     """Config-space sigma-triplets -- the production training-data driver.
 
@@ -152,11 +108,11 @@ def _dump_config(out: Dict[str, np.ndarray], tracer: str) -> None:
         pfx = f"config/{tracer}/{label}"
         for name in ("DH_over_rs", "DM_over_rs", "DV_over_rs",
                      "DH_over_rd_fid", "DM_over_rd_fid", "DV_over_rd_fid"):
-            _record(out, f"{pfx}/{name}", res[name])
-        _record(out, f"{pfx}/cov_q", res["cov_q"])
+            record(out, f"{pfx}/{name}", res[name])
+        record(out, f"{pfx}/cov_q", res["cov_q"])
         if "rho_DH_DM" in res:
-            _record(out, f"{pfx}/rho_DH_DM", res["rho_DH_DM"])
-            _record(out, f"{pfx}/cov_DH_DM", res["cov_DH_DM"])
+            record(out, f"{pfx}/rho_DH_DM", res["rho_DH_DM"])
+            record(out, f"{pfx}/cov_DH_DM", res["cov_DH_DM"])
     record_build_args(out, tracer, "config", _cells)
 
 
@@ -207,25 +163,25 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str, coords: str = "theta"
         )
         _cells.append(info["build_args"])
         pfx = f"{arm}/{tracer}/{label}"
-        _record(out, f"{pfx}/z_eff", float(info["z_eff"]))
+        record(out, f"{pfx}/z_eff", float(info["z_eff"]))
 
         # Raw desilike surfaces.
         for name, arr in info["cov_components"].items():
-            _record(out, f"{pfx}/cov/{name}", arr)
+            record(out, f"{pfx}/cov/{name}", arr)
         observable = info["observable"]
-        _record(out, f"{pfx}/obs_k", np.concatenate([np.asarray(k) for k in observable.k]))
-        _record(out, f"{pfx}/obs_ells", np.asarray(observable.ells))
-        _record(out, f"{pfx}/obs_flatdata", observable.flatdata)
-        _record(out, f"{pfx}/lik_covariance", info["likelihood"].covariance)
+        record(out, f"{pfx}/obs_k", np.concatenate([np.asarray(k) for k in observable.k]))
+        record(out, f"{pfx}/obs_ells", np.asarray(observable.ells))
+        record(out, f"{pfx}/obs_flatdata", observable.flatdata)
+        record(out, f"{pfx}/lik_covariance", info["likelihood"].covariance)
 
         # Marginalized Fisher on the dilation parameters.
-        _record(out, f"{pfx}/F_q", fourier_space._q_fisher_from_bao_likelihood_info(info))
+        record(out, f"{pfx}/F_q", fourier_space._q_fisher_from_bao_likelihood_info(info))
 
         template = info["template"]
         for name in ("DH_over_rd_fid", "DM_over_rd_fid", "DV_over_rd_fid"):
-            _record(out, f"{pfx}/{name}", float(getattr(template, name)))
+            record(out, f"{pfx}/{name}", float(getattr(template, name)))
         for name, q in sorted((info.get("coords_q") or {}).items()):
-            _record(out, f"{pfx}/coords_{name}", float(q))
+            record(out, f"{pfx}/coords_{name}", float(q))
 
     record_build_args(out, tracer, arm, _cells)
 
@@ -240,67 +196,17 @@ def cmd_dump(args: argparse.Namespace) -> int:
             for coords in args.coords or core.COORDS:
                 print(f"[dump] {tracer} {core.FOURIER_QUANTITY[coords]} ...", flush=True)
                 _dump_fourier(out, tracer, coords)
-    for _k, _v in regression_provenance(
-        "fourier / fourier_fidcoords: windowed thecov covariance + convolved "
-        "derivatives (the production cell, S128) in theta's and in DESI's "
-        "fiducial coordinates; config: XiSigmaGenerator bundle window").items():
-        out[f"provenance/{_k}"] = np.array(_v)
-    np.savez(args.out, **out)
-    print(f"[dump] wrote {len(out)} arrays -> {args.out}")
+    write_dump(out,
+               "fourier / fourier_fidcoords: windowed thecov covariance + convolved "
+               "derivatives (the production cell, S128) in theta's and in DESI's "
+               "fiducial coordinates; config: XiSigmaGenerator bundle window",
+               args.out)
     return 0
 
 
 # ---------------------------------------------------------------------------
-# Compare
+# Cross-frame check
 # ---------------------------------------------------------------------------
-def cmd_compare(args: argparse.Namespace) -> int:
-    a = np.load(resolve_regress_dump(args.a, regress_dumps_dir("bao")))
-    b = np.load(resolve_regress_dump(args.b, regress_dumps_dir("bao")))
-    keys_a = {k for k in a.files if not k.startswith("provenance/")}
-    keys_b = {k for k in b.files if not k.startswith("provenance/")}
-
-    rc = 0 if report_provenance(a, b) else 1
-    only_a, only_b = sorted(keys_a - keys_b), sorted(keys_b - keys_a)
-    for label, keys in (("only in A", only_a), ("only in B", only_b)):
-        if keys:
-            rc = 1
-            print(f"KEY MISMATCH ({label}): {len(keys)} keys, e.g. {keys[:5]}")
-
-    diffs: List[Tuple[str, float, float]] = []
-    for key in sorted(keys_a & keys_b):
-        xa, xb = a[key], b[key]
-        if xa.shape != xb.shape:
-            rc = 1
-            print(f"SHAPE  {key}: {xa.shape} vs {xb.shape}")
-            continue
-        if np.array_equal(xa, xb):
-            continue
-        # Not bit-identical -- quantify so a real regression is separable from
-        # last-bit noise. Both are reported; neither is auto-accepted.
-        adiff = np.abs(xa - xb)
-        scale = np.maximum(np.abs(xa), np.abs(xb))
-        with np.errstate(divide="ignore", invalid="ignore"):
-            rdiff = np.where(scale > 0, adiff / scale, 0.0)
-        diffs.append((key, float(np.nanmax(adiff)), float(np.nanmax(rdiff))))
-
-    if diffs:
-        rc = 1
-        diffs.sort(key=lambda t: -t[2])
-        print(f"\n{len(diffs)} / {len(keys_a & keys_b)} arrays differ "
-              f"(sorted by max relative delta):\n")
-        for key, amax, rmax in diffs[:args.max_report]:
-            print(f"  {rmax:10.3e} rel  {amax:12.5e} abs   {key}")
-        if len(diffs) > args.max_report:
-            print(f"  ... and {len(diffs) - args.max_report} more")
-        print("\nFAIL: outputs are not identical. Trace each delta to a "
-              "specific line before adopting the new env -- these are "
-              "training labels, so 'it's only 1e-16' is not a pass.")
-    elif rc == 0:
-        print(f"OK: all {len(keys_a & keys_b)} arrays bit-identical.")
-
-    return rc
-
-
 def cmd_compare_frames(args) -> int:
     """Assert the two frames agree, WITHIN one dump.
 
@@ -355,30 +261,15 @@ def cmd_compare_frames(args) -> int:
     return 0
 
 
-def main() -> int:
-    p = argparse.ArgumentParser(description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = p.add_subparsers(dest="cmd", required=True)
-
-    d = sub.add_parser("dump", help="evaluate the fixed grid and save to .npz")
-    d.add_argument("--out", required=True)
-    d.add_argument("--tracers", nargs="*", default=None,
-                   help=f"subset of {list(TRACERS)}; default all")
+def _add_dump_args(d: argparse.ArgumentParser) -> None:
     d.add_argument("--coords", nargs="+", choices=core.COORDS, default=None,
                    help="Fourier arms to dump (default: both). A dump of one arm "
                         "is for iterating; a baseline holds both.")
     d.add_argument("--config-only", action="store_true",
                    help="skip the Fourier path (much faster smoke run)")
-    d.set_defaults(func=cmd_dump)
 
-    c = sub.add_parser("compare", help="exact-equality compare of two dumps")
-    c.add_argument("a", help="a dump, or 'baseline' for the newest "
-                               "baseline_*.npz in util.regress_dumps_dir('bao') "
-                               "taken on clean main")
-    c.add_argument("b", help="a dump, or 'baseline'")
-    c.add_argument("--max-report", type=int, default=25)
-    c.set_defaults(func=cmd_compare)
 
+def _add_commands(sub) -> None:
     cf = sub.add_parser("compare-frames",
                         help="assert config and fourier agree within one dump")
     cf.add_argument("dump")
@@ -389,8 +280,10 @@ def main() -> int:
                     help="max |fourier/config - 1| before failing; default 0.03")
     cf.set_defaults(func=cmd_compare_frames)
 
-    args = p.parse_args()
-    return args.func(args)
+
+def main() -> int:
+    return cli("bao", __doc__, TRACERS, cmd_dump,
+               add_dump_args=_add_dump_args, add_commands=_add_commands)
 
 
 if __name__ == "__main__":
