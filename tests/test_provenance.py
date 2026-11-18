@@ -163,14 +163,19 @@ def test_record_build_args_refuses_a_configuration_that_varies_across_rows():
 
 
 @pytest.mark.parametrize("tree", ["bao", "shapefit"])
-def test_both_harnesses_use_the_shared_reporter(tree):
-    """No private copy left to drift from the shared one."""
+def test_both_harnesses_use_the_shared_machinery(tree):
+    """No private copy of compare, dump-writing or provenance left to drift."""
     pytest.importorskip("desilike")
     import importlib
+    from tracer_forecast_emulator import regress
     rs = importlib.import_module(f"tracer_forecast_emulator.{tree}.regress_sigmas")
-    assert rs.report_provenance is util.report_provenance
-    assert rs.resolve_regress_dump is util.resolve_regress_dump
-    assert not hasattr(rs, "_report_provenance")
+    assert rs.cli is regress.cli
+    assert rs.record is regress.record
+    assert rs.write_dump is regress.write_dump
+    for private in ("cmd_compare", "_record", "_report_provenance", "_THREAD_VARS"):
+        assert not hasattr(rs, private), private
+    assert regress.report_provenance is util.report_provenance
+    assert regress.resolve_regress_dump is util.resolve_regress_dump
 
 
 def _baseline(path, created, branch="main", dirty="false", commit="abc1234def"):
