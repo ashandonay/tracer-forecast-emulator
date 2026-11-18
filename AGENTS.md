@@ -70,10 +70,10 @@ the same way at 3.4.30. Set it always.
 `SCRATCH` must be set, or output lands under `~/scratch` by the fallback in
 `util._scratch_root`.
 
-### Imports: package-qualified, since #17
+### Imports: package-qualified
 
-`bao/` and `shapefit/` define eleven same-named modules (`core`, `mcmc`,
-`fourier_space`, `desi_reference`, `comparison_plots`, `model`,
+`bao/` and `shapefit/` define ten same-named modules (`core`, `mcmc`,
+`fourier_space`, `desi_reference`, `comparison_plots`,
 `generate_covar_data`, `dump_fiducial_cov`, `frozen_kernel_check`,
 `plot_frozen_kernel`, `regress_sigmas`). Bare `import core` keyed `sys.modules`
 on the name, so whichever analysis imported first won and the other silently got

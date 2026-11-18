@@ -35,8 +35,8 @@ missing. A skip is not a pass: check the reason is one you expect.
 
 ## The module-name collision (fixed in #17, do not reintroduce)
 
-`bao/` and `shapefit/` define eleven same-named modules — `core`, `mcmc`,
-`fourier_space`, `desi_reference`, `comparison_plots`, `model`,
+`bao/` and `shapefit/` define ten same-named modules — `core`, `mcmc`,
+`fourier_space`, `desi_reference`, `comparison_plots`,
 `generate_covar_data`, `dump_fiducial_cov`, `frozen_kernel_check`,
 `plot_frozen_kernel`, `regress_sigmas`. Imported by bare name, `sys.modules`
 keys them on the name alone, so whichever analysis imported first won and the

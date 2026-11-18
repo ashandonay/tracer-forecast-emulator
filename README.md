@@ -51,7 +51,7 @@ The package is `src/tracer_forecast_emulator/` (src layout — see
 `tracer_forecast_emulator.util` etc. Every import in the repo uses those
 qualified names and nothing edits `sys.path`, so the scripts need the editable
 install (the submit drivers instead put their own checkout's `src/` first on
-`PYTHONPATH`). Both trees define eleven same-named modules (`core`, `mcmc`,
+`PYTHONPATH`). Both trees define ten same-named modules (`core`, `mcmc`,
 `fourier_space`, …), and a bare `import core` would resolve to whichever
 analysis imported first.
 
