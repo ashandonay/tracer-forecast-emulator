@@ -10233,5 +10233,83 @@ Against v1:
 The nominal sigma is not used by bedcosmo, which anchors on DESI's measured block;
 it is 1.08 / 0.87 of DESI's.
 
-The table's provenance names the commit that adds this entry. bedcosmo still
-points at v1 (`experiments/num_tracers/emulators.yaml`).
+bedcosmo still points at v1 (`experiments/num_tracers/emulators.yaml`). §157
+rewrites v2 with the Sigma fix; the values above are superseded.
+
+## §157 — CORRECTION of §146-§154 and §156: the BAO damping scale was sigma_v, not Sigma = sqrt(2) sigma_v; one joint forecast (2026-11-18)
+
+**Damping.** `LyaForecast` damps the wiggles as exp(-k^2 (mu^2 Sigma_par^2 +
+(1 - mu^2) Sigma_perp^2) / 2), and took Sigma from `core._sigma_nl_pre_from_pk`.
+That function returns the Zel'dovich displacement dispersion, sigma_v^2 =
+int P dk / 6 pi^2 (times (1 + f)^2 along the line of sight). Linear theory damps
+the wiggles as exp(-k^2 sigma_v^2) (Eisenstein, Seo & White 2007), so in this form
+Sigma = sqrt(2) sigma_v.
+- The forecast used 2.22 / 4.36 h^-1 Mpc at z = 2.33.
+- sqrt(2) times that is 3.14 / 6.17, within 4% of the 3.26 / 6.42 eBOSS DR16's Lya
+  fit uses (du Mas des Bourboux+2020, Eq. 28-29, the same exp(-k^2 Sigma^2 / 2)
+  form). Fixed in `lya.py`.
+
+Whether the galaxy path has the same convention question is not settled here.
+`core` feeds the same sigma_v-convention Sigma_post into `jnp.exp(-sigma_nl2 / 2)`,
+and §20a compared those values with DESI's fitted post-reconstruction Sigma.
+
+**Effect of the fix** (HCD default, model/DESI DR1, uniform density):
+
+```
+                 no k_par cut       k_par >= 0.016
+combined         1.24 / 0.93        1.28 / 1.09
+auto             1.17 / 1.14        1.20 / 1.29
+cross            1.20 / 0.83        1.24 / 0.97
+```
+
+**One joint forecast**: HCD term, the Sigma fix, the 0.016 k_par cut and DR1's sky
+coverage, all applied together. Run with `lya_sky_check.py sky --cells 16 4
+--kpar-min 0.016`; the sky/uniform factor is applied to the default grid.
+
+```
+              4-16 deg^2 cells
+combined      1.25-1.26 / 1.05-1.06
+auto          1.16-1.17 / 1.22-1.23
+cross         1.22      / 0.94
+```
+
+The cross's alpha_perp now agrees with DESI to 6%. The k_par cut is an upper bound
+on continuum removal, so the truth sits between the two columns above.
+
+**What remains open:**
+- alpha_par is 16-26% too loose in every piece.
+- The auto's alpha_perp is ~22% too loose.
+
+Along the line of sight, the model's Sigma_par (6.17) is already below DESI's (6.42),
+so the damping does not explain alpha_par. Candidates not yet tested: the Arinyo
+D_NL (absent; it would loosen further), the hard k_par cut against DESI's
+distortion matrix, and the Gaussian covariance.
+
+**sigma(N) ratio** against table v2 (§156), with the Sigma fix:
+
+```
+r            0.25     0.5     1.144    2       2.78    4
+par         -1.7%   -1.0%    +0.2%   +1.4%   +2.1%   +3.0%
+perp        -0.6%   -0.4%    +0.0%   +0.5%   +0.8%   +1.2%
+```
+
+delta_rho moves by at most 0.0004. Adding the k_par cut changes these by under
+0.2%. Sky coverage, with every other piece in place, still flattens sigma(N) by
+1-2% over r = 0.5-2.
+
+**Table v2 rewritten.** SUPERSEDES §156's v2 values. Same path and keys, written
+from the default forecast (HCD term, Sigma fix, no k_par cut, uniform density);
+its provenance names the commit that adds this entry.
+
+```
+n_ratio        0.01     0.10    0.25    0.50    1.00    2.00    2.78    10.0
+ratio_DH      71.68     7.481   3.185   1.739   1       0.6137  0.4993  0.2628
+ratio_DM      83.93     8.563   3.532   1.849   1       0.5664  0.4413  0.1941
+delta_rho    -0.0041  -0.0038 -0.0031 -0.0020   0      +0.0030 +0.0048 +0.0124
+nominal: sigma(alpha_par/perp) 2.478% / 2.242%, rho -0.4291
+```
+
+Against v1 (§151, the table bedcosmo points at):
+- r = 0.25-2.78: -1.8% to +2.0% in D_H, -1.2% to +1.8% in D_M, and delta_rho
+  within 0.0018.
+- At the extremes: up to -2.8% at r = 0.01 and +5.4% at r = 10.

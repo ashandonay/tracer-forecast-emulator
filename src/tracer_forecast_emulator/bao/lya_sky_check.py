@@ -179,6 +179,31 @@ def report_sky(rows):
               f"  | {u[0] / u1[0]:.3f}/{u[1] / u1[1]:.3f} -> {s[0] / s1[0]:.3f}/{s[1] / s1[1]:.3f}")
 
 
+# DESI 2024 IV Table 5 posterior sigma(alpha_par), sigma(alpha_perp) (68% half-widths):
+# a diagnostic to compare against, never a target or an input.
+DESI_DR1_SIGMA = {"combined": (0.020, 0.024), "auto": (0.0305, 0.0365), "cross": (0.0245, 0.030)}
+
+
+def report_absolute(rows, variants, nk, nmu):
+    """Nominal sky-binned sigma against DESI DR1, on the default (k, mu) grid.
+
+    The sky sum runs on the check grid. Its sky/uniform factor (good to ~0.5%
+    across grids) is applied to the default-grid forecast with the same options
+    (HCD term, k_par cut) and the vendored footprint.
+    """
+    print("\nnominal N, sky-binned, default grid: sigma(alpha_par/perp), rho, model/DESI DR1")
+    for name, kw in variants.items():
+        full = lya.LyaForecast(**kw).sigmas()
+        base = np.array([full["sigma_alpha_par"], full["sigma_alpha_perp"]])
+        d = DESI_DR1_SIGMA[name]
+        for c, n, r, _, _, u, s in rows:
+            if n != name or r != 1.0:
+                continue
+            s_full = base * np.array(s[:2]) / np.array(u[:2])
+            print(f"{c:>6} {name:>8}  {s_full[0]:.4f}/{s_full[1]:.4f}  rho {s[2]:+.3f}"
+                  f"  model/DESI {s_full[0] / d[0]:.2f}/{s_full[1] / d[1]:.2f}", flush=True)
+
+
 # ------------------------------------------------------------------ continuum
 def continuum(cuts, nk, nmu):
     print("continuum: modes with |k_par| < kpar_min dropped; ratios to kpar_min = 0")
@@ -207,6 +232,8 @@ def main() -> int:
     ap.add_argument("--nk", type=int, default=100)
     ap.add_argument("--nmu", type=int, default=32)
     ap.add_argument("--spectra", nargs="+", default=["combined", "auto", "cross"])
+    ap.add_argument("--kpar-min", type=float, default=0.0,
+                    help="sky: also drop |k_par| below this in every forecast (continuum bound)")
     a = ap.parse_args()
     if a.what == "resolution":
         hi, lo = lya.LyaForecast(), lya.LyaForecast(nk=a.nk, nmu=a.nmu)
@@ -217,7 +244,10 @@ def main() -> int:
         continuum(a.cuts, a.nk, a.nmu)
         return 0
     all_v = {"combined": {}, "auto": dict(include_cross=False), "cross": dict(include_auto=False)}
-    report_sky(sky(a.cells, a.workers, a.nk, a.nmu, {k: all_v[k] for k in a.spectra}))
+    variants = {k: dict(all_v[k], kpar_min=a.kpar_min) for k in a.spectra}
+    rows = sky(a.cells, a.workers, a.nk, a.nmu, variants)
+    report_sky(rows)
+    report_absolute(rows, variants, a.nk, a.nmu)
     return 0
 
 
