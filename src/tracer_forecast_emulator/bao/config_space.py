@@ -318,7 +318,6 @@ def per_mode_sigma2(
     slices: NZSlices,
     P_FKP: float = P_FKP_DEFAULT,
     n_mu: int = 64,
-    return_channels: bool = False,
     tracer_bin: str | None = None,
     n_factor: float = 1.0,
 ):
@@ -326,12 +325,9 @@ def per_mode_sigma2(
 
     Identical angular/FKP structure to fkp_analytic_cov.fkp_analytic_cov, but
     WITHOUT the k-shell bin_factor (that is supplied by the Bessel transform
-    in gaussian_xi_multipole_cov). Returns a dict of (la, lb) -> (Nk,) arrays.
-
-    If ``return_channels`` is True, returns the three physical channels
-    ``(sv, cross, shot)`` — sample-variance (∝P²), cross (∝P) and pure-shot
-    (∝P⁰) — as separate (la, lb) dicts instead of their sum. Used by the α_SN
-    analysis (alpha_sn_check.py), which rescales only the shot channel.
+    in gaussian_xi_multipole_cov). Returns a dict of (la, lb) -> (Nk,) arrays,
+    the sum of the sample-variance (∝P²), cross (∝P) and pure-shot (∝P⁰)
+    channels.
     """
     k = np.asarray(k, dtype=np.float64)
     P_ells_in = np.asarray(P_ells_in, dtype=np.float64)
@@ -361,9 +357,6 @@ def per_mode_sigma2(
         P_kmu += L[ell][:, None] * P_ells_in[i_ell][None, :]
 
     sigma2: Dict[Tuple[int, int], np.ndarray] = {}
-    sv: Dict[Tuple[int, int], np.ndarray] = {}
-    cross: Dict[Tuple[int, int], np.ndarray] = {}
-    shot: Dict[Tuple[int, int], np.ndarray] = {}
     for la in ells_obs:
         for lb in ells_obs:
             LaLb = L[la] * L[lb]
@@ -371,12 +364,10 @@ def per_mode_sigma2(
             mean_LLP = 0.5 * np.sum((LaLb * mu_w)[:, None] * P_kmu, axis=0)
             mean_LL = 0.5 * float(np.sum(LaLb * mu_w))
             pre = (2 * la + 1) * (2 * lb + 1) * 2.0 / I22 ** 2
-            sv[(la, lb)] = pre * mean_LLP2 * I44       # sample variance (∝ P²)
-            cross[(la, lb)] = pre * 2.0 * mean_LLP * I34   # cross (∝ P)
-            shot[(la, lb)] = pre * mean_LL * I24       # pure shot (∝ P⁰)
-            sigma2[(la, lb)] = sv[(la, lb)] + cross[(la, lb)] + shot[(la, lb)]
-    if return_channels:
-        return sv, cross, shot
+            sv = pre * mean_LLP2 * I44            # sample variance (∝ P²)
+            cross = pre * 2.0 * mean_LLP * I34    # cross (∝ P)
+            shot = pre * mean_LL * I24            # pure shot (∝ P⁰)
+            sigma2[(la, lb)] = sv + cross + shot
     return sigma2
 
 
@@ -461,9 +452,7 @@ def xi_cov_from_sigma2(
     """Bessel double-transform a per-mode σ²_{ℓℓ'}(k) (from per_mode_sigma2) into
     the ξ-multipole covariance on the s-grid, block-ordered by ells_obs.
 
-    Separating per_mode_sigma2 from this transform lets callers transform single
-    channels (e.g. the α_SN shot-noise rescaling in alpha_sn_check.py) and
-    recombine; gaussian_xi_multipole_cov is just per_mode_sigma2 + this.
+    gaussian_xi_multipole_cov is just per_mode_sigma2 + this.
     """
     s = np.asarray(s, dtype=np.float64)
     k = np.asarray(k, dtype=np.float64)

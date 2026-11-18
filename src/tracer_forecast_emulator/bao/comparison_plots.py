@@ -24,7 +24,7 @@ _prod_fourier_targets -> config_space.xi_sigma_task / fourier_space.fisher_sigma
 the bodies of the generate_covar_data workers). The DESI-covariance series
 (bundle, --m-projected, --desi-kcov) are DIAGNOSTICS: they substitute DESI's own
 covariance on purpose and are not what the emulator is trained on. cov and
-theory are diagnostics too. For the α_SN covariance analysis see alpha_sn_check.py.
+theory are diagnostics too.
 
 Usage (from bao/, emulator env):
     LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
