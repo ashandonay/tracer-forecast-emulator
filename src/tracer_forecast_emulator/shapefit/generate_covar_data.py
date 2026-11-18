@@ -20,9 +20,10 @@ Notes
 * z_eff defaults to the per-sample n(z)-derived value (cosmology-clean);
   --z-eff pins it (sensitivity checks only). This differs from the BAO
   Fourier CLI, which pins the yaml value.
-* The N_tracers box is ALWAYS anchored via util.ntracers_range (tracers.yaml
-  low/high factors x the --data-release passed count) unless --ntracers-range
-  overrides it with absolute bounds. Never hardcode N (CHANGELOG bao §33n).
+* The N_tracers box is ALWAYS util.ntracers_range (the range of N over the
+  --data-release design budget, design_budget.yaml) unless --ntracers-range
+  overrides it with absolute bounds, and N is drawn log-uniform over it: the box
+  spans decades. Never hardcode N (CHANGELOG bao §33n).
 """
 from __future__ import annotations
 
@@ -150,7 +151,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--ntracers-range", type=float, nargs=2, default=None,
         metavar=("NTRACERS_LOW", "NTRACERS_HIGH"),
         help="Override the N_tracers prior with ABSOLUTE bounds. Default is "
-             "tracers.yaml low/high factors x the --data-release passed count.",
+             "util.ntracers_range: the range of N over the --data-release design budget.",
     )
     p.add_argument(
         "--priors-json", type=str, default="",
@@ -234,7 +235,7 @@ def main() -> None:
         nt_low, nt_high = args.ntracers_range
     else:
         nt_low, nt_high = ntracers_range(args.tracer_bin, args.data_release)
-    priors["N_tracers"] = {"dist": "uniform", "low": nt_low, "high": nt_high}
+    priors["N_tracers"] = {"dist": "loguniform", "low": nt_low, "high": nt_high}
 
     constraints = {
         name: spec for name, spec in CONSTRAINTS.items()

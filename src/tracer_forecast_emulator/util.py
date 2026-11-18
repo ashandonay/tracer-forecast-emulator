@@ -22,8 +22,8 @@ _THIS_DIR = Path(__file__).resolve().parent
 _TRACER_CONFIG_PATH = _THIS_DIR / "tracers.yaml"
 _REQUIRED_TRACER_KEYS = {
     "zrange",
-    # `z_eff`, `area_deg2`, `low`, `high` are NOT here: they are RELEASE-scoped
-    # and live under `data_release:`, validated per release below (S95).
+    # `z_eff` and `area_deg2` are NOT here: they are RELEASE-scoped and live
+    # under `data_release:`, validated per release below (S95).
     "data_release",
 }
 
@@ -48,9 +48,10 @@ def _load_tracer_configs(path: Path) -> Dict[str, Dict[str, object]]:
         if missing:
             raise ValueError(f"Tracer config for {key!r} missing keys: {sorted(missing)}")
 
-        # `low`/`high` moved under a per-release block (S94). Validate them
-        # there instead: every release entry must carry both, so a half-filled
-        # block fails at import rather than at sampling time.
+        # Release-scoped values sit under a per-release block (S94); every
+        # release entry must carry z_eff, so a half-filled block fails at
+        # import rather than at sampling time. The N_tracers box is not here:
+        # util.ntracers_range derives it from design_budget.yaml.
         by_release = cfg.get("data_release")
         if by_release is not None:
             if not isinstance(by_release, dict) or not by_release:
@@ -63,15 +64,17 @@ def _load_tracer_configs(path: Path) -> Dict[str, Dict[str, object]]:
                         f"Tracer config for {key!r}: data_release/{rel} must be a mapping")
                 # `area_deg2` is deliberately NOT required: the gated Lya block
                 # has no footprint, since Lya bypasses the n(z) derivation.
-                miss = {"low", "high", "z_eff"} - set(vals)
+                miss = {"z_eff"} - set(vals)
                 if miss:
                     raise ValueError(
                         f"Tracer config for {key!r}: data_release/{rel} missing "
                         f"{sorted(miss)}")
-                if float(vals["low"]) >= float(vals["high"]):
+                stale = {"low", "high"} & set(vals)
+                if stale:
                     raise ValueError(
-                        f"Tracer config for {key!r}: data_release/{rel} has "
-                        f"low {vals['low']} >= high {vals['high']}")
+                        f"Tracer config for {key!r}: data_release/{rel} sets "
+                        f"{sorted(stale)}; the N_tracers box comes from "
+                        f"design_budget.yaml (util.ntracers_range)")
 
         zrange = cfg["zrange"]
         if not isinstance(zrange, (list, tuple)) or len(zrange) != 2:
@@ -83,8 +86,7 @@ def _load_tracer_configs(path: Path) -> Dict[str, Dict[str, object]]:
         entry["zrange"] = (float(zrange[0]), float(zrange[1]))
         def _coerce_release(v):
             out = dict(v)
-            for k2 in ("low", "high", "z_eff"):
-                out[k2] = float(v[k2])
+            out["z_eff"] = float(v["z_eff"])
             if "area_deg2" in v:
                 out["area_deg2"] = float(v["area_deg2"])
             return out
@@ -389,18 +391,109 @@ def dr1_ntracers(tracer_bin: str) -> float:
     return ntracers(tracer_bin, "dr1")
 
 
-def ntracers_range(tracer_bin: str, data_release: str = "dr1") -> Tuple[float, float]:
-    """Absolute N_tracers LHS bounds for ``tracer_bin``: the per-tracer
-    ``low``/``high`` *multiplicative factors* in tracers.yaml times the DESI
-    ``passed`` count for ``data_release``.
+_DESIGN_BUDGET_PATH = _THIS_DIR / "design_budget.yaml"
+_LYA_ACCOUNTINGS = ("outside", "qso_coupled")
 
-    The factors now live under a per-release block and are NOT portable across
-    releases (S94), so the release is threaded into `get_tracer_config` rather
-    than defaulted -- omitting it silently returned the raw mapping instead of
-    the values, which is the bug this signature change closes."""
-    cfg = get_tracer_config(tracer_bin, data_release=data_release)
-    p = ntracers(tracer_bin, data_release)
-    return float(cfg["low"]) * p, float(cfg["high"]) * p
+
+def design_budget(data_release: str = "dr1") -> Dict[str, object]:
+    """The release's block of ``design_budget.yaml``, validated.
+
+    Raises for a release with no block: a box from another release's budget is
+    silently wrong, so there is no fallback."""
+    with _DESIGN_BUDGET_PATH.open("r") as f:
+        raw = yaml.safe_load(f) or {}
+    if data_release not in raw:
+        raise ValueError(f"design_budget.yaml has no {data_release!r} block; "
+                         f"available: {sorted(raw)}")
+    cfg = dict(raw[data_release])
+    miss = {"lya_accounting", "floor", "margin"} - set(cfg)
+    if miss:
+        raise ValueError(f"design_budget.yaml/{data_release} missing {sorted(miss)}")
+    if cfg["lya_accounting"] not in _LYA_ACCOUNTINGS:
+        raise ValueError(f"design_budget.yaml/{data_release}: lya_accounting must be one of "
+                         f"{_LYA_ACCOUNTINGS}; got {cfg['lya_accounting']!r}")
+    if cfg["lya_accounting"] == "qso_coupled" and "lya_forest_tracers" not in cfg:
+        raise ValueError(f"design_budget.yaml/{data_release}: qso_coupled needs lya_forest_tracers")
+    cfg["floor"] = {str(k): float(v) for k, v in cfg["floor"].items()}
+    cfg["margin"] = float(cfg["margin"])
+    if cfg["margin"] < 1.0:
+        raise ValueError(f"design_budget.yaml/{data_release}: margin must be >= 1")
+    if sum(cfg["floor"].values()) >= 1.0:
+        raise ValueError(f"design_budget.yaml/{data_release}: floors sum to >= 1")
+    return cfg
+
+
+def _budget_counts(data_release: str, cfg: Dict[str, object]):
+    """(budget, observed count per tracer, class per tracer, efficiency per tracer,
+    observed count per class) for the release's design budget."""
+    import pandas as pd
+    tdf = pd.read_csv(reference_table_path(data_release, "desi_tracers.csv")).set_index("tracer")
+    ddf = pd.read_csv(reference_table_path(data_release, "desi_data.csv")).drop_duplicates("tracer")
+    # desi_tracers' observed column is a fraction of all observed fibers, Lya QSO's
+    # whole row included; desi_data carries the counts.
+    total = float(ddf["observed"].sum())
+    observed = tdf["observed"].astype(float) * total
+    in_budget = observed.copy()
+    lya = "Lya QSO"
+    if cfg["lya_accounting"] == "outside":
+        in_budget = in_budget.drop(lya)
+    else:
+        lya_passed = float(ddf.set_index("tracer").loc[lya, "passed"])
+        in_budget[lya] *= float(cfg["lya_forest_tracers"]) / lya_passed
+    klass = tdf["class"].astype(str)
+    class_observed = in_budget.groupby(klass[in_budget.index]).sum()
+    return (float(in_budget.sum()), observed, klass,
+            tdf["efficiency"].astype(float), class_observed)
+
+
+def _bin_components(tracer_bin: str) -> List[str]:
+    """desi_tracers.csv rows making up ``tracer_bin``."""
+    comps = TRACER_CONFIGS.get(tracer_bin.strip(), {}).get("components")
+    if comps:
+        return [str(c) for c in comps]
+    return _CSV_NAME_MAP.get(tracer_bin, tracer_bin).split("+")
+
+
+_BUDGET_COUNTS_CACHE: Dict[str, tuple] = {}
+
+
+def design_ntracers(tracer_bin: str, fractions: Dict[str, float],
+                    data_release: str = "dr1") -> float:
+    """N_tracers in ``tracer_bin`` for a design giving each class ``fractions``
+    of the release's fiber budget (see design_budget.yaml)."""
+    if data_release not in _BUDGET_COUNTS_CACHE:
+        _BUDGET_COUNTS_CACHE[data_release] = _budget_counts(
+            data_release, design_budget(data_release))
+    budget, observed, klass, eff, class_observed = _BUDGET_COUNTS_CACHE[data_release]
+    n = 0.0
+    for t in _bin_components(tracer_bin):
+        if t not in observed.index:
+            raise KeyError(f"desi_tracers.csv ({data_release}) has no row {t!r} for {tracer_bin!r}")
+        c = klass[t]
+        n += float(fractions[c]) * budget * observed[t] / class_observed[c] * eff[t]
+    return n
+
+
+def ntracers_range(tracer_bin: str, data_release: str = "dr1") -> Tuple[float, float]:
+    """Absolute N_tracers training box for ``tracer_bin``: the range of N the bin
+    takes over the release's design space (every class from its floor to the whole
+    budget the other floors leave), widened by the margin. See design_budget.yaml.
+
+    The release is required in substance: each has its own budget, floors and
+    tables, and a missing block raises rather than borrowing another's."""
+    cfg = design_budget(data_release)
+    floor = cfg["floor"]
+    classes = sorted(floor)
+    # N is affine in the design, so its extremes over the simplex sit at vertices:
+    # all floors (the minimum), or one class taking the rest (the maximum).
+    vertices = []
+    for c in classes:
+        v = dict(floor)
+        v[c] = 1.0 - sum(floor[k] for k in classes if k != c)
+        vertices.append(v)
+    lo = design_ntracers(tracer_bin, floor, data_release)
+    hi = max(design_ntracers(tracer_bin, v, data_release) for v in vertices)
+    return lo / cfg["margin"], hi * cfg["margin"]
 
 
 _EFFECTIVE_REDSHIFT_TABLES: Dict[Tuple[str, str], Tuple[np.ndarray, ...]] = {}

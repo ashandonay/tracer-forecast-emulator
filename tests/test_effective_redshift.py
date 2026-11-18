@@ -13,7 +13,14 @@ import pytest
 
 from tracer_forecast_emulator import util
 
-# (N at the low edge of the design box, DR1 N, high edge)
+# Probe points: DR1 N times these factors (the training box's edges when the REF
+# values were produced; the probes are fixed here so the box can move freely).
+PROBE_FACTORS = {
+    "BGS": (0.45, 1.6), "LRG1": (0.35, 1.5), "LRG2": (0.35, 1.5), "LRG3": (0.35, 1.5),
+    "LRG3_ELG1": (0.5, 1.45), "ELG2": (0.45, 1.35), "QSO": (0.28, 1.25),
+}
+
+# (z_eff at the low probe, at DR1 N, at the high probe)
 REF = {
     "BGS": (0.2940769946819008, 0.29536773555307, 0.2959732381609905),
     "LRG1": (0.5097522935301753, 0.509569609537331, 0.5095204126419718),
@@ -31,8 +38,8 @@ PUBLISHED = {"BGS": 0.295, "LRG1": 0.510, "LRG2": 0.706, "LRG3": 0.9185,
 
 @pytest.mark.parametrize("tracer", sorted(REF))
 def test_reproduces_the_removed_core_function(tracer):
-    lo, hi = util.ntracers_range(tracer, "dr1")
     n_dr1 = util.ntracers(tracer, "dr1")
+    lo, hi = (f * n_dr1 for f in PROBE_FACTORS[tracer])
     got = [util.effective_redshift(tracer, n, "dr1") for n in (lo, n_dr1, hi)]
     np.testing.assert_allclose(got, REF[tracer], rtol=1e-12, atol=0)
 

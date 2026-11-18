@@ -9928,3 +9928,72 @@ they are added. A single-factor law cannot represent that; rho barely moves.
   - that it reproduces `LyaForecast.sigmas` at its grid points to 1e-12;
   - (1, 1, 0) at nominal;
   - that a grid without 1 is refused.
+
+## §155 — the N_tracers box comes from the design budget, in absolute counts (2026-11-18)
+
+SUPERSEDES the per-release `low`/`high` factors of §94. They were multiples of
+each bin's DR1 passed count, and a multiple of nominal means something
+different for every class: nominal shares run from 0.039 of the budget (BGS) to
+0.43 (ELG), so "10x" is 0.39 of the budget for BGS and more than the whole
+budget for ELG. The wide-N datasets passed their own box on the command line
+(0.01x-10x per bin), which left BGS short of the design space: bedcosmo's
+simplex pool (every class from its floor to ~0.99 of the budget) feeds the BGS
+emulator up to 7.6M tracers against a trained top of 3.0M, so 35 of its 121
+designs extrapolate the net.
+
+`util.ntracers_range` now derives the box from `design_budget.yaml`: the range
+of N each bin takes over the release's design space. A design gives each class
+a fraction f of the fiber budget; the class's fibers are shared among its
+tracers by observed count, and each keeps its redshift efficiency:
+
+    N_bin(f) = budget * sum_{t in bin} f_class(t) * observed_t / observed_class(t) * efficiency_t
+
+This is bedcosmo's `_passed_map`, computed from tfe's own copy of the DESI
+tables (identical to bedcosmo's `bao_dr1` files today). N is affine in f, so
+its extremes are at vertices: every class at its floor (low end), or one class
+taking all the floors leave (high end). The margin (1.1) widens both ends. The
+box is a bound, not a label, so a small difference between the two repos'
+tables only eats into the margin.
+
+DR1 block: `lya_accounting: qso_coupled` (budget 7,761,318 fibers: Lya QSO's
+448,995 z > 2.1 forest quasars in the QSO class), floors = bedcosmo's coupled
+pool floors (BGS 0.000391, LRG 0.002781, ELG 0.004310, QSO 0.002518 of the
+budget). At the nominal design the map reproduces every bin's DESI passed
+count exactly, and BGS at f = 0.9904 gives 7,602,255, the value bedcosmo logged.
+
+```
+bin         box (tracers)            wide-N box used for v3/v4 (0.01x-10x)
+BGS         2,728 - 8,362,404        3,000 - 3,000,170
+LRG1        4,609 - 1,990,912        5,069 - 5,069,110
+LRG2        7,018 - 3,031,642        7,719 - 7,718,940
+LRG3_ELG1  17,057 - 3,388,162       18,762 - 18,761,870
+ELG2       12,869 - 3,592,372       14,157 - 14,157,070
+QSO         7,787 - 3,713,827        8,567 - 8,566,520
+LRG3        7,818 - 3,376,982       (shapefit)
+```
+
+Only BGS's top end grows; every other bin's design space ends well inside the
+wide-N box, which spent most of its upper decade on N no design reaches.
+Existing datasets and checkpoints are untouched; a new generation picks up the
+new box by default.
+
+Alongside:
+- N is drawn log-uniform by default in every generator (`--ntracers-dist`
+  default in `bao/generate_covar_data.py`; the shapefit generators and the
+  legacy `fourier_space.py` main had uniform hardcoded). The box spans ~3 dex,
+  where uniform would put nearly every row in the top decade.
+- `eval.py --source live` draws N over the checkpoint's own trained box
+  (`x_train_min`/`x_train_max`, log-uniform if N was a log input), not the
+  current design box, which can differ from an older dataset's.
+- `tracers.yaml` no longer carries `low`/`high`; the loader rejects them, so a
+  stale block fails at import.
+- `scripts/make_nersc_joblist.py` spaces its N grid in log.
+- `tests/test_effective_redshift.py` probed z_eff at the old box edges; the
+  probes are now fixed factors (the same points), since the reference values
+  are of the function, not of the box.
+- `tests/test_design_budget.py`: nominal closure per bin, the box equals
+  min/max over 2,000 simplex draws and its vertices, the BGS top in closed
+  form, and the forest count against the vendored catalog header.
+
+Quote the box as counts or budget fractions from here on ("BGS trained on
+3k-3.0M tracers covers f <= 0.39 of the DR1 budget"), not as multiples of nominal.

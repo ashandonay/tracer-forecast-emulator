@@ -137,7 +137,7 @@ def main() -> None:
     # Overwrites the placeholder value; dict semantics keep the key in its
     # original (first) position, so the recorded order is unaffected.
     priors["N_tracers"] = {
-        "dist": "uniform",
+        "dist": "loguniform",  # the design box spans decades
         "low": ntracers_range(args.tracer_bin, args.data_release)[0],
         "high": ntracers_range(args.tracer_bin, args.data_release)[1],
     }

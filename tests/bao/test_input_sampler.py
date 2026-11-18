@@ -233,7 +233,8 @@ def test_parse_priors_accepts_loguniform_and_rejects_nonpositive_bounds():
 def test_generator_flag_sets_the_n_tracers_dist():
     from tracer_forecast_emulator.bao import generate_covar_data as gcd
     parser = gcd._build_arg_parser()
-    assert parser.parse_args([]).ntracers_dist == "uniform"
-    assert parser.parse_args(["--ntracers-dist", "loguniform"]).ntracers_dist == "loguniform"
+    # The design box spans decades, so log-uniform is the default.
+    assert parser.parse_args([]).ntracers_dist == "loguniform"
+    assert parser.parse_args(["--ntracers-dist", "uniform"]).ntracers_dist == "uniform"
     with pytest.raises(SystemExit):
         parser.parse_args(["--ntracers-dist", "normal"])

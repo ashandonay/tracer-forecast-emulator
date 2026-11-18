@@ -117,9 +117,12 @@ silently. Do not reintroduce it.
   `covariance_scale`, no `α_stoch`, no free η. Survey *design* inputs (randoms-
   derived window kernels, measured n(z), the DESI systematic table) are inputs;
   DESI's *results* are not. Physics correctness beats reference-matching.
-- **Never hardcode `N_tracers`.** The box comes from `util.ntracers_range`,
-  reading `tracers.yaml` / `hod.yaml`. `tracers.yaml` is analysis-scoped
-  (shapefit uses LRG3, BAO uses LRG3+ELG1) — that is deliberate.
+- **Never hardcode `N_tracers`.** The box comes from `util.ntracers_range`:
+  the range of N each bin takes over the release's design budget
+  (`design_budget.yaml`), in absolute tracer counts. Talk about it as counts or
+  budget fractions, not multiples of nominal — those differ by class.
+  `tracers.yaml` is analysis-scoped (shapefit uses LRG3, BAO uses LRG3+ELG1) —
+  that is deliberate.
 - **Run the regression harness across any dependency change.**
   `{bao,shapefit}/regress_sigmas.py dump` before and after, then `compare`. These
   outputs are emulator training labels; the compare is exact-equality. Verify a
