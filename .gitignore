@@ -24,8 +24,9 @@ src/tracer_forecast_emulator/bao/*.npz
 src/tracer_forecast_emulator/shapefit/*.npz
 src/tracer_forecast_emulator/bao/regress_report*.md
 
-# Regression dumps: ~25 MB of binaries per set, regenerated on demand
-# with `regress_sigmas.py dump`. Deliberately untracked in a public repo.
+# Regression dumps live in util.regress_dumps_dir(analysis) under $SCRATCH.
+# Kept ignored so a checkout that still has the in-tree folders does not
+# show ~25 MB of binaries as untracked in a public repo.
 src/tracer_forecast_emulator/bao/regress_dumps/
 src/tracer_forecast_emulator/shapefit/regress_dumps/
 

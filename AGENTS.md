@@ -124,14 +124,17 @@ silently. Do not reintroduce it.
   `{bao,shapefit}/regress_sigmas.py dump` before and after, then `compare`. These
   outputs are emulator training labels; the compare is exact-equality. Verify a
   new baseline is reproducible by dumping twice. `compare baseline <dump>`
-  picks the current baseline for you (newest `regress_dumps/baseline_*.npz`
-  taken on clean main). Compare dumps from the same machine: XLA's reductions
-  depend on the thread count (shapefit/§165).
+  picks the current baseline for you (newest `baseline_*.npz` in
+  `util.regress_dumps_dir(analysis)`, under `$SCRATCH`, taken on clean main),
+  so every checkout and worktree on a machine shares one set. Compare dumps
+  from the same machine: XLA's reductions depend on the thread count
+  (shapefit/§165).
 - **Run output does not live in the working tree.** Figures →
   `util.plots_dir()` (gitignored; names must carry their analysis as a prefix
   where the concept is shared). Logs → `util.logs_dir(analysis)`. Chains →
-  `util.chains_dir(analysis)`. MLflow is per-analysis, so run IDs resolve in
-  only one store.
+  `util.chains_dir(analysis)`. Regression dumps →
+  `util.regress_dumps_dir(analysis)`. MLflow is per-analysis, so run IDs
+  resolve in only one store.
 - **Never pin a measured number into a README.** No README quotes per-tracer
   σ/σ_DESI values: shapefit's frozen 6×4 scorecard was deleted rather than
   re-measured (it predated §133 and the §149/§151 windowed cell) and bao never
