@@ -1063,7 +1063,7 @@ class InputSampler:
 
 
 def _load_nz_slices(nz_slices_path: str | Path) -> pd.DataFrame:
-    """Load a parsed *_nz_slices.csv file produced by parse_desi_nz.py."""
+    """Load a `*_nz_slices.csv` table (built by `survey/make_nz_slices.py`)."""
     path = Path(nz_slices_path).expanduser().resolve()
     if not path.exists():
         raise FileNotFoundError(f"Could not find n(z) slices file: {path}")
@@ -2025,7 +2025,7 @@ def build_bao_likelihood(
 
     The FKP-effective covariance volume is always applied for standard
     galaxy tracers: the geometric V_shell footprint is replaced with an
-    FKP-weighted V_eff_cov computed from the parse_desi_nz n(z) shape.
+    FKP-weighted V_eff_cov computed from the `*_nz_slices.csv` n(z) shape.
     Both ``area`` and ``N_tracers`` are scaled by V_eff_cov/V_shell, so
     the cov and Fisher properly reflect the FKP-effective survey rather
     than the full geometric volume. n(z) shape is cosmology-independent;
