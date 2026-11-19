@@ -768,8 +768,10 @@ class LyaForecast:
 
 # ---------------------------------------------------------------- deployable table
 # The model-file vocabulary is util's (MODEL_KINDS, MODEL_OUTPUTS); a Lya table
-# is kind "table" with output "ratio_to_nominal".
+# is kind "table" with output "absolute" (the forecast's own sigma and rho, as the
+# other tracers' emulators give) or "ratio_to_nominal" (to rescale a reference block).
 TABLE_KIND = "table"
+ABSOLUTE_TARGETS = ("sigma_DH_over_rd", "sigma_DM_over_rd", "rho_DH_DM")
 RATIO_TARGETS = ("ratio_sigma_DH_over_rd", "ratio_sigma_DM_over_rd", "delta_rho")
 
 
@@ -793,25 +795,47 @@ def ratio_table(forecast: Optional[LyaForecast] = None,
     vals = np.array([[s["sigma_alpha_par"] / nom["sigma_alpha_par"],
                       s["sigma_alpha_perp"] / nom["sigma_alpha_perp"],
                       s["rho"] - nom["rho"]] for s in rows])
-    return dict(n_ratio=r, values=vals, nominal=nom)
+    # Absolute sigma(D/r_d) at DESI's Lya z_eff, where the data vector is evaluated.
+    c = forecast.cosmo
+    rd = float(c.rs_drag)
+    dh = _C_KMS / (100 * float(c.efunc(Z_EFF_DR1))) / rd
+    dm = float(c.comoving_angular_distance(Z_EFF_DR1)) / rd
+    absolute = np.array([[s["sigma_alpha_par"] * dh, s["sigma_alpha_perp"] * dm, s["rho"]] for s in rows])
+    return dict(n_ratio=r, values=vals, absolute=absolute, nominal=nom,
+                DH_over_rd=dh, DM_over_rd=dm, hrdrag=rd)
 
 
-def write_ratio_table(path, forecast: Optional[LyaForecast] = None,
-                      n_ratio: Optional[np.ndarray] = None, provenance: str = "") -> Dict:
+def write_table(path, forecast: Optional[LyaForecast] = None, n_ratio: Optional[np.ndarray] = None,
+                provenance: str = "", output: str = "absolute") -> Dict:
     """Write the self-describing Lya_QSO table bedcosmo loads in place of a checkpoint.
 
-    Keys a consumer must honor: `kind` ("table"), `output` ("ratio_to_nominal":
-    multiply a reference covariance's sigma_DH, sigma_DM by the two ratios and add
-    delta_rho to its correlation), `param_names` (["N_tracers"]), `n_nominal` (the N
-    the ratios are relative to), `target_names`, and the grid `log_n_ratio`/`values`.
+    Keys a consumer must honor: `kind` ("table"), `output`, `param_names`
+    (["N_tracers"]), `n_nominal` (N = n_ratio * n_nominal), `target_names`, and the
+    grid `log_n_ratio`/`values`.
+
+    output "absolute": sigma(D_H/r_d), sigma(D_M/r_d) and their correlation at DESI's
+    Lya z_eff = 2.33, the forecast's own errors, as the other tracers' emulators give
+    them. `hrdrag` is the fiducial h r_d [Mpc/h] they are in units of; sigma(D/r_d)
+    scales exactly as 1/(h r_d) at fixed shape, so a consumer at another h r_d
+    multiplies by hrdrag / its h r_d.
+
+    output "ratio_to_nominal": multiply a reference covariance's sigma_DH, sigma_DM by
+    the two ratios and add delta_rho to its correlation.
     """
+    if output not in ("absolute", "ratio_to_nominal"):
+        raise ValueError(f"unknown table output {output!r}")
     forecast = LyaForecast() if forecast is None else forecast
     t = ratio_table(forecast, n_ratio)
     nom = t["nominal"]
+    absolute = output == "absolute"
     out = dict(
-        kind=np.str_(TABLE_KIND), output=np.str_("ratio_to_nominal"), tracer_bin=np.str_("Lya_QSO"),
-        param_names=np.array(["N_tracers"]), target_names=np.array(RATIO_TARGETS),
-        n_nominal=np.float64(N_QSO_TRACERS_DR1), log_n_ratio=np.log(t["n_ratio"]), values=t["values"],
+        kind=np.str_(TABLE_KIND), output=np.str_(output), tracer_bin=np.str_("Lya_QSO"),
+        param_names=np.array(["N_tracers"]),
+        target_names=np.array(ABSOLUTE_TARGETS if absolute else RATIO_TARGETS),
+        n_nominal=np.float64(N_QSO_TRACERS_DR1), log_n_ratio=np.log(t["n_ratio"]),
+        values=t["absolute"] if absolute else t["values"],
+        z_eff=np.float64(Z_EFF_DR1), hrdrag=np.float64(t["hrdrag"]),
+        DH_over_rd=np.float64(t["DH_over_rd"]), DM_over_rd=np.float64(t["DM_over_rd"]),
         cosmology=np.str_("DESI fiducial (core._fiducial_cosmo); no theta dependence"),
         spectra=np.str_("LyaA x LyaA, LyaA x LyaB, LyaA x QSO, LyaB x QSO"
                         if forecast.include_region_b else "LyaA x LyaA, LyaA x QSO"),
