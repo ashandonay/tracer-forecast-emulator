@@ -133,7 +133,7 @@ def _grid(axis, tracer, lo, hi, npt):
     return np.linspace(lo, hi, npt)
 
 
-def _box_from_training(tracer, version="fourier/v1"):
+def _box_from_training(tracer, version="fourier_thetacoords/v1"):
     """The n_factor box this tracer was actually TRAINED on.
 
     Hardcoding one range would be wrong: the design boxes are per-tracer (BGS

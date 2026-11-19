@@ -1847,10 +1847,8 @@ LABEL_KMAX_COV = 0.30
 COORDS = ("theta", "fiducial")
 
 # The emulator quantity each coordinate system's windowed Fourier labels are
-# stored under (training_data/.../{quantity}/vN) and scored against. Same
-# sigma-triplet contract, different numbers, so they are separate quantities,
-# as config and fourier are.
-FOURIER_QUANTITY = {"theta": "fourier", "fiducial": "fourier_fidcoords"}
+# stored under: defined in util, beside the checkpoint metadata that records it.
+from tracer_forecast_emulator.util import FOURIER_QUANTITY  # noqa: E402,F401
 
 _FID_COSMO_CACHE: Dict[str, object] = {}
 

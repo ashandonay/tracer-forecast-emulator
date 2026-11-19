@@ -102,8 +102,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "N_tracers through the S122 block rescale. Needs a BAO-grid kernel per tracer (kmax 0.30) and "
              "costs ~9 s and 3.3-6.5 GB per sample per worker.\n"
              "The default is ON because the labels are written to the quantity "
-             "segment named by --space, so BOTH arms land in fourier/ -- while "
-             "util.get_pipeline's 'fourier' eval quantity always applies the "
+             "segment of --coords, so BOTH arms land in the same directory -- while "
+             "util.get_pipeline's Fourier eval quantities always apply the "
              "window. Defaulting off meant the common call produced labels the "
              "matching eval misread, with nothing raising (#16).")
     p.add_argument(
@@ -117,12 +117,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "(core.COORDS, bao/§135). 'fiducial' forecasts theta in DESI's "
              "fiducial coordinates, where the frozen thecov kernels are exact, with "
              "theta's spectrum AP-remapped in; the cosmology still varies. "
-             "Written under the 'fourier_fidcoords' quantity "
+             "Written under the 'fourier' quantity "
              "(core.FOURIER_QUANTITY), which train/eval select by --quantity. "
              "DEFAULT: 'fiducial' for the windowed forecast, 'theta' for the paths "
              "fiducial coordinates do not cover (--no-windowed, --nz-slices-path, "
-             "--fixed-template, Lya_QSO), which write to 'fourier'. Pass "
-             "--coords theta for theta-coordinate windowed labels.")
+             "--fixed-template, Lya_QSO), which write to 'fourier_thetacoords'. "
+             "Pass --coords theta for theta-coordinate windowed labels.")
     p.add_argument(
         "--fixed-template", action="store_true",
         help="Label with the measurement DESI's pipeline would make of each sampled "

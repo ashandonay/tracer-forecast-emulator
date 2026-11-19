@@ -167,7 +167,7 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
 
 - Output: `$SCRATCH/.../emulator/bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz`,
   where `{quantity}` is `config`, `lya`, or for `--space fourier` the coordinate
-  system's label quantity (`fourier_fidcoords` or `fourier`, below),
+  system's label quantity (`fourier` or `fourier_thetacoords`, below),
   with `target_names = [sigma_DH_over_rd, sigma_DM_over_rd, sigma_DV_over_rd]`
   and the cosmo + `N_tracers` inputs in `x`.
 - `--data-release` ∈ {`dr1`, `dr2`} picks the DESI release whose design budget sets
@@ -187,16 +187,17 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
   desilike's unwindowed covariance. The windowed arm builds the covariance from
   the cached thecov survey kernels (`windowed_cov.py`), needs a BAO-grid kernel
   per tracer at `--kmax-cov 0.30`, and costs ~9 s and 3.3–6.5 GB per sample per
-  worker. It is the default because the labels are written to the quantity
-  segment named by `--space`, so **both arms land in `fourier/`** — while
-  `util.get_pipeline`'s `fourier` eval quantity always applies the window. With
+  worker. It is the default because the windowed and unwindowed arms share a
+  quantity segment (`fourier_thetacoords/` under `--coords theta`) — while
+  `util.get_pipeline`'s Fourier eval quantities always apply the window. With
   windowing off by default, the plain call produced labels the matching eval
   misread, and nothing raised (~18–22% on LRG2, pure convention). §101 measures this arm at 0.88–1.23 of
   DESI, four of six tracers within ~10%. (The 0.72–0.85 it is recorded against
   is **config-space Grieb**, not the unwindowed Fourier arm — §106 states the
   pairing explicitly. No section gives unwindowed Fourier's own ratio.)
-  `--no-windowed` output still lands in `fourier/`, so keep it out of a
-  directory an emulator will be trained from, or expect the same mismatch.
+  `--no-windowed` output lands in `fourier_thetacoords/`, beside the
+  windowed theta-coordinate labels, so keep it out of a directory an emulator
+  will be trained from, or expect the same mismatch.
 - **`--windowed` and `--nz-slices-path` are mutually exclusive** — the
   sliced-n(z) path has no windowing support. Since windowing is now on by
   default, using slices means passing `--no-windowed` explicitly.
@@ -204,9 +205,9 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
   (`--coords fiducial`, §137): the frozen thecov kernels are exact there and θ
   enters through the AP dilation q' = D_θ/D_fid, so the labels stay
   consistent away from the fiducial, w0/wa/Ω_k included. They are written to
-  `fourier_fidcoords/` (`core.FOURIER_QUANTITY`), a quantity of its own, and
-  train/eval select it with `--quantity fourier_fidcoords`. `--coords theta`
-  forecasts in θ's coordinates instead and writes to `fourier/`; the paths
+  `fourier/` (`core.FOURIER_QUANTITY`), and train/eval select them with
+  `--quantity fourier`. `--coords theta` forecasts in θ's coordinates instead
+  and writes to `fourier_thetacoords/`, a quantity of its own; the paths
   fiducial coordinates do not cover (`--no-windowed`, `--nz-slices-path`,
   `--fixed-template`, Lya_QSO) default to it. The two agree at the fiducial
   and differ away from it by construction, so never mix them in one dataset.

@@ -10567,3 +10567,46 @@ digits; labels agree with the direct-sum code to 1e-7 on non-fiducial samples.
 sigma_8(z) is one vectorized call. One forecast drops from ~11 s to ~8 s
 single-threaded. The memory traffic of the old 4D sum had held 48 parallel workers
 to ~60 s per forecast; they now take ~6 s.
+
+## §166 — `fourier` now names the fiducial-coordinates labels (2026-11-18)
+
+SUPERSEDES the quantity names of §137 and §143. Fiducial coordinates have been
+the Fourier label default since §143 and are what bedcosmo runs on, so they take
+the plain name and the θ-coordinate labels take a suffix
+(`util.FOURIER_QUANTITY`, which `core` now re-exports):
+
+| coordinates | quantity until now | quantity from here |
+|---|---|---|
+| DESI's fiducial (`--coords fiducial`, the default) | `fourier_fidcoords` | `fourier` |
+| θ's own (`--coords theta`, `--no-windowed`, `--fixed-template`, Lya_QSO) | `fourier` | `fourier_thetacoords` |
+
+**Every earlier entry's `fourier` quantity or `fourier/` directory means θ
+coordinates**, and its `fourier_fidcoords` means what is now `fourier`. The
+`--space fourier` covariance frame is unchanged; only the quantity (path segment,
+`--quantity`, eval ground truth, regress-dump arm) moved. Model-config keys
+(`dr1_base_omegak_w_wa_fourier_fidcoords`) keep their names.
+
+The scratch tree was migrated in place, with every rewritten file backed up to
+`$SCRATCH/backups/bao_quantity_rename_20261118.tar` first:
+- directories under `{training_data,models}/dr1/<model>/`: `base/fourier` →
+  `fourier_thetacoords`, then each `fourier_fidcoords` → `fourier` (base,
+  base_omegak_w_wa, base_w_wa);
+- 1057 checkpoints (deployed and MLflow artifacts; 647 θ, 410 fiducial):
+  `quantity` and `data_path` rewritten and `coords` added;
+- MLflow `params/quantity` (139 runs), `train_params.yaml` and the datasets'
+  `scale_info.json`/`cap_info.json` paths.
+
+The same path now means the other coordinates: `base/fourier/v3_sigma_hrdrag_scaled`
+was θ and is now fiducial. A stale reference to an old `fourier/` path loads the
+other emulator without raising, so `train.py` records `coords` beside `quantity`
+and eval refuses a bao Fourier checkpoint whose `coords` is missing or disagrees
+(`util.check_checkpoint_coords`). Checkpoints outside the migrated tree (NERSC,
+copies elsewhere) fail that check until migrated.
+
+The regression arms follow the names: a dump's `fourier/` arm is now the
+fiducial one. Dumps from before this entry key θ as `fourier/`; compare them
+after renaming the keys, and take a new baseline on main.
+
+bedcosmo's `emulators.yaml` drops its θ-coordinate entries: `emulator_space:
+fourier` (its default) now loads fiducial-coordinates networks, which it loaded
+θ-coordinate ones until now.

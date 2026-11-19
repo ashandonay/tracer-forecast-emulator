@@ -4,7 +4,7 @@
 # folder so they form one coherent dataset. Output tree:
 #   bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz
 # where {quantity} is the generator's: config, or for --space fourier the
-# coordinate system's (fourier_fidcoords by default, fourier with --coords theta).
+# coordinate system's (fourier by default, fourier_thetacoords with --coords theta).
 #
 # Usage (from anywhere):
 #   bao/generate_training_data.sh [options]

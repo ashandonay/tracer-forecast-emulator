@@ -124,9 +124,9 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str, coords: str = "theta"
     2-D-bin-edge refactor could perturb, then the marginalized Fisher on top.
 
     One arm per coordinate system, keyed by its label quantity
-    (core.FOURIER_QUANTITY): `fourier/` in theta's coordinates,
-    `fourier_fidcoords/` in DESI's fiducial ones, which also records the AP
-    dilations q' the fiducial-coords Fisher is centred on.
+    (core.FOURIER_QUANTITY): `fourier/` in DESI's fiducial coordinates, which
+    also records the AP dilations q' the fiducial-coords Fisher is centred on,
+    and `fourier_thetacoords/` in theta's.
     """
     arm = core.FOURIER_QUANTITY[coords]
     _cells = []
@@ -197,9 +197,9 @@ def cmd_dump(args: argparse.Namespace) -> int:
                 print(f"[dump] {tracer} {core.FOURIER_QUANTITY[coords]} ...", flush=True)
                 _dump_fourier(out, tracer, coords)
     write_dump(out,
-               "fourier / fourier_fidcoords: windowed thecov covariance + convolved "
-               "derivatives (the production cell, S128) in theta's and in DESI's "
-               "fiducial coordinates; config: XiSigmaGenerator bundle window",
+               "fourier / fourier_thetacoords: windowed thecov covariance + convolved "
+               "derivatives (the production cell, S128) in DESI's fiducial and in "
+               "theta's coordinates; config: XiSigmaGenerator bundle window",
                args.out)
     return 0
 
