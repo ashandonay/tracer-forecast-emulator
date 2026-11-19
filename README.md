@@ -92,6 +92,7 @@ path segment:
 |---|---|---|---|---|
 | `config` | configuration space | ξ(s) multipoles | Grieb 2016 Gaussian ξ-cov | `generate_covar_data.py --space config` |
 | `fourier` | Fourier space | P(k) multipoles | thecov survey kernels, windowed | `generate_covar_data.py --space fourier` |
+| `lya` | Fourier space, Lya_QSO only | forest auto + quasar cross | per-mode Gaussian (`bao/lya.py`) | `generate_covar_data.py --space lya` |
 
 Both carry the same target contract, `core.SIGMA_TARGET_NAMES`, but they are
 different forecasts, not a cross-check: at the fiducial cosmology and DR1 counts
