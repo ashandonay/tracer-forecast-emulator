@@ -10313,3 +10313,173 @@ Against v1 (§151, the table bedcosmo points at):
 - r = 0.25-2.78: -1.8% to +2.0% in D_H, -1.2% to +1.8% in D_M, and delta_rho
   within 0.0018.
 - At the extremes: up to -2.8% at r = 0.01 and +5.4% at r = 10.
+
+## §158 — CORRECTION of §146-§157: the forest noise tables counted 6.5 var_lss as pixel noise (2026-11-18)
+
+DESI's DR1 deltas weight pixels as w = 1 / (eta sigma2_pipe + m var_lss) with
+m = `var lss mod` = 7.5 (both `picca_delta.ini`). `survey/make_lya_noise.py` recovered
+the pixel noise as 1/w - var_lss, leaving 6.5 var_lss in it. That is 0.3-0.9 A over
+z = 2-3, comparable to the pixel noise of most sightlines. The data confirm m: over
+sightlines, the minimum of (1/w) / var_lss is 7.50 at every wavelength. m is a
+weighting choice, not noise.
+
+**Fix.**
+- The noise is now 1/w - m var_lss. For region B it is
+  1/w - m var_lss_B + var_lss_B - var_lss_A, so Lyb still counts as noise.
+- m is read from `picca_delta.ini`.
+- Both vendored tables and the sky segments are rebuilt.
+- 0.11% of region-A pixels (0.07% in B) come out non-positive and are dropped. These
+  are the brightest pixels, whose pipeline noise is negligible against m var_lss;
+  previously none could be.
+- Median P_N drops 1.6x at z = 2.3 and up to 7x at z = 3.5.
+
+**DESI's weights** (`LyaForecast(weighting="desi")`). With pixel weights w_i the
+weighted field has n_eff = (sum w_i)^2 / (A sum w_i^2 (1 + P_N,i / P_1D)). The
+default `"optimal"` is the Fisher bound, and `"desi"` uses DESI's k-independent weights.
+They differ by under 1% in sigma and 0.2% in the sigma(N) ratio: m = 7.5 makes DESI's
+weights nearly optimal.
+
+**Model/DESI DR1** (HCD, Sigma fix, uniform density; `desi` weighting within 0.01):
+
+```
+              no k_par cut     k_par >= 0.016
+combined       0.92 / 0.70      0.94 / 0.81
+auto           0.75 / 0.72      0.77 / 0.81
+cross          0.98 / 0.66      1.01 / 0.78
+```
+
+Sky coverage tightens these by a further 2-4% (§153). The forecast is now tighter
+than DESI everywhere except the cross's alpha_par. Every effect still unmodeled
+loosens it:
+- continuum distortion beyond the cut's bound;
+- the Arinyo D_NL;
+- non-Gaussian covariance.
+
+**sigma(N) ratio** against table v2 (§157):
+
+```
+r            0.25     0.5      2       2.78     4
+D_H         -6.1%   -3.5%   +4.2%   +6.4%   +8.9%
+D_M         -3.4%   -2.0%   +2.7%   +4.3%   +6.2%
+delta_rho   -0.0018 -0.0011 +0.0012 +0.0018 +0.0024
+```
+
+The forest is less noise-dominated than the old tables made it, so sigma(N)
+flattens. This is the largest move in the deployed ratio of any fix so far. Table
+v2 predates it.
+
+- Tests: the noise tables record m = 7.5 with a small non-positive pixel fraction;
+  DESI's weights never beat optimal.
+
+## §159 — continuum fitting as a per-forest projection; it lands on the 0.016 cut (2026-11-18)
+
+DESI fits each forest's continuum, removing the forest's weighted mean and slope in
+ln(lambda). For a forest of comoving length L, the line-of-sight mode k_par overlaps
+the constant and linear modes by sin q / q and sqrt(3) (sin q - q cos q) / q^2, with
+q = k_par L / 2, so the projected amplitude is
+
+    T = 1 - (sin q / q)^2 - 3 (sin q - q cos q)^2 / q^4      (`lya.continuum_transfer`).
+
+The forecast multiplies each forest field's amplitude by T and its noise power (the
+sightline's own power) by T. A mode at T = 0 carries nothing, and one at T = 1 is
+untouched. T is averaged per redshift bin over DR1's forest lengths:
+- `survey/make_lya_noise.py` now records, per absorber-redshift bin, the coverage in
+  bins of the hosting forest's ln(lambda) extent (`forest_dlnlam_hist`).
+- Median extents are 0.146 (region A, the full 1040-1205 A window) and 0.104 (region
+  B), i.e. ~420 and ~300 h^-1 Mpc at z = 2.33.
+- `LyaForecast(continuum=True)` is the default.
+
+This is the diagonal of the projection. The mixing it causes between modes, which
+DESI's distortion matrix carries, is not modeled.
+
+At z = 2.33, region A keeps T = 0.23 / 0.72 / 0.92 at k_par = 0.01 / 0.016 / 0.02. The
+shorter region B keeps 0.08 / 0.36 / 0.61.
+
+Model/DESI DR1 (HCD, Sigma, §158 noise; uniform density):
+
+```
+              no continuum     projection       k_par >= 0.016 cut
+combined       0.92 / 0.70     0.95 / 0.82       0.94 / 0.81
+auto           0.75 / 0.72     0.78 / 0.84       0.77 / 0.81
+cross          0.98 / 0.66     1.01 / 0.78       1.01 / 0.78
+```
+
+The projection costs the same as the hard cut. §153 called the cut an upper bound,
+but it is not one for region B, whose shorter forests lose modes past 0.016.
+
+sigma(r)/sigma(1) moves by under 0.5% in D_H and up to 1.1% in D_M over r = 0.25-2.78,
+the projection being flatter.
+
+With sky coverage (2-4% tighter, §153), the forecast at DR1 nominal is about
+combined 0.93 / 0.79, auto 0.75 / 0.79, cross 0.99 / 0.75 of DESI's measured sigma.
+Still unmodeled, all loosening: the Arinyo D_NL, the projection's mode mixing, and
+non-Gaussian covariance. DESI's sigma is one realization.
+
+## §160 — the continuum transfer measured from picca's projection on every DR1 forest (2026-11-18)
+
+§159's T assumed an unweighted mean-and-slope fit over a contiguous forest. Read
+against picca (igmhub/picca 6193c3c, `py/picca/data.py` `Delta.project`,
+`py/picca/io.py` `read_deltas`):
+- The projection removes the weighted mean and the weighted slope in log10(lambda),
+  over the forest's unmasked pixels only.
+- The weights are the delta weights times ((1 + z)/(1 + 2.25))^(2.9 - 1), applied
+  before projecting (picca_cf / picca_xcf `--z-evol` default 2.9, `--z-ref` 2.25).
+- DR1's fit is first order: `delta_attributes` STACK_DELTAS `FITORDER = 1`.
+
+So two of §159's assumptions were wrong: the fit is weighted, and DLA/BAL/sky masks
+leave gaps.
+
+**Exact transfer.** For each forest the projection is the W-orthogonal projector
+P = I - B (B^T W B)^-1 B^T W, with B = [1, log10 lambda - weighted mean]. A
+line-of-sight mode e_j = exp(i k r_j) keeps the weighted amplitude
+T = 1 - c^H (B^T W B)^-1 c / sum(w), c = B^T W e. Because P is W-orthogonal, T is
+also the total power the mode keeps: T^2 is its own and 1 - T comes from other
+modes. That makes the diagonal treatment's neglected mixing exactly 1 - T, and at
+BAO scales (k_par = 0.04-0.15) it is 1-6%.
+
+`survey/make_lya_noise.py` now computes T for every forest at DESI's fiducial
+cosmology and stores the W-weighted mean per absorber-redshift bin on 64 k_par
+values (`continuum_transfer`; region A and B). `LyaForecast` uses the table at the
+fiducial cosmology and the analytic §159 form otherwise.
+`bao/lya_sky_check.py projection` reproduces the comparison on a sample of files.
+
+At z = 2.33, region A:
+
+```
+k_par              0.01    0.016   0.02    0.03    0.05    0.1
+exact (table)      0.219   0.679   0.864   0.896   0.956   0.988
+analytic (§159)    0.231   0.722   0.917   0.921   0.983   0.996
+```
+
+The analytic T runs 0.5-6% high. Model/DESI DR1 with the exact transfer (uniform
+density):
+
+```
+              exact             analytic (§159)
+combined      0.955 / 0.835     0.949 / 0.822
+auto          0.791 / 0.857     0.784 / 0.839
+cross         1.018 / 0.791     1.013 / 0.779
+```
+
+sigma moves by at most 2%. The sigma(N) ratio moves under 0.3% from §159.
+Against v1 (the deployed table), r = 0.25-2.78: D_H -7.1% to +7.9% and D_M -3.6%
+to +4.7%, under 1% at the QSO cap.
+
+What the forecast still takes as given:
+- T multiplies a forest's noise power as well as its amplitude. That is exact for
+  the total power of a flat 1D spectrum, and approximate otherwise.
+- The mixed-in 1 - T is treated as lost, not as signal elsewhere.
+- DESI's second projection, zeroing the mean delta at each wavelength across
+  forests (k_perp ~ 0), is not modeled.
+
+## §161 — quasar bias evolves with redshift (2026-11-18)
+
+b_Q was held at its z_eff value, 3.41, over the forest's z = 2.0-3.7. Quasars at
+higher redshift are rarer and more biased. The forecast now uses
+b_Q(z) = 3.41 ((1 + z)/(1 + 2.33))^1.44, DESI 2024 IV Sec. 4.2's evolution, the same
+form as b_F's; beta_Q = f / b_Q follows. b_Q runs 2.93 / 3.41 / 4.44 at z = 2.0 /
+2.33 / 3.0.
+
+Model/DESI DR1 (uniform density): combined 0.955 / 0.835 -> 0.947 / 0.826, cross
+1.018 / 0.791 -> 1.001 / 0.777. sigma(r)/sigma(1) moves under 0.5% over
+r = 0.25-2.78.

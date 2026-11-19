@@ -18,7 +18,7 @@ nothing here is hand-edited.
 | \`desi_data.csv\` | per-tracer \`passed\` counts + published BAO sigma | DESI 2024 III/V tables |
 | \`desi_tracers.csv\` | per-component targets/comp/efficiency, for bins declaring \`components\` | DESI 2024 V Table 1 |
 | `lya/dr1_lya_qso_tracer_counts.csv` | Lya x QSO tracer counts per Delta z = 0.05 (z > 1.77; 709,565, DESI 2024 IV Table 1) | `survey/make_lya_qso_nz.py` from the DR1 VAC **zlya v1.0** quasar catalog |
-| `lya/Lya_QSO_forest_noise_regionB.npz` | the same for region B (rest frame 920-1020 A), with P_N = 1/w - var_lss_A(lambda) so Lyb absorption counts as noise | `survey/make_lya_noise.py --region B` from **lya-deltas v1.0** (`delta-lyb-0-0`, 1.3 GB) |
+| `lya/Lya_QSO_forest_noise_regionB.npz` | the same for region B (rest frame 920-1020 A), with P_N = 1/w - 7.5 var_lss_B + var_lss_B - var_lss_A so Lyb absorption counts as noise | `survey/make_lya_noise.py --region B` from **lya-deltas v1.0** (`delta-lyb-0-0`, 1.3 GB) |
 | `lya/Lya_QSO_forest_noise.npz` | Lya forest pixel-noise power P_N per sightline segment, histogrammed in log10(P_N/Å) per absorber-redshift bin (coverage-weighted), plus footprint area and picca's eta/var_lss | `survey/make_lya_noise.py` from the DR1 VAC **lya-deltas v1.0** (`delta-lya-0-0`, 5.5 GB) |
 | `lya/dr1_p1d_smooth.csv`, `lya/dr1_lya_flux_params.csv` | DR1 Lya P_1D (smoothed, blinded; z, k [s/km], P [km/s]) and beta_F(z) + Arinyo-i-Prats parameters | `survey/make_lya_p1d.py` from Karacayli+2025 (arXiv:2505.07974), doi:10.5281/zenodo.16943723 (CC-BY-4.0) |
 
@@ -28,12 +28,16 @@ The Lya forecast needs the forest's effective sightline density
 `n_eff(z) = (1/A) sum_i P_1D / (P_1D + P_N,i)` (McDonald & Eisenstein 2007). It
 depends on a sightline only through its pixel-noise power, so the table stores the
 distribution of P_N and leaves P_1D to the forecast. P_N is recovered from picca's
-weights as `1/w - var_lss(lambda)` (the fudge term is zero in this run), giving
-the measured instrumental noise including the pipeline-variance correction eta.
+weights as `1/w - m var_lss(lambda)`, with m = `var lss mod` = 7.5 from the run's
+`picca_delta.ini` (the fudge term is zero in this run). m up-weights the forest's
+own variance in DESI's weights; it is not noise. This gives the measured
+instrumental noise including the pipeline-variance correction eta.
 It is kept in observed-frame Angstrom, so the table holds no cosmology.
 
-It reproduces DESI 2024 IV Table 1's 428,403 valid region-A forests exactly, and
-no pixel has non-positive noise. `area_deg2` is DESI's stated DR1 dark-time
+It reproduces DESI 2024 IV Table 1's 428,403 valid region-A forests exactly.
+0.11% of region-A pixels (0.07% in region B) come out with non-positive noise and
+are dropped: the brightest pixels, where the pipeline noise is negligible against
+m var_lss. `area_deg2` is DESI's stated DR1 dark-time
 footprint, 9,500 deg² (DESI 2024 IV, footnote 1). The occupied-cell cross-check
 in the file has no plateau: it gives 9,680-10,200 deg² at 5-10 forests per cell.
 The npz is compressed, so it is not byte-reproducible and carries no checksum below.

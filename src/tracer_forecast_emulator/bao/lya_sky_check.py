@@ -204,6 +204,96 @@ def report_absolute(rows, variants, nk, nmu):
                   f"  model/DESI {s_full[0] / d[0]:.2f}/{s_full[1] / d[1]:.2f}", flush=True)
 
 
+# ------------------------------------------------------------------ exact projection
+_DELTAS = {"A": Path.home() / "data" / "desi" / "lya_dr1" / "delta-lya-0-0",
+           "B": Path.home() / "data" / "desi" / "lya_dr1" / "delta-lyb-0-0"}
+_KPAR = np.array([0.005, 0.0075, 0.01, 0.0125, 0.016, 0.02, 0.025, 0.03, 0.04, 0.05, 0.07, 0.1, 0.15])
+# picca_cf / picca_xcf defaults: weights *= ((1 + z) / (1 + z_ref))^(z_evol - 1) before projecting.
+_Z_EVOL, _Z_REF = 2.9, 2.25
+
+
+def _proj_file(args):
+    """Exact weighted transfer per forest in one delta file, accumulated per z bin.
+
+    picca's Delta.project(): delta -= weighted mean + weighted slope in log10(lambda),
+    over the forest's unmasked pixels, weights = WEIGHT * ((1+z)/(1+z_ref))^(z_evol-1).
+    That is the W-orthogonal projector P = I - B (B^T W B)^-1 B^T W, B = [1, u]. A
+    line-of-sight mode e_j = exp(i k r_j) keeps the weighted amplitude
+    T_w = e^H W P e / sum w = 1 - c^H G^-1 c / sum w, c = B^T W e, G = B^T W B.
+    Each forest is also given the analytic T at its first-to-last length, as the
+    forecast does.
+    """
+    path, ll_tab, r_tab, z_edges = args
+    from astropy.io import fits
+    with fits.open(path) as h:
+        lam = np.asarray(h["LAMBDA"].data, float)
+        wall = np.asarray(h["WEIGHT"].data, float)
+    ll = np.log10(lam)
+    r = np.interp(ll, ll_tab, r_tab)
+    z = lam / lya._LYA_REST - 1.0
+    zb = np.digitize(z, z_edges) - 1
+    nz = len(z_edges) - 1
+    ok_z = (zb >= 0) & (zb < nz)
+    acc = {k: np.zeros((nz, len(_KPAR))) for k in ("w_exact", "w_analytic", "c_analytic")}
+    acc["w"] = np.zeros(nz); acc["c"] = np.zeros(nz)
+    for i in range(wall.shape[0]):
+        m = wall[i] > 0
+        if m.sum() < 3:
+            continue
+        w = wall[i, m] * ((1 + z[m]) / (1 + _Z_REF)) ** (_Z_EVOL - 1)
+        u = ll[m] - np.average(ll[m], weights=w)
+        B = np.stack([np.ones_like(u), u], 1)
+        G = B.T @ (w[:, None] * B)
+        E = np.exp(1j * np.outer(r[m], _KPAR))                 # (npix, nk)
+        c = B.T @ (w[:, None] * E)                              # (2, nk)
+        quad = np.einsum("ak,ab,bk->k", c.conj(), np.linalg.inv(G), c).real
+        t_exact = 1.0 - quad / w.sum()
+        L = r[m][-1] - r[m][0]
+        t_an = lya.continuum_transfer(_KPAR, L)
+        zz = zb[m]
+        good = ok_z[m]
+        wz = np.bincount(zz[good], weights=w[good], minlength=nz)
+        cz = np.bincount(zz[good], minlength=nz).astype(float)
+        acc["w_exact"] += wz[:, None] * t_exact[None, :]
+        acc["w_analytic"] += wz[:, None] * t_an[None, :]
+        acc["c_analytic"] += cz[:, None] * t_an[None, :]
+        acc["w"] += wz; acc["c"] += cz
+    return acc
+
+
+def projection_check(n_files, workers):
+    import glob
+    fc = lya.LyaForecast(nk=20, nmu=4)
+    zg = np.linspace(1.8, 4.0, 400)
+    r_tab = np.array([float(fc.cosmo.comoving_radial_distance(x)) for x in zg])
+    ll_tab = np.log10(lya._LYA_REST * (1 + zg))
+    z_edges = fc.inp.z_edges
+    zc = 0.5 * (z_edges[1:] + z_edges[:-1])
+    print("exact weighted projection (picca Delta.project) vs the analytic T the forecast uses")
+    print("rows: z bin; T at k_par [h/Mpc] = " + " ".join(f"{k:g}" for k in _KPAR))
+    for region in ("A", "B"):
+        files = sorted(glob.glob(str(_DELTAS[region] / "Delta" / "delta-*.fits.gz")))
+        pick = [files[j] for j in np.linspace(0, len(files) - 1, min(n_files, len(files))).astype(int)]
+        with get_context("fork").Pool(workers) as pool:
+            parts = pool.map(_proj_file, [(f, ll_tab, r_tab, z_edges) for f in pick], chunksize=1)
+        tot = {k: sum(p[k] for p in parts) for k in parts[0]}
+        # The forecast's transfer for this region, at the same k_par.
+        t_fc = fc._continuum_transfer(region, _KPAR)
+        zfc = fc.z
+        print(f"\nregion {region}: {len(pick)} files")
+        for zt in (2.1, 2.35, 2.6, 3.0):
+            j = int(np.argmin(np.abs(zc - zt)))
+            if tot["w"][j] <= 0:
+                continue
+            ex = tot["w_exact"][j] / tot["w"][j]
+            an_w = tot["w_analytic"][j] / tot["w"][j]
+            jf = int(np.argmin(np.abs(zfc - zc[j])))
+            print(f"  z={zc[j]:.3f} exact (weighted, gaps)  " + " ".join(f"{x:.3f}" for x in ex))
+            print(f"          analytic, weight-avg     " + " ".join(f"{x:.3f}" for x in an_w))
+            print(f"          forecast (coverage-avg)  " + " ".join(f"{x:.3f}" for x in t_fc[jf]))
+            print(f"          mixed share 1 - T_exact  " + " ".join(f"{1 - x:.3f}" for x in ex))
+
+
 # ------------------------------------------------------------------ continuum
 def continuum(cuts, nk, nmu):
     print("continuum: modes with |k_par| < kpar_min dropped; ratios to kpar_min = 0")
@@ -225,7 +315,8 @@ def continuum(cuts, nk, nmu):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("what", choices=("sky", "continuum", "resolution"))
+    ap.add_argument("what", choices=("sky", "continuum", "resolution", "projection"))
+    ap.add_argument("--files", type=int, default=60, help="projection: delta files sampled per region")
     ap.add_argument("--cells", type=float, nargs="+", default=[64, 16, 4, 1])
     ap.add_argument("--cuts", type=float, nargs="+", default=[0.005, 0.01, 0.016, 0.02, 0.03])
     ap.add_argument("--workers", type=int, default=24)
@@ -239,6 +330,9 @@ def main() -> int:
         hi, lo = lya.LyaForecast(), lya.LyaForecast(nk=a.nk, nmu=a.nmu)
         for r in _RATIOS:
             print(r, _summ(lo.sigmas(r)) / _summ(hi.sigmas(r)))
+        return 0
+    if a.what == "projection":
+        projection_check(a.files, a.workers)
         return 0
     if a.what == "continuum":
         continuum(a.cuts, a.nk, a.nmu)

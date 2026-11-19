@@ -45,7 +45,8 @@ INPUTS (all vendored in data/dr1/lya/ or fixed constants below):
   * DR1 P_1D and beta_F(z) (survey/make_lya_p1d.py, Karacayli+2025);
   * b_F, beta_F, b_Q, sigma_z, b_HCD, beta_HCD, L_HCD at z_eff = 2.33 from DESI 2024 IV
     Table 5 (combined fit),
-    b_F's redshift exponent 2.96 from Karacayli+2025 -- nuisance parameters, which the
+    b_F's redshift exponent 2.96 from Karacayli+2025 and b_Q's 1.44 from DESI 2024 IV
+    Sec. 4.2 -- nuisance parameters, which the
     no-fudge rule admits; DESI's Lya BAO sigma itself is never an input;
   * the quasar density: the DR1 Lya quasar catalog's 709,565 tracers at z > 1.77
     (DESI 2024 IV Table 1; survey/make_lya_qso_nz.py), per redshift bin.
@@ -57,8 +58,9 @@ noise) and n_Q. Nothing else depends on N.
 NOT MODELLED (each would move sigma by a few percent or less at BAO scales):
 the Arinyo-i-Prats D_NL (its DR1 parameters are vendored but their mapping onto
 the k_v/k_p form is unconfirmed), metal contamination in the fiducial covariance
-(`nuisance_fisher` marginalizes metals and the HCD parameters), continuum-fitting
-distortion (`kpar_min` bounds it),
+(`nuisance_fisher` marginalizes metals and the HCD parameters), the mixing of modes
+by continuum fitting (its loss of information is modeled: `continuum_transfer`, the
+mean-and-slope projection per forest, averaged over DR1's forest lengths),
 and sky inhomogeneity of the sightline density (bao/lya_sky_check.py measures it).
 """
 from __future__ import annotations
@@ -85,6 +87,8 @@ B_Q_ZEFF = 3.408
 SIGMA_Z_QSO = 3.67          # h^-1 Mpc, Lorentzian quasar redshift-error scale
 # Karacayli+2025 (arXiv:2505.07974): b_F(z) = -0.218 ((1+z)/4)^2.96.
 B_F_GAMMA = 2.96
+# DESI 2024 IV Sec. 4.2: b_Q(z) = b_Q(z_eff) ((1+z)/(1+z_eff))^1.44.
+B_Q_GAMMA = 1.44
 # DESI 2024 IV Table 1: quasar tracers at z > 1.77 (reproduced by the vendored counts).
 N_QSO_TRACERS_DR1 = 709_565
 
@@ -108,6 +112,21 @@ class LyaInputs:
     qso_z_lo: np.ndarray           # Lya x QSO tracer counts per redshift bin (zlya catalog)
     qso_z_hi: np.ndarray
     qso_counts: np.ndarray
+    # DESI's pixel weights, 1 / (sigma2_N + offset), for weighting="desi": the noise
+    # tables' var_lss_mod and var_lss nodes (region A = the Lya forest's own).
+    dlambda_A: float = 0.8
+    var_lss_mod: float = 1.0
+    var_lss_A: Optional[tuple] = None        # (loglam nodes, var_lss)
+    var_lss_B: Optional[tuple] = None
+    # Coverage per (z bin, ln(lambda) extent of the hosting forest), for the
+    # continuum-fitting transfer; region A and B.
+    dlnlam_edges: Optional[np.ndarray] = None
+    forest_dlnlam_hist: Optional[np.ndarray] = None
+    forest_dlnlam_hist_B: Optional[np.ndarray] = None
+    # Exact weighted transfer of picca's projection per z bin, at DESI's fiducial.
+    transfer_k: Optional[np.ndarray] = None
+    transfer: Optional[np.ndarray] = None
+    transfer_B: Optional[np.ndarray] = None
 
     @classmethod
     def load(cls, data_dir: Path = _DATA) -> "LyaInputs":
@@ -130,7 +149,33 @@ class LyaInputs:
                    area_deg2=float(d["area_deg2"]),
                    zq_edges=d["zq_edges"], zq_counts=d["zq_counts"].astype(float),
                    p1d_z=zs, p1d_k=ks[0][:n], p1d=p1d, beta_z=fp[:, 0], beta=fp[:, 1],
-                   qso_z_lo=q[:, 0], qso_z_hi=q[:, 1], qso_counts=q[:, 2])
+                   qso_z_lo=q[:, 0], qso_z_hi=q[:, 1], qso_counts=q[:, 2],
+                   dlambda_A=float(d["dlambda_A"]),
+                   var_lss_mod=float(d["var_lss_mod"]) if "var_lss_mod" in d.files else 1.0,
+                   var_lss_A=(d["var_func_loglam"], d["var_func_var_lss"]),
+                   var_lss_B=(dB["var_func_loglam"], dB["var_func_var_lss"]),
+                   dlnlam_edges=d["dlnlam_edges"] if "dlnlam_edges" in d.files else None,
+                   forest_dlnlam_hist=d["forest_dlnlam_hist"] if "forest_dlnlam_hist" in d.files else None,
+                   forest_dlnlam_hist_B=dB["forest_dlnlam_hist"] if "forest_dlnlam_hist" in dB.files else None,
+                   transfer_k=d["continuum_transfer_k"] if "continuum_transfer_k" in d.files else None,
+                   transfer=d["continuum_transfer"] if "continuum_transfer" in d.files else None,
+                   transfer_B=dB["continuum_transfer"] if "continuum_transfer" in dB.files else None)
+
+
+def continuum_transfer(kpar, length):
+    """Fraction of a line-of-sight mode left after removing a forest's mean and slope.
+
+    For a forest of comoving length L, the mode exp(i k_par x) overlaps the constant
+    and linear modes by sin(q)/q and sqrt(3) (sin q - q cos q)/q^2, q = k_par L / 2, so
+    the projected amplitude at k_par is
+
+        T = 1 - (sin q / q)^2 - 3 (sin q - q cos q)^2 / q^4      (~ q^4 / 45 as q -> 0).
+    """
+    q = 0.5 * np.abs(kpar) * length
+    small = q < 0.05
+    qs = np.where(small, 1.0, q)
+    t = 1.0 - (np.sin(qs) / qs) ** 2 - 3.0 * (np.sin(qs) - qs * np.cos(qs)) ** 2 / qs ** 4
+    return np.clip(np.where(small, q ** 4 / 45.0, t), 0.0, 1.0)
 
 
 def _interp_clamped(x, xp, fp):
@@ -181,8 +226,12 @@ def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amp
 def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F, beta_F,
                noise_FF, volume, include_auto=True, include_cross=True, b_Q=np.nan,
                beta_Q=np.nan, n_Q=0.0, sigma_z=SIGMA_Z_QSO, noise_FF_B=None, kpar_min=0.0,
-               b_hcd=0.0, beta_hcd=0.0, l_hcd=0.0):
+               b_hcd=0.0, beta_hcd=0.0, l_hcd=0.0, transfer_A=None, transfer_B=None):
     """BAO-only Fisher for one redshift bin: the Lya forest and the quasars.
+
+    `transfer_A`, `transfer_B` (on the grid) are the continuum-fitting transfers of
+    regions A and B (`continuum_transfer`, averaged over forest lengths): a projected
+    forest's amplitude, and its own noise power, scale by T.
 
     The forest amplitude is b_F (1 + beta_F mu^2) + b_hcd exp(-l_hcd |k_par|)
     (1 + beta_hcd mu^2): unmasked high-column-density absorbers, as in vega.
@@ -197,8 +246,10 @@ def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F,
     aF = b_F * (1 + beta_F * MU ** 2)
     if b_hcd:
         aF = aF + b_hcd * np.exp(-l_hcd * np.abs(K * MU)) * (1 + beta_hcd * MU ** 2)
-    amps = {"A": aF, "B": aF}
-    noise = {"A": noise_FF, "B": noise_FF_B}
+    tA = 1.0 if transfer_A is None else transfer_A
+    tB = 1.0 if transfer_B is None else transfer_B
+    amps = {"A": aF * tA, "B": aF * tB}
+    noise = {"A": noise_FF * tA, "B": None if noise_FF_B is None else noise_FF_B * tB}
     pairs = []
     if include_auto:
         pairs += [("A", "A")] + ([("A", "B")] if noise_FF_B is not None else [])
@@ -249,7 +300,7 @@ def nuisance_bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_p
                         beta_F, f, drdv, bias_scale, noise_FF, volume, params,
                         include_auto=True, include_cross=True, b_Q=np.nan, n_Q=0.0,
                         sigma_z=SIGMA_Z_QSO, noise_FF_B=None, kpar_min=0.0,
-                        hcd_fiducial=False):
+                        hcd_fiducial=False, transfer_A=None, transfer_B=None):
     """Fisher in (alpha_par, alpha_perp, *params) for one redshift bin, before priors.
 
     The observed forest field is the Lya flux plus high-column-density absorbers and
@@ -285,8 +336,11 @@ def nuisance_bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_p
         aF = aF + b_hcd * F_hcd * (1 + BETA_HCD * MU ** 2)
     lor = 1.0 / np.sqrt(1.0 + (KPAR * sigma_z) ** 2)
     aQ = (b_Q + f * MU ** 2) * lor
-    amps = {"A": aF, "B": aF, "Q": aQ}
-    noise = {"A": noise_FF, "B": noise_FF_B, "Q": (1.0 / n_Q) if n_Q > 0 else np.inf}
+    tr = {"A": 1.0 if transfer_A is None else transfer_A,
+          "B": 1.0 if transfer_B is None else transfer_B, "Q": 1.0}
+    amps = {"A": aF * tr["A"], "B": aF * tr["B"], "Q": aQ}
+    noise = {"A": noise_FF * tr["A"], "B": None if noise_FF_B is None else noise_FF_B * tr["B"],
+             "Q": (1.0 / n_Q) if n_Q > 0 else np.inf}
 
     pairs = []
     if include_auto:
@@ -315,8 +369,8 @@ def nuisance_bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_p
 
     def dspec(name, f_, g_):
         """d P_fg / d name on the grid, P_fg = A_f conj(A_g) P_lin (+ proximity)."""
-        df = dF.get(name, zero) if f_ != "Q" else dQ.get(name, zero)
-        dg = dF.get(name, zero) if g_ != "Q" else dQ.get(name, zero)
+        df = dF.get(name, zero) * tr[f_] if f_ != "Q" else dQ.get(name, zero)
+        dg = dF.get(name, zero) * tr[g_] if g_ != "Q" else dQ.get(name, zero)
         out = (df * amps[g_] + amps[f_] * np.conj(dg)) * plin
         if name == "xi_TP" and "Q" in (f_, g_) and f_ != g_:
             out = out + tp
@@ -365,15 +419,21 @@ class LyaForecast:
     def __init__(self, cosmo=None, inputs: Optional[LyaInputs] = None, *, kmin: float = 0.01,
                  kmax: float = 0.5, nk: int = 300, nmu: int = 64, include_auto: bool = True,
                  include_cross: bool = True, include_region_b: bool = True,
-                 kpar_min: float = 0.0, hcd_fiducial: bool = True):
+                 kpar_min: float = 0.0, hcd_fiducial: bool = True,
+                 weighting: str = "optimal", continuum: bool = True):
         if not (include_auto or include_cross):
             raise ValueError("need at least one of include_auto / include_cross")
         self.kpar_min = kpar_min
         self.hcd_fiducial = hcd_fiducial
+        if weighting not in ("optimal", "desi"):
+            raise ValueError("weighting must be 'optimal' or 'desi'")
+        self.weighting = weighting
+        self.continuum = continuum
         from tracer_forecast_emulator.bao import core
 
         self.core = core
         self.cosmo = core._fiducial_cosmo() if cosmo is None else cosmo
+        self._cosmo_was_default = cosmo is None
         self.inp = LyaInputs.load() if inputs is None else inputs
         self.include_auto, self.include_cross = include_auto, include_cross
         self.include_region_b = include_region_b
@@ -386,6 +446,7 @@ class LyaForecast:
         self.z, self._zlo, self._zhi = self.z[keep], ze[:-1][keep], ze[1:][keep]
         self._hist = self.inp.coverage_hist[keep]
         self._hist_B = self.inp.coverage_hist_B[keep]
+        self._keep = keep
         self._build()
 
     # ------------------------------------------------------------------ setup
@@ -429,7 +490,7 @@ class LyaForecast:
         self.b_F = B_F_ZEFF * ((1 + self.z) / (1 + zref)) ** B_F_GAMMA
         beta_shape = _interp_clamped(self.z, self.inp.beta_z, self.inp.beta)
         self.beta_F = BETA_F_ZEFF * beta_shape / float(_interp_clamped(zref, self.inp.beta_z, self.inp.beta))
-        self.b_Q = B_Q_ZEFF * np.ones_like(self.z)
+        self.b_Q = B_Q_ZEFF * ((1 + self.z) / (1 + zref)) ** B_Q_GAMMA
         self.beta_Q = self.f / self.b_Q
 
         # Velocity <-> comoving conversions: dr/dv = (1+z) / (100 E) [h^-1 Mpc per km/s].
@@ -448,6 +509,49 @@ class LyaForecast:
         self._wig, self._dwig, self._pnw = wig, dwig, pnw
         self._g2 = g2
         self._p1d_r = np.array([self._p1d_mpc(i, kpar) for i in range(len(self.z))])  # (nz, nk, nmu)
+        self._fiducial = self._cosmo_was_default
+        self._transfer = {"A": None, "B": None}
+        if self.continuum:
+            self._transfer = {r: self._continuum_transfer(r, kpar) for r in ("A", "B")}
+
+    def _continuum_transfer(self, region, kpar):
+        """The continuum-fitting transfer per z bin on |k_par|.
+
+        At DESI's fiducial cosmology this is the noise tables' exact weighted transfer
+        of picca's projection over every DR1 forest (`survey/make_lya_noise.py`),
+        interpolated in log k (below its grid it falls as k^4, the mean-and-slope
+        limit). Otherwise it is the analytic `continuum_transfer` averaged over the
+        coverage of forest lengths, which ignores the weights and mask gaps and runs
+        0.5-3% high at BAO scales (bao/§160).
+        """
+        inp = self.inp
+        table = inp.transfer if region == "A" else inp.transfer_B
+        if self._fiducial and table is not None and inp.transfer_k is not None:
+            tk = inp.transfer_k
+            lk = np.log(np.clip(np.abs(kpar), 1e-12, None))
+            out = np.empty((len(self.z),) + kpar.shape)
+            for i, row in enumerate(table[self._keep]):
+                t = np.interp(lk, np.log(tk), row, right=row[-1])
+                low = np.abs(kpar) < tk[0]
+                out[i] = np.where(low, row[0] * (np.abs(kpar) / tk[0]) ** 4, t)
+            return out
+        hist = inp.forest_dlnlam_hist if region == "A" else inp.forest_dlnlam_hist_B
+        if hist is None or inp.dlnlam_edges is None:
+            raise ValueError("the noise tables carry no forest lengths; rebuild them or "
+                             "pass continuum=False")
+        hist = hist[self._keep]
+        e = inp.dlnlam_edges
+        dlnlam = 0.5 * (e[1:] + e[:-1])
+        out = np.ones((len(self.z),) + kpar.shape)
+        for i in range(len(self.z)):
+            c = hist[i]
+            if c.sum() <= 0:
+                continue
+            # Comoving length of a forest spanning dlnlam: dr = c (1 + z) dln(lambda) / H.
+            lengths = self.drdv[i] * _C_KMS * dlnlam[c > 0]
+            t = sum(w * continuum_transfer(kpar, L) for w, L in zip(c[c > 0], lengths))
+            out[i] = t / c.sum()
+        return out
 
     def _p1d_mpc(self, i, kpar):
         """DR1 P_1D at z_i on k_par [h/Mpc], in h^-1 Mpc (log-interpolated, clamped)."""
@@ -476,14 +580,46 @@ class LyaForecast:
     def n_eff(self, n_ratio: float = 1.0, region: str = "A") -> np.ndarray:
         """Effective sightline density per (h^-1 Mpc)^2 on (z, k, mu), for region A or B.
 
+        With weights w_i on the sightlines, the weighted field's aliasing noise is
+        P_1D / n_eff with
+
+            n_eff = (sum_i w_i)^2 / (A sum_i w_i^2 (1 + P_N,i / P_1D)).
+
+        `weighting="optimal"` takes w_i = P_1D / (P_1D + P_N,i), for which this is
+        McDonald & Eisenstein's (1/A) sum_i P_1D / (P_1D + P_N,i): the Fisher bound.
+        `weighting="desi"` takes DESI's picca pixel weights, 1 / (sigma2_N + m var_lss)
+        (`var_lss_mod` m = 7.5 in DR1), which do not depend on k: what DESI's
+        correlation estimator attains. Within a redshift bin the weights' (1 + z)
+        factor is common and cancels.
+
         Linear in n_ratio, so the n_ratio = 1 density is computed once and cached.
         """
         cache = self.__dict__.setdefault("_neff1", {})
         if region not in cache:
             hist = {"A": self._hist, "B": self._hist_B}[region]
-            p1d = self._p1d_r[:, :, :, None]
-            w = p1d / (p1d + self._pn[:, None, None, :])
-            cache[region] = (w * hist[:, None, None, :]).sum(-1) / self.a_perp[:, None, None]
+            out = np.empty(self._p1d_r.shape)
+            if self.weighting == "desi":
+                inp = self.inp
+                lam = _LYA_REST * (1 + self.z)
+                v_lya = np.interp(np.log10(lam), *inp.var_lss_A)
+                v_own = np.interp(np.log10(lam), *(inp.var_lss_A if region == "A" else inp.var_lss_B))
+                # sigma2_N per pixel = P_N / dlambda; the weight adds m var_lss_own, less
+                # region B's Lyb part, which the noise table already counts.
+                offset = inp.var_lss_mod * v_own - (v_own - v_lya)
+                pn_pix = self._pn / self.drdlam[:, None] / inp.dlambda_A
+                wts = 1.0 / (pn_pix + offset[:, None])                     # (nz, nbin)
+            for i in range(len(self.z)):
+                p1d = self._p1d_r[i][:, :, None]
+                h = hist[i][None, None, :]
+                if self.weighting == "optimal":
+                    out[i] = (h * p1d / (p1d + self._pn[i])).sum(-1)
+                else:
+                    w = wts[i][None, None, :]
+                    num = (h * w).sum(-1) ** 2
+                    den = (h * w ** 2 * (1 + self._pn[i] / p1d)).sum(-1)
+                    with np.errstate(invalid="ignore", divide="ignore"):
+                        out[i] = np.where(den > 0, num / den, 0.0)
+            cache[region] = out / self.a_perp[:, None, None]
         return n_ratio * cache[region]
 
     def fisher(self, n_ratio: float = 1.0) -> Dict[str, np.ndarray]:
@@ -507,8 +643,14 @@ class LyaForecast:
                 volume=self.volume[i], include_auto=self.include_auto,
                 include_cross=self.include_cross, b_Q=self.b_Q[i], beta_Q=self.beta_Q[i],
                 n_Q=n_ratio * self._nQ[i], noise_FF_B=noise_B, kpar_min=self.kpar_min,
-                **self._hcd_kw(i))
+                **self._hcd_kw(i), **self._transfer_kw(i))
         return dict(F=F.sum(0), F_z=F)
+
+    def _transfer_kw(self, i):
+        """The continuum-fitting transfers of regions A and B in bin i, if applied."""
+        t = self._transfer
+        return dict(transfer_A=None if t["A"] is None else t["A"][i],
+                    transfer_B=None if t["B"] is None else t["B"][i])
 
     def _hcd_kw(self, i):
         """The HCD term of the forest amplitude in bin i, if this forecast includes it."""
@@ -546,7 +688,8 @@ class LyaForecast:
                 volume=self.volume[i], params=params, include_auto=self.include_auto,
                 include_cross=self.include_cross, b_Q=self.b_Q[i], n_Q=n_ratio * self._nQ[i],
                 noise_FF_B=noise_B, kpar_min=self.kpar_min,
-                hcd_fiducial=self.hcd_fiducial if hcd_fiducial is None else hcd_fiducial)
+                hcd_fiducial=self.hcd_fiducial if hcd_fiducial is None else hcd_fiducial,
+                **self._transfer_kw(i))
         for name, s in priors.items():
             if name in params:
                 j = 2 + params.index(name)
