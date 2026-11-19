@@ -18,13 +18,17 @@ def test_noise_table_reproduces_the_dr1_forest_count():
     d = np.load(lya._DATA / "lya" / "Lya_QSO_forest_noise.npz")
     # DESI 2024 IV Table 1: 428,403 valid region-A forests.
     assert int(d["n_forests"]) == 428_403
-    assert int(d["n_nonpositive_noise_pixels"]) == 0
+    # The noise is 1/w - 7.5 var_lss (picca's var_lss_mod): only the brightest
+    # pixels, whose pipeline noise is negligible, come out non-positive.
+    assert float(d["var_lss_mod"]) == 7.5 and inp.var_lss_mod == 7.5
+    assert 0 < int(d["n_nonpositive_noise_pixels"]) < 0.005 * int(d["n_valid_pixels"])
     assert inp.area_deg2 == 9500.0
     assert inp.coverage_hist.shape == (len(inp.z_edges) - 1, len(inp.logpn_edges) - 1)
     dB = np.load(lya._DATA / "lya" / "Lya_QSO_forest_noise_regionB.npz")
     # DESI 2024 IV Table 1: 137,432 valid region-B forests.
     assert int(dB["n_forests"]) == 137_432
-    assert int(dB["n_nonpositive_noise_pixels"]) == 0
+    assert float(dB["var_lss_mod"]) == 7.5
+    assert 0 < int(dB["n_nonpositive_noise_pixels"]) < 0.005 * int(dB["n_valid_pixels"])
     assert inp.coverage_hist_B.shape == inp.coverage_hist.shape
     with open(lya._DATA / "lya" / "dr1_lya_qso_tracer_counts.csv") as f:
         header = f.readline()
@@ -162,3 +166,52 @@ def test_p1d_is_read_at_k_v_equals_k_par_times_dr_dv(forecast):
     bracket = [np.interp(kv, inp.p1d_k, inp.p1d[j]) for j in (lo, lo + 1)]
     assert np.all(got <= np.maximum(*bracket) * 1.01) and np.all(got >= np.minimum(*bracket) * 0.99)
     assert np.all(np.diff(got) < 0)                                  # P_1D falls with k
+
+
+@pytest.mark.slow
+def test_desi_weights_cannot_beat_optimal(forecast):
+    """Any weighting's n_eff is at most the optimal one (Cauchy-Schwarz); DESI's
+    var_lss_mod weights come close to it."""
+    desi = lya.LyaForecast(weighting="desi", nk=60, nmu=16)
+    opt = lya.LyaForecast(nk=60, nmu=16)
+    ne_d, ne_o = desi.n_eff(1.0), opt.n_eff(1.0)
+    ok = ne_o > 0
+    assert np.all(ne_d[ok] <= ne_o[ok] * (1 + 1e-12))
+    assert np.median(ne_d[ok] / ne_o[ok]) > 0.9
+
+
+
+def test_continuum_transfer_limits():
+    k = np.geomspace(1e-5, 10.0, 400)
+    t = lya.continuum_transfer(k, 400.0)
+    assert np.all((t >= 0) & (t <= 1))
+    q = 0.5 * k[:5] * 400.0
+    np.testing.assert_allclose(t[:5], q ** 4 / 45.0, rtol=1e-3)     # mean and slope both gone
+    assert t[-1] > 0.999                                            # short modes untouched
+    # Continuous across the small-q switch: both sides match the q^4/45 series.
+    qq = np.array([0.0499, 0.0501])
+    np.testing.assert_allclose(lya.continuum_transfer(qq * 2 / 400.0, 400.0), qq ** 4 / 45.0, rtol=1e-3)
+
+
+@pytest.mark.slow
+def test_continuum_projection_only_removes_information(forecast):
+    off = lya.LyaForecast(continuum=False).sigmas()
+    on = forecast.sigmas()
+    assert on["sigma_alpha_par"] > off["sigma_alpha_par"]
+    assert on["sigma_alpha_perp"] > off["sigma_alpha_perp"]
+
+
+def test_exact_projection_transfer_is_tabulated_and_near_the_analytic_one():
+    """The noise tables carry picca's exact weighted projection transfer; the
+    analytic mean-and-slope T for a contiguous unweighted forest bounds it from above
+    to within a few percent at BAO scales (bao/§160)."""
+    inp = lya.LyaInputs.load()
+    for t in (inp.transfer, inp.transfer_B):
+        assert t is not None and t.shape == (len(inp.z_edges) - 1, len(inp.transfer_k))
+        assert np.all((t >= 0) & (t <= 1))
+    k = inp.transfer_k
+    z = 0.5 * (inp.z_edges[1:] + inp.z_edges[:-1])
+    i = int(np.argmin(np.abs(z - 2.33)))
+    bao = (k > 0.04) & (k < 0.2)
+    assert np.all(inp.transfer[i, bao] > 0.9)
+    assert np.all(inp.transfer[i, k < 0.005] < 0.05)                  # mean and slope gone

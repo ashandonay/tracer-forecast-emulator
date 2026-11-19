@@ -11,8 +11,8 @@ underestimates it.
 
 This keeps each segment's sky position, so bao/lya_sky_check.py can bin the
 sky at any scale. The P_N and coverage of a segment are computed exactly as in
-make_lya_noise.py (same worker logic, same var_lss subtraction, region B's
-noise against region A's var_lss), so summing the segments over the sky
+make_lya_noise.py (same worker logic, same noise offset `mln._noise_offset`:
+var_lss_mod * var_lss, with region B's Lyb part kept as noise), so summing the segments over the sky
 reproduces the vendored histograms. Quasar tracer positions (z > 1.77, the
 cross-correlation sample) come from the zlya catalog, as in make_lya_qso_nz.py.
 
@@ -44,14 +44,14 @@ import make_lya_qso_nz as mqz  # noqa: E402
 
 def _segments(args):
     """One delta file -> per-segment (ra, dec, zbin, log10 P_N, coverage)."""
-    path, loglam_nodes, var_lss_nodes = args
+    path, own, lya, var_mod = args
     with fits.open(path) as h:
         lam = np.asarray(h["LAMBDA"].data, float)
         meta = h["METADATA"].data
         w = np.asarray(h["WEIGHT"].data, float)
     ra_f, dec_f = np.asarray(meta["RA"], float), np.asarray(meta["DEC"], float)
     dlam = float(np.median(np.diff(lam)))
-    var_lss = np.interp(np.log10(lam), loglam_nodes, var_lss_nodes)
+    var_lss = mln._noise_offset(lam, own, lya, var_mod)
     zbin = np.digitize(lam / mln._LYA_REST - 1.0, mln._Z_EDGES) - 1
     nz = len(mln._Z_EDGES) - 1
     in_range = (zbin >= 0) & (zbin < nz)
@@ -79,11 +79,13 @@ def _segments(args):
 
 def build_region(region: str, workers: int):
     src = mln._SRC[region]
-    sub_loglam, _, sub_var = mln._var_func(mln._SRC["A"])   # region B subtracts A's var_lss
+    own_l, _, own_v = mln._var_func(src)
+    lya_l, _, lya_v = mln._var_func(mln._SRC["A"])
+    var_mod = mln._var_lss_mod(src)
     files = sorted(glob.glob(str(src / "Delta" / "delta-*.fits.gz")))
     parts = {k: [] for k in ("ra", "dec", "zbin", "logpn", "cov")}
     with Pool(workers, maxtasksperchild=50) as pool:
-        for r in pool.imap(_segments, [(f, sub_loglam, sub_var) for f in files], chunksize=4):
+        for r in pool.imap(_segments, [(f, (own_l, own_v), (lya_l, lya_v), var_mod) for f in files], chunksize=4):
             for k in parts:
                 parts[k].append(r[k])
     seg = {k: np.concatenate(v) for k, v in parts.items()}
