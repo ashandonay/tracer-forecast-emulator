@@ -438,7 +438,7 @@ def _fiducial_reference() -> Dict[str, np.ndarray]:
         c = core._fiducial_cosmo()
         fo = c.get_fourier()
         z = np.linspace(1.5, 4.5, 121)
-        _FID_REF.update(z=z, sigma8=np.array([float(fo.sigma8_z(x, of="delta_cb")) for x in z]),
+        _FID_REF.update(z=z, sigma8=np.asarray(fo.sigma8_z(z, of="delta_cb"), float),
                         drdv=np.array([(1 + x) / (100 * float(c.efunc(x))) for x in z]))
     return _FID_REF
 
@@ -545,7 +545,8 @@ class LyaForecast:
         lam = _LYA_REST * (1 + self.z)
 
         self.f = np.array([float(c.growth_rate(z)) for z in self.z])
-        g2 = np.array([(float(fo.sigma8_z(z, of="delta_cb")) / s8_ref) ** 2 for z in self.z])
+        s8_z = np.asarray(fo.sigma8_z(self.z, of="delta_cb"), float)
+        g2 = (s8_z / s8_ref) ** 2
         E = np.array([float(geo.efunc(z)) for z in self.z])
         chi = np.array([float(geo.comoving_radial_distance(z)) for z in self.z])
         self.E, self.chi = E, chi
@@ -574,8 +575,7 @@ class LyaForecast:
             # every bias (b_F, and through it b_HCD; b_Q) scales by
             # sigma_8,fid(z) / sigma_8(z). beta_F is measured directly and stays.
             fid = _fiducial_reference()
-            s8 = np.array([float(fo.sigma8_z(z, of="delta_cb")) for z in self.z])
-            ratio = np.interp(self.z, fid["z"], fid["sigma8"]) / s8
+            ratio = np.interp(self.z, fid["z"], fid["sigma8"]) / s8_z
             self.b_F = self.b_F * ratio
             self.b_Q = self.b_Q * ratio
         self.beta_Q = self.f / self.b_Q
@@ -700,11 +700,19 @@ class LyaForecast:
         correlation estimator attains. Within a redshift bin the weights' (1 + z)
         factor is common and cancels.
 
+        It depends on the mode only through k_par (P_1D is a function of k_par), so it
+        is computed on a fine 1D k_par grid and interpolated in log k_par onto the
+        (k, mu) grid; that matches the direct sum to ~1e-5.
+
         Linear in n_ratio, so the n_ratio = 1 density is computed once and cached.
         """
         cache = self.__dict__.setdefault("_neff1", {})
         if region not in cache:
             hist = {"A": self._hist, "B": self._hist_B}[region]
+            kpar = np.abs(self._K * self._MU)
+            lkp = np.log(np.clip(kpar, 1e-8, None))
+            kq = np.geomspace(max(float(kpar.min()), 1e-8), float(kpar.max()), 512)
+            lkq = np.log(kq)
             out = np.empty(self._p1d_r.shape)
             if self.weighting == "desi":
                 inp = self.inp
@@ -717,16 +725,19 @@ class LyaForecast:
                 pn_pix = self._pn / self.drdlam[:, None] / inp.dlambda_A
                 wts = 1.0 / (pn_pix + offset[:, None])                     # (nz, nbin)
             for i in range(len(self.z)):
-                p1d = self._p1d_r[i][:, :, None]
-                h = hist[i][None, None, :]
+                occ = hist[i] > 0
+                h = hist[i][occ][None, :]
+                pn = self._pn[i][occ][None, :]
+                p1d = self._p1d_mpc(i, kq)[:, None]                         # (nq, 1)
                 if self.weighting == "optimal":
-                    out[i] = (h * p1d / (p1d + self._pn[i])).sum(-1)
+                    n1 = (h * p1d / (p1d + pn)).sum(-1)
                 else:
-                    w = wts[i][None, None, :]
+                    w = wts[i][occ][None, :]
                     num = (h * w).sum(-1) ** 2
-                    den = (h * w ** 2 * (1 + self._pn[i] / p1d)).sum(-1)
+                    den = (h * w ** 2 * (1 + pn / p1d)).sum(-1)
                     with np.errstate(invalid="ignore", divide="ignore"):
-                        out[i] = np.where(den > 0, num / den, 0.0)
+                        n1 = np.where(den > 0, num / den, 0.0)
+                out[i] = np.interp(lkp, lkq, n1)
             cache[region] = out / self.a_perp[:, None, None]
         return n_ratio * cache[region]
 
