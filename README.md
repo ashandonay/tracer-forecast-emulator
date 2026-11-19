@@ -279,6 +279,17 @@ a checkpoint raw inputs goes through `util.standardize_emulator_inputs`, which
 applies both transforms; a hand-written `(x - x_mu) / x_sigma` gives a
 log-input net linear N and returns wrong σ without raising.
 
+Outputs are bounded the same way. The checkpoint records the normalized training
+labels' range as `y_train_norm_min`/`y_train_norm_max`, and `util.load_model`
+returns the network wrapped in `util.OutputClamp`, which keeps its normalized
+output within that range plus `OUTPUT_CLAMP_MARGIN` (25% of the range on each
+side). A network can be unstable somewhere in its input box, usually far from
+the tempered prior where the 20% uniform rows are sparse; there the exponential
+label decode turns its raw output into inf or a 1e15-scale σ. The clamp keeps
+those points finite. It does not make them right: they decode to a large σ,
+which a likelihood reads as "this tracer carries no information". Checkpoints
+without the range load unclamped.
+
 Every model file also declares `kind` and `output`: what it is and how a
 consumer applies its outputs (`util.MODEL_KINDS`, `util.MODEL_OUTPUTS`).
 `train.py` writes `kind="network"`, `output="absolute"`. `bao/lya.py`'s Lya table
