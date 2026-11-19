@@ -232,3 +232,27 @@ def test_exact_projection_transfer_is_tabulated_and_near_the_analytic_one():
     bao = (k > 0.04) & (k < 0.2)
     assert np.all(inp.transfer[i, bao] > 0.9)
     assert np.all(inp.transfer[i, k < 0.005] < 0.05)                  # mean and slope gone
+
+
+@pytest.mark.slow
+def test_fiducial_and_theta_coordinates_agree_away_from_the_fiducial():
+    """Every input is an observed quantity, so the coordinates are a change of
+    variables: the forecast in DESI's fiducial frame and in theta's own agree."""
+    from tracer_forecast_emulator.bao import core
+    th, _ = core._to_bao_cosmo_params({**core.PARAM_DEFAULTS, "Om": 0.40, "hrdrag": 99.08})
+    c = core.get_cosmo(("DESI", dict(th)))
+    fid = lya.LyaForecast(cosmo=c, coords="fiducial", nk=80, nmu=24).sigmas()
+    tht = lya.LyaForecast(cosmo=c, coords="theta", nk=80, nmu=24).sigmas()
+    for key in ("sigma_alpha_par", "sigma_alpha_perp", "rho"):
+        assert fid[key] == pytest.approx(tht[key], rel=1e-3)
+
+
+@pytest.mark.slow
+def test_label_worker_scales_exactly_with_hrdrag():
+    from tracer_forecast_emulator.bao import core
+    base = {"N_tracers": 709_565.0, "Om": 0.30}
+    _, a, err_a, _ = lya._worker_lya_sigma(({**base, "hrdrag": 100.0}, dict(core.PARAM_DEFAULTS)))
+    _, b, err_b, _ = lya._worker_lya_sigma(({**base, "hrdrag": 150.0}, dict(core.PARAM_DEFAULTS)))
+    assert err_a is None and err_b is None
+    np.testing.assert_allclose(b[:2], np.array(a[:2]) * 100 / 150, rtol=1e-10)
+    assert b[2] == pytest.approx(a[2], abs=1e-12)

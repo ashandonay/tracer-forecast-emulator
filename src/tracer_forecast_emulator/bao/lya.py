@@ -183,7 +183,7 @@ def _interp_clamped(x, xp, fp):
 
 
 def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amps, noise,
-                pairs, volume, kpar_min=0.0):
+                pairs, volume, kpar_min=0.0, remap=None):
     """BAO-only Fisher in (alpha_par, alpha_perp) from a set of measured pair spectra.
 
     `amps[f]` is field f's amplitude on the (k, mu) grid (bias times RSD, times any
@@ -195,11 +195,22 @@ def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amp
 
     Modes with |k_par| < `kpar_min` contribute nothing: a bound on what continuum
     fitting removes, since every measured spectrum here involves the forest.
+
+    `remap` = (K_t, MU_t, jac, pnw_t, wig_t, dwig_t) makes (K, MU) fiducial
+    coordinates: the field is the sampled cosmology's, seen at its own (K_t, MU_t)
+    and scaled by the AP Jacobian jac (see `LyaForecast`), with its spectrum given
+    on that grid. The alphas are then dilations of the sampled cosmology's
+    distances, as in core's fiducial-coordinates forecast.
     """
-    damp = np.exp(-0.5 * K ** 2 * (MU ** 2 * sigma_par ** 2 + (1 - MU ** 2) * sigma_perp ** 2))
-    plin = g2 * (pnw[:, None] + wig[:, None] * damp)
-    dP = -g2 * dwig[:, None] * damp * K                     # d wiggle / d k' * k
-    dk = (MU ** 2, 1 - MU ** 2)                             # d k'/d alpha / (-k)
+    if remap is None:
+        Kt, MUt, jac = K, MU, 1.0
+        pnw_t, wig_t, dwig_t = pnw[:, None], wig[:, None], dwig[:, None]
+    else:
+        Kt, MUt, jac, pnw_t, wig_t, dwig_t = remap
+    damp = np.exp(-0.5 * Kt ** 2 * (MUt ** 2 * sigma_par ** 2 + (1 - MUt ** 2) * sigma_perp ** 2))
+    plin = jac * g2 * (pnw_t + wig_t * damp)
+    dP = -jac * g2 * dwig_t * damp * Kt                     # d wiggle / d k' * k
+    dk = (MUt ** 2, 1 - MUt ** 2)                           # d k'/d alpha / (-k)
 
     def C(f, g):
         c = amps[f] * amps[g] * plin
@@ -226,7 +237,8 @@ def pair_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, amp
 def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F, beta_F,
                noise_FF, volume, include_auto=True, include_cross=True, b_Q=np.nan,
                beta_Q=np.nan, n_Q=0.0, sigma_z=SIGMA_Z_QSO, noise_FF_B=None, kpar_min=0.0,
-               b_hcd=0.0, beta_hcd=0.0, l_hcd=0.0, transfer_A=None, transfer_B=None):
+               b_hcd=0.0, beta_hcd=0.0, l_hcd=0.0, transfer_A=None, transfer_B=None,
+               remap=None):
     """BAO-only Fisher for one redshift bin: the Lya forest and the quasars.
 
     `transfer_A`, `transfer_B` (on the grid) are the continuum-fitting transfers of
@@ -243,9 +255,12 @@ def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F,
     Fisher of a field b_F (1 + beta_F mu^2) with noise `noise_FF`, which is how a
     galaxy tracer reduces to it (b_F -> b1, beta_F -> f/b1, noise_FF -> 1/nbar).
     """
-    aF = b_F * (1 + beta_F * MU ** 2)
+    # Bias, RSD, HCD and redshift-error terms belong to the field, so in fiducial
+    # coordinates (`remap`) they are evaluated at the field's own (k, mu).
+    Ka, MUa = (K, MU) if remap is None else (remap[0], remap[1])
+    aF = b_F * (1 + beta_F * MUa ** 2)
     if b_hcd:
-        aF = aF + b_hcd * np.exp(-l_hcd * np.abs(K * MU)) * (1 + beta_hcd * MU ** 2)
+        aF = aF + b_hcd * np.exp(-l_hcd * np.abs(Ka * MUa)) * (1 + beta_hcd * MUa ** 2)
     tA = 1.0 if transfer_A is None else transfer_A
     tB = 1.0 if transfer_B is None else transfer_B
     amps = {"A": aF * tA, "B": aF * tB}
@@ -255,14 +270,14 @@ def bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_perp, b_F,
         pairs += [("A", "A")] + ([("A", "B")] if noise_FF_B is not None else [])
     if include_cross and n_Q > 0:
         # vega's Lorentzian velocity dispersion: 1/sqrt(1 + (k_par sigma)^2) per discrete tracer.
-        amps["Q"] = b_Q * (1 + beta_Q * MU ** 2) / np.sqrt(1.0 + (K * MU * sigma_z) ** 2)
+        amps["Q"] = b_Q * (1 + beta_Q * MUa ** 2) / np.sqrt(1.0 + (Ka * MUa * sigma_z) ** 2)
         noise["Q"] = 1.0 / n_Q
         pairs += [("A", "Q")] + ([("B", "Q")] if noise_FF_B is not None else [])
     if not pairs:                     # cross only, in a bin with no quasars
         return np.zeros((2, 2))
     return pair_fisher(K, MU, k, wmu, pnw, wig, dwig, g2=g2, sigma_par=sigma_par,
                        sigma_perp=sigma_perp, amps=amps, noise=noise, pairs=pairs, volume=volume,
-                       kpar_min=kpar_min)
+                       kpar_min=kpar_min, remap=remap)
 
 
 # --------------------------------------------------------- nuisance marginalization
@@ -464,7 +479,7 @@ class LyaForecast:
                  include_cross: bool = True, include_region_b: bool = True,
                  kpar_min: float = 0.0, hcd_fiducial: bool = True,
                  weighting: str = "optimal", continuum: bool = True,
-                 amplitude: str = "observed"):
+                 amplitude: str = "observed", coords: str = "fiducial"):
         if not (include_auto or include_cross):
             raise ValueError("need at least one of include_auto / include_cross")
         self.kpar_min = kpar_min
@@ -476,6 +491,9 @@ class LyaForecast:
         if amplitude not in ("observed", "bias"):
             raise ValueError("amplitude must be 'observed' or 'bias'")
         self.amplitude = amplitude
+        if coords not in ("fiducial", "theta"):
+            raise ValueError("coords must be 'fiducial' or 'theta'")
+        self.coords = coords
         from tracer_forecast_emulator.bao import core
 
         self.core = core
@@ -501,25 +519,37 @@ class LyaForecast:
         from cosmoprimo import PowerSpectrumBAOFilter
 
         c, core = self.cosmo, self.core
+        # Geometry is the frame the data are laid out in: DESI's fiducial in fiducial
+        # coordinates (as DESI's Lya fit does), the sampled cosmology in theta's.
+        geo = core._fiducial_cosmo() if self.coords == "fiducial" else c
+        self.geo = geo
         fo = c.get_fourier()
         zref = Z_EFF_DR1
         pk_ref = fo.pk_interpolator(of="delta_cb").to_1d(z=zref)
         pnw_ref = PowerSpectrumBAOFilter(pk_ref, engine="wallish2018", cosmo=c,
                                          cosmo_fid=c).smooth_pk_interpolator()
         k = self.k
-        p_ref, pnw = np.asarray(pk_ref(k)), np.asarray(pnw_ref(k))
-        wig = p_ref - pnw
-        dwig = np.gradient(wig, k)
+        # The wiggles and their derivative on a fine grid (the forecast's own k grid is
+        # too coarse for a finite-difference derivative: ~0.5% in sigma), then read
+        # off at the grid points or, in fiducial coordinates, at the remapped k.
+        kf = np.geomspace(k[0] / 4, k[-1] * 4, 4000)
+        pf, pnwf = np.asarray(pk_ref(kf)), np.asarray(pnw_ref(kf))
+        wigf = pf - pnwf
+        dwigf = np.gradient(wigf, kf)
+        lkf = np.log(kf)
+        pnw = np.exp(np.interp(np.log(k), lkf, np.log(pnwf)))
+        wig = np.interp(np.log(k), lkf, wigf)
+        dwig = np.interp(np.log(k), lkf, dwigf)
         s8_ref = float(fo.sigma8_z(zref, of="delta_cb"))
         area_sr = self.inp.area_deg2 * (np.pi / 180) ** 2
         lam = _LYA_REST * (1 + self.z)
 
         self.f = np.array([float(c.growth_rate(z)) for z in self.z])
         g2 = np.array([(float(fo.sigma8_z(z, of="delta_cb")) / s8_ref) ** 2 for z in self.z])
-        E = np.array([float(c.efunc(z)) for z in self.z])
-        chi = np.array([float(c.comoving_radial_distance(z)) for z in self.z])
+        E = np.array([float(geo.efunc(z)) for z in self.z])
+        chi = np.array([float(geo.comoving_radial_distance(z)) for z in self.z])
         self.E, self.chi = E, chi
-        self.volume = np.array([core.comoving_shell_volume(c, (lo, hi), self.inp.area_deg2)
+        self.volume = np.array([core.comoving_shell_volume(geo, (lo, hi), self.inp.area_deg2)
                                 for lo, hi in zip(self._zlo, self._zhi)])
         self.a_perp = area_sr * chi ** 2                       # (Mpc/h)^2
         # Damping (pre-reconstruction) per z. core returns the Zel'dovich displacement
@@ -567,6 +597,22 @@ class LyaForecast:
         self._g2 = g2
         self._p1d_r = np.array([self._p1d_mpc(i, kpar) for i in range(len(self.z))])  # (nz, nk, nmu)
         self._fiducial = self._cosmo_was_default
+        # Fiducial coordinates: the sampled field, seen in DESI's frame. A fiducial
+        # wavenumber k is the field's k / q' with q'_par = H_fid/H, q'_perp = D_M/D_M,fid
+        # per z bin, and the power carries the AP Jacobian 1/(q'_par q'_perp^2).
+        self._remap = [None] * len(self.z)
+        if self.coords == "fiducial" and not self._cosmo_was_default:
+            for i, z in enumerate(self.z):
+                qpar = float(geo.efunc(z)) / float(c.efunc(z))
+                qper = (float(c.comoving_angular_distance(z))
+                        / float(geo.comoving_angular_distance(z)))
+                kpar_t, kper_t = K * MU / qpar, K * np.sqrt(1 - MU ** 2) / qper
+                Kt = np.sqrt(kpar_t ** 2 + kper_t ** 2)
+                MUt = kpar_t / Kt
+                lk = np.log(Kt)
+                self._remap[i] = (Kt, MUt, 1.0 / (qpar * qper ** 2),
+                                  np.exp(np.interp(lk, lkf, np.log(pnwf))),
+                                  np.interp(lk, lkf, wigf), np.interp(lk, lkf, dwigf))
         self._transfer = {"A": None, "B": None}
         if self.continuum:
             self._transfer = {r: self._continuum_transfer(r, kpar) for r in ("A", "B")}
@@ -633,7 +679,7 @@ class LyaForecast:
         tracer sample) per redshift bin, over the footprint's comoving volume.
         """
         inp = self.inp
-        vol = np.array([self.core.comoving_shell_volume(self.cosmo, (lo, hi), inp.area_deg2)
+        vol = np.array([self.core.comoving_shell_volume(self.geo, (lo, hi), inp.area_deg2)
                         for lo, hi in zip(inp.qso_z_lo, inp.qso_z_hi)])
         mid = 0.5 * (inp.qso_z_lo + inp.qso_z_hi)
         return np.interp(self.z, mid, inp.qso_counts / vol)
@@ -705,7 +751,7 @@ class LyaForecast:
                 volume=self.volume[i], include_auto=self.include_auto,
                 include_cross=self.include_cross, b_Q=self.b_Q[i], beta_Q=self.beta_Q[i],
                 n_Q=n_ratio * self._nQ[i], noise_FF_B=noise_B, kpar_min=self.kpar_min,
-                **self._hcd_kw(i), **self._transfer_kw(i))
+                **self._hcd_kw(i), **self._transfer_kw(i), remap=self._remap[i])
         return dict(F=F.sum(0), F_z=F)
 
     def _transfer_kw(self, i):
@@ -727,6 +773,9 @@ class LyaForecast:
         The nuisances default to what DESI's DR1 fit of this spectrum set frees
         (`nuisance_params`). Contaminant biases follow b_F's redshift evolution.
         """
+        if any(r is not None for r in self._remap):
+            raise NotImplementedError("nuisance_fisher is built in the sampled cosmology's own "
+                                      "coordinates: pass coords='theta', or use the fiducial")
         dflt_names, dflt_priors = nuisance_params(self.include_auto, self.include_cross)
         params = list(dflt_names if params is None else params)
         priors = dict(dflt_priors if priors is None else priors)
