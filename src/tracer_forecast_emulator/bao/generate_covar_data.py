@@ -12,6 +12,12 @@ Two interchangeable backends, selected with ``--space``:
   config  : Config-space (ξ) Fisher with the first-principles Grieb Gaussian
             ξ-covariance (config_space.XiSigmaGenerator), the emulator σ-driver.
 
+  lya     : the Lya forest's own forecast (bao/lya.py: auto + cross, DR1 noise,
+            P_1D, HCDs, continuum fitting), for --tracer-bin Lya_QSO only. The
+            forest is not a galaxy tracer, so it has neither of the above. Labels
+            are at DESI's Lya z_eff = 2.33; the biases hold DR1's observed
+            clustering amplitude b sigma_8(z) fixed across cosmology.
+
 Both spaces emit per-tracer emulator targets (see core.emulator_target_names):
   isotropic (BGS; BGS+QSO for dr1): [sigma_DV_over_rd]
   anisotropic: [sigma_DH_over_rd, sigma_DM_over_rd, rho_DH_DM]
@@ -79,10 +85,11 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "--space",
-        choices=["fourier", "config"],
+        choices=["fourier", "config", "lya"],
         default="fourier",
-        help="Covariance backend: 'fourier' (analytic P-space Gaussian Fisher) "
-             "or 'config' (first-principles Grieb ξ-space Fisher).",
+        help="Covariance backend: 'fourier' (analytic P-space Gaussian Fisher), "
+             "'config' (first-principles Grieb ξ-space Fisher), or 'lya' (the Lya "
+             "forest's forecast, bao/lya.py; --tracer-bin Lya_QSO).",
     )
     p.add_argument(
         "--windowed", action=argparse.BooleanOptionalAction, default=True,
@@ -262,8 +269,8 @@ def _resolve_coords(args) -> None:
 
 
 def _quantity(args) -> str:
-    """The training-data quantity segment `args` writes to: `config`, or the
-    Fourier coordinate system's (core.FOURIER_QUANTITY)."""
+    """The training-data quantity segment `args` writes to: `config`, `lya`, or
+    the Fourier coordinate system's (core.FOURIER_QUANTITY)."""
     _resolve_coords(args)
     return FOURIER_QUANTITY[args.coords] if args.space == "fourier" else args.space
 
@@ -276,8 +283,13 @@ def _task_inputs(args):
     Also resolves `args.coords` (`_resolve_coords`).
     """
     _resolve_coords(args)
-    tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
-    zrange = tuple(args.zrange) if args.zrange is not None else tuple(tracer_bin_cfg["zrange"])
+    if args.space == "lya":
+        # The forest has no galaxy-path tracer config (tracers.yaml marks it
+        # unsupported); its redshifts come from the vendored DR1 tables.
+        zrange = None
+    else:
+        tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
+        zrange = tuple(args.zrange) if args.zrange is not None else tuple(tracer_bin_cfg["zrange"])
     # None -> derived per sample inside the likelihood build (shapefit/§159).
     # This defaulted to tracers.yaml, which pinned z_eff at DR1's density for
     # every design point and silently discarded its N_tracers dependence.
@@ -294,6 +306,13 @@ def _backend(args, zrange, z_eff, param_defaults):
     per-sample task payload. generate_dataset routes every sample through
     worker_fn(make_task(sample)) in both the serial and parallel paths."""
     _resolve_coords(args)
+    if args.space == "lya":
+        if args.tracer_bin != "Lya_QSO" or args.data_release != "dr1":
+            raise SystemExit("--space lya is the DR1 Lya_QSO forecast: pass --tracer-bin Lya_QSO "
+                             "--data-release dr1")
+        from tracer_forecast_emulator.bao import lya
+        make_task = lambda s: (s, param_defaults)  # noqa: E731
+        return lya._worker_lya_sigma, make_task
     if args.space == "fourier":
         from tracer_forecast_emulator.bao import fourier_space
         if args.windowed and args.nz_slices_path:
@@ -328,7 +347,8 @@ def main() -> None:
     sys.argv = [a for a in sys.argv if a.strip()]
     args = _build_arg_parser().parse_args()
 
-    tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
+    tracer_bin_cfg = (None if args.space == "lya" else
+                      get_tracer_config(args.tracer_bin, data_release=args.data_release))
     zrange, z_eff, param_defaults = _task_inputs(args)
 
     cosmo_model = args.cosmo_model
@@ -405,6 +425,8 @@ def main() -> None:
                     if args.windowed else "unwindowed (desilike)")
         print(f"Covariance: {cov_desc}")
         print(f"Coordinates: {args.coords}")
+    elif args.space == "lya":
+        print("Lya: bao/lya.py DR1 forecast at z_eff = 2.33, biases at fixed b sigma_8(z)")
     else:
         print("Config space: survey frame (window + area) fixed by the DESI DR1 "
               "bundle; z_eff "

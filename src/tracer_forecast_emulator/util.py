@@ -933,8 +933,9 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
     bao's ``{DH,DM,DV}_over_rd_fid``. Read targets through ``target_names``.
     """
 
+    # The Lya forest has no galaxy-path tracer config (tracers.yaml marks it unsupported).
     tracer_bin_cfg = (get_tracer_config(tracer_bin, data_release="dr1")
-                      if tracer_bin else None)
+                      if tracer_bin and not (analysis == "bao" and quantity == "lya") else None)
 
     if analysis == "shapefit":
         if quantity not in ("covar", "mean"):
@@ -1008,10 +1009,10 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         return priors, target_names, ground_truth_fn, None
 
     elif analysis == "bao":
-        if quantity not in ("config", "covar", "fourier", "fourier_fidcoords"):
+        if quantity not in ("config", "covar", "fourier", "fourier_fidcoords", "lya"):
             raise ValueError(
                 f"Unknown quantity for bao: {quantity!r} "
-                "(expected 'config', 'covar', 'fourier' or 'fourier_fidcoords')"
+                "(expected 'config', 'covar', 'fourier', 'fourier_fidcoords' or 'lya')"
             )
         if not tracer_bin:
             raise ValueError(
@@ -1031,6 +1032,17 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         priors = {p: dict(bao_core.DEFAULT_PRIORS[p]) for p in varied}
         _nt_lo, _nt_hi = ntracers_range(tracer_bin)
         priors["N_tracers"] = {"dist": "uniform", "low": _nt_lo, "high": _nt_hi}
+
+        if quantity == "lya":
+            # The Lya forest's own forecast: the label worker itself.
+            from tracer_forecast_emulator.bao import lya as _lya
+            _defaults = dict(bao_core.PARAM_DEFAULTS)
+            def ground_truth_fn(_setup, sample, _d=_defaults):
+                _s, vals, err, _diag = _lya._worker_lya_sigma((sample, _d))
+                if vals is None:
+                    raise RuntimeError(f"Lya forecast failed:\n{err}")
+                return dict(zip(target_names, vals))
+            return priors, target_names, ground_truth_fn, None
 
         if quantity == "config":
             # Config-space ξ-covariance σ — the emulator's training-data generator.

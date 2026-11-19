@@ -413,6 +413,49 @@ def nuisance_bin_fisher(K, MU, k, wmu, pnw, wig, dwig, *, g2, sigma_par, sigma_p
     return F
 
 
+_FID_REF: Dict[str, np.ndarray] = {}
+
+
+def _fiducial_reference() -> Dict[str, np.ndarray]:
+    """sigma_8(z) and dr/dv(z) at DESI's fiducial cosmology, once per process."""
+    if not _FID_REF:
+        from tracer_forecast_emulator.bao import core
+        c = core._fiducial_cosmo()
+        fo = c.get_fourier()
+        z = np.linspace(1.5, 4.5, 121)
+        _FID_REF.update(z=z, sigma8=np.array([float(fo.sigma8_z(x, of="delta_cb")) for x in z]),
+                        drdv=np.array([(1 + x) / (100 * float(c.efunc(x))) for x in z]))
+    return _FID_REF
+
+
+def _worker_lya_sigma(task):
+    """Label worker for `generate_covar_data.py --space lya`.
+
+    task = (sample, param_defaults). The sample's cosmology is built as the other
+    BAO generators build it (`core._to_bao_cosmo_params`: h fixed, h r_d free) and
+    the forecast is run at n_ratio = N_tracers / 709,565. Returns the emulator
+    targets sigma(D_H/r_d), sigma(D_M/r_d), rho_DH_DM at DESI's Lya z_eff = 2.33,
+    with D/r_d at the sampled h r_d (exactly 1/hrdrag), in the generator's
+    (sample, targets, error, diagnostics) contract.
+    """
+    import traceback
+    sample, param_defaults = task
+    try:
+        from tracer_forecast_emulator.bao import core
+        theta, hrdrag = core._to_bao_cosmo_params({**param_defaults, **sample})
+        cosmo = core.get_cosmo(("DESI", dict(theta)))
+        fc = LyaForecast(cosmo=cosmo)
+        s = fc.sigmas(float(sample["N_tracers"]) / N_QSO_TRACERS_DR1)
+        dh = _C_KMS / (100 * float(cosmo.efunc(Z_EFF_DR1))) / hrdrag
+        dm = float(cosmo.comoving_angular_distance(Z_EFF_DR1)) / hrdrag
+        vals = [s["sigma_alpha_par"] * dh, s["sigma_alpha_perp"] * dm, s["rho"]]
+        if not all(np.isfinite(v) for v in vals):
+            return None, None, "non-finite target values"
+        return sample, vals, None, {}
+    except Exception:
+        return None, None, traceback.format_exc()
+
+
 class LyaForecast:
     """Lya BAO Fisher at one cosmology; `sigmas(n_ratio)` is cheap once built."""
 
@@ -420,7 +463,8 @@ class LyaForecast:
                  kmax: float = 0.5, nk: int = 300, nmu: int = 64, include_auto: bool = True,
                  include_cross: bool = True, include_region_b: bool = True,
                  kpar_min: float = 0.0, hcd_fiducial: bool = True,
-                 weighting: str = "optimal", continuum: bool = True):
+                 weighting: str = "optimal", continuum: bool = True,
+                 amplitude: str = "observed"):
         if not (include_auto or include_cross):
             raise ValueError("need at least one of include_auto / include_cross")
         self.kpar_min = kpar_min
@@ -429,6 +473,9 @@ class LyaForecast:
             raise ValueError("weighting must be 'optimal' or 'desi'")
         self.weighting = weighting
         self.continuum = continuum
+        if amplitude not in ("observed", "bias"):
+            raise ValueError("amplitude must be 'observed' or 'bias'")
+        self.amplitude = amplitude
         from tracer_forecast_emulator.bao import core
 
         self.core = core
@@ -491,6 +538,16 @@ class LyaForecast:
         beta_shape = _interp_clamped(self.z, self.inp.beta_z, self.inp.beta)
         self.beta_F = BETA_F_ZEFF * beta_shape / float(_interp_clamped(zref, self.inp.beta_z, self.inp.beta))
         self.b_Q = B_Q_ZEFF * ((1 + self.z) / (1 + zref)) ** B_Q_GAMMA
+        if self.amplitude == "observed" and not self._cosmo_was_default:
+            # The biases are DESI's fits at its fiducial, and what DR1 measures is the
+            # clustering amplitude b sigma_8(z). Hold that fixed: at another cosmology
+            # every bias (b_F, and through it b_HCD; b_Q) scales by
+            # sigma_8,fid(z) / sigma_8(z). beta_F is measured directly and stays.
+            fid = _fiducial_reference()
+            s8 = np.array([float(fo.sigma8_z(z, of="delta_cb")) for z in self.z])
+            ratio = np.interp(self.z, fid["z"], fid["sigma8"]) / s8
+            self.b_F = self.b_F * ratio
+            self.b_Q = self.b_Q * ratio
         self.beta_Q = self.f / self.b_Q
 
         # Velocity <-> comoving conversions: dr/dv = (1+z) / (100 E) [h^-1 Mpc per km/s].
@@ -517,23 +574,28 @@ class LyaForecast:
     def _continuum_transfer(self, region, kpar):
         """The continuum-fitting transfer per z bin on |k_par|.
 
-        At DESI's fiducial cosmology this is the noise tables' exact weighted transfer
-        of picca's projection over every DR1 forest (`survey/make_lya_noise.py`),
-        interpolated in log k (below its grid it falls as k^4, the mean-and-slope
-        limit). Otherwise it is the analytic `continuum_transfer` averaged over the
+        This is the noise tables' exact weighted transfer of picca's projection over
+        every DR1 forest (`survey/make_lya_noise.py`), interpolated in log k (below
+        its grid it falls as k^4, the mean-and-slope limit). The table is computed at
+        DESI's fiducial cosmology. The projection acts on the observed spectrum, so
+        the same mode is the same velocity wavenumber k_par dr/dv: at another
+        cosmology k_par maps onto the table at k_par (dr/dv) / (dr/dv)_fid, per z bin.
+        Without the table it is the analytic `continuum_transfer` averaged over the
         coverage of forest lengths, which ignores the weights and mask gaps and runs
         0.5-3% high at BAO scales (bao/§160).
         """
         inp = self.inp
         table = inp.transfer if region == "A" else inp.transfer_B
-        if self._fiducial and table is not None and inp.transfer_k is not None:
+        if table is not None and inp.transfer_k is not None:
             tk = inp.transfer_k
-            lk = np.log(np.clip(np.abs(kpar), 1e-12, None))
+            fid = _fiducial_reference()
+            stretch = self.drdv / np.interp(self.z, fid["z"], fid["drdv"])
             out = np.empty((len(self.z),) + kpar.shape)
             for i, row in enumerate(table[self._keep]):
+                ak = np.abs(kpar) * stretch[i]
+                lk = np.log(np.clip(ak, 1e-12, None))
                 t = np.interp(lk, np.log(tk), row, right=row[-1])
-                low = np.abs(kpar) < tk[0]
-                out[i] = np.where(low, row[0] * (np.abs(kpar) / tk[0]) ** 4, t)
+                out[i] = np.where(ak < tk[0], row[0] * (ak / tk[0]) ** 4, t)
             return out
         hist = inp.forest_dlnlam_hist if region == "A" else inp.forest_dlnlam_hist_B
         if hist is None or inp.dlnlam_edges is None:
