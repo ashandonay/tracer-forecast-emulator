@@ -91,9 +91,26 @@ def test_converged_in_kmax(forecast):
 
 
 @pytest.mark.slow
+def test_absolute_table_is_self_describing_and_reproduces_the_forecast(forecast, tmp_path):
+    path = tmp_path / "Lya_QSO.npz"
+    lya.write_table(path, forecast, n_ratio=np.array([0.5, 1.0, 2.0]), provenance="test")
+    t = np.load(path)
+    assert str(t["kind"]) == "table" and str(t["output"]) == "absolute"
+    assert list(t["target_names"]) == list(lya.ABSOLUTE_TARGETS)
+    assert float(t["n_nominal"]) == 709_565 and float(t["z_eff"]) == lya.Z_EFF_DR1
+    assert 98.0 < float(t["hrdrag"]) < 100.5                   # DESI fiducial h r_d [Mpc/h]
+    half = forecast.sigmas(0.5)
+    np.testing.assert_allclose(
+        t["values"][0],
+        [half["sigma_alpha_par"] * float(t["DH_over_rd"]),
+         half["sigma_alpha_perp"] * float(t["DM_over_rd"]), half["rho"]], rtol=1e-12)
+
+
+@pytest.mark.slow
 def test_ratio_table_is_self_describing_and_reproduces_the_forecast(forecast, tmp_path):
     path = tmp_path / "Lya_QSO.npz"
-    lya.write_ratio_table(path, forecast, n_ratio=np.array([0.5, 1.0, 2.0]), provenance="test")
+    lya.write_table(path, forecast, n_ratio=np.array([0.5, 1.0, 2.0]), provenance="test",
+                    output="ratio_to_nominal")
     t = np.load(path)
     assert str(t["kind"]) == "table" and str(t["output"]) == "ratio_to_nominal"
     assert list(t["param_names"]) == ["N_tracers"]
