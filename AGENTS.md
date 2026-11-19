@@ -175,8 +175,8 @@ silently. Do not reintroduce it.
   (shapefit/§162). The same holds for anything else that claims to reproduce
   the labels: it builds through `fourier_space.build_prod_likelihood`. The
   DESI-covariance series beside the closure are diagnostics.
-  Generation windows by default now; `--no-windowed` still writes to
-  `fourier/`, where eval will read it as windowed.
+  Generation windows by default now; `--no-windowed` writes to
+  `fourier_thetacoords/`, where eval will read it as windowed.
 - **`covar` is not a third frame.** As a bao path segment it is the legacy
   `fourier_space.py main()`'s older 2×2 covariance contract
   (`cov_DH_over_rd_DH_over_rd`, …); as an eval quantity in `util.get_pipeline`

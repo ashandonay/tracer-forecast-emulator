@@ -908,6 +908,39 @@ def fiducial_sample(analysis: str) -> Dict[str, float]:
     raise ValueError(f"Unknown analysis: {analysis!r}")
 
 
+# The bao quantity each coordinate system's windowed Fourier labels are stored
+# under (training_data/.../{quantity}/vN) and scored against. Same sigma-triplet
+# contract, different numbers, so they are separate quantities, as config and
+# fourier are. Fiducial coordinates are the label default (bao/§143).
+FOURIER_QUANTITY = {"theta": "fourier_thetacoords", "fiducial": "fourier"}
+
+
+def fourier_coords(quantity: str) -> str | None:
+    """The Fourier coordinate system a bao quantity is in; None for the others."""
+    return {q: c for c, q in FOURIER_QUANTITY.items()}.get(quantity)
+
+
+def check_checkpoint_coords(ckpt: dict, quantity: str) -> None:
+    """Refuse a bao Fourier checkpoint whose recorded coordinates disagree.
+
+    The quantity names were swapped (bao/§166): `fourier` once meant theta's
+    coordinates and now means DESI's fiducial ones. train.py records `coords`
+    beside `quantity`, and the migration added it to every checkpoint it
+    rewrote, so a Fourier checkpoint without it predates the rename and its
+    `quantity` cannot be trusted.
+    """
+    want = fourier_coords(quantity)
+    if want is None or ckpt.get("analysis", "bao") != "bao":
+        return
+    have = ckpt.get("coords")
+    if have != want:
+        raise ValueError(
+            f"checkpoint quantity {quantity!r} is in {want} coordinates but the "
+            f"checkpoint records coords={have!r}. A checkpoint without `coords` "
+            f"predates the bao/§166 quantity rename (when 'fourier' meant theta "
+            f"coordinates): migrate it, or pass --quantity explicitly.")
+
+
 # The fiducial D/r_d the bao generators converted sigma_q with. Returned beside
 # the targets as bookkeeping, like shapefit's (z_eff, f_sigmar_fid, m_fid):
 # callers read targets by name, and these are what turn the (DH, DM, rho) block
@@ -1009,10 +1042,10 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         return priors, target_names, ground_truth_fn, None
 
     elif analysis == "bao":
-        if quantity not in ("config", "covar", "fourier", "fourier_fidcoords", "lya"):
+        if quantity not in ("config", "covar", *FOURIER_QUANTITY.values(), "lya"):
             raise ValueError(
                 f"Unknown quantity for bao: {quantity!r} "
-                "(expected 'config', 'covar', 'fourier', 'fourier_fidcoords' or 'lya')"
+                "(expected 'config', 'covar', 'fourier', 'fourier_thetacoords' or 'lya')"
             )
         if not tracer_bin:
             raise ValueError(
@@ -1057,12 +1090,13 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
 
         # Fourier-space Fisher σ, in three flavours that are NOT interchangeable:
         #   'covar'   -- desilike's UNWINDOWED forecast.
-        #   'fourier' -- the windowed thecov forecast, matching the labels
-        #                `generate_covar_data.py --space fourier --windowed`
-        #                writes (and the directory it writes them to, since the
-        #                generator uses --space as the quantity segment).
-        #   'fourier_fidcoords' -- the same in DESI's fiducial coordinates
-        #                (`--coords fiducial`, core.FOURIER_QUANTITY).
+        #   'fourier' -- the windowed thecov forecast in DESI's fiducial
+        #                coordinates, matching the labels
+        #                `generate_covar_data.py --space fourier` writes by
+        #                default (and the directory it writes them to,
+        #                core.FOURIER_QUANTITY).
+        #   'fourier_thetacoords' -- the same in theta's own coordinates
+        #                (`--coords theta`).
         # Scoring a windowed-trained model under 'covar' compares it to a
         # different observable -- hence a separate quantity. 'covar' used to BE
         # unwindowed by inheriting run_fisher's default; that default is now the
@@ -1085,7 +1119,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         # cosmo model actually varies still wins.
         kw["param_defaults"] = dict(bao_core.PARAM_DEFAULTS)
         kw["windowed_cov"] = False          # 'covar' is the unwindowed quantity
-        _coords = {q: c for c, q in bao_core.FOURIER_QUANTITY.items()}
+        _coords = {q: c for c, q in FOURIER_QUANTITY.items()}
         if quantity in _coords:
             # The production cell: the label worker's window at the labels'
             # kmax, from their single definitions (bao/§129) rather than a

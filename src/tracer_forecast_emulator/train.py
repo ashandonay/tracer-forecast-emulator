@@ -28,6 +28,7 @@ from tracer_forecast_emulator.util import (
     mlflow_tracking_uri as util_mlflow_tracking_uri,
     mlflow_tracking_dir as util_mlflow_tracking_dir,
     NETWORK_CHECKPOINT_IDENTITY,
+    fourier_coords,
 )
 from tracer_forecast_emulator.eval import run_eval
 
@@ -358,9 +359,10 @@ def main() -> None:
         help="Which generator's labels to train on -- it selects the data path "
              "segment and must match what wrote it. shapefit: 'mean' or "
              "'covar'. bao: 'config' or 'fourier' (the two covariance frames, "
-             "which the generator names by --space), 'fourier_fidcoords' "
-             "(--space fourier --coords fiducial), 'lya' (--space lya, the "
-             "Lya_QSO forest forecast), plus legacy 'covar'. "
+             "the generator's --space; 'fourier' is in DESI's fiducial "
+             "coordinates), 'fourier_thetacoords' (--space fourier --coords "
+             "theta), 'lya' (--space lya, the Lya_QSO forest forecast), plus "
+             "legacy 'covar'. "
              "Recorded in the checkpoint so eval.py resolves the matching "
              "ground truth; the frames carry the same target contract, so a "
              "mismatch does not raise, it just scores against the wrong "
@@ -802,6 +804,9 @@ def main() -> None:
             # Records the ground-truth generator this model was trained against so eval
             # can auto-select it instead of defaulting to the wrong ('covar') pipeline.
             "quantity": args.quantity,
+            # The Fourier coordinates of a bao Fourier quantity, so a checkpoint
+            # names them explicitly (util.check_checkpoint_coords); None otherwise.
+            "coords": fourier_coords(args.quantity) if args.analysis == "bao" else None,
             # The scale_data.py recipe this dataset was rewritten with, so eval.py
             # can invert it and score the model in physical units. Empty = unscaled.
             "scale_expressions": list(scale_expressions),

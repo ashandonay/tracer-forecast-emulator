@@ -130,13 +130,14 @@ dr1_base_omegak_w_wa_config:
   grad_clip: 1.0
 
 # Promoted from autoresearch (branch autoresearch/dr1-base-v6, E3b,
-# 2026-09-16) for the WINDOWED Fourier-space dr1 base dataset (fourier/v3, 16k
-# train rows, thecov kernels kmax 0.3). Select with:
+# 2026-09-16) for the WINDOWED Fourier-space dr1 base dataset (theta coordinates,
+# fourier_thetacoords/v3, 16k train rows, thecov kernels kmax 0.3). The fiducial-
+# coordinates base datasets (fourier/) train with the same entry. Select with:
 #   --analysis bao --data-release dr1 --cosmo-model base --quantity fourier \
 #     --data-dir v3_sigma_hrdrag_scaled --nn-model dr1_base_fourier
 #
 # DECISION: 64/6/4 (198979 params), symlog targets, replacing the 6/4/4 found on
-# fourier/v2 -- which production beats by 6x on every tracer.
+# fourier_thetacoords/v2 -- which production beats by 6x on every tracer.
 #
 # Bracketed on both sides at the production schedule (10000 epochs), LRG2, 3 seeds
 # each, sigma_DH band p90: 24 -> 0.321%, 48 -> 0.227%, 64 -> 0.165%, 96 -> 0.210%.
@@ -196,11 +197,11 @@ dr1_base_fourier:
 
 # Promoted from autoresearch (branch autoresearch/dr1-base_omegak_w_wa-fourier_fidcoords)
 # for the FIDUCIAL-COORDINATES Fourier dr1 extended-cosmo dataset
-# (bao/training_data/dr1/base_omegak_w_wa/fourier_fidcoords/v1_sigma_hrdrag_scaled, 16k
+# (bao/training_data/dr1/base_omegak_w_wa/fourier/v1_sigma_hrdrag_scaled, 16k
 # train rows drawn 80/20 from the tempered DR1 prior chain and its 0.1-99.9% box).
 # Select with:
 #   --analysis bao --data-release dr1 --cosmo-model base_omegak_w_wa \
-#     --quantity fourier_fidcoords --data-dir v1_sigma_hrdrag_scaled \
+#     --quantity fourier --data-dir v1_sigma_hrdrag_scaled \
 #     --nn-model dr1_base_omegak_w_wa_fourier_fidcoords
 #
 # DECISION: 96/6/4 (446211 params), symlog targets, at 10000 epochs.
@@ -228,8 +229,8 @@ dr1_base_fourier:
 # OPERATIONAL, needed to use this entry correctly:
 # - log_normalize MUST stay true (base_omegak_w_wa's dynamic range).
 # - Train on the hrdrag-SCALED data dir; eval.py/bedcosmo undo it from scale_info.json.
-# - Labels are the fourier_fidcoords quantity; pass --quantity fourier_fidcoords so the
-#   checkpoint records it and eval.py scores against the right generator.
+# - Labels are the fourier quantity (fiducial coordinates); pass --quantity fourier so
+#   the checkpoint records it and eval.py scores against the right generator.
 # - Searched on LRG2 only; BGS/QSO are single-output sigma_DV and are covered by the
 #   post-training eval, not by their own sweep.
 dr1_base_omegak_w_wa_fourier_fidcoords:

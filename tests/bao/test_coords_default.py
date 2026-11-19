@@ -16,13 +16,13 @@ from tracer_forecast_emulator.bao import generate_covar_data as g  # noqa: E402
 
 # (extra CLI arguments, resolved coords, quantity). Stated, not derived.
 CASES = [
-    ((), "fiducial", "fourier_fidcoords"),
-    (("--coords", "theta"), "theta", "fourier"),
-    (("--coords", "fiducial"), "fiducial", "fourier_fidcoords"),
-    (("--no-windowed",), "theta", "fourier"),
-    (("--no-windowed", "--nz-slices-path", "slices.npz"), "theta", "fourier"),
-    (("--fixed-template",), "theta", "fourier"),
-    (("--tracer-bin", "Lya_QSO"), "theta", "fourier"),
+    ((), "fiducial", "fourier"),
+    (("--coords", "theta"), "theta", "fourier_thetacoords"),
+    (("--coords", "fiducial"), "fiducial", "fourier"),
+    (("--no-windowed",), "theta", "fourier_thetacoords"),
+    (("--no-windowed", "--nz-slices-path", "slices.npz"), "theta", "fourier_thetacoords"),
+    (("--fixed-template",), "theta", "fourier_thetacoords"),
+    (("--tracer-bin", "Lya_QSO"), "theta", "fourier_thetacoords"),
     (("--space", "config"), "theta", "config"),
 ]
 

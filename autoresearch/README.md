@@ -81,7 +81,7 @@ analysis, any quantity. Both analyses use the same layout, differing only in
 their quantities:
 
 ```
-bao:      {SCRATCH}/.../emulator/bao/training_data/{release}/{cosmo_model}/{config|fourier|fourier_fidcoords}/{vN}
+bao:      {SCRATCH}/.../emulator/bao/training_data/{release}/{cosmo_model}/{config|fourier|fourier_thetacoords}/{vN}
 shapefit: {SCRATCH}/.../emulator/shapefit/training_data/{release}/{cosmo_model}/{covar|mean}/{vN}
 ```
 

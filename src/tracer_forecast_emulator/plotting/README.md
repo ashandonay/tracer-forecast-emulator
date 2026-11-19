@@ -17,7 +17,7 @@ There are two kinds of thing in here:
 | `visualize_training_data.py` | **a CLI**, run directly against a training-data directory. No driver — it reads the `.npz` files and needs nothing from either analysis. |
 | `compare_data.py` | **a CLI**, run directly. Overlay two training-data directories on one targets triangle per tracer (`tab:blue` / `tab:orange`). |
 | `compare_emulators.py` | **a CLI**, run directly. Overlay unscaled vs scaled eval-style rel/abs error histograms on a shared test split. Formerly root `compare_scaled_unscaled.py`. |
-| `check_nz_scaling.py` | **a CLI**, run directly. Fiducial-cosmology sweep of emulator targets vs `N_tracers`, via `util.get_pipeline` (bao config/fourier/covar; shapefit fourier→covar). Per-tracer grid, or a one-σ-per-tracer talk layout; opt-in DESI DR1 and emulator overlays. |
+| `check_nz_scaling.py` | **a CLI**, run directly. Fiducial-cosmology sweep of emulator targets vs `N_tracers`, via `util.get_pipeline` (bao config/fourier/fourier_thetacoords/covar; shapefit fourier→covar). Per-tracer grid, or a one-σ-per-tracer talk layout; opt-in DESI DR1 and emulator overlays. |
 
 The library functions write to whatever `out_path` the caller gives them; every caller in this repo builds that from `util.plots_dir()`, which is also where `plot_frozen_kernel.py` writes.
 
@@ -282,7 +282,7 @@ scaled rewrites plot in physical units.
 ```bash
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
   ~/miniconda3/envs/emulator/bin/python plotting/compare_data.py \
-  $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/fourier/v2 \
+  $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/fourier_thetacoords/v2 \
   $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v5
 .../python plotting/compare_data.py DIR_A DIR_B --tracers LRG2 --split test
 ```
@@ -293,7 +293,7 @@ Output per tracer (via `util.plots_dir()`):
 bao_compare_data_{tracer}_{label_a}_vs_{label_b}.png
 ```
 
-Labels default to the last two path segments (`fourier/v2`, `config/v5`).
+Labels default to the last two path segments (`fourier_thetacoords/v2`, `config/v5`).
 Axes are **linear by default** — IQR fencing frames the bulk so multi-decade
 sigmas stay readable without log; pass `--auto-scale` for the old
 `pick_scale` behaviour.
@@ -314,7 +314,7 @@ LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
 .../python plotting/compare_emulators.py --tracers LRG2 ELG2
 ```
 
-Defaults point at bao `fourier/v2` vs `fourier/v2_sigma_hrdrag_scaled`. Output
+Defaults point at bao `fourier_thetacoords/v2` vs `fourier_thetacoords/v2_sigma_hrdrag_scaled`. Output
 per tracer (via `util.plots_dir()`):
 
 ```
@@ -347,7 +347,7 @@ LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
 | flag | default | effect |
 |---|---|---|
 | `--analysis {bao,shapefit}` | required | which pipeline; both only with `--layout talk`. |
-| `--space` | required | bao: `config` / `fourier` / `fourier_fidcoords` / `covar`; shapefit: `fourier` or `covar` (both → windowed `covar`). With two analyses, `bao=X shapefit=Y`. |
+| `--space` | required | bao: `config` / `fourier` / `fourier_thetacoords` / `covar`; shapefit: `fourier` or `covar` (both → windowed `covar`). With two analyses, `bao=X shapefit=Y`. |
 | `--tracers` | all for analysis | subset; filename gets `subset_tag`. With two analyses, each keeps only its own bins. |
 | `--n-points` | `9` | geomspace over `ntracers_range`. |
 | `--workers` | `1` | spawn pool size (`maxtasksperchild=8`). |

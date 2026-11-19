@@ -11,6 +11,7 @@ from tracer_forecast_emulator.util import (
     latin_hypercube_samples,
     get_default_save_path,
     get_pipeline,
+    check_checkpoint_coords,
     TRACER_TYPE_CHOICES,
     load_model,
     standardize_emulator_inputs,
@@ -359,6 +360,8 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     # against the Fourier-space ('covar') ground truth (they differ ~10%).
     if quantity is None:
         quantity = ckpt.get("quantity") or ("config" if analysis == "bao" else "covar")
+        if analysis == "bao":
+            check_checkpoint_coords(ckpt, quantity)
     print(f"Using ground-truth quantity: {quantity}"
           + (f"  (from checkpoint)" if ckpt.get("quantity") == quantity else "  (default/CLI)"))
 
@@ -646,8 +649,8 @@ def main() -> None:
         help="Ground-truth quantity. If omitted, resolved from the checkpoint's recorded "
              "'quantity', else the per-analysis default (bao -> 'config', the emulator's "
              "training generator; shapefit -> 'covar'). For bao: 'config' (config-space "
-             "XiSigmaGenerator), 'fourier' / 'fourier_fidcoords' (windowed Fourier "
-             "Fisher in theta's / DESI's fiducial coordinates) or 'covar' "
+             "XiSigmaGenerator), 'fourier' / 'fourier_thetacoords' (windowed Fourier "
+             "Fisher in DESI's fiducial / theta's coordinates) or 'covar' "
              "(unwindowed Fourier Fisher). For "
              "shapefit: 'covar' or 'mean'. Pass explicitly only to override.",
     )

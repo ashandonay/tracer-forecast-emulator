@@ -145,7 +145,7 @@ def _prod_fourier_targets(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
     """σ(DH/rd), σ(DM/rd), σ(DV/rd), ρ and the fiducial D/rd from the Fourier
     label generator (`generate_covar_data --space fourier --coords <coords>`)
     at DR1's N. `coords=None` is the generator's default: fiducial coordinates
-    ('fourier_fidcoords') when windowed, theta ('fourier') when not.
+    ('fourier') when windowed, theta ('fourier_thetacoords') when not.
 
     Windowed by default, as the labels are: thecov kernels for the covariance
     and the pypower wmatrix for the derivatives, at kmax 0.30. `windowed=False`

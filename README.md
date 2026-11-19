@@ -85,13 +85,14 @@ the path segment. Each `.npz` holds `x` `(n_samples, n_params)`, `y`
 ### The bao segments
 
 `--space {config,fourier}` is the **covariance frame** — the two data types the
-BAO analysis works in — and the generator reuses that value verbatim as the
-path segment:
+BAO analysis works in. The path segment is that frame, and for Fourier also the
+coordinates the forecast is made in (`core.FOURIER_QUANTITY`):
 
 | segment | frame | data | covariance | written by |
 |---|---|---|---|---|
 | `config` | configuration space | ξ(s) multipoles | Grieb 2016 Gaussian ξ-cov | `generate_covar_data.py --space config` |
-| `fourier` | Fourier space | P(k) multipoles | thecov survey kernels, windowed | `generate_covar_data.py --space fourier` |
+| `fourier` | Fourier space, DESI's fiducial coordinates | P(k) multipoles | thecov survey kernels, windowed | `generate_covar_data.py --space fourier` |
+| `fourier_thetacoords` | Fourier space, θ's coordinates | P(k) multipoles | thecov survey kernels, windowed | `generate_covar_data.py --space fourier --coords theta` |
 | `lya` | Fourier space, Lya_QSO only | forest auto + quasar cross | per-mode Gaussian (`bao/lya.py`) | `generate_covar_data.py --space lya` |
 
 Both carry the same target contract, `core.SIGMA_TARGET_NAMES`, but they are
@@ -100,9 +101,9 @@ they differ by tens of percent depending on tracer and distance (bao/CHANGELOG
 §123; measure it with `bao/comparison_plots.py score --space frames`).
 
 Windowing is **on by default** for `--space fourier`; `--no-windowed` gives the
-unwindowed desilike covariance. Both arms still land in `fourier/`, since the
-segment is the `--space` value, so an explicit `--no-windowed` run produces
-labels that eval's `fourier` quantity will misread — it always applies the
+unwindowed desilike covariance, in θ's coordinates. Both arms land in
+`fourier_thetacoords/`, so an explicit `--no-windowed` run produces labels that
+eval's `fourier_thetacoords` quantity will misread — it always applies the
 window. That mismatch is not visible in the numbers, only in their size (#16).
 
 > **A third name, `covar`, means two unrelated things — do not assume it is a
@@ -245,7 +246,7 @@ over target names — to leave the other targets alone. A bare expression applie
 to all of them.
 
 ```bash
-python -m tracer_forecast_emulator.scale_data .../fourier/v2 'sigma_*:hrdrag'
+python -m tracer_forecast_emulator.scale_data .../fourier/v4 'sigma_*:hrdrag'
 ```
 
 **Scope it whenever the targets are not the same kind of quantity.** In the bao
