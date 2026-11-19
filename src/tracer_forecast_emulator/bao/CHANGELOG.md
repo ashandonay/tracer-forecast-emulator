@@ -10483,3 +10483,87 @@ form as b_F's; beta_Q = f / b_Q follows. b_Q runs 2.93 / 3.41 / 4.44 at z = 2.0 
 Model/DESI DR1 (uniform density): combined 0.955 / 0.835 -> 0.947 / 0.826, cross
 1.018 / 0.791 -> 1.001 / 0.777. sigma(r)/sigma(1) moves under 0.5% over
 r = 0.25-2.78.
+
+## §162 — Lya tables in absolute units: the forecast's own sigma and rho (2026-11-18)
+
+Every other bin in bedcosmo carries the emulator's own Fisher sigma. Lya alone was
+pinned to DESI's measured DR1 block through `ratio_to_nominal` (§151), which made
+it noisier than the pipeline predicts relative to every other tracer. That anchor
+was there because the absolute forecast was untrusted; §152-§161 removed the
+reasons.
+
+`lya.write_table(output="absolute")`, the default of `bao/make_lya_table.py`,
+tabulates sigma(D_H/r_d), sigma(D_M/r_d) and rho_DH_DM against N at DESI's Lya
+z_eff = 2.33 (target names `ABSOLUTE_TARGETS`). It records the fiducial h r_d
+(`hrdrag`) the sigmas are in units of; sigma(D/r_d) scales exactly as 1/(h r_d).
+`output="ratio_to_nominal"` is kept.
+
+Written to `$SCRATCH/bedcosmo/num_tracers/emulator/bao/models/dr1/base/lya/v3_absolute/Lya_QSO.npz`
+(rewritten at 512a7c2 with §164's derivative fix): nominal sigma(alpha_par/perp)
+1.884% / 1.971%, rho -0.484, model/DESI DR1 0.94 / 0.82. bedcosmo support for absolute
+tables is a separate change there.
+
+`plot_lya_table_compare.py` plots two tables and their ratio against N.
+
+## §163 — Lya emulator labels: generate_covar_data --space lya (2026-11-18)
+
+A table holds the fiducial cosmology only. At fixed b_F the Lya sigma(alpha) roughly
+doubles from Omega_m 0.20 to 0.40, so bedcosmo's "cosmology" covariance mode needs
+Lya to follow theta like the other bins. Lya is now emulated the same way they are.
+
+- `lya._worker_lya_sigma` is the label worker. It builds the sample's cosmology
+  as the other BAO generators do (`core._to_bao_cosmo_params`: h fixed, h r_d
+  free) and returns sigma(D_H/r_d), sigma(D_M/r_d), rho_DH_DM at z_eff = 2.33,
+  with D/r_d at the sampled h r_d.
+- `generate_covar_data.py --space lya --tracer-bin Lya_QSO` writes under the `lya`
+  quantity. `util.get_pipeline("bao", "lya")` gives eval the same worker as ground
+  truth. Lya has its own quantity because eval would otherwise score it against a
+  galaxy frame, and because one Lya dataset serves every bedcosmo space (§164).
+- **Bias convention across cosmology** (`LyaForecast(amplitude=...)`). DR1 measures
+  the clustering amplitude b sigma_8(z), not b alone, and every other forest input
+  (P_1D, pixel noise, quasar counts) is held at its observed value. So by default
+  ("observed") b_F, b_HCD and b_Q scale by sigma_8,fid(z)/sigma_8(z), and beta_F stays
+  at its measured value. "bias" holds b fixed.
+- The exact continuum transfer (§160) is tabulated at the fiducial. The
+  projection acts on the observed spectrum, so at another cosmology the same mode
+  is the same velocity wavenumber: k_par maps onto the table at
+  k_par (dr/dv)/(dr/dv)_fid.
+
+Production run: base and base_omegak_w_wa, 20k rows each, with the deployed
+fourier_fidcoords v3 recipe:
+- cosmology from the tempered DR1 chains, plus 20% uniform rows over the prior box;
+- N log-uniform over 0.01x-10x DR1's 709,565;
+- seed 1, `~/scratch/emulator_gen_lya/`.
+
+## §164 — the Lya forecast in DESI's fiducial coordinates; a fine-grid wiggle derivative (2026-11-18)
+
+**Fiducial coordinates** (`LyaForecast(coords="fiducial")`, the default) lay the
+data out as DESI's Lya fit does:
+- Geometry and every observed-units conversion (volume, sightline density, P_1D,
+  pixel noise, quasar density, continuum transfer) are at DESI's fiducial.
+- The sampled cosmology's field is seen at its own k = k_fid / q', with
+  q'_par = H_fid/H and q'_perp = D_M/D_M,fid per z bin, and the AP Jacobian
+  1/(q'_par q'_perp^2).
+- Its biases, RSD, HCD and redshift-error terms are evaluated at its own (k, mu).
+- The alphas are dilations of its distances, as in core's fiducial-coordinates
+  forecast (§135).
+
+Every Lya input is an observed quantity, so the coordinates are a change of
+variables: fiducial and theta coordinates agree to 1e-4 at Omega_m 0.20-0.60
+(test). The galaxy frames differ because their window kernels are frozen in
+comoving units; Lya has none. `coords="theta"` is kept.
+
+**CORRECTION of §152-§161's absolute numbers by -0.5%.** The wiggle derivative
+was a finite difference on the forecast's 300-point k grid. It is now taken on a
+4000-point grid and is converged against a doubled forecast grid. sigma moves -0.5%
+in both directions; the sigma(N) ratio is unaffected at the 1e-3 level.
+
+## §165 — n_eff on a 1D k_par grid: a label forecast in ~8 s (2026-11-18)
+
+n_eff depends on the mode only through k_par (P_1D is a function of k_par), so it
+is summed over the 1,400 noise bins on a 512-point k_par grid and interpolated onto
+(k, mu). It is within 4e-4 of the direct sum and leaves sigma unchanged to six
+digits; labels agree with the direct-sum code to 1e-7 on non-fiducial samples.
+sigma_8(z) is one vectorized call. One forecast drops from ~11 s to ~8 s
+single-threaded. The memory traffic of the old 4D sum had held 48 parallel workers
+to ~60 s per forecast; they now take ~6 s.

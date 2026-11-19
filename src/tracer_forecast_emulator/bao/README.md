@@ -21,7 +21,12 @@ core.py                  shared base: BAO likelihood + cosmology + sampling engi
 ├─ config_space.py       config-space backend          (ξ(s) Grieb Gaussian cov) + MCMC engine
 fkp_analytic_cov.py      FKP / Grieb cov building blocks (used by config_space)
 
-generate_covar_data.py   unified Fisher training-data runner   (--space fourier|config)
+lya.py                   the Lya forest's own Fisher (auto + cross, DR1 noise, P_1D,
+                         HCDs, continuum projection); Lya_QSO does not go through core
+make_lya_table.py        Lya_QSO table at the fiducial (absolute or ratio_to_nominal)
+lya_sky_check.py         Lya diagnostics: sky coverage, continuum cut, exact projection
+
+generate_covar_data.py   unified Fisher training-data runner   (--space fourier|config|lya)
 generate_training_data.sh   all-tracer driver -> shared auto-versioned folder
 mcmc.py                 unified BAO MCMC                      (--space fourier|config)
 
@@ -154,10 +159,14 @@ bao/generate_training_data.sh --space fourier --data-release dr2 --cosmo-model b
 # single tracer, by hand (auto-versions per save() call — prefer the driver)
 python generate_covar_data.py --space config --data-release dr1 --tracer-bin LRG2 \
     --cosmo-model base --n-samples 5000 --workers 16
+
+# Lya_QSO: its own forecast (bao/lya.py), written under the `lya` quantity
+python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model base \
+    --n-samples 20000 --workers 24 --ntracers-dist loguniform
 ```
 
 - Output: `$SCRATCH/.../emulator/bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz`,
-  where `{quantity}` is `config`, or for `--space fourier` the coordinate
+  where `{quantity}` is `config`, `lya`, or for `--space fourier` the coordinate
   system's label quantity (`fourier_fidcoords` or `fourier`, below),
   with `target_names = [sigma_DH_over_rd, sigma_DM_over_rd, sigma_DV_over_rd]`
   and the cosmo + `N_tracers` inputs in `x`.
