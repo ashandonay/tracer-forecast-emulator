@@ -8,6 +8,7 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import json
 import yaml
+import torch
 import torch.nn as nn
 from scipy.stats import truncnorm
 from sklearn.model_selection import train_test_split
@@ -627,6 +628,39 @@ def checkpoint_output(ckpt) -> str:
     return out
 
 
+# How far beyond its training labels' range a network's normalized output may go,
+# as a fraction of that range on each side. Generous on purpose: it only stops
+# outputs no training row came near, which the exponential decode would otherwise
+# turn into inf or 1e15-scale sigmas.
+OUTPUT_CLAMP_MARGIN = 0.25
+
+
+class OutputClamp(nn.Module):
+    """A trained network whose normalized output is clamped to [lo, hi] per target."""
+
+    def __init__(self, net: nn.Module, lo, hi):
+        super().__init__()
+        self.net = net
+        self.register_buffer("lo", torch.as_tensor(lo, dtype=torch.float32).reshape(-1))
+        self.register_buffer("hi", torch.as_tensor(hi, dtype=torch.float32).reshape(-1))
+
+    def forward(self, x):
+        out = self.net(x)
+        return torch.minimum(torch.maximum(out, self.lo.to(out.dtype)), self.hi.to(out.dtype))
+
+
+def output_clamp_bounds(ckpt: dict, margin: float = OUTPUT_CLAMP_MARGIN):
+    """`(lo, hi)` the network's normalized output is clamped to, or None when the
+    checkpoint does not record its training labels' range."""
+    ymin, ymax = ckpt.get("y_train_norm_min"), ckpt.get("y_train_norm_max")
+    if ymin is None or ymax is None:
+        return None
+    ymin = torch.as_tensor(ymin, dtype=torch.float32).reshape(-1)
+    ymax = torch.as_tensor(ymax, dtype=torch.float32).reshape(-1)
+    pad = margin * (ymax - ymin)
+    return ymin - pad, ymax + pad
+
+
 def load_model(ckpt: dict) -> nn.Module:
     """The trained network a checkpoint holds, weights loaded, in eval mode.
 
@@ -636,6 +670,12 @@ def load_model(ckpt: dict) -> nn.Module:
     them, and registering a new architecture changes no call site. Loading the
     weights here, strictly, means no caller can get a randomly initialised network
     by forgetting to.
+
+    When the checkpoint records its normalized training labels' range
+    (`y_train_norm_min`/`y_train_norm_max`), the network comes back wrapped in
+    `OutputClamp`: its output stays within that range plus OUTPUT_CLAMP_MARGIN, so a
+    network that is unstable somewhere in its input box cannot decode to inf there.
+    Checkpoints without the range load unclamped.
     """
     if "model_kwargs" not in ckpt:
         raise ValueError(
@@ -650,6 +690,9 @@ def load_model(ckpt: dict) -> nn.Module:
         **ckpt["model_kwargs"],
     )
     model.load_state_dict(ckpt["state_dict"])
+    bounds = output_clamp_bounds(ckpt)
+    if bounds is not None:
+        model = OutputClamp(model, *bounds)
     model.eval()
     return model
 

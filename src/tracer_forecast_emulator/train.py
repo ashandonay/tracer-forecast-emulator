@@ -294,7 +294,8 @@ def standardize(
 
     stats = {"x_mu": x_mu, "x_sigma": x_sigma, "y_mu": y_mu, "y_sigma": y_sigma,
              "log_normalize": log_normalize, "y_linthresh": y_linthresh,
-             "sigma_floor": sigma_floor, "log_inputs": log_inputs}
+             "sigma_floor": sigma_floor, "log_inputs": log_inputs,
+             "y_train_norm_min": y_train_n.min(axis=0), "y_train_norm_max": y_train_n.max(axis=0)}
     return x_train_n, y_train_n, x_test_n, y_test_n, stats
 
 
@@ -790,6 +791,11 @@ def main() -> None:
             # only recovers the box for a uniform draw.
             "x_train_min": torch.from_numpy(np.asarray(data["x_train"].min(axis=0))),
             "x_train_max": torch.from_numpy(np.asarray(data["x_train"].max(axis=0))),
+            # The normalized training labels' range, per target. util.load_model
+            # clamps the network's output to it (plus a margin), so a prediction
+            # can never decode to a value far outside anything it was trained on.
+            "y_train_norm_min": torch.from_numpy(np.asarray(stats["y_train_norm_min"])),
+            "y_train_norm_max": torch.from_numpy(np.asarray(stats["y_train_norm_max"])),
             "sigma_floor": stats["sigma_floor"],
             "y_linthresh": torch.from_numpy(stats["y_linthresh"]) if stats["y_linthresh"] is not None else None,
             "param_names": data["param_names"].tolist(),
