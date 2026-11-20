@@ -14,9 +14,7 @@ from tracer_forecast_emulator.util import (
     check_checkpoint_coords,
     TRACER_TYPE_CHOICES,
     load_model,
-    standardize_emulator_inputs,
-    decode_emulator_outputs,
-    decode_and_unscale,
+    predict,
     unscale_targets,
     emulator_per_target_error,
     mlflow_tracking_uri as util_mlflow_tracking_uri,
@@ -337,12 +335,10 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     device = torch.device(os.environ.get("EMULATOR_DEVICE", "cpu"))
     print(f"Using device: {device}")
     ckpt = torch.load(model_path, map_location=device, weights_only=False)
+    # Built now, not inside predict(), so a checkpoint that cannot load fails
+    # before the live ground truth spends minutes on it.
     model = load_model(ckpt).to(device)
 
-    y_mu = ckpt["y_mu"].cpu().numpy()
-    y_sigma = ckpt["y_sigma"].cpu().numpy()
-    log_normalize = ckpt.get("log_normalize", False)
-    y_linthresh = ckpt["y_linthresh"].cpu().numpy() if ckpt.get("y_linthresh") is not None else None
     param_names = ckpt["param_names"]
     ckpt_target_names = ckpt["target_names"]
     # If scale_data.py rewrote the training targets, the net predicts the SCALED
@@ -452,21 +448,10 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
         y_true = np.array(true_rows, dtype=np.float32)
         x_raw = np.array(param_rows, dtype=np.float32)
 
-    # NN predictions (standardize -> predict -> unstandardize)
-    x_norm = standardize_emulator_inputs(x_raw, ckpt)
-    with torch.no_grad():
-        y_pred_norm = model(torch.from_numpy(x_norm).to(device)).cpu().numpy()
-    y_pred = decode_and_unscale(
-        y_pred_norm,
-        y_mu,
-        y_sigma,
-        ckpt_target_names,
-        log_normalize=log_normalize,
-        y_linthresh=y_linthresh,
-        scale_expressions=scale_expressions,
-        x_raw=x_raw,
-        param_names=param_names,
-    )
+    # NN predictions in physical units (util.predict: log_inputs, standardize,
+    # forward, decode, invert scale_expressions).
+    pred = predict(ckpt, x_raw, device=device, model=model)
+    y_pred = np.stack([pred[t] for t in ckpt_target_names], axis=-1)
 
     # Two companion figures: RELATIVE error and ABSOLUTE error, each stacked by
     # Om band. They disagree about where the model is weakest, and both are right:

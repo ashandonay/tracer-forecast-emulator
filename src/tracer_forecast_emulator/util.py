@@ -2282,6 +2282,107 @@ def standardize_emulator_inputs(x_raw, ckpt):
     return (x - mu.to(x)) / sigma.to(x)
 
 
+class EmulatorExtrapolationWarning(UserWarning):
+    """`predict` was asked for inputs outside the box the checkpoint trained on."""
+
+
+def _ckpt_array(v):
+    return v.detach().cpu().numpy() if _is_tensor(v) else np.asarray(v)
+
+
+def _emulator_input_rows(inputs, param_names):
+    """``(rows, batch_shape)``: float32 ``(n, n_params)`` rows from a dict or array."""
+    if isinstance(inputs, dict):
+        missing = [p for p in param_names if p not in inputs]
+        if missing:
+            raise KeyError(
+                f"inputs missing {missing}; the checkpoint takes {list(param_names)}")
+        cols = np.broadcast_arrays(*[np.asarray(inputs[p], dtype=np.float32)
+                                     for p in param_names])
+        batch_shape = cols[0].shape
+        rows = np.stack([c.reshape(-1) for c in cols], axis=-1)
+        return rows, batch_shape
+    x = _ckpt_array(inputs).astype(np.float32, copy=False)
+    if x.ndim == 0 or x.shape[-1] != len(param_names):
+        raise ValueError(
+            f"inputs array has shape {x.shape}; its last axis must be the "
+            f"{len(param_names)} params {list(param_names)}, in that order")
+    batch_shape = x.shape[:-1]
+    return x.reshape(-1, len(param_names)), batch_shape
+
+
+def _warn_outside_training_box(x_raw, ckpt):
+    lo, hi = ckpt.get("x_train_min"), ckpt.get("x_train_max")
+    if lo is None or hi is None:
+        return
+    lo, hi = _ckpt_array(lo).reshape(-1), _ckpt_array(hi).reshape(-1)
+    outside = []
+    for j, p in enumerate(ckpt["param_names"]):
+        n_out = int(np.count_nonzero((x_raw[:, j] < lo[j]) | (x_raw[:, j] > hi[j])))
+        if n_out:
+            outside.append(f"{p} ({n_out}/{len(x_raw)} rows outside "
+                           f"[{lo[j]:.6g}, {hi[j]:.6g}])")
+    if outside:
+        warnings.warn(
+            "emulator inputs outside the trained box, predictions there are "
+            "extrapolated: " + "; ".join(outside),
+            EmulatorExtrapolationWarning, stacklevel=3)
+
+
+def predict(ckpt, inputs, *, device="cpu", model: Optional[nn.Module] = None,
+            warn_outside_box: bool = True) -> Dict[str, np.ndarray]:
+    """Physical emulator targets from a trained checkpoint, in one call.
+
+    ckpt    path to a ``.pt`` checkpoint, or the dict ``torch.load`` returns for one.
+    inputs  dict keyed by ``ckpt['param_names']`` (scalars or arrays that
+            broadcast together; extra keys are ignored), or an array whose last
+            axis is those params in that order.
+
+    Returns ``{target_name: values}`` for every ``ckpt['target_names']``, each
+    shaped like the inputs' broadcast (dict) or leading (array) shape, float64,
+    in physical units: sigma in the units the forecast reports them, rho
+    dimensionless. This is the full decode every consumer needs --
+    ``load_model``, ``standardize_emulator_inputs`` (applies ``log_inputs``),
+    forward under ``no_grad``, ``decode_and_unscale`` (inverts the target
+    transforms and any ``scale_expressions``) -- so nothing in it can be skipped.
+
+    ``model`` reuses a network already built from this checkpoint by
+    ``load_model`` (and moved to ``device``) instead of building it again.
+
+    Inputs are cast to float32, the precision the nets are trained in. Rows
+    outside the checkpoint's recorded ``x_train_min``/``x_train_max`` raise an
+    ``EmulatorExtrapolationWarning`` (unless ``warn_outside_box=False``); they
+    are predicted anyway, not clamped.
+    """
+    if not isinstance(ckpt, dict):
+        ckpt = torch.load(ckpt, map_location=device, weights_only=False)
+    param_names = list(ckpt["param_names"])
+    target_names = list(ckpt["target_names"])
+    x_raw, batch_shape = _emulator_input_rows(inputs, param_names)
+    if warn_outside_box:
+        _warn_outside_training_box(x_raw, ckpt)
+
+    if model is None:
+        model = load_model(ckpt).to(device)
+    x_norm = standardize_emulator_inputs(x_raw, ckpt)
+    with torch.no_grad():
+        y_norm = model(torch.from_numpy(x_norm).to(device)).cpu().numpy()
+    y_lin = ckpt.get("y_linthresh")
+    y = decode_and_unscale(
+        y_norm,
+        _ckpt_array(ckpt["y_mu"]),
+        _ckpt_array(ckpt["y_sigma"]),
+        target_names,
+        log_normalize=ckpt.get("log_normalize", False),
+        y_linthresh=_ckpt_array(y_lin) if y_lin is not None else None,
+        scale_expressions=ckpt.get("scale_expressions") or [],
+        x_raw=x_raw,
+        param_names=param_names,
+    )
+    y = np.asarray(y, dtype=np.float64)
+    return {t: y[:, i].reshape(batch_shape) for i, t in enumerate(target_names)}
+
+
 def sigma_dv_over_rd(s_dh, s_dm, rho, dh, dm, dv):
     """sigma(D_V/r_d) from the anisotropic (D_H/r_d, D_M/r_d) block.
 
