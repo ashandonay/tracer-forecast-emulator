@@ -189,6 +189,42 @@ and `train.py`'s sigma score use. On the targets triangle a point is red in a pa
 only if one of that panel's own two targets fails; on the inputs triangle a row
 is red if any target fails.
 
+## Using a trained emulator
+
+A deployed checkpoint is one `.pt` per tracer bin, under
+`emulator/{analysis}/models/{release}/{cosmo_model}/{quantity}/{version}/{tracer}.pt`
+in `$SCRATCH/bedcosmo/num_tracers/`. `util.predict` goes from that file to
+physical targets in one call:
+
+```python
+from tracer_forecast_emulator.util import predict
+
+sig = predict("…/bao/models/dr1/base/fourier/v3_sigma_hrdrag_scaled/LRG2.pt",
+              {"N_tracers": [3e5, 1e6, 3e6], "Om": 0.3, "hrdrag": 99.0})
+sig["sigma_DH_over_rd"], sig["sigma_DM_over_rd"], sig["rho_DH_DM"]   # each shape (3,)
+```
+
+- **Inputs** are named by the checkpoint's `param_names`, in raw units:
+  `N_tracers` an absolute tracer count, the cosmology as the forecast takes it
+  (bao: `Om`, `hrdrag` = h·r_d in Mpc, plus `Ok`/`w0`/`wa` in extended models;
+  ShapeFit: `omega_cdm`, `omega_b`, `h`, `ln10A_s`, `n_s`).
+  Pass a dict of scalars or arrays that broadcast together, or an array whose
+  last axis is `param_names` in order.
+- **Outputs** are `{target_name: array}` over `target_names`, shaped like the
+  inputs' broadcast shape, float64, in the forecast's own units: bao σ of
+  `D_H/r_d`, `D_M/r_d` (dimensionless) and their correlation ρ; ShapeFit σ/ρ of
+  its compressed parameters (`covar`) or their values (`mean`).
+- Everything the checkpoint records is applied — `log_inputs`, the input and
+  target standardization, `log_normalize`, `scale_expressions` (divided back
+  out) — so there is nothing to decode by hand. Inputs outside the trained box
+  (`x_train_min`/`x_train_max`) raise an `EmulatorExtrapolationWarning`; they
+  are predicted, not clamped. Pass a loaded checkpoint dict instead of a path
+  to avoid re-reading the file.
+
+`eval.py` and `plotting/check_nz_scaling.py` go through `predict`; bedcosmo
+keeps its own torch path, because its likelihood needs gradients through the
+decode.
+
 ## Key arguments
 
 Both CLIs are `--help`-documented; these are the ones with consequences.

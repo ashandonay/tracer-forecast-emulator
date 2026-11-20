@@ -70,14 +70,12 @@ import numpy as np
 from tracer_forecast_emulator.util import (  # noqa: E402
     TRACER_COLORS,
     _scratch_root,
-    decode_and_unscale,
     desi_dr1_stat_sigmas,
     fiducial_sample,
     get_pipeline,
-    load_model,
     ntracers,
     ntracers_range,
-    standardize_emulator_inputs,
+    predict,
     plots_dir,
     sigma_dv_over_rd,
     subset_tag,
@@ -327,10 +325,9 @@ def emulator_predict(ckpt_path: Path, analysis: str, quantity: str,
     Also returns the checkpoint's trained N_tracers range (``x_train_min`` /
     ``x_train_max``), or None on checkpoints that predate those keys.
 
-    The same decode eval.py and bedcosmo use: `standardize_emulator_inputs`
-    (which applies any ``log_inputs``), forward, then
-    `decode_and_unscale`, which divides any ``scale_expressions`` (e.g.
-    ``sigma_*:hrdrag``) back out. A checkpoint trained on a different quantity
+    The decode is `util.predict`, the one eval.py uses. The sweep runs past
+    the trained N box on purpose (`emulator_overlay` masks it), so the
+    out-of-box warning is off. A checkpoint trained on a different quantity
     is refused -- scoring config labels against a Fourier sweep reports the
     frame gap as emulator error (AGENTS.md).
     """
@@ -343,30 +340,15 @@ def emulator_predict(ckpt_path: Path, analysis: str, quantity: str,
             f"{ckpt_path}: trained on quantity {ck_q!r}, sweep is {quantity!r}")
     if ckpt.get("analysis", analysis) != analysis:
         raise SystemExit(f"{ckpt_path}: analysis {ckpt.get('analysis')!r} != {analysis!r}")
-    model = load_model(ckpt)
     param_names = list(ckpt["param_names"])
     target_names = list(ckpt["target_names"])
     fid = fiducial_sample(analysis)
-    rows = []
-    for n in N:
-        sample = {**fid, "N_tracers": float(n)}
-        missing = [p for p in param_names if p not in sample]
-        if missing:
-            raise SystemExit(f"{ckpt_path}: no fiducial value for {missing}")
-        rows.append([sample[p] for p in param_names])
-    x_raw = np.asarray(rows, dtype=np.float32)
-    x_norm = standardize_emulator_inputs(x_raw, ckpt)
-    with torch.no_grad():
-        y_norm = model(torch.from_numpy(x_norm)).cpu().numpy()
-    y_lin = ckpt.get("y_linthresh")
-    y = decode_and_unscale(
-        y_norm, ckpt["y_mu"].cpu().numpy(), ckpt["y_sigma"].cpu().numpy(),
-        target_names,
-        log_normalize=ckpt.get("log_normalize", False),
-        y_linthresh=y_lin.cpu().numpy() if y_lin is not None else None,
-        scale_expressions=ckpt.get("scale_expressions") or [],
-        x_raw=x_raw, param_names=param_names,
-    )
+    missing = [p for p in param_names if p != "N_tracers" and p not in fid]
+    if missing:
+        raise SystemExit(f"{ckpt_path}: no fiducial value for {missing}")
+    inputs = {**fid, "N_tracers": np.asarray(N, dtype=np.float64)}
+    pred = predict(ckpt, inputs, warn_outside_box=False)
+    y = np.stack([pred[t] for t in target_names], axis=-1)
     box = None
     if "x_train_min" in ckpt and "N_tracers" in param_names:
         j = param_names.index("N_tracers")
