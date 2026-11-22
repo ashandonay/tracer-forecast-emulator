@@ -1,5 +1,6 @@
 import warnings
 import datetime as _dt
+import functools
 import os
 import sys
 from pathlib import Path
@@ -1186,6 +1187,120 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         raise ValueError(f"Unknown analysis: {analysis}")
 
 
+# What `forecast` computes when no quantity is named: the label quantity the
+# deployed emulators of each analysis are trained on (bao's Lya_QSO bin has only
+# `lya`).
+DEFAULT_FORECAST_QUANTITY = {"bao": "fourier", "shapefit": "covar"}
+
+# Every quantity `forecast` computes: the label sets a generator writes through
+# `_backend`. bao's `covar` (an eval-only unwindowed arm) and shapefit's `mean`
+# are not among them.
+FORECAST_QUANTITIES = {
+    "bao": (*FOURIER_QUANTITY.values(), "config", "lya"),
+    "shapefit": ("covar",),
+}
+
+
+@functools.lru_cache(maxsize=None)
+def _label_backend(analysis: str, quantity: str, tracer: str):
+    """``(worker, make_task, target_names)``: the training-data generator for one
+    (analysis, quantity, tracer), resolved from its own CLI defaults.
+
+    This is `generate_covar_data`'s `_task_inputs` + `_backend`, the pair the
+    closure test also builds through, so a forecast is a training label by
+    construction: any default the generator changes (windowing, kmax, coords,
+    z_eff, the fixed cosmology parameters) reaches `forecast` with no edit here.
+    Cached because the first build of a (tracer, quantity) is the slow part.
+    """
+    try:
+        if analysis == "bao":
+            from tracer_forecast_emulator.bao import core as bao_core
+            from tracer_forecast_emulator.bao import generate_covar_data as gcd
+            if quantity in ("config", "lya"):
+                argv = ["--space", quantity]
+            elif quantity == FOURIER_QUANTITY["fiducial"]:
+                argv = ["--space", "fourier"]
+            elif quantity == FOURIER_QUANTITY["theta"]:
+                argv = ["--space", "fourier", "--coords", "theta"]
+            else:
+                raise ValueError(
+                    f"bao forecast quantity must be 'fourier', 'fourier_thetacoords', "
+                    f"'config' or 'lya' (a training-label quantity), got {quantity!r}")
+            args = gcd._build_arg_parser().parse_args(
+                argv + ["--tracer-bin", tracer, "--data-release", "dr1"])
+            if gcd._quantity(args) != quantity:
+                raise ValueError(
+                    f"the bao generator writes {tracer} under {gcd._quantity(args)!r}, "
+                    f"not {quantity!r}")
+            worker, make_task = gcd._backend(args, *gcd._task_inputs(args))
+            target_names = list(bao_core.emulator_target_names(tracer, data_release="dr1"))
+        elif analysis == "shapefit":
+            if quantity != "covar":
+                raise ValueError(
+                    f"shapefit forecast computes the 'covar' labels, got {quantity!r}")
+            from tracer_forecast_emulator.shapefit import fourier_space as sf_fs
+            from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
+            args = gcd._build_arg_parser().parse_args(
+                ["--tracer-bin", tracer, "--data-release", "dr1"])
+            worker, make_task = gcd._backend(args, *gcd._task_inputs(args))
+            target_names = list(sf_fs.TARGET_NAMES)
+        else:
+            raise ValueError(f"analysis must be 'bao' or 'shapefit', got {analysis!r}")
+    except SystemExit as exc:
+        # The generators refuse a bad combination (or argparse a bad tracer) by
+        # exiting; a library call raises instead.
+        raise ValueError(f"cannot forecast {analysis}/{quantity} for {tracer!r}: {exc}") from None
+    return worker, make_task, target_names
+
+
+def forecast(analysis: str, tracer: str, N_tracers: float, *,
+             quantity: str | None = None, **cosmology: float) -> Dict[str, float]:
+    """One Fisher forecast: the emulator targets for one tracer bin at one
+    (N_tracers, cosmology) point, computed exactly as the training labels are.
+
+    analysis   'bao' or 'shapefit'.
+    tracer     a DR1 tracer bin: BGS, LRG1, LRG2, LRG3_ELG1 (bao) / LRG3
+               (shapefit), ELG2, QSO; bao also Lya_QSO.
+    N_tracers  absolute number of tracers in the bin.
+    quantity   the label quantity; default `DEFAULT_FORECAST_QUANTITY` (bao
+               'fourier', shapefit 'covar'), and 'lya' for bao's Lya_QSO.
+               bao also takes 'config' and 'fourier_thetacoords'.
+    cosmology  keyword overrides of `fiducial_sample(analysis)` (bao: Om,
+               hrdrag, Ok, w0, wa; shapefit: omega_cdm, omega_b, h, ln10A_s,
+               n_s, w0, wa). Anything not given stays at the DESI fiducial;
+               an unknown name raises.
+
+    Returns ``{target_name: value}`` with the names a checkpoint of the same
+    (analysis, quantity, tracer) has as ``target_names``, so a forecast and
+    `predict` compare key by key. It runs the label generator's own worker on
+    the generator's own task (`_label_backend`), so it is a training label, not
+    a reimplementation of one. The first call per (analysis, quantity, tracer)
+    builds the pipeline; later calls reuse it.
+    """
+    if quantity is None:
+        if analysis == "bao" and tracer == "Lya_QSO":
+            quantity = "lya"
+        elif analysis in DEFAULT_FORECAST_QUANTITY:
+            quantity = DEFAULT_FORECAST_QUANTITY[analysis]
+        else:
+            raise ValueError(f"analysis must be 'bao' or 'shapefit', got {analysis!r}")
+    fid = fiducial_sample(analysis)
+    unknown = sorted(set(cosmology) - set(fid))
+    if unknown:
+        raise ValueError(
+            f"unknown {analysis} cosmology parameters {unknown}; "
+            f"expected any of {sorted(fid)}")
+    worker, make_task, target_names = _label_backend(analysis, quantity, tracer)
+    sample = {**fid, **{k: float(v) for k, v in cosmology.items()},
+              "N_tracers": float(N_tracers)}
+    result = worker(make_task(sample))
+    vals, err = result[1], result[2]
+    if vals is None:
+        raise RuntimeError(
+            f"{analysis}/{quantity} forecast failed for {tracer} at {sample}:\n{err}")
+    return {t: float(v) for t, v in zip(target_names, vals)}
+
+
 def subset_tag(tracers, all_tracers) -> str:
     """`""` for a full-tracer run, else a filename tag naming the subset.
 
@@ -2311,17 +2426,36 @@ def _emulator_input_rows(inputs, param_names):
     return x.reshape(-1, len(param_names)), batch_shape
 
 
-def _warn_outside_training_box(x_raw, ckpt):
+def _as_checkpoint(ckpt, device="cpu") -> dict:
+    """A checkpoint dict from a dict (as is) or a ``.pt`` path."""
+    if isinstance(ckpt, dict):
+        return ckpt
+    return torch.load(ckpt, map_location=device, weights_only=False)
+
+
+def emulator_box(ckpt) -> Optional[Dict[str, Tuple[float, float]]]:
+    """``{param: (low, high)}``: the raw-unit box a checkpoint's training inputs
+    span (``x_train_min``/``x_train_max``), in ``param_names`` order; None on a
+    checkpoint that does not record it. ``ckpt`` is a path or a loaded dict.
+    """
+    ckpt = _as_checkpoint(ckpt)
     lo, hi = ckpt.get("x_train_min"), ckpt.get("x_train_max")
     if lo is None or hi is None:
-        return
+        return None
     lo, hi = _ckpt_array(lo).reshape(-1), _ckpt_array(hi).reshape(-1)
+    return {str(p): (float(lo[j]), float(hi[j])) for j, p in enumerate(ckpt["param_names"])}
+
+
+def _warn_outside_training_box(x_raw, ckpt):
+    box = emulator_box(ckpt)
+    if box is None:
+        return
     outside = []
-    for j, p in enumerate(ckpt["param_names"]):
-        n_out = int(np.count_nonzero((x_raw[:, j] < lo[j]) | (x_raw[:, j] > hi[j])))
+    for j, (p, (lo, hi)) in enumerate(box.items()):
+        n_out = int(np.count_nonzero((x_raw[:, j] < lo) | (x_raw[:, j] > hi)))
         if n_out:
             outside.append(f"{p} ({n_out}/{len(x_raw)} rows outside "
-                           f"[{lo[j]:.6g}, {hi[j]:.6g}])")
+                           f"[{lo:.6g}, {hi:.6g}])")
     if outside:
         warnings.warn(
             "emulator inputs outside the trained box, predictions there are "
@@ -2350,12 +2484,11 @@ def predict(ckpt, inputs, *, device="cpu", model: Optional[nn.Module] = None,
     ``load_model`` (and moved to ``device``) instead of building it again.
 
     Inputs are cast to float32, the precision the nets are trained in. Rows
-    outside the checkpoint's recorded ``x_train_min``/``x_train_max`` raise an
+    outside the checkpoint's training box (`emulator_box`) raise an
     ``EmulatorExtrapolationWarning`` (unless ``warn_outside_box=False``); they
     are predicted anyway, not clamped.
     """
-    if not isinstance(ckpt, dict):
-        ckpt = torch.load(ckpt, map_location=device, weights_only=False)
+    ckpt = _as_checkpoint(ckpt, device)
     param_names = list(ckpt["param_names"])
     target_names = list(ckpt["target_names"])
     x_raw, batch_shape = _emulator_input_rows(inputs, param_names)
