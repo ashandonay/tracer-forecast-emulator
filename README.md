@@ -85,11 +85,9 @@ describes what is vendored.
 ## Use a trained emulator
 
 ```python
-import os
 from tracer_forecast_emulator import predict
 
-path = os.path.expandvars("$SCRATCH/bedcosmo/num_tracers/emulator/bao/models/dr1/base/fourier/v3_sigma_hrdrag_scaled/LRG2.pt")
-sig = predict(path, {"N_tracers": [3e5, 1e6, 3e6], "Om": 0.3, "hrdrag": 99.0})
+sig = predict("path/to/LRG2.pt", {"N_tracers": [3e5, 1e6, 3e6], "Om": 0.3, "hrdrag": 99.0})
 sig["sigma_DH_over_rd"]     # shape (3,)
 ```
 
