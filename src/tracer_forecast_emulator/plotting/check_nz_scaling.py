@@ -71,6 +71,7 @@ from tracer_forecast_emulator.util import (  # noqa: E402
     TRACER_COLORS,
     _scratch_root,
     desi_dr1_stat_sigmas,
+    emulator_box,
     fiducial_sample,
     get_pipeline,
     ntracers,
@@ -349,10 +350,7 @@ def emulator_predict(ckpt_path: Path, analysis: str, quantity: str,
     inputs = {**fid, "N_tracers": np.asarray(N, dtype=np.float64)}
     pred = predict(ckpt, inputs, warn_outside_box=False)
     y = np.stack([pred[t] for t in target_names], axis=-1)
-    box = None
-    if "x_train_min" in ckpt and "N_tracers" in param_names:
-        j = param_names.index("N_tracers")
-        box = (float(ckpt["x_train_min"][j]), float(ckpt["x_train_max"][j]))
+    box = (emulator_box(ckpt) or {}).get("N_tracers")
     return target_names, np.asarray(y, dtype=np.float64), box
 
 

@@ -15,6 +15,8 @@ from tracer_forecast_emulator.util import (
     TRACER_TYPE_CHOICES,
     load_model,
     predict,
+    forecast,
+    FORECAST_QUANTITIES,
     unscale_targets,
     emulator_per_target_error,
     mlflow_tracking_uri as util_mlflow_tracking_uri,
@@ -362,6 +364,15 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
           + (f"  (from checkpoint)" if ckpt.get("quantity") == quantity else "  (default/CLI)"))
 
     default_priors, target_names, ground_truth_fn, setup = get_pipeline(analysis, quantity, tracer_bin=tracer_bin, param_names=param_names)
+    if quantity in FORECAST_QUANTITIES.get(analysis, ()):
+        # Score against `forecast`, which runs the label generator's own worker
+        # on its own task, rather than get_pipeline's separate construction of
+        # the same configuration: one specification of the labels, not two.
+        # get_pipeline still supplies the priors; its own ground truth remains
+        # for the quantities forecast does not compute (bao covar, shapefit mean).
+        def ground_truth_fn(_setup, sample, _q=quantity, _tracer=tracer_bin):
+            cosmo = {k: v for k, v in sample.items() if k != "N_tracers"}
+            return forecast(analysis, _tracer, sample["N_tracers"], quantity=_q, **cosmo)
     # Live draws cover the box this checkpoint was trained on, not the current
     # design box (util.ntracers_range), which can differ from an older dataset's.
     if "N_tracers" in default_priors and ckpt.get("x_train_min") is not None:
