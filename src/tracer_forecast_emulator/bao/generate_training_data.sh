@@ -13,7 +13,7 @@
 #   --space        config | fourier        (default: config)
 #   --data-release      dr1 | dr2                (default: dr1) anchors N_tracers box
 #   --cosmo-model  base | base_w | base_w_wa | base_omegak | base_omegak_w_wa
-#                                           (default: base_w_wa)
+#                                           (default: base)
 #   --n-samples    LHS draws per tracer     (default: 5000)
 #   --workers      spawn-Pool processes     (default: 32; each pinned to 1 BLAS
 #                                            thread, so scale toward ncores)
@@ -42,7 +42,7 @@ export LD_LIBRARY_PATH="$HOME/miniconda3/envs/emulator/lib:${LD_LIBRARY_PATH:-}"
 # --- defaults ---------------------------------------------------------------
 SPACE="config"
 DATA_RELEASE="dr1"
-COSMO_MODEL="base_w_wa"
+COSMO_MODEL="base"
 N_SAMPLES=5000
 WORKERS=32          # workers are pinned to 1 BLAS thread each; scale toward ncores
 VERSION=""          # empty => auto-resolve the next free v{N} once for the batch
