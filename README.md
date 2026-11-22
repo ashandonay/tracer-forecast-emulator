@@ -86,10 +86,9 @@ describes what is vendored.
 
 ```python
 import os
-from tracer_forecast_emulator import predict, emulator_box
+from tracer_forecast_emulator import predict
 
 path = os.path.expandvars("$SCRATCH/bedcosmo/num_tracers/emulator/bao/models/dr1/base/fourier/v3_sigma_hrdrag_scaled/LRG2.pt")
-emulator_box(path)          # {'N_tracers': (lo, hi), 'Om': (lo, hi), 'hrdrag': (lo, hi)}
 sig = predict(path, {"N_tracers": [3e5, 1e6, 3e6], "Om": 0.3, "hrdrag": 99.0})
 sig["sigma_DH_over_rd"]     # shape (3,)
 ```
@@ -102,7 +101,7 @@ array}` in the units `forecast` returns.
   arrays that broadcast together, or an array whose last axis is
   `param_names` in order. The units are `forecast`'s.
 - The outputs are float64, shaped like the inputs' broadcast shape.
-- Inputs outside the training box (`emulator_box`) raise an
+- Inputs outside the training box raise an
   `EmulatorExtrapolationWarning`. They are predicted, not clamped.
 - Everything the checkpoint records is applied (`log_inputs`, standardization,
   `log_normalize`, `scale_expressions`), so there is nothing to decode by hand.
@@ -295,7 +294,7 @@ CUDA device. Evaluation runs on the CPU unless `EMULATOR_DEVICE` (e.g.
 - `x_mu`/`x_sigma` and `log_inputs`: standardize through
   `util.standardize_emulator_inputs`. A hand-written `(x - x_mu) / x_sigma`
   feeds a log-input network linear N and returns wrong σ without raising.
-- `x_train_min`/`x_train_max`: the raw training box (`emulator_box`).
+- `x_train_min`/`x_train_max`: the raw training box.
 - `y_mu`/`y_sigma`, `log_normalize`/`y_linthresh`, `scale_expressions`: the
   target decode (`util.decode_and_unscale`).
 - `y_train_norm_min`/`y_train_norm_max`: `util.load_model` wraps the network in
