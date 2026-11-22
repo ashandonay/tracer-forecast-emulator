@@ -1,11 +1,11 @@
 # tracer-forecast-emulator
 
-Forecast errors for a DESI-like survey, and neural emulators of them. Two
-forecast pipelines, anchored to DESI DR1's geometry and n(z), compute how well
-one tracer bin constrains its compressed parameters as a function of
-`(N_tracers, cosmology)`. Small PyTorch networks learn that mapping, so
-bedcosmo's `num_tracers` experiment can evaluate it cheaply inside a
-likelihood.
+A forecasting pipeline for the measurement errors of DESI's BAO and full-shape
+(ShapeFit) analyses, and a framework for training neural emulators of them, as
+a function of cosmology and the number of tracers in each redshift bin. The
+forecasts are anchored to DESI DR1's survey geometry and n(z); the emulators
+make them cheap enough to evaluate inside a likelihood (bedcosmo's
+`num_tracers` experiment).
 
 | analysis | quantity | targets (per tracer bin) |
 |---|---|---|
