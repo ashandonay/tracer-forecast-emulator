@@ -135,8 +135,8 @@ $SCRATCH/bedcosmo/num_tracers/emulator/{analysis}/training_data/[{release}/]{cos
 ```
 
 The draws are a Latin hypercube over `N_tracers` (the design-budget box,
-`util.ntracers_range`) and the cosmology of `--cosmo-model`. `--cosmo-model`
-defaults to `base_w_wa` for bao, so pass it explicitly. Every row is
+`util.ntracers_range`) and the cosmology of `--cosmo-model` (default `base`:
+`Om`, `hrdrag` for bao; the five omega-basis parameters for ShapeFit). Every row is
 `forecast` at that draw. `--workers` sets the process pool, and each Fourier
 worker holds several GB, so size it to free memory. An interrupted run
 continues with `<same flags> --version N -- --resume`. Flags are in the

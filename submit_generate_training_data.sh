@@ -41,7 +41,7 @@
 #   --space            config | fourier          (bao only; default: config)
 #   --quantity         covar | mean              (shapefit only; default: covar)
 #   --data-release          dr1 | dr2                 (default: dr1)
-#   --cosmo-model      MODEL                     (default: per analysis, below)
+#   --cosmo-model      MODEL                     (default: base)
 #   --n-samples N      LHS draws per tracer      (default: 5000)
 #   --version N        shared v{N} folder        (default: auto = next free v{N})
 #   --tracers "A B C"  space-separated subset    (default: all 6 DR1 bins)
@@ -121,7 +121,7 @@ case "$ANALYSIS" in
         QUANTITY="$SPACE"
         GEN_SCRIPT="$PKG_DIR/bao/generate_covar_data.py"
         GEN_QUANTITY_FLAG="--space $SPACE"
-        COSMO_MODEL="${COSMO_MODEL:-base_omegak_w_wa}"
+        COSMO_MODEL="${COSMO_MODEL:-base}"
         ;;
     shapefit)
         QUANTITY="${QUANTITY:-covar}"
