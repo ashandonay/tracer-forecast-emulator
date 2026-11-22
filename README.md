@@ -67,9 +67,7 @@ of that bin returns.
 - `quantity` defaults to the one the deployed emulators use: bao `fourier`
   (`lya` for `Lya_QSO`), ShapeFit `covar`.
 
-A forecast **is** a training label. It runs the training-data generator's own
-worker on the generator's own task, so it cannot drift from the labels. The
-first call per (analysis, quantity, tracer) builds the pipeline, and later calls
+The first call for a tracer is slower while the pipeline is built; later calls
 reuse it.
 
 **Data it needs.** The windowed Fourier forecasts (bao `fourier`,
