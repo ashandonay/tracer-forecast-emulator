@@ -15,7 +15,7 @@ The reasoning behind pipeline choices is not recorded here. The per-analysis lab
 notebooks held it up to bao §166 and shapefit §172 (`bao/CHANGELOG.md`,
 `shapefit/CHANGELOG.md`, now frozen). From then on, PR descriptions hold it.
 
-## [0.2.0] - 2026-11-23
+## [0.1.1] - 2026-11-23
 
 ### Added
 

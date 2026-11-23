@@ -56,14 +56,19 @@ Every PR bumps `version` in `pyproject.toml` and adds an entry at the top of
 the root `CHANGELOG.md`, following [Semantic Versioning](https://semver.org).
 The file's header gives the entry format.
 
-- **MAJOR** (from 1.0.0 on): an incompatible change to the public API
-  (`forecast`, `predict`, `emulator_box`, the root exports), to the checkpoint
-  format consumers read, or to the CLIs' required arguments. Below 1.0.0 these
-  bump MINOR instead.
-- **MINOR**: new features or quantities, behavior changes, and any change that
-  moves training labels.
-- **PATCH**: fixes that leave labels and outputs unchanged, plus docs, tests
-  and refactors.
+While the version is below 1.0.0:
+
+- **MINOR** (0.x.0): an incompatible change, or a change that moves training
+  labels. Incompatible means a change to the public API (`forecast`,
+  `predict`, `emulator_box`, the root exports), to the checkpoint format
+  consumers read, or to the CLIs' required arguments.
+- **PATCH** (0.x.y): everything else, including new features that keep
+  existing calls and labels working, behavior and default changes, fixes,
+  docs, tests and refactors.
+
+From 1.0.0 on, standard semver applies: incompatible changes bump MAJOR,
+backward-compatible features and label changes bump MINOR, and fixes bump
+PATCH.
 
 Every entry ends with a **Labels** line. It is `unchanged`, or it names the
 analyses and quantities whose forecasts moved and whether datasets and
