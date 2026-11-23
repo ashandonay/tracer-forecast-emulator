@@ -233,7 +233,7 @@ covariance frame, and for Fourier also the coordinates the forecast is made in:
 
 They share target names, but they are different forecasts, not a cross-check.
 At the fiducial they differ by tens of percent depending on tracer and
-distance (bao/CHANGELOG §123; `bao/comparison_plots.py score --space frames`
+distance (`bao/comparison_plots.py score --space frames`
 measures it). `--no-windowed` gives the unwindowed Fourier covariance but still
 writes to `fourier_thetacoords/`, whose eval quantity applies the window, so
 keep such runs out of a directory you train from.

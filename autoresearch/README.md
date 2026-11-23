@@ -86,6 +86,6 @@ shapefit: {SCRATCH}/.../emulator/shapefit/training_data/{release}/{cosmo_model}/
 ```
 
 Which dataset a search should use is the current production one for that
-analysis and quantity; check the dataset's date against the changelogs before
-searching on it, since an architecture chosen on stale labels is chosen for the
+analysis and quantity; check the dataset's date against the root `CHANGELOG.md`
+Labels lines before searching on it, since an architecture chosen on stale labels is chosen for the
 wrong function.
