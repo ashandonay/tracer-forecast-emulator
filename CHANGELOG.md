@@ -1,0 +1,52 @@
+# Changelog
+
+What each version of `tracer_forecast_emulator` changes for someone using the
+package, newest first. Versions follow [Semantic Versioning](https://semver.org);
+`AGENTS.md` (Versioning) says what each bump means here. The version itself
+lives in `pyproject.toml`.
+
+Each entry lists its changes under **Added**, **Changed**, **Fixed** and
+**Removed** (whichever apply), and always ends with a **Labels** line. That line
+says whether forecast outputs, and so the training labels, changed. If they did,
+it names the analyses and quantities affected and whether existing datasets and
+emulators need regenerating.
+
+The reasoning behind pipeline choices is not recorded here. The per-analysis lab
+notebooks held it up to bao §166 and shapefit §172 (`bao/CHANGELOG.md`,
+`shapefit/CHANGELOG.md`, now frozen). From then on, PR descriptions hold it.
+
+## [0.2.0] - 2026-11-23
+
+### Added
+
+- `forecast(analysis, tracer, N_tracers, *, quantity=None, **cosmology)`
+  computes one forecast as `{target_name: float}`. It covers bao `fourier`
+  (default), `fourier_thetacoords`, `config` and `lya`, and ShapeFit `covar`.
+  It runs the training-data generator's own worker and task, so a forecast
+  equals the label the generator would write.
+- `predict(ckpt, inputs)` takes a checkpoint (path or loaded dict) and returns
+  physical emulator outputs. It applies the full decode: `log_inputs`,
+  standardization, `log_normalize`, `scale_expressions`. Inputs outside the
+  training box raise `EmulatorExtrapolationWarning`.
+- `emulator_box(ckpt)` returns a checkpoint's training box per input.
+- All of the above are importable from the package root without importing
+  torch, jax or desilike.
+
+### Changed
+
+- `eval.py` scores against `forecast` for the quantities `forecast` covers.
+  For bao `covar` and ShapeFit `mean` it still scores against
+  `util.get_pipeline`'s ground truth.
+- `eval.py` and `plotting/check_nz_scaling.py` decode predictions through
+  `predict`. The outputs are bit-identical to before.
+- The bao data-generation drivers default to `--cosmo-model base`. They
+  defaulted to `base_w_wa` (`generate_training_data.sh`) and
+  `base_omegak_w_wa` (`submit_generate_training_data.sh`).
+- The root `README.md` is now a task-ordered user's guide.
+
+**Labels:** unchanged.
+
+## [0.1.0]
+
+Everything before this file existed. See `git log` and the per-analysis
+notebooks.

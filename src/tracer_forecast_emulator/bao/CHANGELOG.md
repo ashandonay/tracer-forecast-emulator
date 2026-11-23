@@ -4,6 +4,9 @@ Running log of attempts to make the BAO Fisher forecast pipeline
 fully cosmology-driven (no DESI-derived inputs, no fudge factors) and
 to close residuals against the published DESI Y1/Y3 σ(DM), σ(DH).
 
+> **Frozen at §166.** No new entries are added to this file. Changes from
+> here on are recorded by version in the root `CHANGELOG.md`.
+
 ## READ THIS FIRST — conventions, and how to not be misled
 
 This is a dated lab notebook, ~6.6k lines. Entries are NOT revised when a later
