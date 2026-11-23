@@ -5,10 +5,11 @@
 # central scale M_cut, which is solved inside _hod_halo_props at each
 # cosmology so the HOD-integrated number density matches n̄(z).
 #
-# HOD form:
+# HOD form (full statement in bao/core.py:_hod_halo_props):
 #   N_cen(M) = f_cen · 0.5·[1 + erf((logM − logMcut) / sigma_logM)]
-#                    · quench_factor(M)   [optional]
-#   N_sat(M) = ((M − Mcut_sat) / M_1)^alpha_sat · Θ(M ≥ Mcut_sat)
+#                    · exp(−(M / M_quench)^eta_quench)
+#   N_sat(M) = 0.5·[1 + erf((logM − logMcut_sat) / sigma_logM)]
+#                    · max((M − Mcut_sat) / M_1, 0)^alpha_sat
 #
 # Parameters (per tracer type):
 #   central_form           "erf" (Zheng+07 rising step) or "gaussian" (Avila+20
@@ -173,6 +174,5 @@ QSO:                              # Richardson+12, Eftekharzadeh+15
                                   #
                                   # Eftekharzadeh+15 (2015MNRAS.453.2779E) is at higher
                                   # z (2.2-2.8) and NOT directly applicable to DESI
-                                  # z~1.5; previous citation of their b=2.45 was
-                                  # actually a confusion with Laurent+17's value (also
-                                  # 2.45 at z=1.55, by coincidence).
+                                  # z~1.5; do not confuse its bias with Laurent+17's
+                                  # (both 2.45, by coincidence).

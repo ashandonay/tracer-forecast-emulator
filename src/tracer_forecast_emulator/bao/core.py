@@ -1314,7 +1314,15 @@ def _sigma_nl_post_from_recon(
 
 
 def _tinker10_b1(nu: np.ndarray, delta_vir: float = 200.0) -> np.ndarray:
-    """Peak-background-split bias from Tinker et al. 2010 (arXiv:1001.3162), Eq. (6)."""
+    """Peak-background-split halo bias, Tinker et al. 2010 (arXiv:1001.3162) Eq. (6).
+
+        b_h(nu) = 1 - A nu^a / (nu^a + delta_c^a) + B nu^b + C nu^c
+
+    with nu = delta_c / sigma(M, z), delta_c = 1.686, and the coefficients'
+    Delta-dependence through y = log10(Delta) (Delta = 200, mean density, by
+    default). This is the `b_h(M)` the HOD integral in `_hod_halo_props`
+    weights.
+    """
     delta_c = 1.686
     y = np.log10(delta_vir)
     A = 1.0 + 0.24 * y * np.exp(-((4.0 / y) ** 4))
@@ -1329,8 +1337,9 @@ def _tinker10_b1(nu: np.ndarray, delta_vir: float = 200.0) -> np.ndarray:
 def _tinker08_f_sigma(sigma: np.ndarray, z: float, delta: float = 200.0) -> np.ndarray:
     """Tinker+2008 halo multiplicity function f(sigma) (arXiv:0803.2706, Eq. 3).
 
-    Default delta=200 mean-density overdensity. Includes the mild z-evolution
-    of A, a, b parameters (their Eqs. 5-8). c is z-independent.
+    Default delta=200 mean-density overdensity, i.e. spherical-overdensity
+    halos as in most modern N-body analyses. Includes the mild z-evolution
+    of A, a, b parameters (their Eqs. 5-8); c is z-independent.
     """
     sigma = np.asarray(sigma, dtype=np.float64)
     A0 = 0.186
@@ -1351,12 +1360,18 @@ _LOG_M_GRID_AM = np.linspace(10.0, 16.0, 256)
 
 
 # ---------------------------------------------------------------------------
-# Tinker central/satellite HOD (replaces mass-threshold abundance matching).
+# Central/satellite HOD on a Tinker mass function and bias.
+#
+# The forecast cannot take b1 from a table: the BAO signal goes as b1^2 P_lin,
+# and b1 itself moves with cosmology (20-27% across Omega_m 0.25-0.40). The HOD
+# supplies b1, and the satellite velocity dispersion for the FoG, at every
+# design point from the cosmology and the tracer's density alone.
 #
 # Shape parameters are tracer-type properties of galaxy formation -- they are
-# cosmology-independent by construction and set once from the HOD literature.
-# Cosmology enters via the HMF + Tinker+2010 b1 + the M_cut root-find that
-# absorbs cosmology changes to keep the predicted n̄ matched to the data n̄.
+# cosmology-independent by construction and set once from the HOD literature
+# (hod.yaml, with per-tracer justification). Cosmology enters via the HMF +
+# Tinker+2010 b1 + the M_cut root-find that keeps the predicted n̄ matched to
+# the data n̄. No DESI clustering result is used.
 #
 # Refs:
 #   Zheng+07  (2007ApJ...667..760Z)       -- 5-par HOD form (LRG-ish).
@@ -1375,6 +1390,14 @@ def _hmf_arrays(z: float, cosmo, fo, delta_vir: float,
                 log_M_grid: np.ndarray) -> Tuple[np.ndarray, np.ndarray,
                                                  np.ndarray, np.ndarray, np.ndarray]:
     """Per-grid-point HMF, b1_T10, and virial sigma_v^2(M,z).
+
+        dn/dlnM  = f(sigma) rho_m / M |d ln sigma^-1 / d ln M|   (Tinker+08)
+        b1_T10   = _tinker10_b1(delta_c / sigma)
+        sigma_v^2 = G M / (2 R_vir),  R_vir the physical radius at Delta
+
+    sigma(M, z) is the CDM+baryon variance (`of="delta_cb"`): neutrinos do not
+    cluster into halos, so they are kept out of the halo-formation source term
+    (Castorina+14).
 
     Returns (M, dn_dlogM [(Mpc/h)^-3 per dex], b1_T10, sigma_v_sq_kms2, sigma).
     """
@@ -1414,6 +1437,33 @@ def _hod_halo_props(
     log_M_grid: np.ndarray = _LOG_M_GRID_AM,
 ) -> Tuple[float, float, float, float]:
     """HOD-weighted halo properties for a tracer of given type.
+
+    Occupation, with the shape parameters from hod.yaml (per tracer type):
+
+        central, "erf" (Zheng+07; BGS, LRG, MIX, QSO):
+            N_cen = f_cen * 0.5 [1 + erf((log M - log M_cut) / sigma_logM)]
+                          * exp(-(M / M_quench)^eta_quench)
+        central, "gaussian" (Avila+20 / Rocher+23; ELG, which occupy a narrow
+        mass band rather than everything above a threshold):
+            N_cen = f_cen * exp(-0.5 ((log M - log M_cut) / sigma_logM)^2)
+            (no quenching factor: the Gaussian already suppresses high M)
+        satellite (all types; not quenched -- infallers exist whether or not
+        the central is):
+            N_sat = 0.5 [1 + erf((log M - log M_cut_sat) / sigma_logM)]
+                    * max((M - M_cut_sat) / M_1, 0)^alpha_sat
+
+    M_quench, M_cut_sat and M_1 are fixed offsets from M_cut. M_cut is the
+    only cosmology-dependent HOD quantity: it is bisected on `log_M_grid` until
+    int dn/dM N_tot = `nbar_comoving` (abundance matching; n̄_pred decreases
+    monotonically in M_cut). A density outside what the grid can reach pins
+    M_cut to the grid edge. As the mass function moves with cosmology, M_cut
+    and so b1 move with it.
+
+    b1 is then multiplied by the tracer's `assembly_bias_factor` (decorated
+    HOD, Hearin & Watson 2013): galaxies that prefer low-bias halos at fixed
+    mass, as star-forming ELGs do, have a lower bias than the mass-only HOD
+    gives. The factor is held constant across cosmology; hod.yaml carries the
+    per-tracer value and its literature anchor.
 
     Returns (b1, log_M_cut, sigma_v_sq_eff_km2_s2, f_sat).
 

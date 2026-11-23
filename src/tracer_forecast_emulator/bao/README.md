@@ -366,6 +366,14 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
   Σ∥ ~ N(fid, 2), σ_s ~ N(fid, 2), centred on our physics fiducials; `dbeta` fixed
   in monopole-only (qiso) fits. Config derivatives are 5-point finite differences;
   Fourier's desilike Fisher is exact.
+- **Galaxy bias is derived, not tabulated.** The BAO signal goes as b1² P_lin and
+  b1 moves with cosmology, so every design point computes it from a
+  central/satellite HOD on a Tinker+08 mass function and Tinker+10 halo bias
+  (`core._hod_halo_props`). The HOD's central mass M_cut is solved so the HOD
+  reproduces the tracer's density at that cosmology; the other shape parameters
+  and a per-type assembly-bias factor are fixed from pre-DESI literature in
+  `hod.yaml`, which cites each value. The same HOD's satellites set the FoG
+  velocity dispersion. No DESI clustering measurement sets b1.
 
 ---
 
