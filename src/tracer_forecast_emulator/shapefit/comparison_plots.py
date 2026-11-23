@@ -1034,8 +1034,8 @@ def _theory_tag(theory: str) -> str:
     """Theory name for a plot title, EMPTY when it is the default.
 
     REPT is what every ShapeFit forecast uses; printing it on every title just
-    adds a word nobody reads. Kaiser only appears in the template comparisons
-   , and that is the case where the title has to say so.
+    adds a word nobody reads. Kaiser only appears in the template comparisons,
+    and that is the case where the title has to say so.
     """
     base, _ = _split_theory(theory)
     return "" if base == "rept" else f"  {base.upper()}"

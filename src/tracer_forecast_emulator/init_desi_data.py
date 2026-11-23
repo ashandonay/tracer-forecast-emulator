@@ -54,8 +54,8 @@ WHAT EACH GROUP IS FOR
 
   fs          likelihood_spectrum-poles-rotated_syst-hod_*_thetacut0.05.h5 --
               the DR1 full-shape bundles. These carry the real `norm` and
-              `num_shotnoise`; the covariance files ship 0/1 placeholders
-             , so nothing else answers the norm question.    4 MB
+              `num_shotnoise`; the covariance files ship 0/1 placeholders,
+              so nothing else answers the norm question.    4 MB
 
   cov         DESI's EZmock and RascalC covariances, for compare_to_desi's
               cov check. NOT used to build anything -- ours is analytic. 13 MB
@@ -168,8 +168,8 @@ def manifest(nran: int) -> List[Item]:
             items.append(Item(_url(VAC_LIK, n), BAO_LOCAL / n, "bao"))
     for s in _FS_SAMPLES:
         # Mirrors compare_to_desi._FS_BUNDLES exactly. These carry the real
-        # `norm` and `num_shotnoise`; the covariance files ship 0/1 placeholders
-        #, so this is the only product that answers the norm question.
+        # `norm` and `num_shotnoise`; the covariance files ship 0/1 placeholders,
+        # so this is the only product that answers the norm question.
         n = f"likelihood_spectrum-poles-rotated_syst-hod_{s}_thetacut0.05.h5"
         items.append(Item(_url(VAC_LIK, n), BAO_LOCAL / n, "fs"))
         # DESI's EZmock covariance, both cuts -- compare_to_desi._cov_path

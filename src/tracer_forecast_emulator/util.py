@@ -1137,8 +1137,8 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         from tracer_forecast_emulator.bao import fourier_space
         kw = {"tracer_bin": tracer_bin}
         if tracer_bin_cfg:
-            # z_eff stays None -> derived per sample, matching the generator
-            #. Pinning it here scored derived labels against a
+            # z_eff stays None -> derived per sample, matching the generator.
+            # Pinning it here would score derived labels against a
             # ground truth evaluated at a different redshift.
             kw.update(zrange=tracer_bin_cfg["zrange"])
         # eval.py draws ONLY the varied params (`priors` above is restricted to
