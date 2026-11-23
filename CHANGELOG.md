@@ -11,9 +11,25 @@ says whether forecast outputs, and so the training labels, changed. If they did,
 it names the analyses and quantities affected and whether existing datasets and
 emulators need regenerating.
 
-The reasoning behind pipeline choices is not recorded here. The per-analysis lab
-notebooks held it up to bao §166 and shapefit §172 (`bao/CHANGELOG.md`,
-`shapefit/CHANGELOG.md`, now frozen). From then on, PR descriptions hold it.
+The reasoning behind pipeline choices is not recorded here: comments explain
+the code as it is, and PR descriptions hold the reasons for each change.
+
+## [0.1.2] - 2026-11-23
+
+### Removed
+
+- The per-analysis lab notebooks `bao/CHANGELOG.md` and
+  `shapefit/CHANGELOG.md`. They remain in git history (last present at 0.1.1).
+  Code comments, docstrings, help text, printed messages and READMEs no longer
+  cite their sections; comments that narrated history now state what the code
+  does and why.
+
+### Changed
+
+- The error `util.check_checkpoint_coords` raises for a checkpoint without
+  `coords` no longer names a notebook section.
+
+**Labels:** unchanged.
 
 ## [0.1.1] - 2026-11-23
 
@@ -48,5 +64,5 @@ notebooks held it up to bao §166 and shapefit §172 (`bao/CHANGELOG.md`,
 
 ## [0.1.0]
 
-Everything before this file existed. See `git log` and the per-analysis
-notebooks.
+Everything before this file existed. See `git log`; the per-analysis lab
+notebooks (`bao/CHANGELOG.md`, `shapefit/CHANGELOG.md`) are in its history.
