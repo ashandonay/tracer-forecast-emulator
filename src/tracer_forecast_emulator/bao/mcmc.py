@@ -469,12 +469,12 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
             # core.py refuses the half-set for the same reason.
             # Same for the redshift. The derived z_eff at the fiducial is the
             # chain's own (it depends on N, not cosmology), so a file with no
-            # z_eff stamp, or one at the pinned yaml z_eff, is refused.
+            # z_eff stamp, or stamped at any other z_eff, is refused.
             if _zf is None or abs(_zf - _z_chain) > 1e-9:
                 raise SystemExit(
                     f"cov_override {_cp.name} was built at z_eff={_zf} but this "
                     f"chain derives {_z_chain:.6f}. Re-dump it with "
-                    f"dump_fiducial_cov.py (unstamped files pinned the yaml z_eff).")
+                    f"dump_fiducial_cov.py, which stamps the z_eff it used.")
             if _stamp.get("windowed") not in (None, str(bool(windowed))):
                 raise SystemExit(
                     f"cov_override was built windowed={_stamp['windowed']} but "

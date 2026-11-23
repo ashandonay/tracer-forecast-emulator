@@ -198,9 +198,10 @@ def resolve_cosmology(spec=None) -> Dict[str, float]:
 
     ⚠ Neither is exactly DESI's configuration. Their sigma come from an EZmock
     covariance built at the FIDUCIAL, with only the theory at the best fit;
-    `build_shapefit_likelihood` uses one cosmology for both; pass `cov_params`
-    or a pinned covariance for the covariance-at-fiducial / derivatives-at-MAP
-    case, whose sign is not predictable from the other two.
+    `build_shapefit_likelihood` uses one cosmology for both. DESI's own
+    covariance-at-fiducial / derivatives-at-MAP case takes a `cov_override`
+    built at the fiducial (`mcmc.py --cov-at fiducial`); its effect is not
+    predictable from the other two.
     """
     if spec is None or spec == "fiducial":
         return dict(FIDUCIAL_SAMPLE)

@@ -139,8 +139,8 @@ def _assert_bundle_zeff(tracer, z_bundle):
     if abs(z_cfg - float(z_bundle)) > 1e-3:
         raise ValueError(
             f"z_eff mismatch for {tracer}: tracers.yaml has {z_cfg}, the DESI "
-            f"bundle was measured at {z_bundle}. Config space pins the yaml "
-            f"value, so these must agree — update tracers.yaml to the bundle's "
+            f"bundle was measured at {z_bundle}. The yaml value is DESI's "
+            f"published z_eff for this bundle, so these must agree — update tracers.yaml to the bundle's "
             f"release, or point _BUNDLES at the matching release.")
 
 

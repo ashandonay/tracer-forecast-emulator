@@ -355,8 +355,8 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
         BGS 0.987   LRG1 0.990   LRG2 0.990   LRG3 0.981   QSO 0.990
         ELG2 0.825      <- lowest fibre priority, patchiest completeness
 
-    The spread is 0.63-1.01 per tracer, so the covariance uses `NX` =
-    n(z)<C_assign> instead (worth -8 to -12% on ELG2's sigma). z_eff and the
+    Because of that spread the covariance uses `NX` = n(z)<C_assign> instead
+    (worth -8 to -12% on ELG2's sigma). z_eff and the
     config-space driver are on the randoms too. So `nbar_file` reaches NO production quantity: it survives as
     the fallback for a bin with no NX table (LRG3_ELG1) and inside the retained
     non-default "fisher_veff" z_eff convention.
@@ -626,8 +626,9 @@ def cov_nbar_per_slice(tracer_bin: str, frac, V_bin, n_tracers, *,
 
     `N_tracers * frac / V` is a VOLUME AVERAGE over the nominal footprint,
     while z_eff uses DESI's `NX` = n(z)<C_assign> -- the LOCAL density their
-    own weights are built from. The two differ by 0.63-1.01 per tracer, and
-    one sample must have one density for z_eff, shot noise and FKP weighting.
+    own weights are built from. The two differ, most where fibre-assignment
+    completeness is patchy (ELG2), and one sample must have one density for
+    z_eff, shot noise and FKP weighting.
 
     Prefers NX, scaled to the requested N by the same `_nz_scale_factor` z_eff
     uses, so both halves describe the same sample. Exactly linear in

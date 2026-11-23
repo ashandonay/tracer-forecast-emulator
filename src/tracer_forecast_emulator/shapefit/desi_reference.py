@@ -69,9 +69,9 @@ Two fit variants are published and both are recorded here:
 
 Caveats
 -------
-* DESI's z_eff differ slightly from ours (they are volume-weighted, ours are
-  Fisher-weighted). Sigmas are not strongly z-sensitive over
-  these offsets, but f sigma_s8 evolves fast -- do not compare its ABSOLUTE
+* Our z_eff follows DESI's Eq. (2.1) and matches their DR1 values to ~0.1% at
+  DR1's N; away from DR1's N it moves. Sigmas are not strongly z-sensitive over
+  such offsets, but f sigma_s8 evolves fast -- do not compare its ABSOLUTE
   value across a z offset, only the fractional error.
 * The 0.8-1.1 bin is `LRG3` (LRG-only), matching DESI's full-shape sample.
   ELG1 is excluded there because it failed the pre-unblinding fibre-collision

@@ -125,7 +125,7 @@ def _resolve_area(area, tracer_bin: str, data_release: str = "dr1") -> float:
     cancel in the FKP integrals (n^a scales as V^-a and the weight carries V^a),
     but the covariance density is DESI's NX -- fixed, and area-independent --
     so a uniform area here would split the frames by 12-13% at the fiducial on
-    every anisotropic tracer (see `regress_sigmas.compare_frames`).
+    every anisotropic tracer (see `regress_sigmas.py compare-frames`).
 
     Explicit `area` is still honoured, for the diagnostics that deliberately
     sweep it. Passing None is what production should do."""
