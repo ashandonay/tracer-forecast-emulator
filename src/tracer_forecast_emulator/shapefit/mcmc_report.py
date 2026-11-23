@@ -1,10 +1,8 @@
 """Diagnostic report for the ShapeFit MCMC chains.
 
-`mcmc.py` prints a summary table and writes a JSON, but every convergence
-question in S116-S118 was answered by ad-hoc scripts against the saved chains --
-the same four diagnostics recomputed by hand each time. This is those four, as
-a reusable entry point, so a future run is judged the same way without
-rewriting them.
+`mcmc.py` prints a summary table and writes a JSON; convergence questions need
+four more diagnostics against the saved chains. This is those four, as a
+reusable entry point, so every run is judged the same way.
 
     python mcmc_report.py --run-dir <dir>                    # all tracers, marg
     python mcmc_report.py --run-dir <dir> --config plain
@@ -15,7 +13,7 @@ Writes `shapefit_mcmc_<config>_<tracer>.png` per tracer plus one
 
 WHAT EACH PANEL IS FOR, AND WHY
 -------------------------------
-The 50-tau criterion is unreachable on this posterior (S118: with tau ~ n/12 the
+The 50-tau criterion is unreachable on this posterior (with tau ~ n/12 the
 test `n > 50 tau` reads `n > 4.2 n`), so these chains have to be judged the way
 the BAO ones are -- `bao/mcmc.py` has no convergence check at all and rests on
 seed-sweep stability. That makes the panels below the standard, not a
@@ -24,12 +22,12 @@ supplement to a criterion that fires.
   trace        Stationarity by eye. A walker ensemble still migrating shows a
                visible ramp; one confined to a sub-region shows suspicious
                flatness. Cheap, and it catches gross failures the summary
-               statistics smooth over -- S116's walker-start bug was 40 sigma
-               from the peak and would have been obvious here.
+               statistics smooth over -- walkers started 40 sigma from the
+               peak are obvious here.
 
-  acf          Whether tau is REAL or an artifact of a short chain. S117 found
-               n/tau pinned near 12 across every configuration tried, which
-               looked like an estimator artifact until the ACF showed 0.3-0.4
+  acf          Whether tau is REAL or an artifact of a short chain. n/tau sits
+               near 12 across every configuration, which looks like an
+               estimator artifact until the ACF shows 0.3-0.4
                correlation still at lag 80. Plotted per parameter because a
                single slow mode shared by all of them means one stiff
                degeneracy rather than many separate problems -- which is what
@@ -42,8 +40,7 @@ supplement to a criterion that fires.
 
   sigma vs n   DISJOINT quarters, not cumulative windows. Cumulative windows
                share most of their samples with each other, so they damp
-               exactly the slow drift worth detecting; a first pass at this in
-               S118 used them and had to be redone. The per-quarter noise floor
+               exactly the slow drift worth detecting. The per-quarter noise floor
                1/sqrt(2 N_eff/4) is drawn as a band -- scatter inside it is
                sampling noise, excursions outside it are drift.
 
@@ -52,7 +49,7 @@ supplement to a criterion that fires.
                iterations add correlated rows and no information. Only walkers
                and seeds raise it.
 
-  vs Fisher    The result. The estimator check S115 called for: MCMC sigma over
+  vs Fisher    The result. The estimator check: MCMC sigma over
                Fisher sigma per target, which is the projection-effect uplift.
 
 SEEDS
@@ -61,7 +58,7 @@ With more than one seed the traces overlay and the summary grows a scatter
 column. That column is the only check no within-chain diagnostic can replace:
 a chain confined to a sub-region is perfectly stationary from the inside, and
 only an independent starting draw can find it. A single-seed run leaves it
-blank, and S118's run did.
+blank.
 """
 from __future__ import annotations
 

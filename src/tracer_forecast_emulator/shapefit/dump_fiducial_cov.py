@@ -1,8 +1,8 @@
 """Dump OUR windowed covariance built at the FIDUCIAL, one file per tracer.
 
-For the DESI-configuration sweep (S148): DESI's sigmas come from an EZmock
+For the DESI-configuration sweep: DESI's sigmas come from an EZmock
 covariance built at the FIDUCIAL with only the theory at their best fit
-(`mcmc.py:cosmology`, from S71). Our pipeline's single `--cosmology` knob moves
+(`mcmc.py:cosmology`). Our pipeline's single `--cosmology` knob moves
 both, so the matching run is `--cosmology dr1_map --cov-file <this>`: the flag
 places the derivatives, the file pins the covariance.
 
@@ -43,9 +43,9 @@ def main() -> int:
                           windowed_cov=True)
         C = np.asarray(info["cov_components"]["C_total"], dtype=np.float64)
         # Guard: this MUST be the windowed thecov covariance, not desilike's
-        # unwindowed Gaussian+SSC. S135 is the case where a flag reached argparse
-        # and not the builder, and the only symptom was numbers that reproduced
-        # the previous run exactly.
+        # unwindowed Gaussian+SSC. A flag that reaches argparse and not the
+        # builder shows no symptom except numbers that reproduce the previous
+        # run exactly.
         comps = set(info.get("cov_components", {}))
         if "C_SSC" in comps:
             raise RuntimeError(

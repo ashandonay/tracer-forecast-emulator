@@ -6,7 +6,7 @@ default:
   # The COVAR emulator. Found by an autoresearch search on LRG2 (shapefit/covar/v3);
   # re-checked on the filtered covar/v4 (autoresearch/shapefit-covar-v4, E5):
   # the shape holds at 10k epochs, and symlog targets are now required -- raw wins
-  # LRG2's median by ~16% but loses QSO's tail 2.6-3.7x (shapefit/S169).
+  # LRG2's median by ~16% but loses QSO's tail 2.6-3.7x.
   architecture: resnet
   log_normalize: true
   model:
@@ -29,7 +29,7 @@ default:
 # mean run falls back to `default`, which is the covar search's. Found by
 # autoresearch/shapefit-mean-v4 on LRG2 (mean/v4) at 10k epochs: the smallest net
 # within the seed spread of 32/13/4, with 4 residual blocks instead of 13 (~3x
-# faster per epoch). No log_normalize: it only touches sigma_ columns (S169).
+# faster per epoch). No log_normalize: it only touches sigma_ columns.
 mean:
   architecture: resnet
   model:

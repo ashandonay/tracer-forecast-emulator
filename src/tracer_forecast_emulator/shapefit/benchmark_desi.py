@@ -1,8 +1,9 @@
 #!/usr/bin/env python
 """One-shot benchmark of the pipeline against DESI DR1 published values.
 
-Every quantity we can check without a fit, in one table, so the S43-S54 fixes
-are measured together rather than one at a time. Run before and after any
+Every quantity we can check without a fit, in one table, so the n(z), pivot,
+footprint and z_eff conventions are measured together rather than one at a
+time. Run before and after any
 change that touches n(z), the FKP pivot, the footprint or z_eff.
 
     python shapefit/benchmark_desi.py            # current code
@@ -15,8 +16,8 @@ References, all primary:
   pivots     DESI 2024 II Eq. (8.4)
 
 The three baselines quoted in `--help` output are:
-  ORIGINAL   before S53 (nbar_file + Table-2 pivots + 7500 deg^2 everywhere)
-  REFERENCE  Eq. (2.1) evaluated directly on DESI's own randoms (S51)
+  ORIGINAL   nbar_file + Table-2 pivots + 7500 deg^2 everywhere
+  REFERENCE  Eq. (2.1) evaluated directly on DESI's own randoms
 """
 from __future__ import annotations
 
@@ -39,7 +40,7 @@ TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 # DESI 2024 V Table 1
 Z_EFF_PUB = {"BGS": 0.295, "LRG1": 0.510, "LRG2": 0.706,
              "LRG3": 0.919, "ELG2": 1.317, "QSO": 1.491}
-# num_shotnoise / norm from the DR1 full-shape bundles (S43)
+# num_shotnoise / norm from the DR1 full-shape bundles
 P_SHOT_PUB = {"BGS": 5723.11, "LRG1": 5081.53, "LRG2": 5229.50,
               "LRG3": 9573.55, "ELG2": 10691.98, "QSO": 47376.96}
 # DESI 2024 II Table 2
@@ -107,10 +108,10 @@ def report(rows, fh=sys.stdout):
       f"{np.mean(er):7.3f}")
     w(f"   {'':6s} {'max |err|':>17s} {np.max(e):8.3f} {np.max(e0):8.3f} "
       f"{np.max(er):7.3f}")
-    w("   orig = pre-S53 (nbar_file, Table-2 pivots, 7500 deg^2 everywhere)")
-    w("   ref  = Eq. (2.1) on DESI's own randoms (S51) -- the target")
+    w("   orig = nbar_file, Table-2 pivots, 7500 deg^2 everywhere")
+    w("   ref  = Eq. (2.1) on DESI's own randoms -- the target")
     w("   N span = z_eff change across [0.5, 1.5] x N_dr1; nonzero is REQUIRED")
-    w("            (S42: a constant bias cancels between two N, an N-dependent")
+    w("            (a constant bias cancels between two N, an N-dependent")
     w("             one does not, and comparing N values is the emulator's job)")
 
     w("\n2. Footprint vs DESI 2024 II Table 2")
@@ -130,8 +131,8 @@ def report(rows, fh=sys.stdout):
 
     w("\nNot covered here (needs a fit or NERSC): sigma vs DESI's published")
     w("compressed constraints (compare_to_desi.py --check compressed), the")
-    w("covariance level (S45, quarantined), and P_shot (S46, norm not yet")
-    w("implemented in the covariance path).")
+    w("covariance level (unverified), and P_shot (see windowed_cov's")
+    w("pk_renorm for the covariance path).")
     w("=" * 74)
 
 

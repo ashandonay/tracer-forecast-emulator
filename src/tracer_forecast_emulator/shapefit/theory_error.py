@@ -1,16 +1,16 @@
-"""Theoretical-error covariance for the ShapeFit forecast (S119).
+"""Theoretical-error covariance for the ShapeFit forecast.
 
 WHY THIS EXISTS
 ---------------
 DESI add their systematic budget to the DATA COVARIANCE rather than inflating
-parameter errors (S114, 2411.12021 §4): `C_total = C_stat + C_syst`, where
+parameter errors (2411.12021 Sec. 4): `C_total = C_stat + C_syst`, where
 C_syst bundles window-rotation marginalisation, HOD+PWE modelling error, and
 imaging systematics. There is therefore no stat-only full-shape product to
-difference (S97), and our forecast has no systematic layer at all.
+difference, and our forecast has no systematic layer at all.
 
-S114 proposed one: sigma(DESI syst cov)/sigma(DESI plain cov) through our
-Fisher, ~1.28. Nothing there is tuned to DESI's answer, so it satisfies
-`feedback_no_fudge_factors` -- but it is a FIXED per-tracer number measured at
+One candidate is sigma(DESI syst cov)/sigma(DESI plain cov) through our
+Fisher, ~1.28. Nothing there is tuned to DESI's answer, so it satisfies the
+no-fudge-factors rule (AGENTS.md) -- but it is a FIXED per-tracer number measured at
 DR1's cosmology and DR1's densities, and the emulator's whole job is to
 interpolate over a box that varies both. It cannot transfer, and it would be
 most wrong exactly at the box edges where nothing can check it.
@@ -29,7 +29,7 @@ Three pieces, each fixed by theory rather than by a fit:
 
   k_NL   the nonlinear scale, from the standard integral of the LINEAR power
          at this redshift. It is COMPUTED FROM THE COSMOLOGY, which is what
-         makes this transfer across the design box where S114's 1.28 cannot.
+         makes this transfer across the design box where a fixed k_NL cannot.
 
   p      the power-counting exponent. Each loop costs (k/k_NL)**2 in standard
          EFT counting, so a one-loop model (REPT is one-loop LPT) has a leading
@@ -48,13 +48,13 @@ The Gaussian kernel across multipoles is deliberate: the same missing operators
 feed ell=0 and ell=2, so their errors are correlated, and treating them as
 independent would understate the term.
 
-WHAT S112 PREDICTS WILL HAPPEN
-------------------------------
-S112 added our SSC to the windowed Gaussian and measured the data covariance
-move 38% while the target sigmas moved 0.2%. The reason was structural:
-`C_SSC = sigma_b^2 R R^T` is RANK ONE and broadband, and sn0p/alpha0p/alpha2p
-are themselves smooth broadband shapes that the Schur marginalisation is
-already removing -- so the marginalisation absorbed it.
+WHAT THE SSC PRECEDENT PREDICTS
+-------------------------------
+Adding our SSC to the windowed Gaussian moves the data covariance 38% and the
+target sigmas 0.2%. The reason is structural: `C_SSC = sigma_b^2 R R^T` is
+RANK ONE and broadband, and sn0p/alpha0p/alpha2p are themselves smooth
+broadband shapes that the Schur marginalisation is already removing -- so the
+marginalisation absorbs it.
 
 C_th is low-rank and smooth too, so the same fate is a live possibility and the
 honest thing is to measure it rather than assume otherwise. Two differences
@@ -62,22 +62,20 @@ argue it may survive where SSC did not: the (k/k_NL)**p envelope is steeply
 rising rather than broadband, so it is not in the span of a constant (sn0p) or
 a k^2 (alpha0p, alpha2p); and dk_corr gives it an effective rank of roughly
 (kmax - kmin)/dk_corr per multipole rather than one. `theory_error_report()`
-runs S112's exact diagnostic so the answer is measured either way -- and a null
+runs the same diagnostic so the answer is measured either way -- and a null
 result is a real result, not a failure.
 
 WINDOWING
 ---------
-S111 caught our SSC being an unwindowed construction paired with a windowed
-Gaussian, which is a genuine inconsistency. It matters less here: C_th's own
+Our SSC is an unwindowed construction, and pairing it with a windowed
+Gaussian is a genuine inconsistency. It matters less here: C_th's own
 coherence length (0.05, ~10 bins) is far broader than the survey window's
 (nearest-neighbour correlation ~0.55, i.e. 1-2 bins), so convolving C_th would
-barely change its structure. Built on the fit grid, consistent with how the
-derivatives are computed on the unwindowed theory (S19 found the window nearly
-a no-op for the compressed parameters).
+barely change its structure. It is built on the fit grid.
 
 DISCIPLINE
 ----------
-`feedback_no_fudge_factors` is satisfied only while k_NL, p and dk_corr are set
+The no-fudge-factors rule is satisfied only while k_NL, p and dk_corr are set
 from their definitions and then LEFT ALONE. The moment any of them is nudged
 because the residual against DESI did not close, this becomes alpha_SN with
 better manners. The test to keep applying: would you have written down the same
@@ -98,7 +96,7 @@ _DK_CORR = 0.05          # coherence length of the error in k, h/Mpc
 _LOOP_ORDER = 1          # REPT / velocileptors LPT is one-loop
 _P_FROM_ORDER = lambda n: 2.0 * (n + 1)     # each loop costs (k/k_NL)^2
 
-# THE ONE EXTERNALLY-ANCHORED NUMBER (S119).
+# THE ONE EXTERNALLY-ANCHORED NUMBER.
 #
 # Chen, Vlah, Castorina & White (2021, arXiv:2012.04636) validate this model
 # against two independent N-body suites and report accuracy "at the percent
@@ -147,7 +145,7 @@ def k_nonlinear(pk_lin, kmin: float = 1e-4, kmax: float = 10.0,
 
         k_NL^{-2} = (1 / 6 pi^2) \int dk P_lin(k)
 
-    This is the standard definition (Baldauf+16 §2). It is the piece that makes
+    This is the standard definition (Baldauf+16 Sec. 2). It is the piece that makes
     the systematic layer cosmology-dependent: P_lin varies across the design
     box, so k_NL and hence the envelope vary with it -- which a fixed per-tracer
     inflation factor cannot do.

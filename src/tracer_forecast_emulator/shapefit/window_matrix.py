@@ -1,11 +1,11 @@
 """DR1 survey window matrices for the ShapeFit forecast.
 
 The Fisher is ``F = D^T C^-1 D`` and needs ``D`` and ``C`` to describe the SAME
-observable. thecov gives us ``C`` for the window-CONVOLVED multipoles; until
-S128 the derivatives were the unconvolved ``dP_theory/dtheta``, so the two
-described different quantities. §127g measured the cost: sigma(qiso) and
-sigma(qap) came out 25-32% too tight, and §128a puts the whole-forecast error at
-30.6% against DESI, versus 16.9% once the derivatives are convolved.
+observable. thecov gives us ``C`` for the window-CONVOLVED multipoles; with
+the unconvolved ``dP_theory/dtheta`` as derivatives the two describe different
+quantities, sigma(qiso) and sigma(qap) come out 25-32% too tight, and the
+whole-forecast error is 30.6% against DESI, versus 16.9% once the derivatives
+are convolved.
 
 This module supplies the missing ``W``. It is built from the SAME randoms and
 the SAME FKP weights that `thecov_kernels._load_randoms` feeds the covariance,
@@ -15,8 +15,8 @@ entire point, and the reason not to substitute DESI's shipped window here.
 Randoms-derived survey geometry, i.e. inside the no-fudge-factors carve-out: the
 selection function is an input, the results are not.
 
-VALIDATED against DESI's own window (S131d), not merely self-consistent. Using
-the rotation invariance of `F = D^T C^-1 D` (S127b), two self-consistent
+VALIDATED against DESI's own window, not merely self-consistent. Using
+the rotation invariance of `F = D^T C^-1 D`, two self-consistent
 configurations built on DESI's covariance -- ours+unrotated vs DESI's
 rotated+rotated -- agree to 2.1-2.2% on the compressed sigmas for LRG2 and ELG2.
 Anything that changes this file should re-run that check
@@ -130,7 +130,7 @@ def load_wmatrix(tracer_bin: str, kout, projsin=(0, 2, 4), projsout=(0, 2)):
 # about the design point -- but `load_wmatrix` re-reads a window off disk and
 # rebuilds the Hankel matrix on every call, which a generator worker would
 # otherwise pay for on every sample. Mirrors `windowed_cov._WM_CACHE` on the
-# BAO side, which exists for the same reason (bao/CHANGELOG S106).
+# BAO side, which exists for the same reason.
 _WM_CACHE: dict = {}
 
 

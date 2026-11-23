@@ -44,13 +44,12 @@ can be seen as if it were m + n." So the (m+n) label is an interpretive relabel
 of a single varied parameter, and sigma(m+n) = sigma(m) -- the ERROR comparison
 is exact and the parameterisations match.
 
-The CENTRAL VALUES now compare directly. Since CHANGELOG S35 the mean emulator
-emits DESI's convention -- the Eq. (4.9) deviation, verified as -4.5e-05 at the
-DESI fiducial cosmology -- so no offset conversion is needed by bedcosmo or
-anything else. (Before S35 our target was the ABSOLUTE slope, -0.5775 at the
-fiducial, and every comparison had to subtract m_fid. Note desilike still calls
-the absolute slope `m`; its `dm` is what equals DESI's m, and the mean worker
-reads `extractor.dm` into a target named `m`.)
+The CENTRAL VALUES compare directly. The mean emulator emits DESI's convention
+-- the Eq. (4.9) deviation, verified as -4.5e-05 at the DESI fiducial
+cosmology -- so no offset conversion is needed by bedcosmo or anything else.
+(desilike calls the ABSOLUTE slope, -0.5775 at the fiducial, `m`; its `dm` is
+what equals DESI's m, and the mean worker reads `extractor.dm` into a target
+named `m`.)
 
 The denominator is the FIDUCIAL value from DESI's own Table 11 (Appendix C),
 not the measured central value. An earlier version divided by the
@@ -71,15 +70,15 @@ Two fit variants are published and both are recorded here:
 Caveats
 -------
 * DESI's z_eff differ slightly from ours (they are volume-weighted, ours are
-  Fisher-weighted; bao CHANGELOG S18). Sigmas are not strongly z-sensitive over
+  Fisher-weighted). Sigmas are not strongly z-sensitive over
   these offsets, but f sigma_s8 evolves fast -- do not compare its ABSOLUTE
   value across a z offset, only the fractional error.
 * The 0.8-1.1 bin is `LRG3` (LRG-only), matching DESI's full-shape sample.
   ELG1 is excluded there because it failed the pre-unblinding fibre-collision
   tests for growth-rate measurements, though it stays in the BAO analysis
   (DESI 2024 V Sec 2). The BAO-side combined bin is `LRG3_ELG1`, a separate
-  tracers.yaml block. Before CHANGELOG S31 this module compared our combined
-  bin against DESI's LRG-only one -- a factor 2.18 in N.
+  tracers.yaml block; comparing it against DESI's LRG-only one would be off
+  by a factor 2.18 in N.
 * The BGS entry carries DESI's own warning that alpha_AP is not well
   constrained there and D_H/D_M is "highly affected by the flat prior between
   0.8 and 1.2". Its sigma(qap) is a prior width, not a measurement.
@@ -205,7 +204,7 @@ def dv_dhdm_at(z: float, params: Dict[str, float] | None = None) -> Tuple[float,
 # `omch2` is CDM-only, excluding neutrinos: ombh2 + omch2 = 0.144133 against
 # omegamh2 = 0.144778, and the 0.000645 difference is the single 0.06 eV
 # species. So it maps straight onto our `omega_cdm` with no reassembly, and
-# none of the S66 Omega_m round-trip applies.
+# no Omega_m round-trip applies.
 # ---------------------------------------------------------------------------
 DR1_BESTFIT = {
     "omega_cdm": 0.12215781,     # omch2
@@ -262,21 +261,19 @@ _COV_SCALE = 1e-4
 # by `generate_covar_data` from its own CLI defaults and handed to the body of
 # the label worker (`fourier_space._worker_run_fisher_targets`).
 #
-# This mirrors bao/desi_reference.py's `_prod_fourier_targets`, and exists for the
-# reason bao/§123 records. `compare_to_desi.our_forecast` re-specifies the configuration
-# through its own `build_shapefit_likelihood` call, so the closure's answer
-# depended on three arguments the CALLER had to remember -- `theory="rept"`,
-# `windowed=True` and a `wmatrix`. Its defaults (Kaiser, unwindowed) are a
-# different object: Kaiser under-reports sigma by 1.6-2.1x and inverts two rho
-# signs (S15/S16). `comparison_plots --theory rept+windowed` reached S149's
-# WORST corner (windowed covariance, unconvolved derivatives, D_J 1.572) while
-# reading like the production cell -- S163 renamed that token to
-# `+windowedcov` and made the builder refuse the pairing unless asked. `tests/shapefit/test_closure_matches_labels.py`
-# now asserts this path and the labels agree bit for bit.
+# This mirrors bao/desi_reference.py's `_prod_fourier_targets`: two independent
+# specifications of one configuration drift apart silently.
+# `compare_to_desi.our_forecast` re-specifies the configuration through its own
+# `build_shapefit_likelihood` call, so its answer depends on three arguments the
+# CALLER has to remember -- `theory="rept"`, `windowed=True` and a `wmatrix`.
+# Its defaults (Kaiser, unwindowed) are a different object: Kaiser
+# under-reports sigma by 1.6-2.1x and inverts two rho signs.
+# `tests/shapefit/test_closure_matches_labels.py` asserts this path and the
+# labels agree bit for bit.
 #
 # `cosmology` moves the THEORY. The survey frame (thecov kernels, the window,
 # the n(z) slices) stays frame-fixed at the fiducial, as it does in the
-# generator -- that is S145a/S145c's known, measured, uncorrected bias.
+# generator -- a known, measured, uncorrected bias.
 def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
                 data_release: str = "dr1"):
     """The generator's task tuple for one sample at DR1's N and `cosmology`.
@@ -394,7 +391,7 @@ def datavector(tracer_bin: str, variant: str = "sf") -> Tuple[float, np.ndarray,
 # pivot by construction, so `f_sigmar = df * f_sigmar_fid` is m-independent.
 #
 # Scoring one against the other without a Jacobian is a basis error worth ~0.4
-# in rho(f_sigmar, m) -- see S126. We keep OUR convention (bedcosmo is ours to
+# in rho(f_sigmar, m). We keep OUR convention (bedcosmo is ours to
 # define) and rotate DESI's published covariance into it here. This is an exact
 # linear change of variables at the fiducial, not a tuning: no free parameter,
 # and every constant below is fixed by DESI's own convention.
@@ -410,7 +407,7 @@ _SF_DM_COEFF = float(np.tanh(_SF_A * np.log(_SF_RD_FID / _SF_S8)) / (2.0 * _SF_A
 # returns 0.9999993 and does nothing, and the coefficient collapses to 1/(2a).
 # A tanh that always saturates is not deliberate -- this is an upstream bug, and
 # it is 10.3% high. `_fix_desilike_fsigmar` below converts to DESI's definition;
-# see S126c for the measured impact (negligible for rho, up to 6.4% on mean
+# the measured impact is negligible for rho, up to 6.4% on mean
 # VALUES at the edge of the design box).
 _SF_DM_COEFF_DESILIKE = float(1.0 / (2.0 * _SF_A))
 
@@ -459,10 +456,9 @@ def sigma_targets(tracer_bin: str, variant: str = "sf",
     z, vec, C = datavector(tracer_bin, variant)
     fid = published_fiducial(tracer_bin)
     # `ap_basis=True` rotates Eq. (4.10)'s m-correction OUT of DESI's matrix.
-    # That was needed while our covar target was m-independent (S126); since
-    # S126d the target carries the shear itself, so both sides are in DESI's
+    # The covar target carries the shear itself, so both sides are in DESI's
     # sigma_s8 convention and the default is False. Kept for scoring old
-    # datasets, whose covar labels predate the change.
+    # datasets whose covar labels are m-independent.
     if ap_basis:
         C = to_ap_basis(C, fid["f_sigma_s8"])
     sig = np.sqrt(np.diag(C))
@@ -471,10 +467,10 @@ def sigma_targets(tracer_bin: str, variant: str = "sf",
         "sigma_qiso": float(sig[0] / fid_dv),
         "sigma_qap": float(sig[1] / fid_dhdm),
         # FIDUCIAL f sigma_s8 (Table 11), not the measured central value.
-        # S17 moved qiso and qap off the measurement and left this one on it,
-        # so the fractional f_sigmar comparison stayed skewed by exactly the
-        # error S17 diagnosed -- and by more than it was for q: measured/fiducial
-        # runs 0.799 (BGS) to 1.160 (QSO), against 0.94-1.04 there.
+        # As for qiso and qap: dividing by the measurement skews the fractional
+        # comparison by the data fluctuation, and more for f_sigmar than for q:
+        # measured/fiducial runs 0.799 (BGS) to 1.160 (QSO), against 0.94-1.04
+        # there.
         #
         # Our side divides by OUR f_sigmar_fid (compare_to_desi.py), so the two
         # denominators have to be the same KIND of quantity or the ratio carries

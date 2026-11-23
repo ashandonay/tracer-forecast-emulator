@@ -51,8 +51,7 @@ _PER_SAMPLE_ARGS = ("N_tracers", "theta_cosmo")
 
 
 # ===========================================================================
-# Fisher reduction: shared with bao (tracer_forecast_emulator.fisher_guard, bao/§132,
-# S171).
+# Fisher reduction: shared with bao (tracer_forecast_emulator.fisher_guard).
 # ===========================================================================
 def _cov_keep_from_fisher_matrix(
     F_matrix: np.ndarray,
@@ -86,16 +85,15 @@ def _sf_fisher_reduction(info: Dict, return_full: bool = False):
              [0, 0,            0,               1]]
 
     Linearised at the fiducial, the same Gaussian approximation DESI apply in
-    Appendix A. Before S126d this was `diag(1, 1, f_sigmar_fid, 1)`, which put
-    the covar labels in a different convention from the MEAN labels (which come
-    from desilike's extractor and always carried the m-dependence) and from
-    DESI. S126b measured the cost: rho(f_sigmar,m) came out sign-flipped against
-    DESI on five of six tracers, and the fix takes mean |drho| over the chains
-    from 0.1466 to 0.0918.
+    Appendix A. `diag(1, 1, f_sigmar_fid, 1)` would put the covar labels in a
+    different convention from the MEAN labels (which come from desilike's
+    extractor and carry the m-dependence) and from DESI: rho(f_sigmar,m) comes
+    out sign-flipped against DESI on five of six tracers, and mean |drho| over
+    the chains is 0.1466 against 0.0918 with the Jacobian.
 
     With ``return_full``, also returns (F_full, all_names) -- the Fisher over
     EVERY varied parameter, nuisances included. The MCMC needs that to shape
-    its walker ball (S117): the 4x4 reduction has already marginalized away
+    its walker ball: the 4x4 reduction has already marginalized away
     the nuisance directions that the sampler actually has to explore.
     """
     params = info["params"]
@@ -111,7 +109,7 @@ def _sf_fisher_reduction(info: Dict, return_full: bool = False):
 
     # The Jacobian is evaluated AT `params`. For the labels that point is the
     # template's own fiducial (df = 1, dm = 0) and the two lines below reduce to
-    # the previous constants; the fixed-template analysis (S161) reduces its
+    # the previous constants; the fixed-template analysis reduces its
     # Fisher at a best fit that is nowhere near it, and there
     # d(f_sigmar)/d(df) = f_sigmar_fid e^{c dm} and
     # d(f_sigmar)/d(dm) = c f_sigmar_fid df e^{c dm}.
@@ -144,10 +142,10 @@ def fisher_cov_to_emulator_targets(cov_phys: np.ndarray) -> List[float]:
 
 
 # ===========================================================================
-# Fixed-DESI-fiducial-template analysis (S161; bao/§127 is the BAO original)
+# Fixed-DESI-fiducial-template analysis (bao's fixed_template_fisher is the twin)
 # ===========================================================================
 # The template fiducial's Cosmology, one instance per process so its CLASS run
-# is paid once (S160's lesson: a ("DESI", theta) tuple re-runs CLASS).
+# is paid once (a ("DESI", theta) tuple re-runs CLASS).
 _FID_STATE: Dict[str, object] = {}
 
 # Exactly linear in the model, verified to 5e-13 by a three-point test on every
@@ -217,7 +215,7 @@ def fixed_template_fisher(
 ) -> Tuple[Dict[str, float], Dict[str, float]]:
     """σ of the measurement a DESI-fiducial ShapeFit analysis makes of universe θ.
 
-    The Fourier counterpart of bao/§127, in the compressed basis
+    The ShapeFit counterpart of bao's fixed-template analysis, in the compressed basis
     (qiso, qap, f_sigmar, m):
 
     1. **The truth.** θ's own likelihood build supplies θ's template, its REPT
@@ -240,7 +238,7 @@ def fixed_template_fisher(
     fit hits DESI's box, chi2_min explodes, and the σ is the width of a
     likelihood at a boundary rather than a measurement. That is a property of
     the analysis, not a failure of this function -- read the diagnostics before
-    reading the σ (bao/§127 found the same, which is why the labels keep the
+    reading the σ (BAO behaves the same, which is why the labels keep the
     template at θ).
     """
     from scipy.optimize import least_squares
@@ -261,7 +259,7 @@ def fixed_template_fisher(
     remap = _ap_remap(cosmo_t, fid["cosmo"], float(z_eff))
 
     # Both builds go through `build_prod_likelihood`, the one build behind the
-    # labels (S162), so the configuration -- windowed covariance AND the window on the
+    # labels, so the configuration -- windowed covariance AND the window on the
     # derivatives, the area, the conversion -- is specified once. A missing
     # `wmatrix` resolves to the production window rather than raising.
     build = dict(tracer_bin=tracer_bin, zrange=zrange, z_eff=float(z_eff),
@@ -276,7 +274,7 @@ def fixed_template_fisher(
     cov_t = np.asarray(info_t["cov_components"]["C_total"], dtype=np.float64)
     # Evaluate through the LIKELIHOOD, the pipeline root. Calling the observable
     # or the theory directly re-roots the pipeline and drops what the build set
-    # on it (the trap bao/§127 records).
+    # on it.
     info_t["likelihood"](**{**info_t["params"], **remap})
     data = np.array(info_t["observable"].flattheory, dtype=np.float64)
 
@@ -368,13 +366,13 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
 
     The single build behind every label: `run_fisher` calls it, and so does the
     regression harness. `build_shapefit_likelihood` itself takes theta_cosmo and
-    allows the mixed window cells -- S149's crossing is built out of them -- so
-    every caller that re-specified the conversion and the configuration was a place the
-    labels could drift away from (S162, and bao/§123 before it).
+    allows the mixed window cells -- the window crossing is built out of them --
+    so every caller that re-specified the conversion and the configuration would
+    be a place the labels could drift away from.
 
     `windowed_cov=True` with `wmatrix=None` resolves the window here rather than
     raising: that pairing is the ONLY one the labels have been validated in
-    (S151), so a caller asking for the label cell should get it.
+   , so a caller asking for the label cell should get it.
     """
     if windowed_cov and wmatrix is None:
         from tracer_forecast_emulator.shapefit import window_matrix as _wmx
@@ -396,7 +394,7 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
     info = sf_core.build_shapefit_likelihood(**call)
     # Everything the builder actually resolved, defaults included, minus the
     # per-sample inputs: what DEFINES the build. The regression harness records
-    # this instead of describing the configuration in words (S164).
+    # this instead of describing the configuration in words.
     info["build_args"] = resolved_call(sf_core.build_shapefit_likelihood, call,
                                        exclude=_PER_SAMPLE_ARGS)
     return info
@@ -424,17 +422,17 @@ def run_fisher(
     targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid).
 
     `windowed_cov` swaps the unwindowed Gaussian for the thecov survey-kernel
-    construction and drops the SSC term (S108-S115). The kernels are frame-fixed
+    construction and drops the SSC term. The kernels are frame-fixed
     at N=1.0 per tracer, so they are loaded once per worker process and cached;
-    only the P contraction is redone per sample. S107 measured the frame-fixing
-    approximation at 2.96% at the design-box edge in N_tracers.
+    only the P contraction is redone per sample, and the shot-noise blocks are
+    rescaled to the sample's density.
 
     Defaults to the production cell: `windowed_cov=True`, with the matching
     `wmatrix` resolved per tracer when none is passed, so the theory is
     convolved by the same survey window the covariance describes. Both halves
-    or neither -- S149's crossing puts the covariance-only cell at D_J 1.572,
-    against 1.448 for no window at all and 0.828 for both, and the labels have
-    only ever been checked in the both-on cell. `windowed_cov=False` (and no
+    or neither -- the covariance-only cell scores D_J 1.572, against 1.448 for
+    no window at all and 0.828 for both, and the labels are checked in the
+    both-on cell. `windowed_cov=False` (and no
     `wmatrix`) gives the unwindowed Gaussian + SSC arm."""
     if param_defaults:
         sample = {**param_defaults, **sample}
@@ -448,17 +446,15 @@ def run_fisher(
     if theory_kwargs is not None:
         kwargs["theory_kwargs"] = theory_kwargs
 
-    # Defaults to the PRODUCTION cell (S162): `windowed_cov=True` with no
-    # `wmatrix` resolves this tracer's window inside `build_prod_likelihood`.
-    # It defaulted to unwindowed, and the labels were right only because the
-    # worker passed both explicitly -- every other caller (validate_forecast's
-    # checks, plot_ntracers_dependence) silently got the cell the labels left
-    # at S151. The one mixed pairing still reachable is a window beside an
+    # Defaults to the PRODUCTION cell: `windowed_cov=True` with no
+    # `wmatrix` resolves this tracer's window inside `build_prod_likelihood`,
+    # so every caller (validate_forecast's checks, plot_ntracers_dependence)
+    # gets the labels' cell without passing both halves. The one mixed pairing still reachable is a window beside an
     # UNWINDOWED covariance, and this path emits labels, so it refuses it.
     if wmatrix is not None and not windowed_cov:
         raise ValueError(
             "wmatrix without windowed_cov pairs convolved derivatives with an "
-            "UNWINDOWED covariance -- S149's conv_only corner, not the production cell. "
+            "UNWINDOWED covariance -- the conv_only corner, not the production cell. "
             "Pass windowed_cov=True (the default), or drop wmatrix for the "
             "unwindowed arm.")
 
@@ -500,16 +496,16 @@ def covar_task(args_tuple) -> Dict[str, float]:
     """
     (sample, tracer_bin, zrange, z_eff, param_defaults, area,
      data_release) = args_tuple[:7]
-    # 8th element is `windowed_cov` (S108-S115), unpacked with a default so a
+    # 8th element is `windowed_cov`, unpacked with a default so a
     # 7-element tuple from an older caller still works rather than raising in a
     # spawn worker, where the traceback is easy to lose.
     windowed_cov = bool(args_tuple[7]) if len(args_tuple) > 7 else False
     # N_tracers reaches the frozen kernels through this call: `core` passes
     # `n_factor=bao_core._nz_scale_factor(...)` into `windowed_gaussian_cov`,
-    # which applies the S122 block rescale (terms 9-13 x r, 14 x r^2). The
+    # which applies the shot-noise block rescale (terms 9-13 x r, 14 x r^2). The
     # density axis comes with the windowing, not separately. The COSMOLOGY axis
-    # does not: the kernels stay frozen at the fiducial (S145a/S145c, both
-    # tiers gated off), which is a known and measured bias in the labels.
+    # does not: the kernels stay frozen at the fiducial (both cosmology tiers
+    # gated off), which is a known and measured bias in the labels.
     return run_fisher(
         sample, tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff,
         param_defaults=param_defaults, area=area, data_release=data_release,
@@ -519,7 +515,7 @@ def covar_task(args_tuple) -> Dict[str, float]:
 
 def _worker_run_fisher_targets(args_tuple):
     """Covar worker: `covar_task` projected onto the emulator targets, or the
-    fixed-template analysis when the 9th element asks for it (S161).
+    fixed-template analysis when the 9th element asks for it.
 
     The task tuple carries `data_release` (as the mean worker's always has):
     without it this fell back to run_fisher's data_release="dr1" default, so a
@@ -556,13 +552,12 @@ def _worker_run_mean_targets(args_tuple):
     DR1's density: the FKP weight is not linear in n̄
     (`util.effective_redshift`), up to 1.22% across the emulator box on LRG3.
     It does NOT depend on the sampled cosmology -- DESI Eq. 2.1 is a
-    fiducial-frame catalogue quantity (S159, which supersedes the
-    cosmology dependence S42 described here).
+    fiducial-frame catalogue quantity.
 
-    Freezing z_eff also made mu and C inconsistent: the covar pipeline derives
-    z_eff through the same function, so a frozen mean z_eff put the mean and
-    the covariance of the SAME per-tracer Gaussian likelihood at different
-    redshifts. See shapefit CHANGELOG S42.
+    Freezing z_eff would also make mu and C inconsistent: the covar pipeline
+    derives z_eff through the same function, so a frozen mean z_eff would put
+    the mean and the covariance of the SAME per-tracer Gaussian likelihood at
+    different redshifts.
 
     `z_eff` may be a float to pin it (--z-eff, for sensitivity checks), or
     None to derive.
@@ -583,7 +578,7 @@ def _worker_run_mean_targets(args_tuple):
             float(extractor.qiso),
             float(extractor.qap),
             # desilike's extractor f_sigmar uses a coefficient 10.3% high --
-            # power_template.py:683 drops the log inside the tanh (S126c). A
+            # power_template.py:683 drops the log inside the tanh. A
             # no-op at dm = 0, so the fiducial null tests are unaffected.
             desi_reference.fix_desilike_fsigmar(extractor.f_sigmar,
                                                 extractor.dm),
@@ -601,7 +596,7 @@ def _mean_z_eff_for_sample(sample, tracer_bin: str, area_deg2: float,
                            data_release: str = "dr1") -> float:
     """z_eff at THIS sample's N_tracers. The cosmology is built only for the
     retained "fisher_veff" convention; under "desi_eq21" (production) z_eff
-    does not depend on it (S159)."""
+    does not depend on it."""
     from desilike.theories.primordial_cosmology import get_cosmo
 
     cfg = sf_core.get_tracer_config(tracer_bin, analysis="shapefit",
@@ -636,7 +631,7 @@ _MEAN_EXTRACTOR_CACHE: "OrderedDict[Tuple[str, float], object]" = OrderedDict()
 
 # The mean extractor's configuration, in ONE place: `_get_mean_extractor`
 # constructs from it and `mean_build_args` records it, so the regression dump
-# cannot describe an extractor the labels were not made with (S164). Why each
+# cannot describe an extractor the labels were not made with. Why each
 # value is what it is -- `with_now` pinned, `fiducial` explicit -- is in
 # `_get_mean_extractor`.
 _MEAN_EXTRACTOR_KWARGS = {"fiducial": "DESI", "with_now": "peakaverage"}
@@ -665,15 +660,15 @@ def _get_mean_extractor(tracer_bin: str, z_eff: float):
         # pinning it is still the point, so an upstream default change cannot
         # silently redefine the labels.
         #
-        # 'peakaverage' and not 'wallish2018' since S76, for two reasons:
-        #   - it is what DESI's compressed likelihood uses (S73, read at
+        # 'peakaverage' and not 'wallish2018', for two reasons:
+        #   - it is what DESI's compressed likelihood uses (desilike at
         #     7d51f4f8: PowerSpectrumBAOFilter(..., engine='peakaverage'));
         #   - the covar path resolves to peakaverage no matter what it is
-        #     handed, because REPT overrides it (core.py, S76). Leaving the
-        #     mean path on wallish2018 would make the two halves of this
-        #     pipeline disagree with each other AND with DESI.
-        # Cost of the switch, measured in S74: +0.004 in dm (0.02-0.08 sigma)
-        # and +0.36% in f_sigmar, at DESI's MAP.
+        #     handed, because REPT overrides it (core.py). Putting the mean
+        #     path on wallish2018 would make the two halves of this pipeline
+        #     disagree with each other AND with DESI.
+        # The difference from wallish2018: +0.004 in dm (0.02-0.08 sigma) and
+        # +0.36% in f_sigmar, at DESI's MAP.
         #
         # `fiducial` is explicit for the same reason, even though 'DESI' is
         # already desilike's default. It is the denominator of every mean

@@ -11,8 +11,8 @@ generate_covar_data.py.
 
 Per-tracer because z_eff differs per tracer. z_eff is derived PER SAMPLE from
 that sample's N_tracers (not its cosmology: DESI Eq. 2.1 is a fiducial-frame
-quantity, CHANGELOG S159); freezing it also left mu and C evaluated at
-different redshifts within one Gaussian likelihood (CHANGELOG S42). N_tracers is an emulator input for this
+quantity); freezing it would also leave mu and C evaluated at different
+redshifts within one Gaussian likelihood. N_tracers is an emulator input for this
 reason: the compressed parameters are DEFINED at z_eff, so the predicted mean
 depends on the sample size. --z-eff pins it for sensitivity checks.
 
@@ -132,8 +132,8 @@ def main() -> None:
 
     # N_tracers is a mean-emulator INPUT: it moves z_eff, and the compressed
     # parameters are defined AT z_eff, so the predicted mean genuinely depends
-    # on the sample size (shapefit CHANGELOG S42). Bounds always from
-    # ntracers_range -- never hardcoded (bao CHANGELOG S33n).
+    # on the sample size. Bounds always from
+    # ntracers_range -- never hardcoded.
     # Overwrites the placeholder value; dict semantics keep the key in its
     # original (first) position, so the recorded order is unaffected.
     priors["N_tracers"] = {
@@ -151,17 +151,17 @@ def main() -> None:
         if all(p in model_params for p in spec["params"])
     }
 
-    # Per TRACER, not per release (S54, and see generate_covar_data.py for the
+    # Per TRACER, not per release (see generate_covar_data.py for the
     # measured cost). Only reaches z_eff on this path, and under the production
     # Z_EFF_CONVENTION ("desi_eq21") z_eff is area-INDEPENDENT -- the area
     # cancels between the slice weight and V_bin -- so the mean labels do not
-    # move. It is corrected anyway so the two generators cannot disagree about
-    # the geometry, which is how S42's mu/C mismatch happened.
+    # move. It is per tracer anyway so the two generators cannot disagree
+    # about the geometry, which would put mu and C at different redshifts.
     area = (float(args.area) if args.area is not None
             else tracer_area(args.tracer_bin, args.data_release))
     # z_eff is NOT resolved here any more. It is derived per sample inside the
-    # worker from that sample's N_tracers (S42), and NOT from its cosmology:
-    # DESI's Eq. 2.1 is a fiducial-frame catalogue quantity (S159). --z-eff
+    # worker from that sample's N_tracers, and NOT from its cosmology:
+    # DESI's Eq. 2.1 is a fiducial-frame catalogue quantity. --z-eff
     # still pins it for sensitivity checks.
     z_eff = args.z_eff
 

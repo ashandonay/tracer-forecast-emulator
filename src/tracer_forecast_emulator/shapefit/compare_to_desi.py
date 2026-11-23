@@ -27,7 +27,7 @@ Checks (select with --check, default all):
          ACROSS tracers is not a density-response signal either (the window
          differs per footprint). This check is only good for k-SHAPE trends at
          fixed tracer.
-         *** S19's C_obs = M C_kin M^T is NOT the fix. *** See CHANGELOG S44.
+         *** C_obs = M C_kin M^T is NOT the fix. ***
          fkp_analytic_cov reduces to 2(P + 1/nbar)^2 / N_modes, so C_kin is
          ALREADY the covariance of the FKP estimator P-hat -- and P-hat is
          itself window-convolved (same I22 normalization). Applying M
@@ -36,11 +36,11 @@ Checks (select with --check, default all):
          picks up sum(W^2) = (sum W)^2 / M_eff and the variance is suppressed
          by ~5/M_eff. The window redistributes modes; it does not create
          independent ones.
-         *** And the ratio itself is NOT interpretable -- S56. *** Ours is
+         *** And the ratio itself is NOT interpretable. *** Ours is
          nearly DIAGONAL (off/diag ~ 0.005) while DESI's has nearest-neighbour
          correlation ~0.6, so element-wise division divides two different
-         objects. No correction has ever moved these ratios: window treatment,
-         shot noise, mesh norm, n(z), footprint, pivots. Do not use them as a
+         objects. No correction to the unwindowed covariance moves these
+         ratios: shot noise, mesh norm, n(z), footprint, pivots. Do not use them as a
          target; use --check compressed.
          NB the same M C M^T pattern IS valid in bao/config_space.py:442,
          whose window is an exact 4:1 rebin (M_eff = 4.00, row sums 1.0000).
@@ -66,9 +66,9 @@ Caveats that are physics, not bugs
   sigma(qap) are therefore tighter than any power-only forecast can be.
 * The 0.8-1.1 bin is `LRG3` (LRG-only) and now MATCHES DESI's full-shape
   sample. ELG1 is excluded from full shape (failed pre-unblinding fibre-collision
-  tests) while staying in BAO -- see CHANGELOG S31.
-* QSO z_eff differs from DESI's 1.491 by ~10% by design (bao CHANGELOG S18:
-  ours is Fisher-weighted, DESI's is volume-weighted). f*sigma8 evolves fast,
+  tests) while staying in BAO.
+* QSO z_eff can differ from DESI's 1.491 by ~10% under a Fisher-weighted
+  convention (DESI's is volume-weighted). f*sigma8 evolves fast,
   so never compare f_sigmar across that Delta z without matching z first.
 
 Usage (from shapefit/, emulator env):
@@ -271,13 +271,13 @@ def fs_bundle(tracer: str, variant: str = "full") -> Path:
       'full'  `syst-rotation-hod-photo`. Window is (72, 1047) -- no templates,
               because those systematics are absorbed into the COVARIANCE
               instead, which runs 1.03-2.67x larger per tracer. Matches the
-              three matrices 2411.12021 §5.8 lists, so this is the file behind
+              three matrices 2411.12021 Sec. 5.8 lists, so this is the file behind
               DESI's published constraints.
 
     After selecting the spectrum block on both axes the two windows are
     IDENTICAL, so 'full' is the self-contained choice: nothing has to be dropped
     and nothing has to be marginalised separately. `_FS_BUNDLES` still resolves
-    to 'hod' for continuity with §123/§124/§128a; new work should pass 'full'.
+    to 'hod' for continuity with older results; new work should pass 'full'.
     """
     p = Path(_FS_BUNDLES[tracer])
     if variant == "full":
@@ -290,7 +290,7 @@ def fs_bundle(tracer: str, variant: str = "full") -> Path:
 
 
 def rotated_window(path: Path):
-    """The bundle's ROTATED window as a plain poles->poles matrix (S127a).
+    """The bundle's ROTATED window as a plain poles->poles matrix.
 
     DR1 full-shape bundles ship an ObservableTree whose theory axis carries the
     P0/P2/P4 block plus DESI's rotation and photo nuisance templates; desilike
@@ -311,7 +311,7 @@ def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
     passed count, plus the marginalized sigmas.
 
     `windowed` swaps the unwindowed ObservablesCovarianceMatrix Gaussian for the
-    thecov-kernel construction and drops the SSC term (S108-S112). It threads
+    thecov-kernel construction and drops the SSC term. It threads
     through every --check and every plot rather than living in a separate
     script, so the windowed and unwindowed answers come from the SAME code path
     and differ only in the covariance. Needs kernels on disk for the tracer at
@@ -329,9 +329,9 @@ def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
     if _cls is None:
         raise ValueError(f"theory must be 'kaiser' or 'rept', got {theory!r}")
     # ALWAYS pass theory_cls explicitly, for BOTH theories. Leaving the Kaiser
-    # branch implicit made it inherit build_shapefit_likelihood's default, and
-    # S22 flipped that default to REPT -- so "kaiser" silently became REPT and
-    # every comparison plot showed two identical curves.
+    # branch implicit makes it inherit build_shapefit_likelihood's default,
+    # which is REPT -- so "kaiser" would silently become REPT and every
+    # comparison plot would show two identical curves.
     # Route theory_kwargs through core's resolver too: the preset dict is keyed
     # by tracer TYPE (tracers.yaml), not by tracer BIN, and duplicating that
     # lookup here is what broke this for every bin but LRG2.
@@ -344,7 +344,7 @@ def our_forecast(tracer: str, cov_override: Optional[np.ndarray] = None,
         cov_override=cov_override,
         windowed_cov=bool(windowed) and cov_override is None,
         wmatrix=wmatrix,
-        # S163. The builder refuses a half-set window pair now. The S149
+        # The builder refuses a half-set window pair. The window-crossing
         # corners are built through here on purpose, so the opt-in rides with
         # the caller's request rather than being assumed.
         allow_mixed_window=allow_mixed_window,
@@ -432,8 +432,8 @@ def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
               matrix: bool = False, windowed: bool = False) -> Dict[str, np.ndarray]:
     label = ("rotated+thetacut" if rotated
              else ("thetacut" if thetacut else "plain"))
-    # Windowed figures get their own name. S101: a run that quietly
-    # overwrote a deliverable cost three regenerations.
+    # Windowed figures get their own name, so a run cannot quietly overwrite
+    # a deliverable.
     label += "_windowed" if windowed else ""
     print(f"\n=== 3. Covariance: our Gaussian+SSC vs DESI EZmock ({label}) ===")
     print(f"{'tracer':>10s} {'diag ratio ours/DESI':>34s}  {'offdiag':>18s}")
@@ -472,19 +472,17 @@ def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
               f"{offdiag_mean(C_desi):>7.3f}{flag}")
         results[tracer] = {"ours": C_ours, "desi": C_desi, "k": ours["k"]}
 
-    print("  S44 claimed the FKP covariance on the observable grid ALREADY is the")
-    print("  covariance of the window-convolved estimator P-hat, so that no window")
-    print("  belonged on top. S108 refuted it: ours carries no window at all, is")
-    print("  1.7-3.8x high, and has nearest-neighbour correlation ~0.005 where a")
-    print("  window-convolved estimator has ~0.5. That claim is why the omission")
-    print("  survived S44-S105 -- it made the missing window unaskable.")
-    print("  S44's operational warning does still stand: --check window applies W")
+    print("  The FKP covariance on the observable grid is NOT the covariance of")
+    print("  the window-convolved estimator P-hat: ours carries no window at all,")
+    print("  is 1.7-3.8x high, and has nearest-neighbour correlation ~0.005 where")
+    print("  a window-convolved estimator has ~0.5.")
+    print("  Nor is post-multiplying the fix: --check window applies W")
     print("  to a covariance built on the observable grid and so convolves twice,")
     print("  suppressing the variance by ~5/M_eff. Its 'windowed' column is not")
     print("  the corrected number. The correct route is thecov's survey kernels,")
     print("  which build the windowed covariance rather than post-multiplying it.")
-    print("  These ratios ARE interpretable now, and the answer is known")
-    print("  (CHANGELOG S108/S109): ours is UNWINDOWED, so it is high by 1.7-3.8x")
+    print("  These ratios ARE interpretable, and the answer is known:")
+    print("  ours is UNWINDOWED, so it is high by 1.7-3.8x")
     print("  depending on n_bar*P0, and nearly diagonal (off/diag ~ 0.005) where")
     print("  DESI's window-convolved estimator has nearest-neighbour ~ 0.5. The")
     print("  numbers above are that known omission, not a new diagnostic.")
@@ -492,9 +490,6 @@ def check_cov(tracers: List[str], rotated: bool, thetacut: bool,
     print("  DESI, on this same grid -- use `python cov_three_way.py`. Windowed,")
     print("  ours reproduces DESI's nearest-neighbour correlation to 3-14% and,")
     print("  with SSC, its diagonal to ~4% on LRG2.")
-    print("  The S56 warning this replaced said these ratios were NOT")
-    print("  interpretable. That was right for as long as there was no windowed")
-    print("  series to compare against; it stopped being right once there was.")
 
     if plot and results:
         _plot_cov(results, label)
@@ -557,14 +552,14 @@ def _plot_cov_matrix(results: Dict, label: str) -> None:
     modelled on -- same 3-row layout, same seismic +/-1 scaling -- so the two
     analyses' covariance comparisons can be read side by side.
 
-    `_plot_cov` only ever drew the DIAGONAL (sigma vs k, plus a diag ratio), so
-    the off-diagonal structure had never been looked at directly despite §94
-    identifying the covariance as what carries the per-tracer sigma structure.
+    `_plot_cov` draws only the DIAGONAL (sigma vs k, plus a diag ratio), while
+    the covariance's off-diagonal structure is what carries the per-tracer
+    sigma structure.
     The `--check cov` table reduces it to two scalars (|corr| ours vs DESI).
 
     CORRELATION only, unlike bao's `cov`/`corr` pair, for two reasons:
 
-      - §56 quarantined the element-wise covariance LEVEL (the files carry no
+      - the element-wise covariance LEVEL is unverified (the files carry no
         normalization metadata, and it was only verified for the data vector).
         Dividing by the diagonal cancels that contamination by construction;
       - a raw-covariance panel does not survive the move from config to Fourier
@@ -658,7 +653,7 @@ def our_theory_on_window_grid(tracer: str, win: Dict) -> Dict:
         {**FID_SAMPLE, "N_tracers": ntracers(tracer, "dr1")})
     template = ShapeFitPowerSpectrumTemplate(
         z=info["z_eff"], fiducial=("DESI", dict(theta)),
-        apmode="qisoqap", with_now="peakaverage")   # S76
+        apmode="qisoqap", with_now="peakaverage")   # as core.py
     theory = KaiserTracerPowerSpectrumMultipoles(
         template=template, k=win["th_k"], ells=win["th_ells"])
     theory(**{k: v for k, v in info["params"].items()
@@ -687,7 +682,7 @@ def _windowed_analytic_cov(tracer: str, win: Dict, P_ells: np.ndarray,
     from tracer_forecast_emulator.bao import config_space as _cs
 
     cosmo = get_cosmo(("DESI", dict(theta)))
-    # DESI NX density, same as the production covariance (S90); previously this
+    # DESI NX density, same as the production covariance; previously this
     # built its own N*frac/V, so it audited a pipeline that no longer exists.
     slices, _ = _cs._nz_slices_nx(
         tracer, cosmo, tracer_area(tracer, "dr1"),
@@ -695,11 +690,11 @@ def _windowed_analytic_cov(tracer: str, win: Dict, P_ells: np.ndarray,
     blocks = fac.fkp_analytic_cov(
         k=win["th_k"], P_ells_in=P_ells, ells_in=win["th_ells"],
         ells_obs=win["th_ells"], slices=slices,
-        # Eq. (8.4) pivot for THIS tracer, not the uniform LRG 1e4 (S54/S62c).
+        # Eq. (8.4) pivot for THIS tracer, not the uniform LRG 1e4.
         P_FKP=fac.fkp_p0_for(tracer),
         # Integrate the FKP moments over the RANDOMS, not over a sky average of
-        # n(z) -- S121. Worth 1-29% depending on how patchy the tracer's fibre
-        # completeness is, and it was ELG2's "n(z) slice bug".
+        # n(z). Worth 1-29% depending on how patchy the tracer's fibre
+        # completeness is (most for ELG2).
         tracer_bin=tracer)
     C_theory = fac.assemble_full_cov(blocks, win["th_ells"])
     n = C_theory.shape[0] + win["n_extra"]
@@ -723,7 +718,7 @@ def _analytic_cov_on_obs_grid(tracer: str, ours: Dict) -> np.ndarray:
     k = base["k"]
     template = ShapeFitPowerSpectrumTemplate(
         z=base["info"]["z_eff"], fiducial=("DESI", dict(ours["theta"])),
-        apmode="qisoqap", with_now="peakaverage")   # S76
+        apmode="qisoqap", with_now="peakaverage")   # as core.py
     # ells (0,2,4) as MODEL input even though the observable is (0,2): the
     # Grieb formula needs the hexadecapole of the model to build the (0,2) block.
     theory = KaiserTracerPowerSpectrumMultipoles(
@@ -733,14 +728,14 @@ def _analytic_cov_on_obs_grid(tracer: str, ours: Dict) -> np.ndarray:
     from tracer_forecast_emulator.bao import config_space as _cs
 
     cosmo = get_cosmo(("DESI", dict(ours["theta"])))
-    # DESI NX density, as above (S90).
+    # DESI NX density, as above.
     slices, _ = _cs._nz_slices_nx(
         tracer, cosmo, tracer_area(tracer, "dr1"),
         float(ntracers(tracer, "dr1")), data_release="dr1")
     blocks = fac.fkp_analytic_cov(
         k=k, P_ells_in=np.asarray(theory.power), ells_in=(0, 2, 4),
         ells_obs=_OUR_ELLS, slices=slices,
-        P_FKP=fac.fkp_p0_for(tracer), tracer_bin=tracer)   # S121, as above
+        P_FKP=fac.fkp_p0_for(tracer), tracer_bin=tracer)   # randoms, as above
     return fac.assemble_full_cov(blocks, _OUR_ELLS)
 
 
@@ -751,7 +746,7 @@ def check_window(tracers: List[str]) -> None:
     columns below are a fair comparison.
 
     The COVARIANCE half is NOT. W @ C_kin @ W.T double-convolves -- see
-    CHANGELOG S44 and the module docstring. The 'windowed' number printed
+    the module docstring. The 'windowed' number printed
     below is retained because it is what the recipe produces and its
     suppression (~5/M_eff) is the evidence for the diagnosis, but it is NOT
     the corrected covariance. Use --check cov's unwindowed ratio for that.
@@ -761,7 +756,7 @@ def check_window(tracers: List[str]) -> None:
     print("    Fourier paths never have); bao/config_space.py:442 does apply")
     print("    one in production for the correlation pipeline -- validly, since")
     print("    that window is an exact 4:1 rebin (M_eff = 4.00).")
-    print("    *** The 'windowed' covariance below DOUBLE-CONVOLVES (S44).")
+    print("    *** The 'windowed' covariance below DOUBLE-CONVOLVES.")
     print("    It is diagnostic, not a corrected number. ***")
     for tracer in tracers:
         bundle = _FS_BUNDLES.get(tracer)
@@ -889,10 +884,9 @@ def check_sigma(tracers: List[str], rotated: bool, thetacut: bool,
                 theory: str = "rept", windowed: bool = False) -> None:
     """Swap DESI's covariance into our Fisher and report the sigma shift.
 
-    `theory` MUST be threaded through: this check used to take `--theory` at the
-    CLI, never pass it, and silently forecast on Kaiser -- which §86 measured as
-    under-reporting sigma by 1.6-2.1x, so the ratios it printed could not be
-    combined with `--check compressed`'s REPT ones. See CHANGELOG §94.
+    `theory` MUST be threaded through: a silent Kaiser forecast under-reports
+    sigma by 1.6-2.1x, so its ratios could not be combined with
+    `--check compressed`'s REPT ones.
     """
     print(f"\n=== 4. Sigmas with OUR covariance vs with DESI's covariance ({theory}) ===")
     print("    (theory, derivatives and marginalization held fixed)")
@@ -927,7 +921,7 @@ def main() -> int:
     p.add_argument("--check", nargs="*",
                    choices=["shot", "pk", "cov", "sigma", "window", "compressed", "all"],
                    default=["all"])
-    # S108-S112. Off by default so every historical number stays
+    # Off by default so every historical number stays
     # reproducible; needs kernels on disk for the tracers requested.
     p.add_argument("--windowed", action="store_true",
                    help="use the thecov windowed covariance (no SSC) "
