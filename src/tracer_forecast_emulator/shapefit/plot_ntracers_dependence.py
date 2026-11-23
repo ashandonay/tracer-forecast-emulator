@@ -109,8 +109,8 @@ def run_sweep(tracers, n_points: int, workers: int) -> dict:
           f"(~35 s each serially)")
 
     ctx = mp.get_context("spawn")
-    # maxtasksperchild: the full-shape likelihood leaks per build (bao
-    # CHANGELOG; a covar run OOM'd the box on 2026-07-29). Recycle often --
+    # maxtasksperchild: the full-shape likelihood leaks per build (enough to
+    # OOM the box over a long covar run). Recycle often --
     # the sweep is small enough that respawn cost is irrelevant.
     with ctx.Pool(workers, maxtasksperchild=8) as pool:
         results = pool.map(_sweep_worker, tasks, chunksize=1)

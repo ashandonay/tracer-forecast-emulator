@@ -3,8 +3,7 @@
 Checks (select with --check, default all):
 
   fiducial : per-tracer sigma/rho table at the DESI fiducial cosmology and the
-             DR1 passed counts (via util.ntracers — never hardcoded, bao
-             CHANGELOG §33n). Prints fractional errors so they can be compared
+             DR1 passed counts (via util.ntracers — never hardcoded). Prints fractional errors so they can be compared
              qualitatively against DESI DR1 full-shape per-tracer precision
              (sigma(fsigma8)/fsigma8 ~ 4-10%; direct-fit velocileptors, so
              order-of-magnitude only — do NOT tune to match).
@@ -39,7 +38,7 @@ from tracer_forecast_emulator.util import (TRACER_TYPE_CHOICES, get_tracer_confi
 TRACERS_ALL = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
 
 # One copy, in core: the mean labels are measured against it and the
-# fixed-template analysis fits with it (S161).
+# fixed-template analysis fits with it.
 FID_SAMPLE = sf_core.FIDUCIAL_SAMPLE
 
 
@@ -316,7 +315,7 @@ def check_mean_ap(tracers) -> None:
     for t in tracers:
         cosmo = DESI()
         cfg = get_tracer_config(t, analysis="shapefit", data_release="dr1")
-        # Must pass N_tracers: z_eff depends on it (S42), and the fiducial
+        # Must pass N_tracers: z_eff depends on it, and the fiducial
         # row below asserts q == 1 at the DR1 count, so the z used here has
         # to be the z the worker would derive for that same sample.
         z = sf_core._fs_compute_z_eff(
@@ -391,12 +390,12 @@ def check_mean_ap(tracers) -> None:
 # cached extractor gets built, let alone a label.
 _ZEFF_CONSISTENCY_TOL = 1e-9
 # A z_eff that ignored its inputs would pass the rows above vacuously -- which
-# is EXACTLY the pre-S42 bug (the mean path froze z_eff at the fiducial
-# cosmology and ignored N entirely), and it would sail through a
+# is EXACTLY what a mean path that froze z_eff at the fiducial cosmology and
+# ignored N would do, and it would sail through a
 # covar-vs-mean-agree test. So also require z_eff to actually move across the
 # grid. Measured spread (max-min)/min per tracer: LRG3 1.23e-2, ELG2 6.78e-3,
 # BGS 3.59e-3, QSO 1.81e-3, LRG1 4.14e-4, LRG2 2.43e-4. LRG1/LRG2 are the
-# tight ones (n̄P ~ 5 throughout, so N nearly cancels -- S42) and their spread
+# tight ones (n̄P ~ 5 throughout, so N nearly cancels) and their spread
 # is carried by the cosmology rows, not the N rows. 1e-4 sits 2.4x under the
 # tightest tracer, which is enough margin for CLASS jitter and still catches a
 # frozen or constant z_eff.
@@ -406,13 +405,13 @@ _ZEFF_SPREAD_MIN = 1e-4
 def check_zeff_consistency(tracers) -> None:
     """The covar and mean pipelines must derive the SAME z_eff.
 
-    This is the assertion S42 was made FOR but never made. mu and C of the
-    same per-tracer Gaussian likelihood are produced by two separate
-    pipelines and two separate generators, and before S42 they disagreed:
-    the covar path derived z_eff from the sampled cosmology while the mean
-    path froze it at the fiducial (up to 1.1% apart on QSO), and neither took
-    N_tracers into account (up to 1.22% across the box on LRG3). Both were
-    fixed, but nothing asserted that the fix left the two in agreement.
+    mu and C of the same per-tracer Gaussian likelihood are produced by two
+    separate pipelines and two separate generators, and nothing else ties
+    their z_eff together: deriving it from the sampled cosmology on one side
+    while freezing it at the fiducial on the other puts them up to 1.1% apart
+    on QSO, and neither need take
+    N_tracers into account (up to 1.22% across the box on LRG3). Both derive
+    it through one function; this asserts the two stay in agreement.
 
     Nothing else in the suite can see a re-divergence. `check_mean_ap` only
     ever touches the mean path, and it PINS z itself before calling the
@@ -434,7 +433,7 @@ def check_zeff_consistency(tracers) -> None:
               None (the generator default -- --z-eff still pins it).
 
     Note `area` is deliberately NOT passed to run_fisher: the covar path
-    defaults it internally (to tracer_area(tracer_bin, data_release) since S54),
+    defaults it internally (to tracer_area(tracer_bin, data_release)),
     while the mean worker receives it as an explicit task field. Forcing them
     equal here would hide a drift between those two routes to the footprint.
 
@@ -487,7 +486,7 @@ def check_zeff_consistency(tracers) -> None:
     print("  sites assembled the same arguments (cosmology mapping, area,")
     print("  N_tracers, data_release). The 'spread' row is the range of z_eff over")
     print("  the grid, and must be non-zero or the rows above pass vacuously:")
-    print("  that is precisely how the pre-S42 frozen-z_eff bug would hide.")
+    print("  that is precisely how a frozen z_eff would hide.")
     print(f"  Tolerances: consistency {_ZEFF_CONSISTENCY_TOL:g} "
           f"(observed: exactly 0), min spread {_ZEFF_SPREAD_MIN:g}.")
     if fails:

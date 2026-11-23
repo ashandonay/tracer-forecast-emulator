@@ -12,19 +12,18 @@
 #   ./run_mcmc_sweep.sh                          # 6 tracers x 4 seeds
 #   NITER=1000 SEEDS="1 2" ./run_mcmc_sweep.sh   # shorter
 #   TRACERS="LRG2 QSO" ./run_mcmc_sweep.sh       # subset
-#   COSMO=fiducial ./run_mcmc_sweep.sh           # reproduce S57/S63
+#   COSMO=fiducial ./run_mcmc_sweep.sh           # at the fiducial cosmology
 #
-# NITER is a CEILING, not a target (S72). Each chain stops when emcee's
+# NITER is a CEILING, not a target. Each chain stops when emcee's
 # criterion is met -- niter > 50*tau AND the tau estimate has settled to 1% --
 # so a job that exits early converged, and one that reaches NITER did not.
 # Which is which is recorded per seed in the JSON (`converged`, `converged_at`).
-# S63's fixed 2500 landed at 9-12 tau because tau's ESTIMATE grows with chain
+# A fixed 2500 lands at 9-12 tau because tau's ESTIMATE grows with chain
 # length: a Kaiser smoke run watched it go 6 -> 13 -> 19 -> 24 while niter/tau
 # sat at 8-10 throughout. Picking a bigger fixed number repeats that mistake.
 #
-# Seed sweeps are not optional here: `feedback_mcmc_chain_noise_sparse_tracers`
-# and the bao CHANGELOG both record that per-seed scatter is what bites, and
-# that it is worst for the sparse tracers (QSO, BGS) -- exactly the ones a
+# Seed sweeps are not optional here: per-seed scatter is what bites, and it
+# is worst for the sparse tracers (QSO, BGS) -- exactly the ones a
 # single-seed run would mislead us about.
 set -uo pipefail
 
@@ -38,41 +37,38 @@ SEEDS="${SEEDS:-42 43 44 45}"
 NITER="${NITER:-20000}"      # ceiling; see the convergence note above
 BURN="${BURN:-0.4}"
 THEORY="${THEORY:-rept}"
-COSMO="${COSMO:-dr1_map}"    # S70/S71: DESI's published ShapeFit-alone MAP
+COSMO="${COSMO:-dr1_map}"    # DESI's published ShapeFit-alone MAP
 
-# S128a: which window convolves the DERIVATIVES. "ours" is the DEFAULT and
+# Which window convolves the DERIVATIVES. "ours" is the DEFAULT and
 # pairs with WINDOWED_COV=1 below; "desi" goes alongside the bundle covariance;
-# WINDOW=none reproduces every pre-S128a chain, whose covariance is windowed and
-# whose theory is not -- inconsistent, 30.6%% vs 16.9%% against DESI on sigma.
+# WINDOW=none leaves the theory unconvolved -- with a windowed covariance that
+# is inconsistent, 30.6%% vs 16.9%% against DESI on sigma.
 WINDOW="${WINDOW:-ours}"
-# S135: the thecov series needs BOTH. --window only convolves the derivatives;
-# until S135 there was no way to ask for the windowed COVARIANCE at all, so
-# every chain before it sampled desilike's unwindowed Gaussian+SSC.
+# The thecov series needs BOTH. --window only convolves the derivatives;
+# WINDOWED_COV=1 selects the windowed COVARIANCE.
 #
-# BOTH ON BY DEFAULT. Every sweep in logs/ was already run this way by hand --
-# none has WINDOW=none -- so the defaults now say what the runs actually do.
-# Set WINDOW=none WINDOWED_COV=0 for the old unwindowed pair.
+# BOTH ON BY DEFAULT. Set WINDOW=none WINDOWED_COV=0 for the unwindowed pair.
 WINDOWED_COV="${WINDOWED_COV:-1}"
-# S140: solve the 6 LINEAR EFT nuisances analytically instead of sampling them.
+# Solve the 6 LINEAR EFT nuisances analytically instead of sampling them.
 # They enter the prediction linearly, so their posterior is exactly Gaussian and
 # the marginalisation is EXACT -- and they are the near-degenerate block (column
-# correlation 0.994, S134c) that emcee's stretch move cannot explore: the
+# correlation 0.994) that emcee's stretch move cannot explore: the
 # un-marginalised chains recover only 54-57% of the correct nuisance width, and
 # 8-21% for b2p/bsp. Costs 15% per iteration, drops 6 of 13 dimensions.
 MARG_LINEAR="${MARG_LINEAR:-0}"
-# S148. Per-tracer covariance override, as `cov_<tracer>.npz` in this directory.
+# Per-tracer covariance override, as `cov_<tracer>.npz` in this directory.
 # DESI's configuration -- derivatives at dr1_map with the covariance held at the
-# FIDUCIAL -- is now mcmc.py's DEFAULT (`--cov-at fiducial`), so a plain
+# FIDUCIAL -- is mcmc.py's DEFAULT (`--cov-at fiducial`), so a plain
 #   COSMO=dr1_map WINDOW=ours MARG_LINEAR=1 ./run_mcmc_sweep.sh
 # already runs it: mcmc.py builds C at the fiducial itself and substitutes it.
-# COV_AT=cosmology restores the old behaviour, both halves moving together.
+# COV_AT=cosmology moves both halves together.
 COV_AT="${COV_AT:-fiducial}"
 # COV_DIR still works and WINS over COV_AT -- point it at a
 # `dump_fiducial_cov.py --out-dir` tree to reuse dumped matrices instead of
 # rebuilding one per job. Per tracer, because each job here is one
 # (tracer, seed) and mcmc.py's --cov-file is a single path.
 COV_DIR="${COV_DIR:-}"
-# S147. EFT nuisance fiducials as a JSON string, e.g.
+# EFT nuisance fiducials as a JSON string, e.g.
 #   NUISANCE_FID='{"alpha0p": 44.6}' ./run_mcmc_sweep.sh
 # The emulator's inputs do not determine these, so they sit at the desilike
 # prior centre by default -- a forced convention worth -45% to +41% on

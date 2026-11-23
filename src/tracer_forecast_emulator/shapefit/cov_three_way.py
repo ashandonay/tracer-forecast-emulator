@@ -2,10 +2,10 @@
 DESI stat-only, DESI syst bundle.
 
 `--check cov` has always printed a large caveat that its ratios are not
-interpretable (§56): our analytic covariance is UNWINDOWED and nearly diagonal
+interpretable: our analytic covariance is UNWINDOWED and nearly diagonal
 (off/diag ~ 0.005) while DESI's is the covariance of a window-convolved
 estimator (nearest-neighbour ~ 0.6), so dividing them element-wise divides two
-different objects. §108 measured what the window is worth -- 1.8x to 3.9x on the
+different objects. The window is worth 1.8x to 3.9x on the
 diagonal, monotonic in n̄P₀ -- using thecov's survey kernels.
 
 Adding that third series is what makes the comparison like-for-like, because
@@ -18,8 +18,7 @@ asserts rather than interpolates.
 
 The theory going into the windowed covariance comes from
 `window_factor_per_tracer._multipoles_and_slices`, which rebuilds the pipeline's
-REPT prediction (§107 measured it as reproducing production to 0.4% after the
-Kaiser mismatch was fixed). Our own covariance carries its own P internally, so
+REPT prediction (it reproduces production to 0.4%). Our own covariance carries its own P internally, so
 the two are not bit-identical -- a ~0.4% effect, well below the factors here.
 
 Usage (from shapefit/, emulator env):
@@ -42,7 +41,7 @@ warnings.filterwarnings("ignore")
 
 _ELLS = (0, 2)
 # Kernel-grid kmin. Two bins below the fit range so thecov's miscounted
-# first bin falls outside it (S110).
+# first bin falls outside it.
 _KERNEL_KMIN = 0.01
 
 
@@ -105,16 +104,14 @@ def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
     # EACH SERIES AS PRODUCTION SHIPS IT, which is deliberately asymmetric:
     #   windowed_cov=False  ->  Gaussian + SSC   (legacy path, C_total)
     #   windowed_cov=True   ->  windowed Gaussian, NO SSC
-    # §112: `_ssc_cov` is unwindowed, and against the 3.8x smaller windowed
+    # `_ssc_cov` is unwindowed, and against the 3.8x smaller windowed
     # Gaussian the same term is 35.7% where DESI implies at most ~6.8%. It is
     # dropped there and kept here.
     #
-    # This is NOT the §111 bug, which compared C_total against a bare windowed
-    # Gaussian while claiming they were like-for-like. They are not like-for-
-    # like; they are what the two code paths actually produce, and that is the
-    # honest thing to plot. --with-ssc adds it to the windowed series anyway,
-    # which is the §112 diagnostic (it moves the data covariance 38% and the
-    # targets 0.2%).
+    # C_total against a bare windowed Gaussian is NOT like-for-like; it is
+    # what the two code paths actually produce, and that is the honest thing
+    # to plot. --with-ssc adds SSC to the windowed series anyway, as a
+    # diagnostic (it moves the data covariance 38% and the targets 0.2%).
     C_ssc = ours["info"]["cov_components"].get("C_SSC")
     if with_ssc:
         if C_ssc is None or C_ssc.shape != C_win.shape:
@@ -127,11 +124,11 @@ def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
     # carries the systematic covariance matrices DESI adds before fitting
     # (window-rotation marginalisation, HOD+PWE, imaging). `desi` above is the
     # bare statistical one; the two differ by 1.22-1.43 and only the bundle is
-    # behind DESI's published sigmas (S114). Missing bundles are not fatal --
+    # behind DESI's published sigmas. Missing bundles are not fatal --
     # the series is simply absent for that tracer.
     # NB this is _FS_BUNDLES = likelihood_spectrum-poles-rotated_syst-hod_...,
-    # the HOD systematic only. S123 measured the fuller
-    # syst-rotation-hod-photo variant: up to 4.2x the stat diagonal against
+    # the HOD systematic only. The fuller
+    # syst-rotation-hod-photo variant is up to 4.2x the stat diagonal against
     # 1.4-1.8x here, but <=2% in the compressed sigmas, because the extra piece
     # is rank 2 and the nuisance marginalisation absorbs it.
     C_bundle = None
@@ -147,7 +144,7 @@ def _gather(tracer, rotated, thetacut, theory, with_ssc=True):
     # which the windowed series drops, and SSC is rank one with correlation
     # EXACTLY 1 between every pair of bins -- so on a covariance image it washes
     # the whole triangle and makes the unwindowed panel look more coupled than
-    # the windowed one, which is the reverse of the truth (S112: the unwindowed
+    # the windowed one, which is the reverse of the truth (the unwindowed
     # Gaussian has 1.4% of off-diagonal elements above |corr| 0.01, the total
     # has 52%).
     C_gauss = ours["info"]["cov_components"].get("C_gauss")
@@ -233,7 +230,7 @@ _COV_SERIES_4 = (
     ("desi",   "DESI DR1 (stat only)"),
     # `bundle` reads _FS_BUNDLES, which is the syst-HOD file specifically, NOT
     # DESI's full systematic stack. The syst-rotation-hod-photo variant is up to
-    # 4.2x stat where this is 1.4-1.8x (S123). Label it for what it is: "syst
+    # 4.2x stat where this is 1.4-1.8x. Label it for what it is: "syst
     # bundle" reads as though it were everything.
     ("bundle", "DESI DR1 (stat + HOD syst)"),
 )
@@ -404,7 +401,7 @@ def main() -> int:
     # honest comparison. --no-ssc isolates the Gaussian/window piece.
     p.add_argument("--with-ssc", action="store_true",
                    help="also add our (unwindowed) SSC to the WINDOWED series. "
-                        "Off by default because production does not -- §112. "
+                        "Off by default because production does not. "
                         "The diagnostic, not the shipped configuration.")
     args = p.parse_args()
 

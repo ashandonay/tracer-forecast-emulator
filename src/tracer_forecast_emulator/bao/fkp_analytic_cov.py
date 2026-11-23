@@ -280,7 +280,7 @@ def _fkp_integrals(slices: NZSlices | None, P_FKP: float = P_FKP_DEFAULT,
     So pass `tracer_bin` to integrate over the real selection function instead.
     That is randoms-derived survey geometry -- the instrument's selection
     function, not DESI's results -- and so is permitted under
-    `feedback_no_fudge_factors` as amended 2026-08-11, on the same footing as
+    the no-fudge-factors rule (AGENTS.md), on the same footing as
     the thecov window kernels themselves.
 
     Falls back to the slice sum, loudly, when no cached kernels exist; `strict`

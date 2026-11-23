@@ -2,7 +2,7 @@
 """Plot n(z) per tracer bin -- the density the pipeline actually uses.
 
 Not the raw table columns: this calls `bao_core.cov_nbar_per_slice`, so what is
-drawn is what the covariance consumes. Since S87 that is one path for every bin
+drawn is what the covariance consumes. That is one path for every bin
 -- the `nbar_total` column, which sums a combined bin's parents rather than
 FKP-averaging them, and is identical to `nbar_desi_nx` where there is only one
 parent. The `N*frac/V` fallback is drawn dashed if it ever fires; it should not.
@@ -41,7 +41,7 @@ BINS = ["BGS", "LRG1", "LRG2", "LRG3", "LRG3_ELG1", "ELG2", "QSO"]
 # ELG1 is NOT a DR1 analysis bin -- 0.8<z<1.1 is fit as the combined LRG3_ELG1,
 # and tracers.yaml has no ELG1 entry -- so it never reaches a covariance and
 # cannot go through cov_nbar_per_slice. It is drawn as a parent decomposition
-# (S88) so the combined bin's `nbar_total` is visibly the sum of its two halves.
+# so the combined bin's `nbar_total` is visibly the sum of its two halves.
 PARENTS = ["ELG1"]
 COLOR = dict(zip(BINS + PARENTS, PALETTE))
 
@@ -172,8 +172,8 @@ def main() -> int:
 
     # Two lines: one pass at this ran off the right edge of the canvas.
     src_note = (
-        "solid = analysis bin — DESI nbar_total · α(N), parents summed not FKP-averaged (S87)\n"
-        "dotted = parent decomposition, so LRG3_ELG1 reads as LRG3 + ELG1 (S88); ELG1 alone is never fit")
+        "solid = analysis bin — DESI nbar_total · α(N), parents summed not FKP-averaged\n"
+        "dotted = parent decomposition, so LRG3_ELG1 reads as LRG3 + ELG1; ELG1 alone is never fit")
     fig.text(0.008, 0.010, src_note, fontsize=8.5, color=INK_3, linespacing=1.5)
     fig.tight_layout(rect=(0, 0.065, 1, 1))
     a.out.parent.mkdir(parents=True, exist_ok=True)

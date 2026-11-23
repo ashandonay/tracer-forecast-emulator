@@ -1,27 +1,25 @@
 #!/usr/bin/env python
 """Score the FROZEN fiducial kernels against kernels built at the sampled Omega_m.
 
-The shapefit twin of `bao/frozen_kernel_check.py`, and it exists because §145c's
-numbers came from an ad-hoc script that was never committed -- so the shapefit
-cosmology axis had no reproducible harness at all.
+The shapefit twin of `bao/frozen_kernel_check.py`: the reproducible harness for
+the shapefit cosmology axis.
 
-WHAT IS NEW HERE (§152)
------------------------
-§145c scored the DATA covariance: the 72x72 thecov matrix on the fit grid. That
+DATA vs TARGET COVARIANCE
+-------------------------
+The DATA covariance is the 72x72 thecov matrix on the fit grid. Scoring it
 answers "is this the same covariance". The emulator does not carry a covariance,
 it carries ten numbers -- four sigmas and six correlations of (q_iso, q_ap,
 f_sigmar, m) -- so the question the LABELS pose is "does it give the same
 forecast", and that is a D_J on the 4x4 those ten numbers reconstruct.
 
-bao/§151's measurement is that the two DISAGREE IN SIGN. On the BAO grid at
-LRG2, `frozen+full` improves the data covariance (D_J 4.715 -> 3.440) and
-degrades the target covariance (0.00059 -> 0.01335) at the same design point.
-`11af230` explains why: the frozen-kernel error sits almost entirely in weak
+The two can DISAGREE IN SIGN. On the BAO grid at LRG2, `frozen+full` improves
+the data covariance (D_J 4.715 -> 3.440) and degrades the target covariance
+(0.00059 -> 0.01335) at the same design point, because the frozen-kernel error
+sits almost entirely in weak
 directions the Fisher never samples, so a data-covariance summary is scoring
 directions the labels never see.
 
-Both columns are printed, so §145c's numbers remain checkable in the column they
-were measured in.
+Both columns are printed.
 
 THE ARMS
 --------
@@ -32,18 +30,17 @@ kernels held identical:
     frozen+full   fiducial kernels, cosmo=<sampled>       <- both corrections on
     true          true_omega_m=<Om>, AND cosmo=<sampled>  <- ground truth
 
-`cosmo=` on the true arm is §145c's trap and is NOT optional: `thecov_kernels
+`cosmo=` on the true arm is NOT optional: `thecov_kernels
 --omega-m` moves the randoms' POSITIONS and nothing else, while `nz_raw` stays a
 comoving density in DESI's FIDUCIAL frame. Without it the true arm differs in
-DENSITY as well as geometry, which inflated every §145a/§145b number by 2-5x.
+DENSITY as well as geometry, which inflates every number by 2-5x.
 
 THE PRODUCTION CELL
 -------------------
-Both `windowed_cov` AND `wmatrix` are on, which is §149's `windowed_conv` and
-what the generator emits since §151. §145c could not have been in this cell --
-nothing could, before §151 -- so its target-space numbers, had it printed any,
-would have been the 1.572 corner rather than production. The DATA covariance is
-untouched by the window matrix, which is why the data column still compares.
+Both `windowed_cov` AND `wmatrix` are on, which is `windowed_conv` and what the
+generator emits; with `windowed_cov` alone the target-space numbers would be
+the 1.572 corner rather than production. The DATA covariance is untouched by
+the window matrix, which is why the data column compares either way.
 
 Usage (from shapefit/, emulator env):
     python frozen_kernel_check.py --tracers LRG2 --omega-m 0.20 0.50
@@ -114,7 +111,7 @@ def _spy(extra):
     Intercepting the REAL call rather than rebuilding `pk_ext` keeps the theory
     input byte-identical across arms by construction; `cap["pk"]` is then
     compared across arms, which is the check that would catch an arm differing
-    in something unintended (the §145c failure mode).
+    in something unintended (such as a density-frame mismatch).
 
     Patching the module object is sound because `core.py` imports
     `windowed_cov` inside the call, so it re-looks-up the attribute every time.
@@ -190,10 +187,10 @@ def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None):
 def compare(tracer, om, n_factor=1.0, joint=False):
     """frozen / frozen+full / true (/ joint) at one (tracer, Omega_m).
 
-    `joint` adds bao/§107's fourth branch -- kernels built at BOTH this density and
+    `joint` adds windowed_cov's fourth branch -- kernels built at BOTH this density and
     this Omega_m -- and makes IT the reference. The `true` arm then stops being
     ground truth and becomes a scored approximation: it is kernels at the right
-    geometry with the density REACHED BY §122's block rescale, so scoring it
+    geometry with the density REACHED BY the shot-noise block rescale, so scoring it
     against `joint` measures exactly whether that rescale survives off-fiducial
     geometry. That is the one question the edges of the box cannot answer.
     """
@@ -222,7 +219,7 @@ def compare(tracer, om, n_factor=1.0, joint=False):
             raise RuntimeError(
                 f"{tracer} Om={om}: theory input differs between 'frozen' and "
                 f"'{name}' by {d:.3e}. The arms would then differ in the THEORY "
-                f"as well as the kernels, which is the §145c failure mode.")
+                f"as well as the kernels.")
 
     # And the covariances must NOT be identical: a silent no-op would score the
     # approximation against itself and report zero error.
@@ -259,10 +256,10 @@ def _report(tracer, om, res):
     for name in [k for k in ("frozen", "frozen+full", "true", "joint")
                  if k in res and k != ref]:
         s, r = res[name]["sigma"], res[name]["rho"]
-        # NO D_J -> sigma conversion, in EITHER column. Both the retracted
-        # sqrt(D_J/2) and §150's k=4 inversion of 0.5k(c^2+1/c^2-2) assume the
-        # fractional error is UNIFORM across eigendirections; 11af230 measured
-        # that assumption false by 20-100x on the BAO grid, where the error
+        # NO D_J -> sigma conversion, in EITHER column. Both sqrt(D_J/2) and the
+        # k=4 inversion of 0.5k(c^2+1/c^2-2) assume the fractional error is
+        # UNIFORM across eigendirections; that assumption is false by 20-100x
+        # on the BAO grid, where the error
         # concentrates in directions the Fisher never samples. sigma is
         # MEASURED here instead, from the arms themselves.
         err = max(abs(a / b - 1.0) for a, b in zip(s, st) if b > 0)
@@ -316,9 +313,9 @@ def main() -> int:
     ap.add_argument("--n-factor", type=float, default=1.0,
                     help="density relative to DR1. The cosmology axis is what "
                          "this measures, so the default holds N fixed; vary it "
-                         "only to check the two axes do not interact (§150).")
+                         "only to check the two axes do not interact.")
     ap.add_argument("--joint", action="store_true",
-                    help="bao/§107. Score against kernels built at BOTH n_factor "
+                    help="Score against kernels built at BOTH n_factor "
                          "and Omega_m, making `true` a scored approximation "
                          "rather than the reference. Needs a joint kernel.")
     ap.add_argument("--self-test", action="store_true")

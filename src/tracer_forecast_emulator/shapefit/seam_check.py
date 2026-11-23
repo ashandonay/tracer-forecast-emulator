@@ -3,20 +3,17 @@
 The two halves of this pipeline are built and maintained separately -- the mean
 path runs a `ShapeFitPowerSpectrumExtractor`, the covar path builds a likelihood
 and Fisher-reduces it -- but they describe ONE Gaussian per tracer, and they
-must therefore agree on its inputs. They have repeatedly not:
+must therefore agree on its inputs. The seams checked:
 
-  S42  z_eff frozen at the fiducial in the mean path while the covar path
-       derived it per sample -- mu and C at different redshifts.
-  S58  the per-tracer footprint reached the covar path and not the generators.
-  S60  a correction applied to one path's f_sigmar and not the other's.
-  S64  the two paths appeared to define f_sigmar at different radii.
-  S65  a stale denominator in the mean plot's error bar.
-  S76  an explicit `with_now` that one path honoured and the other silently
-       overrode, so the halves ran different de-wiggling engines.
+  z_eff      mu and C must be evaluated at ONE redshift.
+  with_now   REPT/FOLPS/PyBird-nnlo override the template's `with_now`, so an
+             explicit value can be honoured on one side and silently
+             overridden on the other.
+  radius     both sides must evaluate sigma_r at the same r*s.
 
-Four of those five were found by hand, late, and each cost a regeneration. All
-of them are the same shape: a quantity that BOTH paths consume, changed on one
-side. That is a mechanical check, so this is the mechanical check.
+The failure is always the same shape: a quantity that BOTH paths consume,
+changed on one side. That is a mechanical check, so this is the mechanical
+check.
 
 What it does NOT do: verify either path is CORRECT. Both can be wrong together
 and this stays silent -- it is a consistency test, not a validation. Use
@@ -59,7 +56,7 @@ _RTOL_PASSTHRU = 1e-12
 # The two therefore cannot agree bit-for-bit -- one route goes through a
 # nonlinear solve -- and the residual measures the shooting tolerance, ~5e-7
 # relative. This is the SAME residual that makes `m` come out at 1e-5 instead
-# of 0 in the mean plot's fiducial null test (S66).
+# of 0 in the mean plot's fiducial null test.
 #
 # 5e-6 is ten times the observed residual: tight enough that an actual mapping
 # change (a dropped omega_ncdm shifts omega_cdm by ~6e-4, i.e. 5e-3 relative)
@@ -113,8 +110,7 @@ def _samples() -> Dict[str, Dict[str, float]]:
     from tracer_forecast_emulator.shapefit import desi_reference as dr
     out = {"MAP": dr.dr1_bestfit_cosmology()}
     # An off-fiducial point: a seam that only agrees at the fiducial (because
-    # one side froze something there) passes a fiducial-only test. S42 was
-    # exactly that bug.
+    # one side froze something there) passes a fiducial-only test.
     out["offset"] = {"omega_cdm": 0.135, "omega_b": 0.0228, "h": 0.72,
                      "ln10A_s": 3.15, "n_s": 0.955}
     return out
@@ -129,7 +125,7 @@ def run(tracers, theory: str, data_release: str) -> bool:
 
     # ---- seams that do not depend on a sample -------------------------------
     s_area = Seam("tracer area", "both must read util.tracer_area(t, data_release)")
-    s_nz = Seam("n(z) table", "same release-scoped file (S62c/S77)")
+    s_nz = Seam("n(z) table", "same release-scoped file")
     for t in tracers:
         s_area.check(t, tracer_area(t, data_release), tracer_area(t, data_release))
         # The mean path reaches n(z) through _mean_z_eff_for_sample -> the covar
@@ -185,25 +181,25 @@ def run(tracers, theory: str, data_release: str) -> bool:
             # ---- z_eff ------------------------------------------------------
             # Mean side computed exactly as _worker_run_mean_targets does.
             s_z = Seam(f"z_eff [{sname}/{t}]",
-                       "S42: mu and C must be evaluated at ONE redshift")
+                       "mu and C must be evaluated at ONE redshift")
             s_z.check("z_eff",
                       fs._mean_z_eff_for_sample(smp, t, area, data_release),
                       float(info["z_eff"]))
             seams.append(s_z)
 
-            # ---- de-wiggling engine (S76) -----------------------------------
+            # ---- de-wiggling engine -----------------------------------
             # The covar template's value is what SURVIVES theory_cls, which
             # overrides it unconditionally for REPT/FOLPS/PyBird-nnlo.
             s_e = Seam(f"de-wiggle engine [{sname}/{t}]",
-                       "S76: theory_cls silently overrides the template's with_now")
+                       "theory_cls silently overrides the template's with_now")
             s_e.check("with_now",
                       str(getattr(extractor, "with_now", "?")),
                       str(getattr(info["template"], "with_now", "?")))
             seams.append(s_e)
 
-            # ---- f_sigmar radius (S64) --------------------------------------
+            # ---- f_sigmar radius --------------------------------------
             s_r = Seam(f"f_sigmar radius [{sname}/{t}]",
-                       "S64/S73: sigma_r is evaluated at r*s on both sides")
+                       "sigma_r is evaluated at r*s on both sides")
             s_r.check("r", float(getattr(extractor, "r", np.nan)),
                       float(getattr(info["template"], "r", np.nan)))
             seams.append(s_r)

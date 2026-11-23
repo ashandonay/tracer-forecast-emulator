@@ -8,8 +8,8 @@ frozen on disk at the DESI fiducial. Cosmology reaches it only through P(k). So
 a design point away from the fiducial gets a covariance whose GEOMETRY belongs
 to a different universe, and nothing in the pipeline knows by how much.
 
-S102 does not answer this. It compared three CONFIGURATIONS that all used the
-same frozen kernels, and measured the cost of partial frame-fixing (0.4-0.6%).
+Comparing configurations that all use the same frozen kernels does not answer
+this; it measures only the cost of partial frame-fixing (0.4-0.6%).
 Whether the frozen kernels are an adequate substitute for kernels actually built
 at that cosmology is a different question, and needs kernels built there.
 

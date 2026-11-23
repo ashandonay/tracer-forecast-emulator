@@ -49,20 +49,20 @@ Dependency direction: `core.py` → (`bao/core.py`, `util.py`); `fourier_space.p
 
 | choice | value | why |
 |---|---|---|
-| Template | `ShapeFitPowerSpectrumTemplate(apmode="qisoqap", with_now="peakaverage")`, fiducial at the sampled cosmology | `with_now` MUST be explicit — but here the value is `peakaverage`, not BAO's `wallish2018` (§76): REPT overwrites this argument unconditionally, and DESI's full-shape baseline IS REPT, so `peakaverage` is what they ran. `dn` stays fixed — un-fixing it changes the definition of `m`. The template sits at the sampled cosmology, not at DESI's fiducial; `--fixed-template` runs the other convention and §161 measures the difference. |
-| **Theory** | **`REPTVelocileptorsTracerPowerSpectrumMultipoles`** (pluggable `theory_cls`) | **This is DESI's own baseline** — 2024 V §4.7 item 2, *"We select velocileptors with its EPT option as our baseline choice"*. Kaiser remains available but is a different model, not an approximation: it under-reports σ by 1.6–2.1× and inverts two ρ signs on every tracer (§15/§16). Audited over the full prior box: REPT adds **zero** failures relative to Kaiser (§22). |
+| Template | `ShapeFitPowerSpectrumTemplate(apmode="qisoqap", with_now="peakaverage")`, fiducial at the sampled cosmology | `with_now` MUST be explicit — but here the value is `peakaverage`, not BAO's `wallish2018`: REPT overwrites this argument unconditionally, and DESI's full-shape baseline IS REPT, so `peakaverage` is what they ran. `dn` stays fixed — un-fixing it changes the definition of `m`. The template sits at the sampled cosmology, not at DESI's fiducial; `--fixed-template` runs the other convention. |
+| **Theory** | **`REPTVelocileptorsTracerPowerSpectrumMultipoles`** (pluggable `theory_cls`) | **This is DESI's own baseline** — 2024 V Sec. 4.7 item 2, *"We select velocileptors with its EPT option as our baseline choice"*. Kaiser remains available but is a different model, not an approximation: it under-reports σ by 1.6–2.1× and inverts two ρ signs on every tracer. Audited over the full prior box: REPT adds **zero** failures relative to Kaiser. |
 | Nuisances | `prior_basis='physical'` → b1p, b2p, bsp, alpha0p, alpha2p, sn0p, sn2p — all Schur-marginalised | Matches DESI Table 4 **exactly**, including prior widths. `prior_basis='physical'` is what puts SN0 in units of 1/n̄ and SN2 in f_sat σ_v²/n̄, which is DESI's normalisation. Per-tracer preset (fsat, sigv) resolved by `core.default_theory_kwargs` from `tracers.yaml`. |
-| Fit range | ells (0, 2), klim `[0.02, 0.2, 0.005]` | Matches DESI: §4.7 item 3 drops the hexadecapole deliberately ("it causes stronger prior weight effects"), and item 4 sets 0.02 < k < 0.20. |
-| Tracers | BGS, LRG1, LRG2, **LRG3**, ELG2, QSO | **LRG3 is LRG-only, not LRG3+ELG1.** ELG1 failed DESI's pre-unblinding fibre-collision tests for growth-rate measurements and is excluded from full shape, while remaining in the BAO analysis (§2). `tracers.yaml` is analysis-scoped for exactly this reason (§31/§32). No Lya. |
+| Fit range | ells (0, 2), klim `[0.02, 0.2, 0.005]` | Matches DESI: Sec. 4.7 item 3 drops the hexadecapole deliberately ("it causes stronger prior weight effects"), and item 4 sets 0.02 < k < 0.20. |
+| Tracers | BGS, LRG1, LRG2, **LRG3**, ELG2, QSO | **LRG3 is LRG-only, not LRG3+ELG1.** ELG1 failed DESI's pre-unblinding fibre-collision tests for growth-rate measurements and is excluded from full shape, while remaining in the BAO analysis. `tracers.yaml` is analysis-scoped for exactly this reason. No Lya. |
 | Recon | none (pre-recon everywhere) | Full shape is a pre-recon analysis: no Σ_post, no smoothing_scale/bias_recon, no shifted-random shot term. |
-| Damping | `theory_fiducial_params` per theory; under REPT only `b1p` is set | The BAO de-wiggling scales must NOT be fed into a full-spectrum Gaussian damping — doing so drove P2 negative above k≈0.155 (§14). `float_sigma_damp` is a no-op under REPT, which has no `sigmapar`. |
-| Broadband | none polynomial; the EFT counterterms and stochastic terms above ARE the small-scale freedom | DESI full-shape has no polynomial broadband either. Do not graft the BAO `pcs` basis onto FS, and do not tune nuisance choices to close the ratio to DESI (bao §33r error-cancellation lesson). |
-| Window | **the DESI survey window, on by default** | The window is part of the measurement, not an option. `--windowed` (default; `--no-windowed` to revert) moves thecov's windowed covariance AND the matching window matrix on the theory together — §149's production cell, D_J **0.828** against **1.448** for no window at all. It was opt-in only because it could not be built: `run_fisher` took no wmatrix until §151, so every earlier default was the one reachable arm rather than a choice. ⚠ Setting `windowed_cov` ALONE is §149's *worst* corner (windowed covariance, unwindowed derivatives, D_J 1.572) — labels made with the old opt-in `--windowed` are that cell and must be regenerated, not trusted. The earlier "moves σ ~5% the wrong way" reading (§19) predates all of this. |
+| Damping | `theory_fiducial_params` per theory; under REPT only `b1p` is set | The BAO de-wiggling scales must NOT be fed into a full-spectrum Gaussian damping — doing so drove P2 negative above k≈0.155. `float_sigma_damp` is a no-op under REPT, which has no `sigmapar`. |
+| Broadband | none polynomial; the EFT counterterms and stochastic terms above ARE the small-scale freedom | DESI full-shape has no polynomial broadband either. Do not graft the BAO `pcs` basis onto FS, and do not tune nuisance choices to close the ratio to DESI (that only cancels one error against another). |
+| Window | **the DESI survey window, on by default** | The window is part of the measurement, not an option. `--windowed` (default; `--no-windowed` to revert) moves thecov's windowed covariance AND the matching window matrix on the theory together — the production cell, D_J **0.828** against **1.448** for no window at all. ⚠ Setting `windowed_cov` ALONE is the *worst* corner (windowed covariance, unwindowed derivatives, D_J 1.572); the builder refuses it unless asked. |
 | Cosmology basis | `omega_cdm, omega_b, h, ln10A_s, n_s` (+ `w0`, `wa`) | Full shape constrains the P(k) shape/amplitude — no (Om, hrdrag) compression. No Ω_k models yet. |
-| Domain constraint | derived Ω_m ∈ [0.01, 0.99] (`core._check_omega_m`, fail-fast) | The raw omega box reaches Ω_m ~ 17; ~58% of the raw LHS box is out-of-domain and rejected before any CLASS init (measured acceptance 42.2%, §22). In-domain failure rate is 0 for **both** theories. **The bedcosmo prior must carry the same constraint.** |
+| Domain constraint | derived Ω_m ∈ [0.01, 0.99] (`core._check_omega_m`, fail-fast) | The raw omega box reaches Ω_m ~ 17; ~58% of the raw LHS box is out-of-domain and rejected before any CLASS init (measured acceptance 42.2%). In-domain failure rate is 0 for **both** theories. **The bedcosmo prior must carry the same constraint.** |
 | FS band kernel | `dF/dk ∝ k²` over [0.02, 0.2] | Replaces the BAO Silk kernel in the FKP V_eff → n_eff mapping and the z_eff weight. |
-| Fiducial cosmology | cosmoprimo `("DESI", …)` = AbacusSummit c000 | DESI 2024 V Table 6 row 1; §4.7 item 10 uses this one cosmology as BOTH grid and template cosmology. Verified: our fiducial distances reproduce their Table 11 to ≤0.13%. |
-| Cov | thecov survey-kernel covariance on the default windowed path (SSC dropped, §112); Gaussian FKP-effective-volume + SSC under `--no-windowed`, which is what `covar/v1`–`v3` hold | Shared `bao/core.py` machinery; recon-shot term dropped (pre-recon). Windowed needs kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid, and raises rather than falling back. |
+| Fiducial cosmology | cosmoprimo `("DESI", …)` = AbacusSummit c000 | DESI 2024 V Table 6 row 1; Sec. 4.7 item 10 uses this one cosmology as BOTH grid and template cosmology. Verified: our fiducial distances reproduce their Table 11 to ≤0.13%. |
+| Cov | thecov survey-kernel covariance on the default windowed path (SSC dropped); Gaussian FKP-effective-volume + SSC under `--no-windowed`, which is what `covar/v1`–`v3` hold | Shared `bao/core.py` machinery; recon-shot term dropped (pre-recon). Windowed needs kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid, and raises rather than falling back. |
 
 **Target contract.** `TARGET_NAMES` = 4 `sigma_*` + 6 `rho_*`. The name
 prefixes are load-bearing: `util.transform_emulator_targets_*` and the
@@ -82,7 +82,7 @@ m = −4.5e−05 at the DESI fiducial cosmology.
 ⚠ Watch the naming collision: **desilike's `m` is a different quantity** — the
 absolute log-slope of the de-wiggled spectrum at k_p, ≈ −0.5775 — and desilike's
 `dm = m − m_fid` is what equals DESI's m. The mean worker therefore reads
-`extractor.dm` into a target named `m`. Emitting the deviation also keeps §24's
+`extractor.dm` into a target named `m`. Emitting the deviation also keeps the
 theory-dependent `m_fid` out of the interface entirely (REPT's attached template
 reports −0.6699 where the extractor says −0.5775). σ is offset-invariant, so the
 covar targets `sigma_m` / `rho_*_m` are unaffected and consistently named.
@@ -123,7 +123,7 @@ provides both the REPT theory and the 1-loop displacement variances.
   Ω_m acceptance, so it costs attempts, not samples.
 - `--maxtasksperchild` defaults to 50. **Do not disable it** — the covar
   workers leak and a wide pool has OOM-killed the box.
-- `covar` generation is resumable (§172, mechanism in `bao/README.md` §1):
+- `covar` generation is resumable (mechanism in `bao/README.md`):
   rows go to `{save_path}/{tracer}_partial.npz` as they finish, and a killed
   run is continued by rerunning the same command with `--resume`.
 - The `N_tracers` box comes from `util.ntracers_range`. **Never hardcode N.**
@@ -156,49 +156,42 @@ python comparison_plots.py score --cov-series windowed_conv bundle_full=$LOGDIR/
 ```
 
 `--relative` means `σ/σ_DESI − 1` for σ and the residual `ρ − ρ_DESI` for ρ; a
-ratio is not used for ρ because ρ crosses zero and changes sign (§124).
+ratio is not used for ρ because ρ crosses zero and changes sign.
 
 **For current σ/σ_DESI per tracer, run the plot** — `comparison_plots.py
 sigma --relative` draws it live, per tracer and quantity; `comparison_plots.py
 score` prints the aggregate (mean |σ/DESI−1|, |Δρ| and Jeffreys D_J per
 method), which is the number to compare configurations on. Neither reproduces
-a 6×4 text grid; read the values off the σ figure. This README used to carry a
-frozen 6×4 table; it was measured on the unwindowed pre-`pk_renorm` pipeline
-and both §133 (shot noise) and §149/§151 (the windowed cell, D_J 1.448 → 0.828)
-moved the forecast afterwards, so it had become a snapshot of a pipeline that
-no longer exists. `bao/README.md` quotes no such table either, for the same
-reason: a number pinned in prose ages while the code moves.
+a 6×4 text grid; read the values off the σ figure. Neither README quotes such
+a table: a number pinned in prose ages while the code moves.
 
-Two findings from that era are structural rather than numeric, and stand:
+Two findings from the unwindowed pipeline are structural rather than numeric:
 
 - The forecast is systematically **tighter** than DESI, and there is **no trend
   with redshift or density** — corr(ratio, z_eff) = −0.128, corr(ratio, n̄P₀) =
-  +0.199, and BGS is the worst agreement at the *lowest* redshift (§33; an
-  earlier "degrades with redshift" claim was a five-of-six cherry-pick).
+  +0.199, and BGS is the worst agreement at the *lowest* redshift.
 - Two ρ offsets are systematic across all six tracers: ρ(qap, fσ_r) too strong,
-  ρ(fσ_r, m) too weak (§124 for why ρ is compared as a residual, not a ratio).
+  ρ(fσ_r, m) too weak (ρ is compared as a residual, not a ratio, because it
+  crosses zero).
 
-Both predate the windowed cell, so treat the *direction* as established and
-re-measure the size before quoting it.
+Both were measured without the window, so treat the *direction* as
+established and re-measure the size before quoting it.
 
 The **mean** pipeline is separately validated and in good shape: it reproduces
 DESI's Table 11 fiducial fσ_s8 to ≤0.4% on four tracers (LRG1 exact to 4
 decimals), with LRG3 and QSO off by 0.7% and 4.4% for known sample and z_eff
 reasons. qiso/qap reproduce independent distance ratios to 7e−5.
 
-**The σ deficit: the covariance half is settled, the rest is not.** The
-shot-noise discrepancy that led this section — our `V/N` = 3595 for LRG2
-against DESI's measured `num_shotnoise/norm` = 5229.5, a factor **1.4545** — is
-resolved in **§133**: the gap is `(P + Pshot)²`, a normalisation convention
-still live inside thecov's covariance, not the survey geometry. The `pk_renorm`
-fix follows from it. Ruled out along the way and *not* worth reopening: the
-V_eff-vs-I₁₂/I₂₂ definition (§26a), mean completeness (§26c/§27, both by
-Cauchy–Schwarz and empirically), the slice parser bug (§28), and the area
-normalisations (§29 — the same n̄ construction is shared with `bao/`).
+**The σ deficit: the covariance half is settled, the rest is not.** Our `V/N`
+= 3595 for LRG2 against DESI's measured `num_shotnoise/norm` = 5229.5, a factor
+**1.4545**, is a normalisation convention inside thecov's `(P + Pshot)²`, not
+the survey geometry; `pk_renorm` (`windowed_cov._desi_shot_renorm`) puts the
+shot noise on DESI's normalisation. Not the cause, and *not* worth reopening:
+the V_eff-vs-I₁₂/I₂₂ definition, mean completeness (both by Cauchy–Schwarz and
+empirically), and the area normalisations (the same n̄ construction is shared
+with `bao/`).
 
-What remains open is the *theory* side rather than the covariance. Read
-§133 and §149–§158 before reopening any of it; the §26–§29 thread is closed and
-several plausible mechanisms in it have already been killed.
+What remains open is the *theory* side rather than the covariance.
 
 ## 3. Regression harness
 
