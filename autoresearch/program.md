@@ -74,7 +74,8 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
    split). One search/promotion covers all tracers.
 2. **Point at the data**: set `EMULATOR_DATA_DIR` / `EMULATOR_TRACER` for the
    target config's `{TRACER}_{train,test}.npz`. Use the current production
-   dataset for that config, and check its date against the changelogs first.
+   dataset for that config, and check its date against the root
+   `CHANGELOG.md` Labels lines first.
 3. **Search** (log reasoning + results to `experiments.md` as you go):
    - prune with `screen.py` (fast), then confirm with `validate.py` (faithful,
      ≥3 seeds). Edit `model.py` for structural ideas.

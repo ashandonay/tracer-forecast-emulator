@@ -28,27 +28,18 @@ Public repo. Omit session links from commits and PRs (`Co-Authored-By` is fine).
 | Emulator training / eval / data layout / `scale_data.py` | root `README.md` |
 | Shared figures, marker + colour scheme | `plotting/README.md` |
 | Architecture search and promotion protocol | `autoresearch/README.md`, `autoresearch/program.md` |
-| **Why** a choice was made, and whether it still stands | `bao/CHANGELOG.md`, `shapefit/CHANGELOG.md` (frozen at bao §166, shapefit §172) |
+| **Why** the code is the way it is | the comments and docstrings beside it; the PR that introduced it |
 | What each version changed for users | root `CHANGELOG.md` |
 | Vendored DESI tables and their origin | `data/dr1/PROVENANCE.md`; builders in `survey/README.md` |
 
-### The changelogs are the real memory
+### Comments explain the code as it is
 
-Both start with a `READ THIS FIRST` header — read it before citing any section.
-The short version:
-
-- They are dated lab notebooks (~6.6k and ~15k lines). **Entries are not revised
-  when a later one overturns them.** Each file carries a machine-derived index
-  of entries a later entry corrects; supersession is marked in-place only where
-  someone remembered.
-- `S<N>` and `§<N>` are interchangeable and **file-local**. bao §104 and
-  shapefit §104 are unrelated entries. Always qualify across files:
-  `bao/§104`, `shapefit/§104`.
-- Before acting on a section, grep forward for its number.
-
-**Both notebooks are frozen** at bao §166 and shapefit §172. Do not add
-entries to them. Record what a change does in the root `CHANGELOG.md` (below),
-and the reasoning behind it in the PR description.
+Comments, docstrings, help text and READMEs say what the code does now and
+why it is implemented that way. They do not cite changelog sections or narrate
+history ("used to", "until", "fixed in", "was wrong before"). A warning that
+protects against a real trap stays, written as a current fact. The reasoning
+behind a change goes in its PR description; what it changes for users goes in
+the root `CHANGELOG.md` (below).
 
 ## Versioning and the root changelog
 
@@ -81,8 +72,7 @@ moves past your version before merge, rebase and take the next number.
 Pinned: desilike @ `4cfd6bec`, cosmoprimo @ `1b100803`, `lsstypes`. Install
 **from the SHAs, never bare `main`** — neither is on PyPI and both report
 `Version: 1.0.0` forever, so `pip show` cannot tell two installs apart; read
-`direct_url.json` in the `.dist-info`. Commands in `bao/README.md` and
-`bao/CHANGELOG.md` §35. `mcmc.py` also needs `blackjax`; shapefit needs
+`direct_url.json` in the `.dist-info`. Commands in `bao/README.md`. `mcmc.py` also needs `blackjax`; shapefit needs
 `velocileptors`. NERSC's `~/.conda/envs/emulator` is on older versions — match
 the pins before generating training data there.
 
@@ -161,8 +151,7 @@ silently. Do not reintroduce it.
   picks the current baseline for you (newest `baseline_*.npz` in
   `util.regress_dumps_dir(analysis)`, under `$SCRATCH`, taken on clean main),
   so every checkout and worktree on a machine shares one set. Compare dumps
-  from the same machine: XLA's reductions depend on the thread count
-  (shapefit/§165).
+  from the same machine: XLA's reductions depend on the thread count.
 - **Run output does not live in the working tree.** Figures →
   `util.plots_dir()` (gitignored; names must carry their analysis as a prefix
   where the concept is shared). Logs → `util.logs_dir(analysis)`. Chains →
@@ -170,19 +159,17 @@ silently. Do not reintroduce it.
   `util.regress_dumps_dir(analysis)`. MLflow is per-analysis, so run IDs
   resolve in only one store.
 - **Never pin a measured number into a README.** No README quotes per-tracer
-  σ/σ_DESI values: shapefit's frozen 6×4 scorecard was deleted rather than
-  re-measured (it predated §133 and the §149/§151 windowed cell) and bao never
-  had one, because bao's numbers live in `comparison_plots.py`'s own printed
-  table and are recomputed every run. Quote the command, not the output —
-  `sigma --relative` for the per-tracer figure, `score` for the aggregate.
-- **Check a cited section before repeating what a comment says about it.** The
-  `--windowed` help text described config-space Grieb's 0.72–0.85 as the
-  unwindowed Fourier arm's; bao/§106 pairs that number with the config frame.
-  The claim had been copied into a commit message and two files before anyone
-  opened §106.
-- **Write down what a later entry overturns.** When a change refutes an earlier
-  changelog section, say so in the change's root `CHANGELOG.md` entry and PR
-  description, naming the section (`CORRECTION`/`SUPERSEDES` bao/§N).
+  σ/σ_DESI values: a number pinned in prose ages while the code moves. bao's
+  numbers live in `comparison_plots.py`'s own printed table and are recomputed
+  every run. Quote the command, not the output — `sigma --relative` for the
+  per-tracer figure, `score` for the aggregate.
+- **Verify a claim before repeating what a comment says about it.** Recompute
+  the number or trace it to the code. Config-space Grieb's 0.72–0.85 of DESI,
+  for example, is easy to misattribute to the unwindowed Fourier arm, and a
+  copied claim spreads into commit messages and other files.
+- **Say what a change overturns.** When a change refutes what a comment, doc
+  or earlier PR claimed, fix the comment and say so in the PR description and
+  the root `CHANGELOG.md` entry.
 
 ## Traps with a track record
 
@@ -195,18 +182,18 @@ silently. Do not reintroduce it.
   resolves it from the checkpoint (`train.py` records it) — let it. Bao's two
   frames, `config` (ξ(s), Grieb) and `fourier` (P(k), windowed thecov), carry
   the same σ-triplet contract but not the same numbers (tens of percent apart
-  at DR1, bao/§123), and nothing raises on a mismatch — it just reports a fake
+  at DR1), and nothing raises on a mismatch — it just reports a fake
   error (~12% once, ~18–22% again in #16).
 - **The closure test runs the label generators; keep it that way.**
   `desi_reference._prod_<quantity>_targets` — `_prod_{fourier,config}_targets`
   in bao, `_prod_covar_targets` in shapefit — build `generate_covar_data`'s
   task and call the worker body. Do not give them their own builder call —
-  that is how the BAO closure pinned z_eff and scored unwindowed Fourier for
-  months (bao/§123), and how ShapeFit's defaulted to Kaiser-unwindowed
-  (shapefit/§162). The same holds for anything else that claims to reproduce
+  a separate builder call is how a closure ends up pinning z_eff, scoring
+  unwindowed Fourier, or defaulting to Kaiser-unwindowed. The same holds for
+  anything else that claims to reproduce
   the labels: it builds through `fourier_space.build_prod_likelihood`. The
   DESI-covariance series beside the closure are diagnostics.
-  Generation windows by default now; `--no-windowed` writes to
+  Generation windows by default; `--no-windowed` writes to
   `fourier_thetacoords/`, where eval will read it as windowed.
 - **`covar` is not a third frame.** As a bao path segment it is the legacy
   `fourier_space.py main()`'s older 2×2 covariance contract
