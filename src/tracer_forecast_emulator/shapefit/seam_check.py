@@ -5,6 +5,10 @@ path runs a `ShapeFitPowerSpectrumExtractor`, the covar path builds a likelihood
 and Fisher-reduces it -- but they describe ONE Gaussian per tracer, and they
 must therefore agree on its inputs. The seams checked:
 
+  area       both read util.tracer_area(tracer, data_release).
+  n(z)       both read the same release-scoped table.
+  cosmology  the covar omega basis and the mean Omega_m basis must give the
+             same CLASS cosmology.
   z_eff      mu and C must be evaluated at ONE redshift.
   with_now   REPT/FOLPS/PyBird-nnlo override the template's `with_now`, so an
              explicit value can be honoured on one side and silently

@@ -67,9 +67,10 @@ Caveats that are physics, not bugs
 * The 0.8-1.1 bin is `LRG3` (LRG-only) and now MATCHES DESI's full-shape
   sample. ELG1 is excluded from full shape (failed pre-unblinding fibre-collision
   tests) while staying in BAO.
-* QSO z_eff can differ from DESI's 1.491 by ~10% under a Fisher-weighted
-  convention (DESI's is volume-weighted). f*sigma8 evolves fast,
-  so never compare f_sigmar across that Delta z without matching z first.
+* z_eff follows DESI's Eq. (2.1) (`util.effective_redshift`) and matches
+  DESI's DR1 values to ~0.1% at DR1's N, but it moves with N_tracers.
+  f*sigma8 evolves fast, so never compare f_sigmar across a Delta z without
+  matching z first.
 
 Usage (from shapefit/, emulator env):
     python compare_to_desi.py                          # all checks, all tracers

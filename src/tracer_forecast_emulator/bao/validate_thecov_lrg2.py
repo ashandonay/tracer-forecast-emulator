@@ -8,12 +8,11 @@ wrong. NORM_CALIB stays at its untuned default of 1.0.
 
 Why it matters: the unwindowed P(k) covariance diagonal runs 2.7-4.3x DESI's
 EZmock on the four cosmic-variance-dominated bins while agreeing to ~19% on
-the two shot-noise-dominated ones, and P (`--check pk`), the shot noise and
-any global volume error (it cannot be regime-dependent) are ruled out as
-causes. That leaves two candidates with OPPOSITE signs --
-our CV-weighted integrals, or DESI's mocks under-representing cosmic variance
-for dense tracers -- and no comparison against DESI can tell them apart. Two
-codes on identical inputs can.
+the two shot-noise-dominated ones. A comparison against DESI cannot say
+whether the formula is at fault; two codes on identical inputs can. (The
+excess is the survey window the formula omits -- see
+validate_thecov_survey_lrg2.py and windowed_cov.py -- which this box-limit
+test is built to exclude.)
 
 The test
 --------

@@ -11,8 +11,8 @@ worse for higher `a` and for a patchier selection function. Measured
 against the randoms: QSO 1.011, LRG 1.020, BGS 1.028, **ELG2 1.291** on I_22 --
 the ordering is fibre-assignment completeness, not anything about the tables.
 
-Sourcing the moments from the randoms instead moves the BAO config labels, at
-the fiducial: BGS +1.48%, LRG1/LRG2 +1.0-1.4%, QSO +0.57%, **ELG2
+Against the slice sum, sourcing the moments from the randoms moves the BAO
+config labels, at the fiducial: BGS +1.48%, LRG1/LRG2 +1.0-1.4%, QSO +0.57%, **ELG2
 +13.3-14.1%** on sigma.
 
 WHY A HISTOGRAM AND NOT thecov
