@@ -1,8 +1,7 @@
 """The shared Fisher guard (`tracer_forecast_emulator.fisher_guard`).
 
 A Gaussian Fisher is J^T P J plus the prior precision, so it can only go
-negative through a data covariance that is not positive definite
-. The guard tests that covariance, with no threshold, and the
+negative through a data covariance that is not positive definite. The guard tests that covariance, with no threshold, and the
 Cholesky solve raises rather than falling back to pinv or a jitter. Cheap: no
 likelihood is built.
 """

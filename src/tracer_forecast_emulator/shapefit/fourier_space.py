@@ -371,8 +371,8 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
     be a place the labels could drift away from.
 
     `windowed_cov=True` with `wmatrix=None` resolves the window here rather than
-    raising: that pairing is the ONLY one the labels have been validated in
-   , so a caller asking for the label cell should get it.
+    raising: that pairing is the ONLY one the labels have been validated in,
+    so a caller asking for the label cell should get it.
     """
     if windowed_cov and wmatrix is None:
         from tracer_forecast_emulator.shapefit import window_matrix as _wmx
