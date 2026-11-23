@@ -25,14 +25,14 @@ WHAT EACH GROUP IS FOR
               nran=2, hence the flag and the exclusion from the default set.
 
               The {tracer}_desi_nx.csv tables (NX and S1_weight, 2411.12020
-              Eqs. 8.1-8.3) are what z_eff is computed from since S53, and they
+              Eqs. 8.1-8.3) are what z_eff is computed from, and they
               can be built EITHER from these randoms or from the `lss` data
               catalogues you already have -- `NX` and `WEIGHT` are columns in
               both. Measured, all six tracers, z_eff vs DESI 2024 V Table 1:
 
                   from randoms   0.062% mean   0.121% max
                   from data      0.111% mean   0.204% max
-                  (pre-S53, for scale:  0.313% mean, 0.653% max)
+                  (nbar_file, for scale: 0.313% mean, 0.653% max)
 
               The two differ because `S1` from the data is a constant 0.0772x
               the randoms version (0.30% spread -- the data/random density
@@ -40,8 +40,8 @@ WHAT EACH GROUP IS FOR
               4.8% high (0.41% spread, nearly z-independent, so it mostly
               cancels too).
 
-              So the randoms buy a factor ~1.8 on a quantity where S62a measured
-              n(z) shape errors costing <=0.15% in sigma. Fetch them only to
+              So the randoms buy a factor ~1.8 on a quantity where n(z) shape
+              errors cost <=0.15% in sigma. Fetch them only to
               reproduce the shipped tables exactly, or for LRG3_ELG1 (the BAO
               combined bin, the one tracer with no table) -- and for that you
               need only the LRG+ELG stem, ~3.3 GB at --nran 1.
@@ -55,7 +55,7 @@ WHAT EACH GROUP IS FOR
   fs          likelihood_spectrum-poles-rotated_syst-hod_*_thetacut0.05.h5 --
               the DR1 full-shape bundles. These carry the real `norm` and
               `num_shotnoise`; the covariance files ship 0/1 placeholders
-              (S43/S46), so nothing else answers the norm question.    4 MB
+             , so nothing else answers the norm question.    4 MB
 
   cov         DESI's EZmock and RascalC covariances, for compare_to_desi's
               cov check. NOT used to build anything -- ours is analytic. 13 MB
@@ -69,16 +69,16 @@ Default 1, and that is a defensible default rather than a lazy one. The two
 quantities taken from the randoms behave differently:
 
   - `nbar_desi_nx` is an OBJECT-weighted mean of NX, which is occupancy-
-    independent and converges immediately (S50 measured 4.0083/4.0086/4.0084e-4
+    independent and converges immediately (measured 4.0083/4.0086/4.0084e-4
     at z=0.60 across NRAN 2/4/8).
   - `S1_weight` is a SUM, so it grows with the number of files -- but it enters
     Eq. (2.1) as (S1 w_fkp)^2 / V inside a normalised ratio, where any constant
     factor cancels.
 
-What does NOT converge quickly is a VOLUME-weighted mean on the mesh (S50:
-~0.6% drift per doubling, because a 10 Mpc/h cell straddling the patchy mask
+What does NOT converge quickly is a VOLUME-weighted mean on the mesh (~0.6%
+drift per doubling, because a 10 Mpc/h cell straddling the patchy mask
 counts as fully occupied and each extra random file finds more edge cells). If
-you ever compute one of those, raise --nran and say so in the CHANGELOG.
+you ever compute one of those, raise --nran and say so in the PR.
 """
 from __future__ import annotations
 
@@ -169,7 +169,7 @@ def manifest(nran: int) -> List[Item]:
     for s in _FS_SAMPLES:
         # Mirrors compare_to_desi._FS_BUNDLES exactly. These carry the real
         # `norm` and `num_shotnoise`; the covariance files ship 0/1 placeholders
-        # (S43/S46), so this is the only product that answers the norm question.
+        #, so this is the only product that answers the norm question.
         n = f"likelihood_spectrum-poles-rotated_syst-hod_{s}_thetacut0.05.h5"
         items.append(Item(_url(VAC_LIK, n), BAO_LOCAL / n, "fs"))
         # DESI's EZmock covariance, both cuts -- compare_to_desi._cov_path
@@ -261,7 +261,7 @@ def main() -> int:
     ap.add_argument("--nran", type=int, default=1,
                     help="random files per tracer per cap (default 1: the "
                          "object-weighted NX mean is occupancy-independent and "
-                         "converges immediately, S50)")
+                         "converges immediately)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--force", action="store_true",
                     help="refetch even if present at the right size")

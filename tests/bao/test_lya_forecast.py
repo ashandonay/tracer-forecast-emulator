@@ -221,7 +221,7 @@ def test_continuum_projection_only_removes_information(forecast):
 def test_exact_projection_transfer_is_tabulated_and_near_the_analytic_one():
     """The noise tables carry picca's exact weighted projection transfer; the
     analytic mean-and-slope T for a contiguous unweighted forest bounds it from above
-    to within a few percent at BAO scales (bao/§160)."""
+    to within a few percent at BAO scales."""
     inp = lya.LyaInputs.load()
     for t in (inp.transfer, inp.transfer_B):
         assert t is not None and t.shape == (len(inp.z_edges) - 1, len(inp.transfer_k))

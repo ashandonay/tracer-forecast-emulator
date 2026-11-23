@@ -1,10 +1,10 @@
 # The BAO grid's DENSITY axis, which has never been measured on it.
 #
-# S157 measured the S122 block rescale in the label metric on SHAPEFIT: 0.8-3.0%
-# in sigma across LRG2's design box. The BAO tree has NO off-density kernels at
-# all, so its N axis rests entirely on borrowing that number -- and S152
-# established that cosmology-axis numbers do not transfer between the two
-# analyses, because the grids and the compressions differ.
+# The shot-noise block rescale costs 0.8-3.0% in sigma in the label metric
+# across LRG2's design box on SHAPEFIT. The BAO tree has NO off-density kernels
+# at all, so its N axis rests entirely on borrowing that number -- and
+# cosmology-axis numbers do not transfer between the two analyses, because the
+# grids and the compressions differ.
 #
 # Six columns, no omega_m: FIDUCIAL cosmology, off-fiducial DENSITY. That is the
 # `frame_fixed=False` branch, the ground truth the production rescale is scored
@@ -21,13 +21,13 @@
 #     ELG2 0.593                                         <- crossover
 #     QSO  0.165                                         <- shot-dominated
 #
-# LRG2 is essential: it is the one tracer S157 measured, so it gives the direct
-# cross-grid comparison S152 says we cannot assume.
+# LRG2 is essential: it is the one tracer measured on shapefit, so it gives the
+# direct cross-grid comparison we cannot assume.
 # BGS is a cheap control -- same regime, different tracer, smallest box of the
 # six, and BGS is anomalous on a surprising number of other diagnostics.
-# ELG2 is the row that earns its place. S108 found it BREAKING the four-tracer
-# collapse on the cosmology axis at exactly this crossover, and shapefit/S150
-# found the N axis interacting with a tracer-dependent SIGN. The CV-dominated
+# ELG2 is the row that earns its place. It BREAKS the four-tracer collapse on
+# the cosmology axis at exactly this crossover, and on shapefit the N axis
+# interacts with a tracer-dependent SIGN. The CV-dominated
 # group demonstrably does not generalise downward, and the density axis is
 # precisely the one where nbarP0 should matter most.
 #

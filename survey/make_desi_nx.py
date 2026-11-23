@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Rebuild `{tracer}_desi_nx.csv` -- the reduction of DESI's randoms.
 
-These tables are what z_eff is computed from since S53 (2411.12020 Eqs 8.1-8.3):
+These tables are what z_eff is computed from (2411.12020 Eqs 8.1-8.3):
 
     nbar_desi_nx   selection-weighted <NX> per slice, NX = n(z) <C_assign>.
                    A DENSITY: scales with N_tracers via _nz_scale_factor.
@@ -20,7 +20,7 @@ SOURCE: randoms, and it matters
 `--source randoms` (default) is the only one that reproduces the committed
 tables. `--source data` reads the much smaller clustering.dat.fits instead and
 is offered for a machine that cannot spare the download, but it is NOT
-equivalent. Measured, z_eff vs DESI 2024 V Table 1 over six tracers (S79):
+equivalent. Measured, z_eff vs DESI 2024 V Table 1 over six tracers:
 
     S1 randoms + NX randoms   0.062% mean   <- the committed tables
     S1 data    + NX randoms   0.064%
@@ -69,7 +69,7 @@ STEM = {
     "LRG3_ELG1": "LRG+ELG_LOPnotqso",
 }
 
-# S88: parent decompositions of a combined bin. NOT analysis bins -- DR1 fits
+# Parent decompositions of a combined bin. NOT analysis bins -- DR1 fits
 # 0.8<z<1.1 as the single combined LRG3_ELG1 -- but each parent's own n(z) is
 # precisely what `nbar_total` sums, so materialising them makes that column
 # auditable and gives ELG1 a curve it otherwise never gets.
@@ -115,7 +115,7 @@ def _load(stem: str, source: str, nran: int):
             w.append(np.asarray(d["WEIGHT"], dtype=np.float64))
             nx.append(np.asarray(d["NX"], dtype=np.float64))
             wf.append(np.asarray(d["WEIGHT_FKP"], dtype=np.float64))
-            # Parent tag (S87). A COMBINED catalogue carries both populations,
+            # Parent tag. A COMBINED catalogue carries both populations,
             # and WEIGHT_RF/WEIGHT_SN -- ELG-specific imaging weights -- are
             # finite for ELG rows and NaN for LRG rows. Verified on
             # LRG+ELG_LOPnotqso: the finite set spans z 0.800-1.600 and the NaN
@@ -136,10 +136,10 @@ def rebuild(tracer: str, data_release: str, source: str, nran: int) -> pd.DataFr
 
     The edges are not free: `bao/core._desi_nz_geometry` length-checks this file
     against the slice count and silently falls back to `nbar_file` on a
-    mismatch, which would quietly revert z_eff to the pre-S53 convention.
+    mismatch, which would quietly move z_eff onto the volume-average density.
     """
     # A parent pseudo-tracer borrows its combined bin's catalogue and edges,
-    # then keeps only its own population (S88).
+    # then keeps only its own population.
     base, tag = PARENT.get(tracer, (tracer, None))
     sl = pd.read_csv(nz_slices_path(f"{base}_nz_slices.csv", data_release))
     sl = sl[sl["slice_fraction"] > 0.0].reset_index(drop=True)
@@ -169,14 +169,14 @@ def rebuild(tracer: str, data_release: str, source: str, nran: int) -> pd.DataFr
         S1[i] = w[m].sum()
         # Weighted by WEIGHT * WEIGHT_FKP, not WEIGHT alone. Eq. (2.1)'s random
         # density is n_ran = S1 * w_fkp, so <NX> must carry the same FKP
-        # weighting that appears in the z_eff weight. Recovering this was the
-        # point of S80: WEIGHT alone is 4.8% off, unweighted 1.3%, this 0.07%.
+        # weighting that appears in the z_eff weight: WEIGHT alone is 4.8%
+        # off, unweighted 1.3%, this 0.07%.
         NX[i] = np.average(nx[m], weights=w[m] * wf[m])
-        # DESI's own FKP weight, and the per-slice pivot it implies (S82).
+        # DESI's own FKP weight, and the per-slice pivot it implies.
         #
         # p0_eff is back-solved PER OBJECT and then averaged, not derived from
         # the slice means: 1/(1+nP) is convex, so averaging first would import
-        # the Jensen bias S49 measured at 6.5%.
+        # a Jensen bias of 6.5%.
         #
         # For a single-tracer sample this returns the yaml pivot exactly (LRG:
         # 10000.0 +- 0.0). For the LRG3_ELG1 combined bin it is NOT constant --
@@ -184,7 +184,7 @@ def rebuild(tracer: str, data_release: str, source: str, nran: int) -> pd.DataFr
         # which no scalar `fkp_p0` can represent.
         WF[i] = np.average(wf[m], weights=w[m])
         P0E[i] = np.average((1.0 / wf[m] - 1.0) / nx[m], weights=w[m])
-        # nbar_total (S87): the TOTAL density of the sample, which for a
+        # nbar_total: the TOTAL density of the sample, which for a
         # combined bin is the SUM over parents, not a mean across them.
         # <NX> above is the right thing for z_eff (the calibrated pivot
         # reproduces DESI's own w_fkp from it); it is the wrong thing for the

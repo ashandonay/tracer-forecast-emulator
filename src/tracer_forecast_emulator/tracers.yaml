@@ -27,7 +27,7 @@
 #                    Yuan+24 for ELG modeling). Physics-derivable, no σ
 #                    calibration to DESI involved.
 #   z_eff            DESI's published DR1 value, kept as a REFERENCE and
-#                    fallback -- no production generator reads it (shapefit/§159).
+#                    fallback -- no production generator reads it.
 #                    Every generator derives z_eff per sample from the n(z)
 #                    slices at the sample's N_tracers, with DESI 2024 III
 #                    Eq. (2.1) evaluated in DESI's fiducial frame
@@ -39,8 +39,8 @@
 #                        (`bundle_fisher_sigmas` and friends, run at DR1 against
 #                        DESI's own data vector at DESI's own z_eff);
 #                      - the fallback when a tracer has no n(z) slices.
-#                    Until §159 both bao generators pinned this value, freezing
-#                    z_eff at DR1's density across the whole N_tracers axis.
+#                    The generators do not pin it: pinning would freeze z_eff
+#                    at DR1's density across the whole N_tracers axis.
 #
 #                    Values here are DR1 (Adame+24 Table 1), matching the DR1
 #                    bundles. DR2 differs for LRG3+ELG1/ELG2/QSO
@@ -56,7 +56,7 @@
 #                    bin is LRG3+ELG1 for BAO but LRG3-only for full shape,
 #                    since ELG1 failed the pre-unblinding fibre-collision tests
 #                    for growth-rate measurements while remaining harmless for
-#                    BAO (DESI 2024 V Sec 2; shapefit CHANGELOG S31). Hence the
+#                    BAO (DESI 2024 V Sec 2). Hence the
 #                    two separate blocks LRG3_ELG1 (bao) and LRG3 (shapefit).
 #   components       (optional) Sub-samples making up this bin, as labels in
 #                    data/{release}/desi_tracers.csv. When present,
@@ -148,7 +148,7 @@ LRG3:
   # included as it failed to pass the required tests before unblinding ...
   # uncorrected systematic effects related to fibre collisions". So this bin is
   # LRG-only, with 859,822 tracers against LRG3_ELG1's 1,876,187 - a factor
-  # 2.18 that fully explained the old scorecard outlier (shapefit CHANGELOG S31).
+  # 2.18 that fully explained the old scorecard outlier.
   analyses: [shapefit]
   tracer_type: LRG
   zrange: [0.8, 1.1]

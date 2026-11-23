@@ -8,14 +8,12 @@ against DESI's per-tracer effective areas of 5740-7473. Only the SHAPE is
 consumed -- the normalisation comes from `util.ntracers` -- but the shape is
 not DR1's, by 2.4% (LRG2) to 13.6% (BGS).
 
-NB two corrections to what S62 recorded, both checked 2026-08-20: the
-"11k-30k deg^2 footprint" was a summation artefact in our own aggregation
-(`file_area_deg2` came out 2x/3x the NGC+SGC header total for LRG1/LRG2),
-and "FINAL-SURVEY" was an inference -- the files do not say what selection
-they describe. The count ratio is the part that is measured.
+The files do not say what selection they describe; the count ratio is the
+part that is measured. (Summing `file_area_deg2` naively over slices gives
+2x/3x the NGC+SGC header total for LRG1/LRG2 -- an aggregation artefact, not
+the footprint.)
 
-S62a measured the cost on the shapefit forecast at fixed N and found it
-negligible (<=0.15%), because the shapefit covar path compresses the slice n(z)
+The cost on the shapefit forecast at fixed N is negligible (<=0.15%), because the shapefit covar path compresses the slice n(z)
 through a single `n_eff` root-find. That argument does NOT cover:
 
   - the BAO CONFIG-SPACE path, where the per-slice n(z) enters the Gaussian xi
@@ -31,12 +29,12 @@ Either way the input should be right, so this rebuilds it from the catalogues.
 The SLICE EDGES are preserved exactly from the existing file. They are not free:
 `bao/core._desi_nz_geometry` length-checks `{tracer}_desi_nx.csv` against the
 slice count and silently falls back to `nbar_file` on a mismatch, which would
-quietly revert z_eff to the pre-S53 convention.
+quietly move z_eff onto the volume-average density.
 
 `slice_fraction` is the WEIGHT-weighted galaxy fraction, not the raw count
-fraction -- DESI's n(z) is weighted, and for BGS the two differ by 29% (S62).
+fraction -- DESI's n(z) is weighted, and for BGS the two differ by 29%.
 `nbar_file` is the weighted count divided by the comoving shell volume at the
-DESI fiducial cosmology and this tracer's footprint (util.tracer_area, S54/S58).
+DESI fiducial cosmology and this tracer's footprint (util.tracer_area).
 
 Catalogues are PUBLIC -- no NERSC, no MFA:
     https://data.desi.lbl.gov/public/dr1/survey/catalogs/dr1/LSS/iron/LSScats/v1.5/
@@ -59,12 +57,12 @@ warnings.filterwarnings("ignore")
 from tracer_forecast_emulator.util import ntracers, tracer_area  # noqa: E402
 
 CAT_DIR = Path.home() / "data" / "desi" / "lss_dr1"
-# Output goes into the REPO (S80): these tables are version-controlled inputs,
+# Output goes into the REPO: these tables are version-controlled inputs,
 # so regenerating them should produce a reviewable diff, not a silent change to
 # a file outside the tree.
 NZ_DIR = Path(__file__).resolve().parents[1] / "src" / "tracer_forecast_emulator" / "data"
 
-# Release -> (catalogue dir, LSS run, LSS version). S62c item (3): everything
+# Release -> (catalogue dir, LSS run, LSS version). Everything
 # else in this script -- STEM, the slice edges, the areas, the counts and the
 # download URL -- is DR1-specific, so any other release must FAIL rather than
 # quietly emit DR1 tables into a {data_release}/ directory that then looks populated.
@@ -75,7 +73,7 @@ _RELEASES = {
 }
 
 # tracer bin -> catalogue stem. LRG1/2/3 share one LRG catalogue and are split
-# by the slice edges; LRG3_ELG1 is the BAO-only combined bin (S31/S32).
+# by the slice edges; LRG3_ELG1 is the BAO-only combined bin.
 STEM = {
     "BGS": "BGS_BRIGHT-21.5",
     "LRG1": "LRG",
@@ -161,7 +159,7 @@ def main() -> int:
     ap.add_argument("--data-release", default="dr1",
                     help="Data release. Only dr1 is implemented; anything else "
                          "fails loudly rather than emitting DR1 tables under "
-                         "another release's name (S62c).")
+                         "another release's name.")
     a = ap.parse_args()
 
     if a.data_release not in _RELEASES:
@@ -169,14 +167,14 @@ def main() -> int:
             f"--data-release {a.data_release!r} is not implemented. This script is "
             "DR1-specific throughout: catalogue stems, slice edges, areas, "
             "counts and the download URL. Add an entry to _RELEASES and audit "
-            "every one of those before using it for another release (shapefit "
-            f"CHANGELOG S62c). Refusing to write DR1 tables into a "
+            "every one of those before using it for another release. "
+            f"Refusing to write DR1 tables into a "
             f"{a.data_release!r} directory.")
 
     from desilike.theories.primordial_cosmology import get_cosmo
     cosmo = get_cosmo("DESI")
 
-    # Release-scoped layout (S62c/S80): data/{data_release}/nz_slices/{tracer}_*.csv
+    # Release-scoped layout: data/{data_release}/nz_slices/{tracer}_*.csv
     out_dir = (Path(a.out_dir) if a.out_dir
                else (NZ_DIR / a.data_release / "nz_slices" if a.install
                      else NZ_DIR / "regenerated" / a.data_release / "nz_slices"))

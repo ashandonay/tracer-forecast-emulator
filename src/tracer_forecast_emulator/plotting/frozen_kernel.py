@@ -24,14 +24,15 @@ import numpy as np
 
 
 # Arm keys are internal; these are what a reader should see. Without the map the
-# density legend said just "rescaled", which names one arm and never says what
-# it is measured against -- the reference arm ("built", kernels constructed AT
+# density legend would say just "rescaled", which names one arm and never says
+# what it is measured against -- the reference arm ("built", kernels constructed AT
 # that point) is the zero line and so never gets a legend entry of its own.
 # The dashed cosmology arm IS a rescale -- the same kind of analytic correction
-# to a frozen kernel that S122 applies on the density axis, but for geometry:
+# to a frozen kernel that the shot-noise rescale applies on the density axis,
+# but for geometry:
 # Tier 1 folds dV_fid/dV_new(z) into the shot-noise blocks, Tier 2 adds the
 # cosmic-variance volume factor on blocks 0-8. Which arm SHIPS, and what each
-# rescale does, live in the CHANGELOG and in windowed_cov -- not in a legend.
+# rescale does, live in windowed_cov -- not in a legend.
 ARM_LABELS = {
     "frozen": "no rescale",
     "frozen+full": "cosmology rescale",
@@ -39,8 +40,7 @@ ARM_LABELS = {
 }
 # The reference construction is in the FIRST title line ("... vs kernels built
 # at that Omega_m / density"), so a second line restating it as the zero line
-# was redundant. Kept out of the figures; it lives in the module docstring and
-# in the CHANGELOG sections the numbers come from.
+# would be redundant. It lives in the module docstring.
 
 
 @dataclass
@@ -200,7 +200,7 @@ def xs(an, pts, axis):
     It is an ANCHOR, not a measurement, and `_draw` marks it differently for
     that reason: with only two measured points a filled marker at the anchor
     makes the curve read as a sharp V through a measured minimum, when the
-    underlying shape is a smooth quadratic (S145c's D_J ~ k(dV/V)^2) that
+    underlying shape is a smooth quadratic (D_J ~ k(dV/V)^2) that
     nobody has sampled near the bottom.
     """
     k = "omega_m" if axis == "cosmology" else "n_factor"
@@ -219,7 +219,7 @@ def _draw(ax, x, y, *, color, ls, marker, fill, lw=1.6, ms=6, label=None):
     both ways. What is NOT measured is the shape near the bottom, so the anchor
     carries a small hollow marker rather than the series marker, and with only
     two measured points the sides are pure interpolation across territory
-    nobody has sampled (S145c's D_J ~ k(dV/V)^2 implies a smooth quadratic
+    nobody has sampled (D_J ~ k(dV/V)^2 implies a smooth quadratic
     minimum, not a cusp).
     """
     order = np.argsort(np.asarray(x, dtype=float))
@@ -308,7 +308,7 @@ def figure_summary(an: Analysis, data, out, axis="cosmology"):
     lower resolution and invited reading one channel as the whole story.
 
     Both D_J columns are kept, because they can rank the same two
-    configurations OPPOSITELY (shapefit/S152): the data covariance answers "is
+    configurations OPPOSITELY: the data covariance answers "is
     this the same covariance", the target one "does it give the same forecast",
     and only the second is what the labels carry.
     """

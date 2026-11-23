@@ -6,17 +6,17 @@
 # Two questions, and one tracer answers both:
 #
 #   1. Does sigma keep growing? BAO triples from 0.20 to 0.50 (1.4% -> 4.5%)
-#      while shapefit is FLAT over the same span and then saturates at 0.80
-#      (shapefit/S155). Extrapolating BAO gives ~10%+ at Om 0.8, assuming it
+#      while shapefit is FLAT over the same span and then saturates at 0.80.
+#      Extrapolating BAO gives ~10%+ at Om 0.8, assuming it
 #      saturates gives ~5%, and nothing measured separates them.
-#   2. Does the error migrate into rho? shapefit/S155 found LRG2 at Om 0.80
-#      with sigma FINE (5.15%) and max|drho| 0.1416 -- 10x every other point
+#   2. Does the error migrate into rho? On shapefit, LRG2 at Om 0.80 has
+#      sigma FINE (5.15%) and max|drho| 0.1416 -- 10x every other point
 #      on its curve. That failure mode is INVISIBLE below Om 0.50, which is
 #      the entire range measured on the BAO grid. `frozen_kernel_check`
 #      already prints rho and rho/true-1; they just need a point up here.
 #
 # LRG1 because it is the cheapest ANISOTROPIC bin: lowest z, so the smallest
-# comoving box, and the box shrinks further as Omega_m rises (S145 -- cost is
+# comoving box, and the box shrinks further as Omega_m rises (cost is
 # driven by box volume, which is why QSO at Om 0.20 projects to ~21.6 h and
 # LRG2 at 0.50 took 1.8 h). All three of these are SMALLER than fiducial, so
 # each should come in under an hour. BGS is cheaper still but is qiso: its

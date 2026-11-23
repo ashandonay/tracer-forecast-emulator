@@ -1,9 +1,9 @@
-"""`build_bao_likelihood(coords='fiducial')` (bao/§135, §137): the forecast in
+"""`build_bao_likelihood(coords='fiducial')`: the forecast in
 DESI's fiducial coordinates with theta's spectrum AP-remapped in.
 
 The pieces are checked against closed forms. The assembled forecast is scored
-against references rebuilt at theta by `fid_frame_check.py score` (bao/§137,
-§139), which needs thecov kernels and windows at off-fiducial points.
+against references rebuilt at theta by `fid_frame_check.py score`, which needs
+thecov kernels and windows at off-fiducial points.
 """
 
 import numpy as np

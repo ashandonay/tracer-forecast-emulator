@@ -1,6 +1,6 @@
 """util.check_checkpoint_coords: a bao Fourier checkpoint must name its coordinates.
 
-The Fourier quantity names were swapped (bao/§166): `fourier` once meant theta's
+The Fourier quantity names were swapped: `fourier` once meant theta's
 coordinates and now means DESI's fiducial ones. A checkpoint written before the
 rename and never migrated still says `quantity: fourier` and would be scored in
 the wrong coordinates without anything raising, so eval refuses a Fourier
@@ -31,7 +31,7 @@ def test_matching_coords_pass(quantity, coords):
                                   {"analysis": "bao", "coords": None},
                                   {"analysis": "bao", "coords": "theta"}])
 def test_unmigrated_or_wrong_coords_refused(ckpt):
-    with pytest.raises(ValueError, match="§166"):
+    with pytest.raises(ValueError, match="quantity rename"):
         util.check_checkpoint_coords(ckpt, "fourier")
 
 

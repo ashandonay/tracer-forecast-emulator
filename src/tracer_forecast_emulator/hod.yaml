@@ -39,7 +39,7 @@
 #                          1.0; calibrated via the DR1-actual N_tracers
 #                          pipeline mass-only baseline.
 #
-# Literature sources (cited in CHANGELOG and prep_covar.py top comments):
+# Literature sources:
 #   Zheng+07   (2007ApJ...667..760Z)    5-par HOD form (LRG-ish)
 #   Reid+14    (2014MNRAS.444..476R)    LRG HOD priors
 #   Yuan+22    (2022MNRAS.515..871Y)    DESI-Y1 LRG HOD

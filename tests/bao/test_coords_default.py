@@ -1,4 +1,4 @@
-"""`generate_covar_data --coords` (bao/§143): fiducial coordinates by default
+"""`generate_covar_data --coords`: fiducial coordinates by default
 wherever they are built, theta on the paths they are not, and an explicit
 `--coords fiducial` on such a path refused before any worker spawns.
 

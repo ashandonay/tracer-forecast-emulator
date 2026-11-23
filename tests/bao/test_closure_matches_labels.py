@@ -8,8 +8,8 @@ quantity from the one the emulator is trained on:
 
   * z_eff pinned to tracers.yaml in every path, where the generators derive it
     per sample through `util.effective_redshift`;
-  * Fourier UNWINDOWED by default, where the labels are windowed (S106) -- a
-    tens-of-percent difference (S101);
+  * Fourier UNWINDOWED by default, where the labels are windowed -- a
+    tens-of-percent difference;
   * the config covariance rebuilt on a separate full likelihood instead of the
     generator's cached Bessel basis.
 
@@ -149,7 +149,7 @@ def test_closure_sigma_equals_label_sigma(space, tracer):
 
 
 # ---------------------------------------------------------------------------
-# The MCMC markers beside the closure Fisher series (bao/§124)
+# The MCMC markers beside the closure Fisher series
 # ---------------------------------------------------------------------------
 def _capture_build(monkeypatch):
     """Stop at the first build_bao_likelihood call and record its kwargs."""

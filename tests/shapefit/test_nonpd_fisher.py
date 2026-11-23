@@ -1,9 +1,8 @@
-"""shapefit/§167, §171: a Fisher matrix that is not positive definite is rejected, not patched.
+"""A Fisher matrix that is not positive definite is rejected, not patched.
 
-The reduction used to add a diagonal jitter of |min eigenvalue| and carry on,
-which turned 1.3% of the LRG2 v4 labels into sigma ~ 1e4 with every rho at +-1.
-§167 refused it on a min/max eigenvalue ratio; §171 moved the test onto the
-cause, the data covariance, in the guard shared with bao
+A diagonal jitter of |min eigenvalue| turns 1.3% of the LRG2 v4 labels into
+sigma ~ 1e4 with every rho at +-1. The test sits on the cause, the data
+covariance, in the guard shared with bao
 (`tracer_forecast_emulator.fisher_guard`). The fast tests pin the refusal and that the
 covar worker turns it into a failed sample (which the generator replaces); the
 slow one rebuilds v4 rows and checks the covariance test still catches them.
@@ -80,8 +79,8 @@ def test_the_covar_worker_turns_it_into_a_failed_sample(monkeypatch):
 
 # covar/old_v4 LRG2_train rows (dr1/base, windowed), as stored: x in the
 # dataset's param_names order, and the first four targets (sigma_qiso, sigma_qap,
-# sigma_f_sigmar, sigma_m). Row 89 is one of S167's degenerate rows; row 37 is
-# the healthy row at similar Omega_m that S167 rebuilt.
+# sigma_f_sigmar, sigma_m). Row 89 is a degenerate row; row 37 is a healthy
+# row at similar Omega_m.
 _V4_PARAMS = ["N_tracers", "omega_cdm", "omega_b", "h", "ln10A_s", "n_s"]
 _V4_ROWS = {
     37: ([572374.9382054249, 0.7106770541679793, 0.02297092815789497,
@@ -109,8 +108,8 @@ def _v4_task(row):
 
 @pytest.mark.slow
 def test_v4_degenerate_row_is_caught_by_the_data_covariance():
-    """S171: the cause test alone catches what S167's ratio test caught. Row
-    89's fit-range covariance has negative eigenvalues (S167 point 2), so the
+    """The cause test alone catches a degenerate row. Row 89's fit-range
+    covariance has negative eigenvalues, so the
     refusal comes from the covariance check, before any Cholesky."""
     with pytest.raises(fs.NonPositiveFisher, match="data covariance"):
         fs.covar_task(_v4_task(89))
@@ -118,7 +117,7 @@ def test_v4_degenerate_row_is_caught_by_the_data_covariance():
 
 @pytest.mark.slow
 def test_v4_healthy_row_still_reproduces_its_label():
-    """Row 37 passes. Its label moved by at most 2e-4 since v4 (S170), so this
+    """Row 37 passes. Its label moved by at most 2e-4 since v4, so this
     is a tolerance check; the bit-exact check is the regression harness."""
     out = fs.covar_task(_v4_task(37))
     got = [out[t] for t in fs.TARGET_NAMES[:4]]

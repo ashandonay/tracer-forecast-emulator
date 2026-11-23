@@ -1,20 +1,18 @@
-"""S103: `hrdrag` must scale the BAO distance labels as exactly 1/hrdrag.
+"""`hrdrag` must scale the BAO distance labels as exactly 1/hrdrag.
 
 D_H/r_d = c / (100 E(z) h r_d) = c / (100 E(z) * hrdrag), so sigma(D/rd) =
 sigma_q * (D/rd) is EXACTLY proportional to 1/hrdrag while sigma_q -- the
 dimensionless AP precision -- is untouched. Both are exact identities, so these
 are equality tests, not tolerance tests.
 
-Regression guard for a parameter that was INERT: `_to_bao_cosmo_params` fixes h
-and omega_b, CLASS derived r_drag from Omega_m alone, and the sampled hrdrag
-reached only `info["rd"]`, which nothing read. Varying it 90 -> 110 gave
-byte-identical sigma; every BAO training set samples it over 10-1000 against
-labels flat in it to four decimals.
+Guard against a parameter going INERT: `_to_bao_cosmo_params` fixes h and
+omega_b, CLASS derives r_drag from Omega_m alone, and the sampled hrdrag
+reaches only `info["rd"]`; without `core.fid_over_rd` nothing reads it, and
+every BAO training set samples it over 10-1000.
 
-NB the first fix attempt mutated `template.*_over_rd_fid` and PASSED an
-isolated check while still being wrong end-to-end -- desilike recomputes those
-attributes on every pipeline evaluation. So this test drives the full public
-entry point, not the template.
+Mutating `template.*_over_rd_fid` passes an isolated check while staying wrong
+end-to-end -- desilike recomputes those attributes on every pipeline
+evaluation. So this test drives the full public entry point, not the template.
 """
 import importlib
 import numpy as np
@@ -47,7 +45,7 @@ def test_sigma_scales_as_inverse_hrdrag(mods):
     slope = np.polyfit(np.log(hs), np.log(sig), 1)[0]
     assert slope == pytest.approx(-1.0, abs=1e-6), (
         f"sigma(D/rd) must go as 1/hrdrag exactly; slope={slope:.6f}. "
-        f"A slope of 0 means hrdrag is inert again (S103).")
+        f"A slope of 0 means hrdrag is inert again.")
 
     assert np.allclose(sq, sq[0], rtol=1e-10), (
         f"sigma_q is dimensionless and must NOT depend on hrdrag: {sq}")

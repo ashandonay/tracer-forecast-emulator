@@ -23,7 +23,7 @@
 # BEFORE FIRST RUN
 #   1. Generate the job list locally and copy it here with the repo:
 #        python scripts/make_nersc_joblist.py
-#   2. LSS_DIR defaults to the DR1 public catalogues on CFS (CHANGELOG S50).
+#   2. LSS_DIR defaults to the DR1 public catalogues on CFS.
 #      Override only if that moves. Files used per tracer are
 #      {parent}_{NGC,SGC}_{0,1}_clustering.ran.fits plus the matching .dat.fits.
 #   3. No installs needed: the cosmodesi environment (the default below)
@@ -56,14 +56,13 @@
 set -euo pipefail
 
 JOBLIST="${JOBLIST:-scripts/nersc_joblist.tsv}"
-# The DR1 public LSS catalogues, the path CHANGELOG S50 established by reading
-# them directly on CFS (galaxy counts matched N_dr1 exactly). Note `public/dr1`
-# and the LOWERCASE `dr1` in the catalogs path -- an earlier guess of
-# `survey/catalogs/DR1/...` does not exist.
+# The DR1 public LSS catalogues, verified by reading them directly on CFS
+# (galaxy counts match N_dr1 exactly). Note `public/dr1` and the LOWERCASE
+# `dr1` in the catalogs path -- `survey/catalogs/DR1/...` does not exist.
 LSS_DIR="${LSS_DIR:-/global/cfs/cdirs/desi/public/dr1/survey/catalogs/dr1/LSS/iron/LSScats/v1.5}"
 # Mirrors what util.logs_dir/plots_dir build locally:
 # $SCRATCH/bedcosmo/num_tracers/emulator/<analysis>/<kind>. These are shapefit
-# work (CHANGELOG S94-S107) even though the entry point lives in bao/ next to
+# work even though the entry point lives in bao/ next to
 # the covariance engine it validates. The script mkdir -p's this, so nothing
 # needs creating by hand.
 # ANALYSIS picks the output tree. This is load-bearing, not cosmetic: the
@@ -82,7 +81,7 @@ OUTDIR="${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/$ANALYSIS/thecov_kernel
 KMODES="${KMODES:-5000}"
 # Kernel k-grid. KMIN sits a bin below FIT_KMIN on purpose: thecov miscounts
 # Nmodes in the first bin of its enumeration, so building on the fit's own
-# kmin corrupts a bin that is INSIDE the fit range (CHANGELOG S110).
+# kmin corrupts a bin that is INSIDE the fit range.
 KMIN="${KMIN:-0.01}"
 KMAX="${KMAX:-0.2}"
 DK="${DK:-0.005}"
@@ -183,7 +182,7 @@ if [[ -z "$ROW" ]]; then
     echo "no job at index $SLURM_ARRAY_TASK_ID in $JOBLIST" >&2
     exit 1
 fi
-# OM is a 7th, OPTIONAL column (S145). Six-column joblists leave it empty and
+# OM is a 7th, OPTIONAL column. Six-column joblists leave it empty and
 # behave exactly as before; without naming it here `read` would fold a 7th field
 # into NF, silently mislabelling the output and building at the wrong density.
 read -r LABEL PARENT ZMIN ZMAX P0 NF OM <<< "$ROW"
@@ -230,8 +229,8 @@ except Exception:
 done = np.isfinite(W[:, 0, 0, 0]).all()
 # Also require the SAMPLING to match. A smoke run at --kmodes 25 produces a
 # file that is complete by every other measure -- finite, no NaN rows -- and
-# would be skipped as production work. S106 measured that even 1500 kmodes
-# returns a non-positive-definite matrix, so under-sampled kernels are not a
+# would be skipped as production work. Even 1500 kmodes returns a
+# non-positive-definite matrix, so under-sampled kernels are not a
 # degraded result but a wrong one, and nothing downstream would notice.
 want = int(sys.argv[2])
 got = int(getattr(g, "kmodes_sampled", -1))

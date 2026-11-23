@@ -1,11 +1,9 @@
 """`util.effective_redshift`: DESI Eq. (2.1) in the fiducial frame.
 
-See shapefit CHANGELOG §159. `util.effective_redshift` replaced
-`bao.core._desi_z_eff_from_nz`, which took the fiducial shell volumes from
-cosmoprimo at runtime. The REF values below were produced by that function
-immediately before it was removed; `util.effective_redshift` reads the same
-volumes from the vendored `Vol_bin_file` column instead, so it must reproduce
-them to float precision. A change to those numbers is a change to every
+The REF values below were produced by computing the fiducial shell volumes
+from cosmoprimo at runtime; `util.effective_redshift` reads the same volumes
+from the vendored `Vol_bin_file` column instead, so it must reproduce them to
+float precision. A change to those numbers is a change to every
 training label's redshift, not a refactor.
 """
 import numpy as np

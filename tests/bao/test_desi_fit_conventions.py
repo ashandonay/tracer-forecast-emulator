@@ -1,6 +1,6 @@
-"""bao/§125: the BAO Fisher follows DESI 2024 III's fit conventions in both frames.
+"""The BAO Fisher follows DESI 2024 III's fit conventions in both frames.
 
-Pins the four conventions that differed from DESI without a physics reason:
+Pins four conventions where nothing in the physics favors departing from DESI:
 
 1. Config-space broadband is DESI's `pcs2`: the b_{ell,0}, b_{ell,2} polynomial
    terms plus the Hankel-transformed a_{2,0}, a_{2,1} spline terms on the
@@ -122,7 +122,7 @@ def test_mcmc_canonical_centres_are_table6_post_recon():
 def test_config_mcmc_curvature_matches_fisher():
     """At zero residual the MCMC log-posterior Hessian IS the Fisher matrix, so
     sigma_q from `make_log_prob(bb_basis='desi_pcs2')` must reproduce
-    `bundle_fisher_sigmas` -- same broadband, same priors (bao/§125)."""
+    `bundle_fisher_sigmas` -- same broadband, same priors."""
     from tracer_forecast_emulator.bao import config_space as cs
     info, native, bundle = cs.build_native_theory_mcmc("LRG2", "qparqper")
     _, cov = cs.gaussxi_cov_on_bundle_grid("LRG2", info, bundle)

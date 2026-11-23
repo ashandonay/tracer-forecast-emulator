@@ -1,4 +1,4 @@
-"""bao/lya.py's Fisher algebra reduces to core.py's galaxy Fisher (bao/§148).
+"""bao/lya.py's Fisher algebra reduces to core.py's galaxy Fisher.
 
 `lya.bin_fisher` with a galaxy tracer's inputs -- b_F -> b1, beta_F -> f/b1,
 noise_FF -> 1/nbar, no cross-correlation, core's post-recon Sigma, one bin of

@@ -5,9 +5,9 @@ negative only through the data covariance. The guard tests that covariance
 directly, with no threshold: `NonPositiveFisher` if it has an eigenvalue <= 0.
 The Cholesky reduction raises the same error if it fails; nothing is
 regularized. The label workers turn the error into a failed sample and the
-generators draw a replacement (bao/§132, shapefit/§171). bao's config frame
+generators draw a replacement. bao's config frame
 builds its Fisher by hand and calls `require_positive_definite` on its ξ
-covariance directly (bao/§133).
+covariance directly.
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def require_positive_definite_covariance(likelihood) -> None:
     This is the fit-range covariance, the one the likelihood inverts into the
     precision the Fisher uses. thecov's "Covariance matrix is not positive
     definite" warning runs on the full kernel grid before that slice, so it is
-    not this test (bao/§131). Must be called after the likelihood has run,
+    not this test. Must be called after the likelihood has run,
     since desilike sets ``covariance`` in ``initialize``."""
     C = getattr(likelihood, "covariance", None)
     if C is None:

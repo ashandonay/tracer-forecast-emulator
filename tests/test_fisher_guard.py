@@ -1,8 +1,8 @@
-"""The shared Fisher guard (`tracer_forecast_emulator.fisher_guard`, bao/§132, shapefit/§171).
+"""The shared Fisher guard (`tracer_forecast_emulator.fisher_guard`).
 
 A Gaussian Fisher is J^T P J plus the prior precision, so it can only go
 negative through a data covariance that is not positive definite
-(shapefit/§167). The guard tests that covariance, with no threshold, and the
+. The guard tests that covariance, with no threshold, and the
 Cholesky solve raises rather than falling back to pinv or a jitter. Cheap: no
 likelihood is built.
 """
@@ -29,7 +29,7 @@ class _Likelihood:
 
 
 # Row 89 of shapefit's LRG2 v4 covariance had its worst eigenvalue at -48.6
-# against a largest of 2.1e6 (shapefit/§167); healthy row 37's smallest was +84.8.
+# against a largest of 2.1e6; healthy row 37's smallest was +84.8.
 @pytest.mark.parametrize("min_eig", [-48.6, -1e-9])
 def test_covariance_with_a_negative_eigenvalue_is_refused(min_eig):
     C = _sym([min_eig, 84.8, 1e3, 1e5, 2.1e6])
@@ -50,7 +50,7 @@ def test_positive_definite_covariance_passes_with_no_threshold():
 
 def test_the_matrix_level_check_names_the_matrix():
     """`require_positive_definite` is the test the likelihood version runs; bao's
-    config frame calls it on its hand-built xi covariance (bao/§133)."""
+    config frame calls it on its hand-built xi covariance."""
     fg.require_positive_definite(_sym([1e-6, 15.5, 1e4]))
     with pytest.raises(fg.NonPositiveFisher, match="xi covariance is not positive definite"):
         fg.require_positive_definite(_sym([-1e-9, 15.5, 1e4]), "xi covariance")
@@ -108,9 +108,9 @@ def test_reduction_matches_the_direct_inverse():
 
 
 def test_bao_shaped_fisher_passes_far_below_shapefits_old_ratio_cut():
-    """bao/§131: desilike's N(0, 1e4) prior on the al* broadband nodes floors
+    """desilike's N(0, 1e4) prior on the al* broadband nodes floors
     the Fisher at 1e-8 while the q directions reach 1e10 -- min/max 1e-18,
-    which shapefit's 1e-12 ratio cut would have rejected."""
+    which a 1e-12 eigenvalue-ratio cut would reject."""
     Fq = np.array([[3e10, 1e10], [1e10, 2e10]])
     F = np.zeros((5, 5))
     F[:2, :2] = Fq

@@ -1,10 +1,10 @@
-"""bao/§128 cleanup guards.
+"""Config-space guards.
 
 1. Config space is DR1-only (DESI DR1 correlation bundles) and must say so, rather
    than accept another `data_release` and quietly compute DR1.
-2. The config generator no longer builds n(z) slices: its FKP moments come from the
+2. The config generator builds no n(z) slices: its FKP moments come from the
    vendored randoms-derived table, and a missing table raises instead of falling
-   back to a sky-averaged slice sum it no longer has.
+   back to a sky-averaged slice sum.
 """
 
 import pytest

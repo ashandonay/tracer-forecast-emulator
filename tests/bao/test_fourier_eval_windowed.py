@@ -4,16 +4,13 @@ ground truth the training labels were generated with.
 `generate_covar_data.py --space fourier --windowed` writes its labels to the
 `fourier/` quantity segment, because the generator passes --space straight to
 `get_default_save_path`. Eval resolves its ground-truth generator through
-`util.get_pipeline`, which knew only 'config' and 'covar' -- and 'covar' calls
-`fourier_space.run_fisher()` with no window arguments, where `windowed_cov`
-then defaulted to False (it defaults to the production cell since bao/§129). So a model trained on windowed labels was scored against an
-unwindowed truth: on LRG2 that is a ~18-22% error which is pure convention
-mismatch, invisible because nothing raises.
-
-This is the SECOND time the same defaults-off trap has landed. The generator
-emitted unwindowed labels for exactly the same reason (S106,
-`fourier_space._worker_run_fisher_sigma`); that side was fixed and this side was
-not, so it is worth a test rather than a comment.
+`util.get_pipeline`. 'covar' there calls `fourier_space.run_fisher()` with
+windowing off, so a model trained on windowed labels and scored as 'covar'
+would be scored against an unwindowed truth: on LRG2 that is a ~18-22% error
+which is pure convention mismatch, invisible because nothing raises. The same
+defaults-off trap applies to the generator
+(`fourier_space._worker_run_fisher_sigma`), so it is worth a test rather than
+a comment.
 
 Two things are asserted, because the first alone would not catch a windowed
 call that windows the WRONG thing:
@@ -155,7 +152,7 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
         else:
             assert not wm_calls, "'covar' must not build a window at all"
             # `is False`, not falsy: run_fisher now DEFAULTS to the windowed
-            # cell (bao/§129), so a 'covar' that omitted the argument would pass
+            # cell, so a 'covar' that omitted the argument would pass
             # a falsy check while computing the windowed forecast.
             assert seen.get("windowed_cov") is False, (
                 "'covar' is the UNWINDOWED forecast and must ask for it by name; "

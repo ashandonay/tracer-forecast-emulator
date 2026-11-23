@@ -1,4 +1,4 @@
-"""shapefit/§161: the fixed-DESI-fiducial-template analysis.
+"""The fixed-DESI-fiducial-template analysis.
 
 The label convention puts the ShapeFit template at the sampled cosmology θ, so
 (qiso, qap) = 1 and dm = 0 by construction and σ is the curvature there. DESI
@@ -74,7 +74,7 @@ def test_fiducial_sample_has_one_definition(mod):
 def test_reduction_jacobian_moves_with_df_and_dm(mod):
     """f_sigmar = f_sigmar_fid df e^{c dm}, so the Jacobian of the physical
     reduction depends on where it is evaluated. With (df, dm) = (1, 0) -- the
-    label convention -- it must reduce to the constants it used before §161.
+    label convention -- it must reduce to the label path's constants.
     """
     _, fourier_space = mod
     from tracer_forecast_emulator.shapefit import desi_reference
@@ -217,7 +217,7 @@ def test_generator_defaults_to_the_label_convention():
 
 
 def test_worker_tuple_without_the_flag_is_the_label_path(mod):
-    """An 8-element task from a caller that predates §161 must still run the
+    """An 8-element task (no fixed-template field) must still run the
     label path, not raise inside a spawn worker."""
     _, fourier_space = mod
     import inspect

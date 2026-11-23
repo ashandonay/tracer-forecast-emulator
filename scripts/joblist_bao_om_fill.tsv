@@ -8,7 +8,7 @@
 # the fiducial to Om 0.50, which is interpolation across territory nobody has
 # sampled. LRG1 is the one tracer with five points, and it is visibly NOT the
 # symmetric V that two points imply: it rises steeply and then FLATTENS above
-# Om 0.8 (~11% in sigma, bao/S108).
+# Om 0.8 (~11% in sigma).
 #
 # These nine points answer whether that flattening is generic or LRG1's own
 # behaviour. It matters because the flattening is the whole reason the upper

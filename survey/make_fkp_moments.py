@@ -1,20 +1,19 @@
 #!/usr/bin/env python
-"""Vendor the FKP normalisation moments as per-tracer NX histograms (S121-bao).
+"""Vendor the FKP normalisation moments as per-tracer NX histograms.
 
 WHY THIS EXISTS
 ---------------
 `gaussian_xi_multipole_cov` normalises the Grieb ξ-covariance with the four FKP
-integrals I_22, I_44, I_34, I_24. It computes them as a SLICE SUM,
-`sum_i V_i n_i^a w_i^b` with `n_i` a per-slice mean density -- but the integrals
-want `int dV n^a`, and `<n>^a != <n^a>`. By Jensen that biases every moment low,
-worse for higher `a` and for a patchier selection function (S121). Measured
+integrals I_22, I_44, I_34, I_24. As a SLICE SUM, `sum_i V_i n_i^a w_i^b` with
+`n_i` a per-slice mean density, they would be wrong -- the integrals want
+`int dV n^a`, and `<n>^a != <n^a>`. By Jensen that biases every moment low,
+worse for higher `a` and for a patchier selection function. Measured
 against the randoms: QSO 1.011, LRG 1.020, BGS 1.028, **ELG2 1.291** on I_22 --
 the ordering is fibre-assignment completeness, not anything about the tables.
 
-S121 fixed this for shapefit by sourcing the moments from thecov's geometry, and
-deliberately did NOT wire it into `config_space` because it moves the BAO
-emulator's labels. Measured 2026-08-25, at the fiducial: BGS +1.48%,
-LRG1/LRG2 +1.0-1.4%, QSO +0.57%, **ELG2 +13.3-14.1%** on sigma.
+Sourcing the moments from the randoms instead moves the BAO config labels, at
+the fiducial: BGS +1.48%, LRG1/LRG2 +1.0-1.4%, QSO +0.57%, **ELG2
++13.3-14.1%** on sigma.
 
 WHY A HISTOGRAM AND NOT thecov
 ------------------------------
@@ -38,7 +37,7 @@ windowed_cov.py. `--check` reports the binning error against the direct sum.
 THE COMBINED BIN
 ----------------
 For LRG3_ELG1 the catalogue's `NX` is each object's PARENT-sample density, while
-the covariance needs the TOTAL (S85's mixed-bin trap). Measured:
+the covariance needs the TOTAL (the mixed-bin trap). Measured:
 `<nbar_total>/<NX from randoms> = 1.9997`, so using NX raw inflates I_24 by 4.25x
 and is an ARTEFACT, not a correction.
 
@@ -47,7 +46,7 @@ Two things are therefore done for this bin, and only this bin:
   * the density is INVERTED out of DESI's own FKP weight, n = (1/w_FKP - 1)/P0
     -- the quantity DESI already publishes, so nothing is modelled. Same
     convention as `thecov_kernels`. See `_total_density_combined`.
-  * the per-parent linear bias is DIVIDED OUT of `WEIGHT` (S118/S119). The
+  * the per-parent linear bias is DIVIDED OUT of `WEIGHT`. The
     combined catalogue carries it per Valcin+ 2508.05467 Eq 4.14, so without
     this `alpha * sum_R W` is a bias-weighted sum rather than a galaxy count and
     every moment inherits the factor. See `_debias`.
@@ -79,7 +78,7 @@ _ZPROFILE_BINS = 200
 
 # Valcin et al. 2508.05467 Eq 4.14: the COMBINED catalogue's WEIGHT carries the
 # linear bias, W_t = b_t * w_t * w_FKPeff, which the single-parent catalogues do
-# not. Measured against the parents by TARGETID (S118): LRG rows x1.9900,
+# not. Measured against the parents by TARGETID: LRG rows x1.9900,
 # ELG rows x1.6207 = 1.2 x 1.3506, the latter including Eq 4.14c's
 # data-to-random renormalisation on ELG RANDOMS. Dividing by b_t alone therefore
 # removes the bias and KEEPS the renormalisation, which is what we want -- the
@@ -125,8 +124,7 @@ def _read_randoms(stem: str, zmin: float, zmax: float, want_rf: bool):
 def _debias(w, rf):
     """WEIGHT with the per-parent linear bias divided out (combined bins only).
 
-    WEIGHT_RF is finite for ELG rows and NaN for LRG rows -- the same split
-    `_total_density_combined` used before S117.
+    WEIGHT_RF is finite for ELG rows and NaN for LRG rows.
     """
     return w / np.where(np.isfinite(rf), B_PARENT["ELG"], B_PARENT["LRG"])
 
@@ -136,7 +134,7 @@ def _alpha(stem: str, zmin: float, zmax: float, w_ran_sum: float,
     """sum(data WEIGHT) / sum(randoms WEIGHT), over the same bin.
 
     `debias` divides BOTH sides by the per-parent bias, so alpha stays the
-    data-to-randoms ratio of the SAME quantity. S118: without it alpha*sum_R W
+    data-to-randoms ratio of the SAME quantity. Without it alpha*sum_R W
     is a bias-weighted sum rather than a galaxy count, and the I integrals
     inherit that -- alpha*sumW / sum(n_i V_i) = 1.496 against LRG2's 0.990.
     """
@@ -161,7 +159,7 @@ def _total_density_combined(r, p0) -> np.ndarray:
 
     `NX` is each object's PARENT density -- verified directly: a TARGETID match
     against the standalone LRG and ELG_LOPnotqso randoms finds it identical in
-    100.00% of rows, while `WEIGHT_FKP` is identical in 0.00% (S116). So the
+    100.00% of rows, while `WEIGHT_FKP` is identical in 0.00%. So the
     combined total is a quantity the file never stores. But
 
         w_FKP = 1 / (1 + n P0)   BY DEFINITION   =>   n = (1/w_FKP - 1) / P0
@@ -171,19 +169,10 @@ def _total_density_combined(r, p0) -> np.ndarray:
     al. 2508.05467 Eq 4.11-4.13. No reconstruction, no parent profiles, nothing
     modelled.
 
-    SUPERSEDES the WEIGHT_RF reconstruction that stood here from 2026-08-25
-    (`NX_own(x) + <NX_other>(z)`). `thecov_kernels.py` moved to this inversion
-    the NEXT DAY and this file was never revisited, so the config path and the
-    windowed Fourier path described the same bin two different ways for no
-    reason other than ordering. Cost of that difference, measured in S116: the
-    moments ran 1.448x the slice sum under the reconstruction against 1.401x
-    here, i.e. the reconstruction contributed 3.3% of a 45% gap and the rest is
-    the combined-vs-parent density factor 1.907 that S100 established.
-
-    The two paths now use one convention. S118 then explained the residual (a
-    bias-weight double count -- see `_debias`) and S119 lifted
-    `_S121_COMBINED_BINS` entirely, so this bin is no longer gated and all six
-    reproduce thecov's `SurveyGeometry.I()` to 1.0000 on all four integrals.
+    `thecov_kernels.py` uses the same inversion, so the config path and the
+    windowed Fourier path describe the bin one way. With the bias-weight
+    double count removed (see `_debias`), all six bins reproduce thecov's
+    `SurveyGeometry.I()` to 1.0000 on all four integrals.
     """
     nz = (1.0 / r["WEIGHT_FKP"] - 1.0) / float(p0)
     rf = r.get("WEIGHT_RF")
@@ -224,7 +213,7 @@ def build(tracer: str, check: bool = False):
     print(f"\n=== {tracer} (parent {stem}, {zmin}<z<{zmax}, P0={p0:.0f}) ===", flush=True)
 
     r = _read_randoms(stem, zmin, zmax, want_rf=combined)
-    # S118: the combined catalogue's WEIGHT carries b_t, so the randoms sum and
+    # The combined catalogue's WEIGHT carries b_t, so the randoms sum and
     # alpha's data sum must BOTH have it removed or the moments come out
     # bias-weighted. Single-parent bins are untouched.
     w_ran = _debias(r["WEIGHT"], r["WEIGHT_RF"]) if combined else r["WEIGHT"]
@@ -260,7 +249,7 @@ def build(tracer: str, check: bool = False):
     # PER-SLICE histograms, for the Fourier path's band-averaged FKP weight.
     # `core._fkp_band_weight_sq` evaluates <(nP/(1+nP))^2> at the slice MEAN
     # density -- f(<n>) where the integral wants <f(n)>, the same Jensen
-    # approximation S121 fixes for the config path's I integrals. Restoring it
+    # approximation the randoms avoid for the config path's I integrals. Restoring it
     # needs the NX distribution WITHIN each slice, on the slice edges the
     # pipeline actually uses.
     sl_nx, sl_w, sl_off = _per_slice_hist(tracer, r["Z"], nx, w)
