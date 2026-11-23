@@ -23,11 +23,18 @@ the code as it is, and PR descriptions hold the reasons for each change.
   Code comments, docstrings, help text, printed messages and READMEs no longer
   cite their sections; comments that narrated history now state what the code
   does and why.
+- `bao/HOD.md`. The bias model it described is documented where it is
+  implemented: `bao/core._hod_halo_props` and the Tinker helpers' docstrings,
+  `hod.yaml` (parameters and their literature anchors) and a "Galaxy bias"
+  entry in `bao/README.md`. Its assembly-bias table and its claim that f_sat
+  feeds Σ_⊥ no longer matched the code.
 
 ### Changed
 
 - The error `util.check_checkpoint_coords` raises for a checkpoint without
   `coords` no longer names a notebook section.
+- `hod.yaml`'s header states the satellite occupation the code uses (a soft
+  erf gate, not a hard step).
 
 **Labels:** unchanged.
 
