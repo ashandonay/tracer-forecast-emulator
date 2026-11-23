@@ -171,7 +171,7 @@ def _resolve_mcmc(name, run_dir=None, windowed=False, cosmology="fiducial"):
         flags = {(e.get("_meta") or {}).get("windowed")
                  for t, covs in got.items() if t != "_meta"
                  for e in covs.values()}
-        # S103b: match the COSMOLOGY too. A dr1_map sweep carries the same
+        # Match the COSMOLOGY too. A dr1_map sweep carries the same
         # `windowed` flag and a newer timestamp, so matching on windowed alone
         # would silently serve it to every plot with nothing recording the
         # swap. Entries predating the stamp are treated as fiducial, which is
@@ -403,7 +403,8 @@ def _gather_config(mcmc_dir=None, cosmology="fiducial"):
     for t in _TRACERS:
         print(f"== {t} (config) ==", flush=True)
         # `cosmology` MUST reach the Fisher and the MCMC together, as in
-        # `_gather_fourier` -- the S102/S144 mismatch otherwise.
+        # `_gather_fourier` -- otherwise the Fisher and chains sit at
+        # different cosmologies.
         #
         # The analytic series is the config LABEL GENERATOR at DR1's N, not a
         # copy of it: this used to build its own full likelihood at the
@@ -468,10 +469,9 @@ def _gather_fourier(desi_kcov=False, m_projected=False, windowed=True,
         # at the default range, so they are dropped rather than mixed in.
         _kmax = _FS_KCOV_KMAX if desi_kcov else None
         # The analytic series is the Fourier LABEL GENERATOR at DR1's N, which
-        # windows by default (S106). It was opt-in here until 2026-09-14, so the
-        # default closure plot scored the unwindowed observable -- a different
-        # quantity from the labels by tens of percent (S101). `--no-windowed`
-        # still draws that one, as a diagnostic. A missing kernel hard-fails.
+        # windows by default; the unwindowed observable differs from the
+        # labels by tens of percent. `--no-windowed` draws that one, as a
+        # diagnostic. A missing kernel hard-fails.
         _nanq = ("DH_over_rs", "DM_over_rs", "DV_over_rs", "rho_DH_DM")
         _nan = {q: float("nan") for q in _nanq}
         if windowed and not _has_bao_kernel(t, _kmax):
@@ -487,7 +487,7 @@ def _gather_fourier(desi_kcov=False, m_projected=False, windowed=True,
         else:
             # `cosmology` MUST reach the Fisher and the MCMC together. Moving
             # one alone pairs a Fisher at the fiducial with chains somewhere
-            # else, which is the mismatch S102 is about.
+            # else.
             fisher_ana = desi_ref._prod_fourier_targets(t, kmax_cov=_kmax,
                                                       windowed=windowed,
                                                       cosmology=cosmology)
@@ -742,7 +742,7 @@ def _jeffreys(A, B):
     0 is identical, and it grows quadratically in the mismatch, so it ranks
     methods rather than reading as a percentage. It is the only summary that
     sees SCALE and ORIENTATION together -- an emulator consumer draws from the
-    full matrix, not from sigmas and a rho separately (shapefit S130/S124).
+    full matrix, not from sigmas and a rho separately.
     """
     if A is None or B is None or A.shape != B.shape:
         return float("nan")
@@ -1107,7 +1107,7 @@ def main():
                     default=None, help=_WINDOWED_HELP)
     pf.add_argument("--cosmology", default="fiducial",
                     choices=["fiducial", "dr1_map"],
-                    help="evaluate BOTH the Fisher and the MCMC at this cosmology. dr1_map is DESI's published BAO-alone MAP. They move TOGETHER by design -- a Fisher at one cosmology beside chains at another is the mismatch S102 is about. Needs a sweep stamped with the same cosmology (S103b); the plot filename carries it.")
+                    help="evaluate BOTH the Fisher and the MCMC at this cosmology. dr1_map is DESI's published BAO-alone MAP. They move TOGETHER by design -- a Fisher at one cosmology beside chains at another compares different quantities. Needs a sweep stamped with the same cosmology; the plot filename carries it.")
     pf.add_argument("--mcmc-dir", default=None,
                     help="directory of an mcmc sweep to plot (its MERGED json, or the per-job jsons). Default: the newest sweep under logs_dir('bao') whose windowed flag matches, then the legacy in-repo cache.")
     pf.add_argument("--relative", action="store_true",
@@ -1131,7 +1131,7 @@ def main():
                     default=None, help=_WINDOWED_HELP)
     ps.add_argument("--cosmology", default="fiducial",
                     choices=["fiducial", "dr1_map"],
-                    help="evaluate BOTH the Fisher and the MCMC at this cosmology. dr1_map is DESI's published BAO-alone MAP. They move TOGETHER by design -- a Fisher at one cosmology beside chains at another is the mismatch S102 is about. Needs a sweep stamped with the same cosmology (S103b); the plot filename carries it.")
+                    help="evaluate BOTH the Fisher and the MCMC at this cosmology. dr1_map is DESI's published BAO-alone MAP. They move TOGETHER by design -- a Fisher at one cosmology beside chains at another compares different quantities. Needs a sweep stamped with the same cosmology; the plot filename carries it.")
     ps.add_argument("--mcmc-dir", default=None,
                     help="directory of an mcmc sweep to plot (its MERGED json, or the per-job jsons). Default: the newest sweep under logs_dir('bao') whose windowed flag matches, then the legacy in-repo cache.")
 

@@ -1,10 +1,9 @@
 """The window factor per tracer: ours (unwindowed) vs thecov (windowed).
 
-§106 measured ours/thecov = 3.77 for LRG2 and called it "the window". §105 had
-flagged that thecov's `SurveyGeometry` supplies the window AND its own
-multi-slice FKP weighting, while `fkp_analytic_cov` does the weighting from
-n(z) slices and omits the window -- so the ratio conflates two things and §106
-did not separate them.
+For LRG2 ours/thecov = 3.77. thecov's `SurveyGeometry` supplies the window AND
+its own multi-slice FKP weighting, while `fkp_analytic_cov` does the weighting
+from n(z) slices and omits the window -- so a single tracer's ratio conflates
+two things.
 
 Six tracers do separate them, because volume and n̄P₀ do not vary together:
 
@@ -19,10 +18,10 @@ Six tracers do separate them, because volume and n̄P₀ do not vary together:
   * factor DECREASING with volume   -> mode coupling, i.e. genuinely the window.
     A larger survey has a narrower window in k and less coupling.
   * factor tracking n̄P₀             -> the FKP/slicing treatment, not the
-    window. §105's untested piece.
+    window.
   * factor ~constant across all six -> neither. With 34x in volume and 19x in
     density that would point at a normalisation or convention mismatch between
-    the two codes, which would undercut §106 entirely.
+    the two codes, which would undercut reading the ratio as the window.
 
 Everything is evaluated at N=1.0 (fiducial density). Both covariances get the
 IDENTICAL P0/P2/P4 for that tracer, so the theory cancels in the ratio.
@@ -54,10 +53,10 @@ _KERNELS = (Path.home() / "scratch" / "bedcosmo" / "num_tracers" / "emulator"
 _LSS = Path.home() / "data" / "desi" / "lss_dr1"
 _KLIM = (0.02, 0.2, 0.005)
 # Kernel-grid kmin, a bin below the FIT kmin in _KLIM. thecov miscounts the
-# first bin of its own enumeration (§110), so the kernels are built lower and
+# first bin of its own enumeration, so the kernels are built lower and
 # the fit range is sliced out of them.
 _KERNEL_KMIN = 0.01
-# Geometric shell volumes, shapefit CHANGELOG §45 Table (h^3 corrected).
+# Geometric shell volumes (h^3 corrected).
 _VGEOM = {"BGS": 0.944, "LRG1": 1.791, "LRG2": 2.775,
           "LRG3": 5.733, "ELG2": 12.392, "QSO": 32.294}
 
@@ -102,7 +101,7 @@ def _geometry(tracer, n_factor, cosmo, kernel_kmin=_KERNEL_KMIN):
     the I integrals are sums over the catalogue).
 
     Corrected kernels carry the grid in the filename (`..._kmin0.01.npz`), which
-    is what keeps a re-run from resuming off an old-grid file (§110). Falls back
+    is what keeps a re-run from resuming off an old-grid file. Falls back
     to the un-suffixed name so the pre-fix numbers stay reproducible; the grid
     check below then warns.
     """
@@ -123,8 +122,8 @@ def _geometry(tracer, n_factor, cosmo, kernel_kmin=_KERNEL_KMIN):
             f"{f.name}: {todo}/{W.shape[0]} k-bin rows uncomputed -- this is a "
             f"partial checkpoint, not finished kernels. Resume the NERSC job "
             f"and re-pull.")
-    # WARN, do not raise: §108's factors were measured on kmin=0.02 kernels,
-    # whose first bin thecov miscounts (§110). Those numbers are medians over 36
+    # WARN, do not raise: the per-tracer factors are measured on kmin=0.02 kernels,
+    # whose first bin thecov miscounts. Those numbers are medians over 36
     # bins and one bin does not move them, so this script stays reproducible --
     # but anything reading its FIRST BIN is reading a corrupted value.
     from tracer_forecast_emulator.bao.thecov_kernels import validate_kernel_grid
@@ -153,7 +152,7 @@ def _thecov_cov(geom, P_ells):
     c.compute_covariance(ells=(0, 2, 4))
     b = lambda i, j: np.asarray(c.get_ell_cov(i, j).cov)
     C = np.block([[b(0, 0), b(0, 2)], [b(0, 2).T, b(2, 2)]])
-    return 0.5 * (C + C.T)      # thecov's estimator is ~7% asymmetric (§106)
+    return 0.5 * (C + C.T)      # thecov's estimator is ~7% asymmetric
 
 
 def main() -> int:

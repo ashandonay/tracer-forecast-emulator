@@ -96,10 +96,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="--space fourier only: build the covariance from the cached thecov "
              "survey kernels instead of desilike's unwindowed one. ON BY "
              "DEFAULT; pass --no-windowed for the unwindowed forecast. This is "
-             "the arm S101 measured at 0.88-1.23 of DESI (the 0.72-0.85 it "
-             "is recorded against is CONFIG-space Grieb, not the unwindowed "
-             "Fourier arm -- S106 states the pairing), and it carries "
-             "N_tracers through the S122 block rescale. Needs a BAO-grid kernel per tracer (kmax 0.30) and "
+             "the arm at 0.88-1.23 of DESI (0.72-0.85 is CONFIG-space Grieb, "
+             "not the unwindowed Fourier arm), and it carries "
+             "N_tracers through the shot-noise block rescale. Needs a BAO-grid kernel per tracer (kmax 0.30) and "
              "costs ~9 s and 3.3-6.5 GB per sample per worker.\n"
              "The default is ON because the labels are written to the quantity "
              "segment of --coords, so BOTH arms land in the same directory -- while "
@@ -114,7 +113,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--coords", choices=["theta", "fiducial"], default=None,
         help="--space fourier: the coordinates the forecast is made in "
-             "(core.COORDS, bao/§135). 'fiducial' forecasts theta in DESI's "
+             "(core.COORDS). 'fiducial' forecasts theta in DESI's "
              "fiducial coordinates, where the frozen thecov kernels are exact, with "
              "theta's spectrum AP-remapped in; the cosmology still varies. "
              "Written under the 'fourier' quantity "
@@ -126,8 +125,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--fixed-template", action="store_true",
         help="Label with the measurement DESI's pipeline would make of each sampled "
-             "universe: DESI's fiducial template fitted to the truth, Table 5's α box "
-             "(bao/§127). Off by default: far from the fiducial that analysis fails "
+             "universe: DESI's fiducial template fitted to the truth, Table 5's α box. "
+             "Off by default: far from the fiducial that analysis fails "
              "to fit or loses the BAO. Also saves fit_chi2_min / fit_alpha_bias_*.")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--seed", type=int, default=0)
@@ -145,8 +144,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "desilike/cosmoprimo, which OOM'd the box overnight (2026-07-29). "
              "It is a genuine trade: recycling caps that accumulation, and pays "
              "for it by DISCARDING the worker's 3.3-6.5 GB kernel geometry so "
-             "the next task re-pays the ~25 s cold load. S109 measured 4 "
-             "tasks/child at 21%% slower than no recycling, with ~0.6 GB less "
+             "the next task re-pays the ~25 s cold load. 4 "
+             "tasks/child measured 21%% slower than no recycling, with ~0.6 GB less "
              "peak RSS -- consistent with the leak, on a run far too short "
              "(~13 tasks per worker) to say anything about a production one. "
              "50 is a hedge, not an optimum: high enough that the cold load is "
@@ -164,8 +163,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--z-eff", type=float, default=None,
         help="Pin the effective redshift (both spaces). If omitted, z_eff is "
              "derived per sample from the n(z) slices at that sample's "
-             "N_tracers, in DESI's fiducial frame (DESI 2024 III Eq. 2.1; "
-             "shapefit/§159).",
+             "N_tracers, in DESI's fiducial frame (DESI 2024 III Eq. 2.1).",
     )
     p.add_argument(
         "--zrange", type=float, nargs=2, default=None, metavar=("Z_MIN", "Z_MAX"),
@@ -290,9 +288,9 @@ def _task_inputs(args):
     else:
         tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
         zrange = tuple(args.zrange) if args.zrange is not None else tuple(tracer_bin_cfg["zrange"])
-    # None -> derived per sample inside the likelihood build (shapefit/§159).
-    # This defaulted to tracers.yaml, which pinned z_eff at DR1's density for
-    # every design point and silently discarded its N_tracers dependence.
+    # None -> derived per sample inside the likelihood build.
+    # A tracers.yaml default would pin z_eff at DR1's density for every design
+    # point and silently discard its N_tracers dependence.
     z_eff = args.z_eff
     model_params = COSMO_MODELS[args.cosmo_model]
     all_cosmo_keys = {"Om", "Ok", "w0", "wa", "hrdrag"}

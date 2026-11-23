@@ -57,35 +57,31 @@ _FID = core.FID_COSMOLOGY   # ONE definition (core); guarded below
 core.assert_desi_fiducial()  # DESI's alphas are relative to THEIR fiducial
 # NO MODULE-LEVEL AREA. Every call site here has the tracer in hand and uses
 # `_tracer_area(tracer)` (DESI 2024 II Table 2: BGS 7473, LRG 5740, ELG 5924,
-# QSO 7249). A uniform 7500 lived here until 2026-08-25: S55 (e77905b) moved the
-# n(z)/covariance geometry onto `_tracer_area` but left the three
-# `build_bao_likelihood` calls on the uniform value, so one sigma evaluation
-# carried per-tracer volumes in its covariance and 7500 in the nuisance
-# fiducials setting Sigma_nl and sigma_s -- worth +0.02% (BGS) to +3.5%
-# (ELG2 DM). That seam is closed and the constant is gone, so it cannot be
-# reintroduced by reflex.
+# QSO 7249). A module-level area invites a uniform value (e.g. 7500) into the
+# `build_bao_likelihood` calls while the n(z)/covariance geometry uses
+# per-tracer areas, so one sigma evaluation would carry per-tracer volumes in
+# its covariance and 7500 in the nuisance fiducials setting Sigma_nl and
+# sigma_s -- worth +0.02% (BGS) to +3.5% (ELG2 DM).
 
 
 def _pivot(tracer: str) -> float:
-    """DESI's FKP pivot for a tracer, measured from `*_desi_nx.csv` (S97).
+    """DESI's FKP pivot for a tracer, measured from `*_desi_nx.csv`.
 
-    `P_FKP_DEFAULT = 1e4` is LRG's value and was being applied to every tracer,
-    where Eq. (8.4) wants 7000 (BGS), 4000 (ELG) and 6000 (QSO). See shapefit
-    CHANGELOG S55. Single-parent bins recover those values; the combined bin
-    is measured rather than transcribed from yaml.
+    `P_FKP_DEFAULT = 1e4` is LRG's value; Eq. (8.4) wants 7000 (BGS), 4000
+    (ELG) and 6000 (QSO). Single-parent bins recover those values; the
+    combined bin is measured rather than transcribed from yaml.
 
     Delegates to `fkp_analytic_cov.fkp_p0_for` so there is ONE definition of
-    the pivot lookup -- S62c added the same helper for the Fourier path, and
-    two copies of a lookup like this is precisely the seam that S54 left open
-    for eight sections."""
+    the pivot lookup, shared with the Fourier path; two copies of a lookup
+    like this drift apart silently."""
     return fkp_p0_for(tracer)
 # DESI 2024 III Table 5 (both P(k) and xi): Sigma_perp ~ N(fid, 1.0),
 # Sigma_par ~ N(fid, 2.0), Sigma_s ~ N(., 2.0). desi-y1-kp's post-recon fit setup
 # (desi_y1_cosmo_bindings/bindings_fs_bao.py) carries the same widths. Sigma_perp
-# was 2.0 here until bao/§125; the data constrain it, so sigma moved <=0.1%.
+# of 1.0 against 2.0 moves sigma <=0.1%: the data constrain it.
 # The prior CENTRES are ours (HOD + recon physics), not DESI's mock-fit Table 6.
 _DESI_PRIOR_SCALE = {"sigmapar": 2.0, "sigmaper": 1.0, "sigmas": 2.0}
-# DESI 2024 III Table 5 flat priors, used by the fixed-template analysis (bao/§127):
+# DESI 2024 III Table 5 flat priors, used by the fixed-template analysis:
 # the fit's bounds on b1 and dβ, and the box on the BAO dilations that the quoted
 # posterior is truncated to.
 _DESI_FLAT_BOUNDS = {"b1": (0.2, 4.0), "dbeta": (0.7, 1.3)}
@@ -121,25 +117,22 @@ _BUNDLES = {
 
 
 # ===========================================================================
-# §1  Bundle I/O + broadband basis  (↔ observable/BB setup in build_bao_likelihood)
+# 1.  Bundle I/O + broadband basis  (↔ observable/BB setup in build_bao_likelihood)
 # ===========================================================================
 def _assert_bundle_zeff(tracer, z_bundle):
     """The yaml z_eff must equal the bundle's.
 
-    SUPERSEDED rationale (bao/§124, 2026-09-15): this docstring used to say
-    config space PINS z_eff from tracers.yaml on purpose, because the bundle's
-    window and covariance belong to DESI's z_eff. It no longer pins anywhere:
-    the label generator (`XiSigmaGenerator.sigma_triplet`, since shapefit/§159),
-    the MCMC builder and `bundle_fisher_sigmas` all derive z_eff through
+    Config space does not pin z_eff from tracers.yaml: the label generator
+    (`XiSigmaGenerator.sigma_triplet`), the MCMC builder and
+    `bundle_fisher_sigmas` all derive z_eff through
     `util.effective_redshift` at the sample's N. At DR1's N that reproduces
     DESI's value to <=0.12%, so the window is still evaluated at essentially the
     redshift it was measured at. The yaml value is still what DESI published,
     and this check still keeps it matched to the bundle release.
 
-    The two silently disagreed until 2026-07-31: the yaml carried DESI's DR2
-    values (LRG3+ELG1 0.934, ELG2 1.321, QSO 1.484) against DR1 bundles
-    (0.930, 1.317, 1.491). Small, but exactly the kind of drift that is
-    invisible until it is expensive, so it is now an assertion.
+    DESI's DR2 values (LRG3+ELG1 0.934, ELG2 1.321, QSO 1.484) differ from the
+    DR1 bundles' (0.930, 1.317, 1.491). Small, but exactly the kind of drift
+    that is invisible until it is expensive, so it is an assertion.
     """
     # config space is DR1-only by construction (see the module header).
     z_cfg = float(get_tracer_config(tracer, data_release="dr1")["z_eff"])
@@ -165,7 +158,7 @@ def _require_dr1(data_release, where):
 def load_bundle(tracer):
     """Load a DESI correlation-recon-poles bundle: cov, the matrix W the file
     stores under "window" (a theory-to-observable REBINNING operator, rows sum to
-    1, no mode coupling -- bao §106), observable (ells/s/data) and theory
+    1, no mode coupling), observable (ells/s/data) and theory
     (ells/s) grids."""
     fname, z = _BUNDLES[tracer]
     _assert_bundle_zeff(tracer, z)
@@ -195,7 +188,7 @@ def bb_basis(obs_ells, obs_s, n_total, powers=(0, 2)):
     terms of DESI 2024 III Sec 4.3.2 (desilike `pcs2`'s `bl{ell}_*`), up to a
     rescaling of each column that a Fisher matrix is blind to. They are only PART
     of DESI's configuration-space broadband: the Hankel-transformed spline terms
-    a_{2,0}, a_{2,1} on the quadrupole come from `pcs2_spline_columns` (bao/§125)."""
+    a_{2,0}, a_{2,1} on the quadrupole come from `pcs2_spline_columns`."""
     cols = []
     cur = 0
     for _, s in zip(obs_ells, obs_s):
@@ -224,7 +217,7 @@ def pcs2_spline_columns(template, bundle, n_k=4096):
     column is W @ [xi_2(s) = -int dk k^2 j2(ks) W3(k/kp - n) / 2pi^2], evaluated
     here directly: building a desilike theory per sample for these two columns
     cost ~1.2 s of a ~2 s sample. Validated against desilike's own `pcs2`
-    responses (bao/§125). Returns (n_data, n_terms); (n_data, 0) for monopole-only.
+    responses. Returns (n_data, n_terms); (n_data, 0) for monopole-only.
     """
     from scipy.special import spherical_jn
     from desilike.theories.galaxy_clustering.bao import _kernel_func
@@ -251,30 +244,28 @@ def pcs2_spline_columns(template, bundle, n_k=4096):
 
 
 def _get_ntracers(tracer):
-    """Delegates to util.ntracers (S80) -- see the note in bao/mcmc.py."""
+    """Delegates to util.ntracers -- see the note in bao/mcmc.py."""
     from tracer_forecast_emulator.util import ntracers
     return ntracers(tracer, "dr1")
 
 
 def _nz_slices_nx(tracer, cosmo, area_deg2, N_design, *, data_release):
-    """NZSlices whose n-bar is DESI's NX (`nbar_total`), not N*frac/V (S90).
+    """NZSlices whose n-bar is DESI's NX (`nbar_total`), not N*frac/V.
 
     `load_nz_slices` supplies the GEOMETRY -- z_mid and V_shell recomputed at
     this cosmology and area -- and `core.cov_nbar_per_slice` supplies the
     DENSITY, so the config-space covariance uses the same n-bar as z_eff and the
     Fourier path.
 
-    Until S90 this module built n-bar = N*frac/V independently. That was the
-    third density for one sample (core.py's note at the z_eff block names all
-    three), and removing it was the whole point of S85/S87 -- but the wiring
-    stopped at the Fourier path, so the emulator's own sigma-driver kept the old
-    one. The two `load_nz_slices` frac/V filters are identical to
+    One sample has one density: an independent N*frac/V here would give the
+    emulator's own sigma-driver a different n-bar from the Fourier path and
+    z_eff. The two `load_nz_slices` frac/V filters are identical to
     `core._load_nz_slice_fractions` (slice_fraction > 0, renormalised, same file
     and order), which is what lets the arrays be combined element-wise; the
     shape check below is the guard if that ever drifts apart.
 
     Returns (NZSlices, source) -- the source string is propagated rather than
-    swallowed because a silent fallback here is the S58 failure mode.
+    swallowed because a silent fallback here changes sigma without any sign.
     """
     sl = load_nz_slices(tracer_bin=tracer, cosmo=cosmo, area_deg2=area_deg2,
                         N_design=N_design, data_release=data_release)
@@ -291,13 +282,13 @@ def _nz_slices_nx(tracer, cosmo, area_deg2, N_design, *, data_release):
         # one message that must never be swallowed.
         print(f"WARNING {tracer}: config-space covariance fell back to '{src}' "
               "instead of DESI NX -- the sigma this produces is NOT the "
-              "S85/S87 density", file=sys.stderr, flush=True)
+              "production density", file=sys.stderr, flush=True)
     return NZSlices(z_mid=sl.z_mid, nbar=np.asarray(nbar, dtype=np.float64),
                     V=sl.V), str(src)
 
 
 # ===========================================================================
-# §2  Config-space Gaussian covariance (Grieb 2016, double-Bessel)
+# 2.  Config-space Gaussian covariance (Grieb 2016, double-Bessel)
 #     ↔ the FKP P-space Gaussian cov in core (cov_engine="desilike")
 # ===========================================================================
 def _cross_ell_sign(la: int, lb: int) -> float:
@@ -334,7 +325,7 @@ def per_mode_sigma2(
     Nk = k.size
 
     # `tracer_bin` sources the moments from the randoms instead of the slice
-    # sum (S121). The slice sum evaluates sum_i V_i n_i^a w_i^b with n_i a
+    # sum. The slice sum evaluates sum_i V_i n_i^a w_i^b with n_i a
     # per-slice MEAN, where the integrals want int dV n^a; since <n>^a != <n^a>
     # that biases every moment low, in proportion to how patchy the selection
     # function is -- 1-3% for five tracers, 29% on ELG2's I22, whose fibre
@@ -535,7 +526,7 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
     """Build the analytic Gaussian ξ-cov on the bundle observable s-grid.
 
     Returns (C_obsgrid, C_rebinned) where C_rebinned = W @ C_theory @ W^T is the
-    theory-grid cov rebinned onto the observable grid (W rebins; bao §106).
+    theory-grid cov rebinned onto the observable grid (W only rebins).
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
     # This used the MODULE-level _FID while its P(k) came from `info`, so a
@@ -548,7 +539,7 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
     slices, _ = _nz_slices_nx(
         tracer, cosmo, _tracer_area(tracer),
         # This module is DR1-only by construction: _get_ntracers reads
-        # desi_data.csv's `passed`, which is DR1-only (S62c).
+        # desi_data.csv's `passed`, which is DR1-only.
         float(_get_ntracers(tracer)), data_release="dr1",
     )
 
@@ -572,7 +563,7 @@ def gaussxi_cov_on_bundle_grid(tracer, info, bundle, cosmology=None):
 
     # Rebinned variant: build on the THEORY s-grid (th_s, th_ells), then map onto
     # the observable bins with the bundle's rebinning matrix W:
-    # C_obs = W @ C_theory @ W^T. W carries no survey mode coupling (bao §106).
+    # C_obs = W @ C_theory @ W^T. W carries no survey mode coupling.
     th_ells = list(bundle["th_ells"])
     th_s = bundle["th_s"]
     s_th = np.asarray(th_s[0], dtype=np.float64)
@@ -638,7 +629,7 @@ def _validate_shotnoise_limit(verbose: bool = True) -> bool:
 
 
 # ===========================================================================
-# §3  Native ξ-theory + Fisher  (↔ fourier_space.run_fisher / get_bao_fisher_covariance)
+# 3.  Native ξ-theory + Fisher  (↔ fourier_space.run_fisher / get_bao_fisher_covariance)
 # ===========================================================================
 def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
                          data_release="dr1", cosmology=None, centre=None):
@@ -652,8 +643,8 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
     generator builds these ONCE per cosmology (info) / ONCE total (bundle) and
     passes them in, so this function doesn't redundantly rebuild the template.
     centre: optional {param: value} the Fisher is evaluated at, overriding
-    info's nuisance values and q = 1 -- the best fit of a fixed-template analysis
-    (bao/§127). The returned D/rd conversion is still info's template's; callers
+    info's nuisance values and q = 1 -- the best fit of a fixed-template
+    analysis. The returned D/rd conversion is still info's template's; callers
     passing a centre convert cov_q themselves.
     """
     _require_dr1(data_release, "bundle_fisher_sigmas")
@@ -713,7 +704,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
 
     cov_src = bundle["cov"] if cov_override is None else cov_override
     cov = 0.5 * (cov_src + cov_src.T)
-    # bao/§133: the Fisher below is a Fisher only if cov is positive definite.
+    # The Fisher below is a Fisher only if cov is positive definite.
     # inv() does not check; near omega_cdm = 0 the Grieb cov's condition number
     # passes 1/eps and roundoff leaves eigenvalues < 0. Refuse, don't regularize.
     require_positive_definite(cov, "config-space xi covariance")
@@ -746,10 +737,10 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
     data = np.concatenate(bundle["obs_data"])
     n_data = data.size
 
-    # 5-point central differences, O(h^4). The 2-point O(h^2) stencil used until
-    # bao/§125 biased sigma HIGH by 0.28-0.52% at these steps (against a converged
+    # 5-point central differences, O(h^4). A 2-point O(h^2) stencil biases
+    # sigma HIGH by 0.28-0.52% at these steps (against a converged
     # 5-point reference; the error fell 4x per halving). The Fourier frame's
-    # desilike Fisher is exact (autodiff), so this also removes a frame asymmetry.
+    # desilike Fisher is exact (autodiff), so this also avoids a frame asymmetry.
     J = np.zeros((n_data, len(nl_params)), dtype=np.float64)
     for i, p in enumerate(nl_params):
         dp = steps[p]
@@ -758,7 +749,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
 
     # DESI's configuration-space broadband (pcs2): the b_{ell,0}, b_{ell,2}
     # polynomial terms per fitted multipole plus the a_{2,0}, a_{2,1} spline terms
-    # on the quadrupole. Until bao/§125 only the polynomial half was here.
+    # on the quadrupole.
     BB = np.concatenate([
         bb_basis(bundle["obs_ells"], bundle["obs_s"], n_data, powers=(0, 2)),
         pcs2_spline_columns(tmpl, bundle),
@@ -782,7 +773,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
     cov_q = np.linalg.inv(F_marg)
 
     # Transform σ_q → σ(D/rd) using OUR template fid values.
-    # S103: via core.fid_over_rd so the SAMPLED hrdrag actually sets r_d.
+    # Via core.fid_over_rd so the SAMPLED hrdrag actually sets r_d.
     DH, DM, DV = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
 
     if apmode == "qiso":
@@ -814,7 +805,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
 
 
 # ===========================================================================
-# §3.5  Multi-cosmology σ-triplet GENERATOR  (emulator sample driver)
+# 3.5  Multi-cosmology σ-triplet GENERATOR  (emulator sample driver)
 # ===========================================================================
 # Production driver for emulator training samples: θ → σ(DH/rd, DM/rd, DV/rd),
 # with the analytic Grieb Gaussian cov as the forecast default (no DESI-data
@@ -825,7 +816,7 @@ def bundle_fisher_sigmas(tracer, cov_override=None, info=None, bundle=None,
 # basis, and the FKP moments' geometry (the randoms-derived NX table) — are fixed
 # at DESI's fiducial frame and reused for every cosmology. Cosmology enters the
 # cov ONLY through the template P_ℓ(k) (+ AP via the q parameters in the Fisher);
-# N enters through the moments' n_factor. There is no survey window here (§106).
+# N enters through the moments' n_factor. There is no survey window here.
 #
 # Per-cosmology cost (profiled, LRG2): lean template build (~0.45 s) + Grieb cov
 # (per_mode_sigma2 + cached-Bessel matmuls, ~0.1 s) + native-ξ Fisher Jacobian.
@@ -843,11 +834,11 @@ class XiSigmaGenerator:
         self.bundle = load_bundle(tracer)
 
         # DESI's fiducial frame (frame-fixed, not varied per cosmology; see the
-        # §3.5 header note).
+        # section 3.5 header note).
         theta_fid, hrdrag_fid = core._to_bao_cosmo_params(
             {**core.PARAM_DEFAULTS, **_FID})
         cosmo_fid = core.get_cosmo(("DESI", dict(theta_fid)))
-        # Kept for the fixed analysis template (bao/§127): one instance, so its
+        # Kept for the fixed analysis template: one instance, so its
         # CLASS run is paid once per process rather than once per sample.
         self._theta_fid, self._hrdrag_fid, self._cosmo_fid = theta_fid, hrdrag_fid, cosmo_fid
         self._N_fid = float(_get_ntracers(tracer))
@@ -872,8 +863,8 @@ class XiSigmaGenerator:
     def grieb_cov(self, info, N_tracers=None, extra_params=None):
         """Grieb Gaussian ξ-covariance on the observable bins, C = W C_theory Wᵀ,
         via the cached Bessel basis. W only REBINS the theory s-grid onto the
-        bundle's observable bins; there is no survey window in config space
-        (bao §106). N_tracers sets the FKP moments' density. extra_params (e.g.
+        bundle's observable bins; there is no survey window in config space.
+        N_tracers sets the FKP moments' density. extra_params (e.g.
         q's) are applied on top of info's when evaluating P."""
         if extra_params:
             info = {**info, "params": {**info["params"], **extra_params}}
@@ -883,7 +874,7 @@ class XiSigmaGenerator:
             P_ells_in=P_wide, ells_in=(0, 2, 4), slices=None,
             ds=self.ds_th, jbar_cache=self.jbar_cache,
             P_FKP=_pivot(self.tracer),
-            # S121: randoms-derived FKP moments. n_factor is the sampled density
+            # Randoms-derived FKP moments. n_factor is the sampled density
             # relative to DR1, which is what keeps w_fkp -- and so the moments --
             # moving with N_tracers instead of frozen at the fiducial.
             tracer_bin=self.tracer,
@@ -901,17 +892,17 @@ class XiSigmaGenerator:
         the covariance's FKP moments; the rebinning W and survey frame stay fixed.
 
         ``fixed_template=False`` (the label convention): the template sits at θ with
-        q = 1. ``True`` (bao/§127) forecasts the measurement DESI's pipeline would
+        q = 1. ``True`` forecasts the measurement DESI's pipeline would
         make in universe θ -- DESI's fiducial template and frame fitted to θ's data
         vector, with Table 5's α box. The two agree to <=5e-4 at the fiducial and
         within a few percent near it; far from it the fixed-template analysis
         fails to fit or loses the BAO, which is why it is not the label default.
 
         ``z_eff=None`` derives it from the n(z) slices at this N_tracers in
-        DESI's fiducial frame, the same function the Fourier path uses
-        (shapefit/§159). It was pinned to tracers.yaml until then, which is
-        DESI's DR1 value -- reproduced by the derivation to <=0.12% at DR1's
-        density -- but froze it at that density across the whole N axis. W stays
+        DESI's fiducial frame, the same function the Fourier path uses. The
+        tracers.yaml value is DESI's DR1 one -- reproduced by the derivation to
+        <=0.12% at DR1's density -- but pinning it would freeze z_eff at that
+        density across the whole N axis. W stays
         the bundle's and does not move with z_eff. Pass a float to pin."""
         N = float(N_tracers) if N_tracers is not None else self._N_fid
         sample = {**core.PARAM_DEFAULTS, **_FID, **cosmo_overrides}
@@ -1067,7 +1058,7 @@ def alpha_box_posterior(apmode, centre, fisher_q, n_sigma=8.0, n_grid=801):
 
 
 def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
-    """σ of the measurement a DESI-fiducial analysis makes of universe θ (bao/§127).
+    """σ of the measurement a DESI-fiducial analysis makes of universe θ.
 
     1. The truth's data vector and covariance, in DESI's fiducial coordinates:
        θ's template evaluated at the AP remap q' = D_θ / D_fid (Mpc/h), with θ's
@@ -1077,7 +1068,7 @@ def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
        Started from the q the truth implies, α = (D/r_d)_θ / (D/r_d)_fid, with b1
        and dbeta rescaled by σ8 and fσ8 so the amplitude and growth match.
     3. The Fisher of that analysis at its best fit (at χ²_min ~ 1-15 it agrees
-       with the full χ² Hessian to ~1%; see §127), as a Gaussian likelihood times
+       with the full χ² Hessian to ~1%), as a Gaussian likelihood times
        Table 5's flat α box: the posterior DESI's fit would quote. Identical to the
        Fisher wherever the BAO is detected; bounded by the box where it is not.
 
@@ -1095,7 +1086,7 @@ def fixed_template_sigmas(gen, info, info_fid, hrdrag, N):
     remap = _q_params(apmode, a_true["DH"] / a_fid["DH"], a_true["DM"] / a_fid["DM"])
     alpha_par, alpha_per = a_true["DHr"] / a_fid["DHr"], a_true["DMr"] / a_fid["DMr"]
     cov = gen.grieb_cov(info, N_tracers=N, extra_params=remap)
-    # Checked here too so the fit's Cholesky never sees it (bao/§133).
+    # Checked here too so the fit's Cholesky never sees it.
     require_positive_definite(cov, "config-space xi covariance")
     data = _xi_predictor(native_true, bundle)({**P_true, **remap})
 
@@ -1175,7 +1166,7 @@ def xi_sigma_task(args_tuple):
                              fixed_template=fixed_template, **cosmo_overrides)
 
 
-# Per-sample fit diagnostics of the fixed-template analysis (bao/§127), saved beside
+# Per-sample fit diagnostics of the fixed-template analysis, saved beside
 # the labels as fit_<name>: chi2_min flags where DESI's fiducial template cannot
 # describe the truth, alpha_bias_* is the offset of the measured centre.
 FIT_DIAGNOSTICS = ("chi2_min", "alpha_bias_par", "alpha_bias_per", "alpha_bias_iso")
@@ -1200,13 +1191,13 @@ def _worker_xi_sigma(args_tuple):
 
 
 # ===========================================================================
-# §4  Native ξ-theory + MCMC  (the config-space posterior estimator DESI uses)
+# 4.  Native ξ-theory + MCMC  (the config-space posterior estimator DESI uses)
 # ===========================================================================
 def build_native_theory_mcmc(tracer, apmode, cosmology=None):
     """Build (info, native ξ-theory, bundle) for the MCMC path.
 
     Uses the same fiducial (_FID) as the Fisher / Grieb-cov path, and derives
-    z_eff at DR1's N as the label generator does (bao/§124).
+    z_eff at DR1's N as the label generator does.
     """
     cfg = get_tracer_config(tracer, data_release="dr1")
     theta, hrdrag_eff = core._to_bao_cosmo_params(
@@ -1256,9 +1247,8 @@ def _predict(native, bundle, params):
 
 # DESI Adame+24 canonical prior centers (used by BAOFit reductions)
 # DESI 2024 III Table 6 POST-reconstruction damping centres (this is a post-recon
-# BAO fit), and Table 5's sigma_s centre of 2.0. Until bao/§125 the LRG and ELG
-# entries carried the PRE-recon columns (4.5, 9.0 / 8.5) and QSO a mix (3.0, 9.0);
-# only BGS was right. Used only by `make_log_prob(desi_canonical_priors=True)`,
+# BAO fit), and Table 5's sigma_s centre of 2.0 -- not the PRE-recon columns
+# (LRG/ELG 4.5, 9.0 / 8.5). Used only by `make_log_prob(desi_canonical_priors=True)`,
 # a validation option -- training labels centre the priors on our physics values.
 _DESI_CANONICAL_CENTERS = {
     "BGS":       {"sigmapar": 8.0, "sigmaper": 3.0, "sigmas": 2.0},
@@ -1280,12 +1270,12 @@ def make_log_prob(info, native, bundle, apmode, tracer,
 
     `bb_basis`:
       "desi_pcs2"    DESI 2024 III's configuration-space broadband, the one the
-                     Fisher labels use (`bundle_fisher_sigmas`, bao/§125): the
+                     Fisher labels use (`bundle_fisher_sigmas`): the
                      b_{ell,0}, b_{ell,2} polynomial columns plus the a_{2,0},
                      a_{2,1} quadrupole spline columns. The spline columns depend
                      only on the template's r_d, which is fixed for a chain.
-      "desi_adame24" the polynomial half alone -- what this path and the Fisher
-                     both used before bao/§125. Kept to reproduce old chains.
+      "desi_adame24" the polynomial half alone (the Adame+24 baseline). Kept
+                     to reproduce old chains.
       "default"      the 5-term polynomial `bb_powers`.
     """
     if bb_basis in ("desi_adame24", "desi_pcs2"):

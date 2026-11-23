@@ -58,7 +58,7 @@ def _kernel_cosmology(omega_m=None, w0=None, wa=None, omega_k=None, placement=No
 
     Three conventions, kept apart by the filename (`util.thecov_kernel_path`):
 
-    * `omega_m` alone (S145) sets omega_cdm = Omega_m h^2 - omega_b, leaving
+    * `omega_m` alone sets omega_cdm = Omega_m h^2 - omega_b, leaving
       DESI()'s massive neutrino on top, so the realised Omega_m is the requested
       one plus omega_ncdm/h^2 (0.2 -> 0.2014). Every flat-LCDM off-fiducial
       kernel on disk was built this way, so it stays.
@@ -71,7 +71,7 @@ def _kernel_cosmology(omega_m=None, w0=None, wa=None, omega_k=None, placement=No
       has no exact placement: `placement='chi'` puts the randoms at radius
       chi(z) (radial separations right, transverse ones off by D_M/chi),
       `placement='dm'` at D_M(z) (transverse right, radial off by dD_M/dchi).
-      The two kernels bracket the curved geometry (bao/§136); neither is it.
+      The two kernels bracket the curved geometry; neither is it.
 
     Flat w0waCDM changes nothing but chi(z) at fixed h, so this is the full
     cosmology dependence and the build is exact.
@@ -117,7 +117,7 @@ def _load_randoms(lss_dir, parent, zmin, zmax, fkp_p0, n_factor, alpha_from_data
     import fitsio
     from mockfactory import Catalog
 
-    # S145. This single call is the ENTIRE cosmology dependence of the kernels:
+    # This single call is the ENTIRE cosmology dependence of the kernels:
     # it is what turns the randoms' redshifts into comoving positions, and the
     # window, the I integrals and the mode counting all follow from those
     # positions. All None keeps DESI's fiducial and reproduces every kernel
@@ -223,8 +223,7 @@ def validate_kernel_grid(geom, fit_kmin, kmax, dk, kmodes=None, label="",
     grid they were built for.
 
     `strict=False` warns instead of raising, for diagnostics that deliberately
-    reproduce the pre-fix numbers (CHANGELOG S108/S109 were measured on
-    kmin=0.02 kernels; their medians over 36 bins are insensitive to one bin).
+    read kmin=0.02 kernels (medians over 36 bins are insensitive to one bin).
     """
     import warnings as _w
 
@@ -266,10 +265,10 @@ def main() -> int:
     p.add_argument("--n-factor", type=float, default=1.0)
     p.add_argument("--omega-m", type=float, default=None,
                    help="Build the kernels at this Omega_m instead of DESI's "
-                        "fiducial 0.3152 (S145). Changes chi(z), hence the "
+                        "fiducial 0.3152. Changes chi(z), hence the "
                         "comoving positions of the randoms, hence the window "
                         "and the mode counting. Omit for the fiducial. "
-                        "NOTE (S145c): this moves the POSITIONS only. The "
+                        "NOTE: this moves the POSITIONS only. The "
                         "density stays in DESI's fiducial frame -- nz comes "
                         "from the catalogue's WEIGHT_FKP and is not rescaled "
                         "here -- so a kernel built this way is 'geometry at "
@@ -277,13 +276,12 @@ def main() -> int:
                         "must supply the dV_fid/dV_new(z) correction. "
                         "`windowed_cov.windowed_gaussian_cov` does, via "
                         "`cosmo=`; reading a kernel directly does not, and "
-                        "that omission is exactly what invalidated the first "
-                        "round of S145a/S145b measurements.")
+                        "then mixes density frames.")
     p.add_argument("--w0", type=float, default=None,
                    help="CPL w0 for a flat w0waCDM build; needs --omega-m and "
                         "--wa. Sets Omega_m with neutrinos included, unlike "
                         "--omega-m alone (see `_kernel_cosmology`). The same "
-                        "S145c caveat holds: positions move, the density "
+                        "--omega-m caveat holds: positions move, the density "
                         "stays in the fiducial frame.")
     p.add_argument("--wa", type=float, default=None,
                    help="CPL wa; see --w0")
@@ -323,7 +321,7 @@ def main() -> int:
     # bin OUTSIDE the fit, which removes its diagonal error and its off-diagonal
     # couplings in one step -- dropping only the diagonal would not have been
     # enough. Verified converged: kmin=0.005 reproduces kmin=0.01 to 0.2% on all
-    # four sigmas (CHANGELOG S110). Cost is ~2 extra k-bins of compute.
+    # four sigmas. Cost is ~2 extra k-bins of compute.
     p.add_argument("--kmin", type=float, default=0.01,
                    help="kernel-grid kmin; MUST be below the fit range's lower "
                         "edge (see the note above -- thecov miscounts its first "
@@ -345,8 +343,8 @@ def main() -> int:
             f"--kmin {args.kmin} must be at least one bin ({args.dk}) below "
             f"--fit-kmin {args.fit_kmin}: thecov's sample_kmodes miscounts the "
             f"first bin of its enumeration, and building the kernels with the "
-            f"fit's own kmin puts that bin inside the fit range "
-            f"(CHANGELOG S110). Use --kmin {args.fit_kmin - 2 * args.dk:g}.")
+            f"fit's own kmin puts that bin inside the fit range. "
+            f"Use --kmin {args.fit_kmin - 2 * args.dk:g}.")
 
     if (args.w0 is None) != (args.wa is None) or (
             args.w0 is not None and args.omega_m is None):

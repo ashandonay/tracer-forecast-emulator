@@ -1,6 +1,6 @@
 """Can the window kernels be interpolated in N, and in what variable?
 
-§107 frame-fixes the kernels at fiducial and pays 2.96% in σ at the design-box
+Frame-fixing the kernels at fiducial costs 2.96% in σ at the design-box
 edge. Interpolating the six computed kernels would in principle recover that,
 and the arrays are small enough that elementwise interpolation is trivial --
 LRG2's kernel is (36, 49, 15, 6), 7.6 MB for all six stacked.

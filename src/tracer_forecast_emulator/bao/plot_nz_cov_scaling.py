@@ -5,7 +5,7 @@ All figures land in plots/ (util.plots_dir) with a `bao_` prefix:
 
   bao_nz_vs_ntracers               nbar(z) = core.cov_nbar_per_slice, i.e. DESI's
                                    NX total scaled by alpha(N) -- the density the
-                                   covariance actually uses (S90). Per tracer
+                                   covariance actually uses. Per tracer
                                    (3x2), one colour per tracer, N in
                                    {0.5,1.0,1.5}x passed as linestyles.
   bao_nP_vs_z                      nbar*P(k_p, z) per slice -- the FKP
@@ -78,11 +78,10 @@ def _shell_volumes(z_edges, cosmo, tracer, data_release="dr1"):
 
 
 def nbar_of_z(tracer, cosmo, N_tracers, data_release="dr1"):
-    """nbar(z) per slice exactly as build_bao_likelihood does (S90).
+    """nbar(z) per slice exactly as build_bao_likelihood does.
 
-    Was `N*frac/V` with a docstring claiming parity with the likelihood -- true
-    when written, false from S85 on, and this module exists precisely to show
-    how the emulator responds to N_tracers, so a different density here plots a
+    This module exists to show how the emulator responds to N_tracers, so a
+    density different from the likelihood's (e.g. `N*frac/V`) would plot a
     pipeline nobody runs.
     """
     z_mid, z_edges, frac, _ = core._load_nz_slice_fractions(
@@ -104,10 +103,10 @@ def nP_of_z(tracer, cosmo, fo, b1, z_eff=None, data_release="dr1", N_tracers=Non
     V_eff-weighted nP scalar, nP at z_eff). nP(z_eff) interpolates n̄ onto z_eff
     and evaluates P there; None if z_eff is not given.
 
-    Was `nbar_file` (S90). That column is the published per-slice density and is
+    Not `nbar_file`: that column is the published per-slice density and is
     1.19-2.37x the n_ran DESI's own weights are built from (core.py's z_eff
     note), so this figure -- whose whole point is where nP ~ 1 puts the
-    shot-noise/sample-variance crossover -- was drawing the crossover in the
+    shot-noise/sample-variance crossover -- would draw the crossover in the
     wrong place.
     """
     z_mid, z_edges, frac, _ = core._load_nz_slice_fractions(

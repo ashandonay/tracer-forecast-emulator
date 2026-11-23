@@ -9,10 +9,9 @@ compared against; they belong to neither frame.
                                   converted to σ(D/rd) using OUR fiducial (D/rd).
   _read_bao_recon(tracer)       — raw σ_q (and cov) from the bao-recon file.
 
-bao-recon is the ONLY σ reference here. `desi_data.csv`'s published σ used to be
-readable through `_read_desi_csv`/`_csv_sigma`; both were dead code by S89 and
-were removed, because bao-recon carries the post-marginalisation α-covariance
-this pipeline is actually compared against, and offering a second, differently
+bao-recon is the ONLY σ reference here. `desi_data.csv`'s published σ is not
+read: bao-recon carries the post-marginalisation α-covariance this pipeline is
+actually compared against, and offering a second, differently
 defined σ under an inviting name is how the wrong one gets used.
 """
 from __future__ import annotations
@@ -43,12 +42,12 @@ from tracer_forecast_emulator.bao.core import (DR1_BESTFIT, DR1_BESTFIT_DERIVED,
 
 
 # Not the vendored data/dr1/ tables: this is the DESI likelihood bundle tree,
-# which stays out of the repo (S89 -- it is ~3 MB of .h5 and has no in-repo copy).
+# which stays out of the repo (~3 MB of .h5, with no in-repo copy).
 _DR1_DIR = Path.home() / "data" / "desi" / "bao_dr1"
 _LIK_DIR = _DR1_DIR / "likelihoods"
 
 def _get_ntracers(tracer):
-    """Delegates to util.ntracers (S80) -- see the note in bao/mcmc.py."""
+    """Delegates to util.ntracers -- see the note in bao/mcmc.py."""
     from tracer_forecast_emulator.util import ntracers
     return ntracers(tracer, "dr1")
 
@@ -110,7 +109,7 @@ def _read_bao_recon(tracer):
 #
 # `cosmology` moves the THEORY. The survey frame (thecov kernels, the window,
 # the FKP n(z) slices) stays at the fiducial, as it does in the generator --
-# S102 measured that residual at 0.4-0.6%, against a ~16% derivative effect.
+# that residual is 0.4-0.6%, against a ~16% derivative effect.
 _LABEL_KMAX_COV = core.LABEL_KMAX_COV   # the labels' kmax; one definition, in core
 
 

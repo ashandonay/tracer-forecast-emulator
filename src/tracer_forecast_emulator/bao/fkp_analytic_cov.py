@@ -34,7 +34,7 @@ sum over the input multipoles (typically ell in {0, 2, 4}).
 The output is a dict keyed by (la, lb) pairs with each value an (Nk, Nk)
 matrix that is diagonal (off-diagonal = 0 in this approximation).
 
-Validated against thecov (validate_thecov_lrg2.py, shapefit CHANGELOG S104):
+Validated against thecov (validate_thecov_lrg2.py):
 0.02% on the diagonal across nP = 0.04 to 7.6, ell = 0 and 2. NORM_CALIB
 stays 1.0 -- the pure literature formula needed no tuning. Both codes sit
 ~1% above the textbook 2(2pi)^3(P+1/n)^2/(V V_k) for the same reason:
@@ -58,12 +58,12 @@ from numpy.polynomial.legendre import leggauss
 #
 # This module-level constant is the LRG value and is only a last-resort default
 # for callers with no tracer in hand. Prefer `fkp_p0_for(tracer_bin)`, which
-# back-solves P0 from the vendored `*_desi_nx.csv` tables (S97) -- the same
+# back-solves P0 from the vendored `*_desi_nx.csv` tables -- the same
 # measured pivot the rest of the pipeline weights with, so the analytic cov and
 # the Fisher path cannot disagree.
 #
-# S54 flagged the uniform 1e4 here as open: it silently applied the LRG pivot to
-# BGS (7000), ELG (4000) and QSO (6000), a 1.4-2.5x error in n*P0 for those.
+# Applied uniformly, 1e4 would give BGS (7000), ELG (4000) and QSO (6000) the
+# LRG pivot, a 1.4-2.5x error in n*P0 for those.
 P_FKP_DEFAULT = 1.0e4
 
 
@@ -71,31 +71,28 @@ _P0_CACHE: dict = {}
 
 
 def fkp_p0_for(tracer_bin: str, data_release: str = "dr1") -> float:
-    """DESI's FKP pivot for this tracer, MEASURED from their own weights (S97).
+    """DESI's FKP pivot for this tracer, MEASURED from their own weights.
 
     Back-solved from the vendored `_desi_nx` table:
 
         P0 = mean[(1 / w_fkp_mean - 1) / nbar_total]
 
     which inverts DESI's own `WEIGHT_FKP = 1/(1 + n P0)` against the density
-    the covariance actually uses (`nbar_total`, the summed-over-parents column
-    from S87). It is flat per tracer to <1%, and recovers DESI 2024 II
+    the covariance actually uses (`nbar_total`, the summed-over-parents
+    column). It is flat per tracer to <1%, and recovers DESI 2024 II
     Eq. (8.4) exactly for the single-parent bins: BGS 7000, LRG 10000,
     ELG 4000, QSO 6000.
 
-    It used to read a hand-entered `fkp_p0` from tracers.yaml. That was a
-    redundant transcription for six tracers and WRONG for the seventh:
-    LRG3_ELG1 carried 10000 with the comment "DESI 2024 II Eq. (8.4)", but
-    Eq. (8.4) tabulates single tracers and says nothing about a combined bin.
+    Measuring rather than configuring matters for the combined bin: DESI 2024
+    II Eq. (8.4) tabulates single tracers and says nothing about LRG3_ELG1.
     The combined-tracer paper (arXiv:2508.05467 Eq. 4.13) prescribes P0 = 6000
     against a bias-weighted n_eff; back-solving against our `nbar_total`
-    returns 6244, i.e. that prescription in our density convention. The yaml's
-    10000 mis-weighted that bin's covariance by ~30% in w_fkp.
+    returns 6244, i.e. that prescription in our density convention. LRG's
+    10000 would mis-weight that bin's covariance by ~30% in w_fkp.
 
-    S82's "the pivot is z-dependent, 11335->18679, no scalar works" was an
-    artefact of dividing by `nbar_desi_nx` -- the FKP-weighted mean ACROSS
-    parents -- instead of the summed `nbar_total`. Against the right density the
-    pivot is flat. z_eff is unaffected either way: it uses its own
+    Dividing by `nbar_desi_nx` -- the FKP-weighted mean ACROSS parents --
+    instead of the summed `nbar_total` makes the pivot look z-dependent
+    (11335->18679). Against the right density the pivot is flat. z_eff is unaffected either way: it uses its own
     slice-calibrated pivot (core._desi_nz_geometry), which reproduces
     `w_fkp_mean` identically by construction.
 
@@ -118,7 +115,7 @@ def fkp_p0_for(tracer_bin: str, data_release: str = "dr1") -> float:
     except FileNotFoundError as exc:
         raise FileNotFoundError(
             f"No `{tracer_bin}_desi_nx.csv` for {data_release!r}: the FKP pivot "
-            "is MEASURED from DESI's weights (S97), not configured, so there is "
+            "is MEASURED from DESI's weights, not configured, so there is "
             "no fallback. Rebuild it with survey/make_desi_nx.py --install."
         ) from exc
 
@@ -140,7 +137,7 @@ def fkp_p0_for(tracer_bin: str, data_release: str = "dr1") -> float:
         # Flat to <1% for every DR1 bin. A real spread would mean the single
         # scalar the covariance takes cannot represent this sample -- say so
         # rather than average it away. stderr, not warnings.warn: config_space
-        # filters warnings at import (S96).
+        # filters warnings at import.
         print(f"WARNING {tracer_bin}: back-solved FKP pivot varies by "
               f"{spread:.2f}x across the bin ({per_slice.min():.0f}-"
               f"{per_slice.max():.0f}); the covariance takes one scalar, so "
@@ -151,15 +148,13 @@ def fkp_p0_for(tracer_bin: str, data_release: str = "dr1") -> float:
 
 # LEAVE THIS AT 1.0. It is the pure FKP-1994 normalisation, untuned.
 #
-# The comment here used to say: measure the per-k diagonal against thecov at the
-# fiducial and set this to the geometric-mean ratio so the formula reproduces
-# thecov to ~1%. Do NOT do that. A scalar fitted so one calculation reproduces
-# another is a fudge factor, which this project does not accept, and it would be
-# fitting the WRONG WAY besides: §106 measured the unwindowed analytic
-# covariance at 3.8-4.3x thecov for a cutsky survey and concluded thecov is the
-# correct object, not the target to be matched. The answer is to use the
-# windowed covariance (which both pipelines now do), not to rescale this one
-# toward it.
+# Do NOT set it to the per-k diagonal ratio against thecov so the formula
+# reproduces thecov. A scalar fitted so one calculation reproduces another is
+# a fudge factor, which this project does not accept, and it would be fitting
+# the WRONG WAY besides: the unwindowed analytic covariance is 3.8-4.3x thecov
+# for a cutsky survey, and thecov is the correct object, not the target to be
+# matched. The answer is to use the windowed covariance (which both pipelines
+# do), not to rescale this one toward it.
 NORM_CALIB = 1.0
 
 
@@ -188,7 +183,7 @@ class NZSlices:
 # The shapefit production fit grid. The I integrals are sums over the RANDOMS
 # and do not depend on it at all -- it is passed only because _load_geometry
 # validates the cached kernels against the grid they will be used on before
-# handing the geometry back (S110's first-bin guard).
+# handing the geometry back (the first-bin guard).
 _GEOM_GRID = dict(fit_kmin=0.02, kmax=0.2, dk=0.005)
 
 
@@ -206,21 +201,17 @@ def _fkp_integrals_from_randoms(tracer_bin: str, n_factor: float = 1.0,
     return tuple(float(g.I(ij)) for ij in ("22", "44", "34", "24"))
 
 
-# NO COMBINED-BIN REGISTRY. `_S121_COMBINED_BINS` / `_CombinedBinUnverified`
-# gated LRG3_ELG1 onto the sky-averaged slice sum from S121 (2026-08-25) until
-# S119 (2026-09-07), when the cause was found -- the combined catalogue's WEIGHT
-# carries the linear bias (Valcin+ 2508.05467 Eq 4.14), so the moments were
-# bias-weighted rather than counts. `make_fkp_moments` divides it out and all six
-# bins now reproduce thecov's SurveyGeometry.I() to 1.0000 on all four integrals.
-# The registry was kept empty for a while as an "extension point"; it was
-# unreachable code inviting a reader to think a gate still existed, so it is
-# gone. bao/CHANGELOG S116-S119 has the measurements if a future combined bin
-# needs gating -- write the mechanism it needs then, not this one.
+# NO COMBINED-BIN REGISTRY. The combined catalogue's WEIGHT carries the linear
+# bias (Valcin+ 2508.05467 Eq 4.14), so moments built from it directly are
+# bias-weighted rather than counts. `make_fkp_moments` divides it out and all
+# six bins reproduce thecov's SurveyGeometry.I() to 1.0000 on all four
+# integrals, so no bin is gated. If a future combined bin needs gating, write
+# the mechanism it needs then.
 
 
 def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
                               ) -> Tuple[float, float, float, float]:
-    """(I_22, I_44, I_34, I_24) from the vendored NX histogram (S121-bao).
+    """(I_22, I_44, I_34, I_24) from the vendored NX histogram.
 
     Same quantity as `_fkp_integrals_from_randoms`, reached without thecov: the
     integrand depends on a random only through its NX, so a per-tracer
@@ -232,7 +223,7 @@ def _fkp_integrals_from_table(tracer_bin: str, n_factor: float = 1.0
 
     Build with `survey/make_fkp_moments.py --install`.
 
-    Serves EVERY bin since S119, LRG3_ELG1 included.
+    Serves EVERY bin, LRG3_ELG1 included.
     """
     import numpy as _np
     from pathlib import Path as _Path
@@ -268,19 +259,19 @@ def _fkp_integrals(slices: NZSlices | None, P_FKP: float = P_FKP_DEFAULT,
     w_i = 1 / (1 + n_i P_FKP) is k-independent at the FKP pivot, so all
     integrals are scalars (no per-k variation in the periodic-box limit).
 
-    THE SLICE SUM IS AN APPROXIMATION (S121). It evaluates sum_i V_i n_i^a w_i^b
+    THE SLICE SUM IS AN APPROXIMATION. It evaluates sum_i V_i n_i^a w_i^b
     with n_i the SKY-AVERAGED density in slice i, but the integrals want
     int dV n^a -- and by Jensen <n^a> >= <n>^a, so a sky average biases every
     moment low, worse for higher a and for a patchier selection function.
-    Measured against the randoms (shapefit CHANGELOG S108):
+    Measured against the randoms:
 
         QSO   I22 1.011      completeness near-uniform (highest fibre priority)
         LRG   I22 1.020      moderate
         BGS   I22 1.028
         ELG2  I22 1.291      lowest fibre priority, patchiest completeness
 
-    S108 read the ELG2 outlier as an "n(z) slice bug". It is not a bug and it is
-    not confined to ELG2: our slice n(z) sits 4.4% below the randoms' NZ for
+    The ELG2 outlier is not an n(z) slice bug, and it is not confined to
+    ELG2: our slice n(z) sits 4.4% below the randoms' NZ for
     BGS/LRG, 10% for ELG2 and 0.2% for QSO, tracking the sky variance of
     completeness exactly. The other five tracers looked fine because DESI's
     fibre assignment happens to be uniform for them, not because the sum was
@@ -375,7 +366,7 @@ def fkp_analytic_cov(
 
     # FKP integrals over n(z) slices (scalars at the FKP pivot).
     # `tracer_bin` switches the integrals from the sky-averaged slice sum to
-    # the randoms (S121); None keeps the historical behaviour.
+    # the randoms; None keeps the sky-averaged slice sum.
     I22, I44, I34, I24 = _fkp_integrals(
         slices, P_FKP=P_FKP, tracer_bin=tracer_bin, n_factor=n_factor,
         kernel_kmin=kernel_kmin, strict=strict)
@@ -452,7 +443,7 @@ def load_nz_slices(
     The slice fractions are cosmology-INDEPENDENT (file-based). V_shell varies
     with cosmology through chi(z). n(z) = N_design * frac_i / V_i.
 
-    `data_release` is keyword-only and REQUIRED -- see S62c and `core.nz_slices_path`.
+    `data_release` is keyword-only and REQUIRED -- see `core.nz_slices_path`.
     """
     import pandas as pd
     from pathlib import Path

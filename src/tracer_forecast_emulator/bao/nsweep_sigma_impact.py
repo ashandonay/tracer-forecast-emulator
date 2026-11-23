@@ -1,11 +1,11 @@
 """What the N-dependence of the window kernels costs in the FINAL sigmas.
 
-§107's sweep measured `ours/thecov` at fixed k and found it nearly constant in
-N (3.50 at N=0.35 to 3.85 at N=1.5, ~9%). Turning that into a statement about
-the forecast needed a propagation, and two different rules of thumb disagreed:
-sigma ~ sqrt(C) gives -3.5%, while §94's measured response (our covariance is
-3.86x DESI's on the diagonal yet the sigma swap ratio was 1.43, i.e.
-sigma ~ C^0.26) gives -1.9%. Neither is measured.
+`ours/thecov` at fixed k is nearly constant in N (3.50 at N=0.35 to 3.85 at
+N=1.5, ~9%). Turning that into a statement about the forecast needs a
+propagation, and two rules of thumb disagree: sigma ~ sqrt(C) gives -3.5%,
+while the measured response of sigma to a covariance swap (3.86x on the
+diagonal gives a sigma ratio of 1.43, i.e. sigma ~ C^0.26) gives -1.9%.
+Neither is measured.
 
 This measures it. The cached resume files are pickled `SurveyGeometry` objects
 carrying the window kernels AND the I integrals, so the covariances can be
@@ -25,7 +25,7 @@ difference in sigma comes from C alone:
 `true(0.35)` vs `true(1.00)` is the physical change across the design box, which
 is expected and large. The number that matters for the architecture is
 **ff(0.35) vs true(0.35)**: the error incurred by computing kernels once at
-fiducial and reusing them, which is the whole question §107 was asked to settle.
+fiducial and reusing them.
 
 Usage (from bao/, emulator env):
     python nsweep_sigma_impact.py
@@ -101,7 +101,7 @@ def _cov_from(geom, P_ells, shotnoise=None):
     c.compute_covariance(ells=(0, 2, 4))
     b = lambda i, j: np.asarray(c.get_ell_cov(i, j).cov)
     C = np.block([[b(0, 0), b(0, 2)], [b(0, 2).T, b(2, 2)]])
-    # thecov's estimator is ~7% asymmetric (§106); symmetrize before inverting.
+    # thecov's estimator is ~7% asymmetric; symmetrize before inverting.
     return 0.5 * (C + C.T)
 
 
@@ -123,7 +123,7 @@ def main() -> int:
 
     # `ours` is the CURRENT pipeline: fkp_analytic_cov, no window at all. It is
     # here so the two very different questions are not confused -- ours-vs-true
-    # is the S106 bug (~3.5x in covariance), ff-vs-true is the cost of caching
+    # is the missing window (~3.5x in covariance), ff-vs-true is the cost of caching
     # kernels at fiducial (a few percent). They differ by ~100x.
     from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
     from tracer_forecast_emulator.bao import config_space as _cs
@@ -172,11 +172,11 @@ def main() -> int:
     for nf in ("1.00", "0.35"):
         r = out[f"ours({nf})"] / out[f"true({nf})"]
         print(f"{'ours/true @'+nf:>13s} " + " ".join(f"{x:>11.4f}" for x in r)
-              + "   <- NO WINDOW vs windowed (the S106 bug)")
+              + "   <- NO WINDOW vs windowed")
 
     m = np.max(np.abs(err - 1))
     print(f"\n  worst frame-fixing error on any target: {100 * m:.2f}%")
-    print("  (§107 propagated 1.9-3.5% from the diagonal ratio; this is the "
+    print("  (rules of thumb give 1.9-3.5% from the diagonal ratio; this is the "
           "measured value)")
     print(f"  emulator's own precision is ~0.1%, so "
           + ("this NEEDS a correction in N." if m > 0.01 else

@@ -6,10 +6,10 @@ WHAT THIS ANSWERS
 The `fourier` labels mix frames: the thecov kernels and DESI's window matrix are
 fiducial-coordinate geometry (randoms placed with fiducial distances) while P(k)
 is in theta's own coordinates. Rebuilding the geometry at every cosmology is not
-affordable, so `core.build_bao_likelihood(coords='fiducial')` (bao/§137) instead
+affordable, so `core.build_bao_likelihood(coords='fiducial')` instead
 forecasts in DESI's coordinates, where the frozen geometry is exact and theta
 enters through q' = D_theta / D_fid. This scores both against the one forecast
-that is exact by construction: the survey geometry rebuilt at theta (bao/§136).
+that is exact by construction: the survey geometry rebuilt at theta.
 
 THE ARMS
 --------
@@ -22,8 +22,8 @@ likelihood (b1, dbeta, Sigmas, pcs broadband varied):
     ref   kernels AND window rebuilt at theta (randoms placed with theta's
           distances), theta coordinates, q = 1, 'fog-damping'  <- reference
 
-The reference carries DESI's fiducial-unit analysis choices into theta's units
-(bao/§136): the fit range is the bins inside [0.02, 0.30] / q'_iso in true k,
+The reference carries DESI's fiducial-unit analysis choices into theta's
+units: the fit range is the bins inside [0.02, 0.30] / q'_iso in true k,
 and its broadband is the fid arm's own basis (one pole vector per varied al*
 node, fiducial units) mapped into theta's coordinates exactly with the inverse
 AP map and the amplitude jac = 1/(q'_par q'_per^2), with the fid arm's priors.
@@ -36,8 +36,8 @@ kernels end at 0.30; a kmax 0.36 build, where one exists, removes the need.
 Every arm is scored at l = 0, 2 (DESI's data vector) and, with the hexadecapole
 added to every arm's data vector, l = 0, 2, 4: the fiducial-unit cut is
 mu-dependent in true k, so the two coordinate systems truncate the l = 2
-information differently, and l = 4 removes that from the comparison
-(bao/§136). The hexadecapole gets no broadband of its own. Isotropic (qiso)
+information differently, and l = 4 removes that from the comparison. The
+hexadecapole gets no broadband of its own. Isotropic (qiso)
 bins fit the monopole alone, so l is moot there.
 
 CURVATURE
@@ -123,7 +123,7 @@ class Point(NamedTuple):
         return s
 
 
-# The validation points (bao/§135-§137). A and B are draws from the DR1-tempered
+# The validation points. A and B are draws from the DR1-tempered
 # base_w_wa prior (T = 2) at its 99.9th and ~99.99th percentile in BGS q'_par;
 # T is a typical draw from it. C and D are the BGS q'_par extremes of 3000 draws
 # from the base_omegak prior (T = 4): closed at the 99.9th percentile, open at
@@ -345,7 +345,7 @@ def reference_info(tracer, pt, kernels, kmax, placement=None):
         apmode, sample, theta, hrdrag, build = _setup(tracer, pt, kmax)
         # `cosmo` is theta's full cosmology, w0/wa/Omega_k included, so the J(z)
         # that puts the catalogue density in the kernel's frame is the kernel's
-        # own (S145c), with the curved volume element where Omega_k != 0.
+        # own, with the curved volume element where Omega_k != 0.
         extra = {} if _is_fiducial(pt) else dict(
             cosmo=core.get_cosmo(("DESI", dict(theta))), true_omega_m=float(pt.om),
             **({} if pt.w0 is None else dict(true_w0=float(pt.w0), true_wa=float(pt.wa))),

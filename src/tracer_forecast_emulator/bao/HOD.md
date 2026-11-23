@@ -10,7 +10,7 @@ HOD inputs trace to pre-DESI surveys (BOSS, eBOSS, 2dFGRS, SDSS) or
 to N-body / hydro simulation literature. The cosmology dependence of
 the bias is computed at every grid point; only the per-tracer-type
 shape parameters and the assembly-bias factor are held constant
-across the emulator grid (validated to <1% σ(α) impact, §33l).
+across the emulator grid (validated to <1% σ(α) impact).
 
 ## 1. Why an HOD at all?
 
@@ -50,7 +50,7 @@ Eulerian halo bias from peak-background split.
 This is **mass-only** in the sense that galaxies of a given type are
 assumed to occupy halos based on mass alone, ignoring secondary
 properties like concentration, formation time, or environment. The
-decorated-HOD extension (§5) corrects for this.
+decorated-HOD extension (section 5) corrects for this.
 
 ## 3. Functional form per tracer type
 
@@ -66,7 +66,7 @@ Two refinements beyond the original Zheng+07:
 - **f_cen** ≤ 1: a global completeness factor. For BGS f_cen < 1
   reflects target-selection incompleteness; for LRGs f_cen = 1.
 - **High-mass quenching** factor (Conroy/Wechsler-style; equivalent
-  to HMQ for star-formers; see Rocher+23 §2.2 for the DESI ELG
+  to HMQ for star-formers; see Rocher+23 Sec. 2.2 for the DESI ELG
   variant). At log M >> log M_quench, the factor → 0, modeling the
   fact that some galaxy populations don't extend to arbitrarily
   massive halos.
@@ -162,8 +162,8 @@ the Gaussian; we solve via 80-step bisection on a log_M grid of
 
 This is the cosmology hook: as Ωm or σ8 changes, dn/dM shifts, the
 required log M_cut shifts, and the HOD-weighted Tinker+10 bias
-shifts accordingly. The §33l cosmology-stability validation
-confirmed this response is smooth and monotonic across the
+shifts accordingly. The cosmology-stability validation
+confirms this response is smooth and monotonic across the
 practical emulator grid (20-27% b1 swing across Ωm ∈ [0.25, 0.40] —
 the *correct* physical response).
 
@@ -218,7 +218,7 @@ The pipeline b1(cosmo) = f_AB · b1_HOD(cosmo) splits the cosmology
 response into two pieces:
 
 - **b1_HOD(cosmo)** carries the **dominant** cosmology dependence:
-  20-27% b1 swing across Ωm ∈ [0.25, 0.40] in our sweep (§33l). This
+  20-27% b1 swing across Ωm ∈ [0.25, 0.40] in our sweep. This
   is the physically correct response of halo abundance and bias to
   cosmology, captured at every emulator grid point.
 - **f_AB** captures the cosmology-stable galaxy-formation residual:
@@ -240,11 +240,11 @@ cosmologies:
 
 Net: f_AB constant within ±10% across the emulator grid. The
 resulting ≲10% systematic on b1 propagates through BB-marginalization
-to <1% on σ(α), well below the residual cov-shape gap (§32a) that
+to <1% on σ(α), well below the residual cov-shape gap that
 sets the headline F/D 1.0-1.2 spread.
 
 If sub-1% σ(α) precision is needed in the future, the path forward
-is option (3) in §33l: promote f_AB to the decorated-HOD's Q_cen,
+is to promote f_AB to the decorated-HOD's Q_cen,
 Q_sat parameters which apply at fixed halo-concentration percentile,
 letting the HOD integral naturally produce f_AB(cosmo) at each grid
 point.
@@ -253,14 +253,13 @@ point.
 
 `validate_ab_cosmology_stability.py` sweeps cosmology axes (Ωm,
 hrdrag, w0, wa) across the practical emulator-use range and reports
-per-tracer b1 drift. See §33l of `CHANGELOG.md` for the full result
-table and the `ab_cosmology_stability.png` diagnostic plot.
+per-tracer b1 drift, with the `ab_cosmology_stability.png` diagnostic plot.
 
 ## 7. Per-tracer parameter table
 
 Values are in `hod.yaml`. Reproduced here with citations for
 reference. All values are **shape** parameters held constant across
-cosmology; only log M_cut varies via the bisection in §5.
+cosmology; only log M_cut varies via the bisection in section 5.
 
 ### BGS (Smith+20)
 
@@ -354,16 +353,15 @@ anchor. The remaining ±4% is absorbed by BB-marginalization in the
 BAO likelihood and does not bias σ(α).
 
 If precision warrants, the upgrade is either per-z-bin f_AB
-overrides or a parameterized f_AB(z) within tracer type. See §33h
-of `CHANGELOG.md`.
+overrides or a parameterized f_AB(z) within tracer type.
 
 ### 9.2 QSO bias tension
 
 Two independent DESI-internal measurements disagree on the QSO bias:
 Yuan+24 full-shape gives 2.63 ± 0.30, Chaussidon+24 PNG-based gives
 2.24. The pre-DESI eBOSS Laurent+17 anchor (2.45 ± 0.05) sits
-between. The DESI BAO bundle's ξ(s) prefers b ≈ 2.0 (§32e chi²
-scan). Pipeline now reflects Laurent+17 → b1 = 2.44 at z=1.49,
+between. The DESI BAO bundle's ξ(s) prefers b ≈ 2.0 (chi²
+scan). The pipeline uses Laurent+17 → b1 = 2.44 at z=1.49,
 χ²(fid)/dof = 1.76 for QSO.
 
 This is a real DESI-internal tension; BB-marginalization absorbs
@@ -372,8 +370,8 @@ the b1 mismatch in α inference, so σ(α) is unaffected.
 ### 9.3 f_AB cosmology drift (upper bound)
 
 Constant f_AB across the emulator grid introduces a ≤10% systematic
-on b1, propagating to <1% on σ(α). Below the cov-shape gap of §34.
-Upgrade path (§33l/m): decorated-HOD Q_cen/Q_sat formulation.
+on b1, propagating to <1% on σ(α), below the covariance-shape gap.
+Upgrade path: decorated-HOD Q_cen/Q_sat formulation.
 
 ### 9.4 Halo concentration / NFW satellite distribution
 
@@ -408,7 +406,7 @@ treatment.
   al. 2015, MNRAS 453, 2779 (z=2.5, NOT z=1.5 — historical citation
   correction).
 - **DESI 1% LRG/QSO HOD**: Yuan, Garrison, Eisenstein, et al. 2024,
-  MNRAS 530, 947 (cross-check anchor for §6.1 LRG and QSO values).
+  MNRAS 530, 947 (cross-check anchor for the section 6.1 LRG and QSO values).
 - **DESI 1% ELG HOD**: Rocher, Ruhlmann-Kleider, Burtin, et al.
   2023, JCAP 10, 016 (arXiv:2306.06319; supports ELG f_AB cross-
   check).
@@ -421,7 +419,7 @@ treatment.
   2022, MNRAS 509, 501; Bose, Eisenstein, Hadzhiyska, et al. 2019,
   MNRAS 490, 5693; Lin, Han, Yang, et al. 2023, MNRAS 519, 4424.
 - **HMQ / Conroy-Wechsler quenching**: Conroy, Wechsler 2009, ApJ
-  696, 620; Rocher+23 §2.2.
+  696, 620; Rocher+23 Sec. 2.2.
 
 ## 11. Files
 
@@ -429,6 +427,6 @@ treatment.
 |------|---------|
 | `core.py` | Pipeline entry; HOD integration in `_hod_halo_props()` (line 738); Tinker bias `_tinker10_b1()`; HMF `_tinker08_f_sigma()` |
 | `hod.yaml` | Per-tracer-type shape parameters and assembly_bias_factor with citation blocks |
-| `validate_ab_cosmology_stability.py` | f_AB cosmology stability validation (§33l) |
+| `validate_ab_cosmology_stability.py` | f_AB cosmology stability validation |
 | `ab_cosmology_stability.png` | b1 drift diagnostic plot |
-| `CHANGELOG.md` §32, §33 | Full diagnostic and AB-factor implementation arc |
+
