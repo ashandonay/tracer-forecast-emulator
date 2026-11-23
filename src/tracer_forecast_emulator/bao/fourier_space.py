@@ -101,7 +101,7 @@ def _q_fisher_from_bao_likelihood_info(info: Dict) -> np.ndarray:
     information on qpar/qper.
 
     Raises `NonPositiveFisher` if the likelihood's data covariance is not
-    positive definite (bao/§132, shapefit/§167).
+    positive definite.
     """
     F_full, all_names = fisher_matrix(info["likelihood"], info["params"])
 
@@ -120,18 +120,12 @@ def _q_fisher_from_bao_likelihood_info(info: Dict) -> np.ndarray:
 def _resolve_area(area, tracer_bin: str, data_release: str = "dr1") -> float:
     """Per-tracer effective footprint in deg^2; `area=None` means "look it up".
 
-    The default used to be a hard-coded 14000.0 -- not any DESI number, and
-    ~2.4x the LRG footprint (DESI 2024 II Table 2: BGS 7473, LRG 5740, ELG 5924,
-    QSO 7249). S53/S55 routed the per-tracer areas into `config_space` (e77905b)
-    and stopped there, so this path kept a uniform area while config did not.
-
-    That asymmetry was INVISIBLE until S85-S91: with n-bar = N*frac/V the area
-    cancels in the FKP integrals (n^a scales as V^-a and the weight carries V^a),
-    so both frames agreed to ~1-2% by construction. Once the covariance density
-    moved onto DESI's NX -- fixed, and area-independent -- the cancellation
-    stopped and the two frames split by 12-13% at the fiducial on every
-    anisotropic tracer, with only the footprint responsible (the pivot accounts
-    for <=0.3%). Measured 2026-08-25; see `regress_sigmas.compare_frames`.
+    DESI 2024 II Table 2: BGS 7473, LRG 5740, ELG 5924, QSO 7249. Both frames
+    must use the same per-tracer area. With n-bar = N*frac/V the area would
+    cancel in the FKP integrals (n^a scales as V^-a and the weight carries V^a),
+    but the covariance density is DESI's NX -- fixed, and area-independent --
+    so a uniform area here would split the frames by 12-13% at the fiducial on
+    every anisotropic tracer (see `regress_sigmas.compare_frames`).
 
     Explicit `area` is still honoured, for the diagnostics that deliberately
     sweep it. Passing None is what production should do."""
@@ -173,9 +167,8 @@ def get_bao_fisher_covariance(
     apmode = "qiso" if core.is_iso_tracer_bin(tracer_bin, data_release) else "qparqper"
     # Through the production build: the same assembly of the builder call --
     # window, kmax, apmode, recorded build_args -- that `build_prod_likelihood`
-    # and so the regression harness use (bao/§129). Until then this made its own
-    # `build_bao_likelihood` call and the harness a parallel one, identical only
-    # while the defaults they each left out happened to agree.
+    # and so the regression harness use. Two separate builder calls would
+    # agree only while the defaults they each left out happened to agree.
     info = _build_prod_info(
         N_tracers=N_tracers, theta_cosmo=theta_cosmo, hrdrag=hrdrag,
         tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff, area=area,
@@ -184,7 +177,7 @@ def get_bao_fisher_covariance(
         # against dr1 would silently mis-scale n(z).
         data_release=data_release,
         # The window travels with the forecast or not at all. core.py refuses
-        # the half-set combinations (S127g).
+        # the half-set combinations.
         windowed_cov=windowed_cov, wmatrix=wmatrix, kmax_cov=kmax_cov,
         resolution=resolution, tracer_config=tracer_config,
         override_sigmas=override_sigmas, n_iter=n_iter, include_fog=include_fog,
@@ -199,7 +192,7 @@ def get_bao_fisher_covariance(
     # Use template.{DH,DM}_over_rd_fid directly — dimensionally correct.
     # The naive `template.DH_fid / info["rd"]` form is dimensionally mixed
     # (DH_fid is Mpc/h, info["rd"] is proper Mpc) and underreports σ by 1/h.
-    # S103: hrdrag must set r_d; see core.fid_over_rd.
+    # hrdrag must set r_d; see core.fid_over_rd.
     DH_over_rd_fid, DM_over_rd_fid, _DV_over_rd_fid = core.fid_over_rd(
         template, info["rd"] * core._H_FID)
 
@@ -312,7 +305,7 @@ def get_bao_fisher_covariance_sliced_nz(
     # Use template_bin.{DH,DM}_over_rd_fid directly — dimensionally correct.
     # The naive `template_bin.DH_fid / rd` form is dimensionally mixed
     # (DH_fid is Mpc/h, rd here is proper Mpc) and underreports σ by 1/h.
-    # S103: hrdrag must set r_d; see core.fid_over_rd.
+    # hrdrag must set r_d; see core.fid_over_rd.
     DH_over_rd_fid, DM_over_rd_fid, _DV_over_rd_fid = core.fid_over_rd(
         template_bin, info["rd"] * core._H_FID)
 
@@ -352,11 +345,10 @@ def run_fisher(
 ) -> Dict[str, float]:
     """Convert a sample dict (with N_tracers + cosmo params) to Fisher covariance elements.
 
-    Defaults to the production cell, as shapefit's `run_fisher` does (S162 there,
-    §129 here): `windowed_cov=True`, with the label worker's window resolved when
-    none is passed, at `core.LABEL_KMAX_COV` when `kmax_cov` is None. It
-    defaulted to unwindowed; the labels were right only because the worker
-    passed both halves. Callers that WANT the unwindowed arm -- the eval
+    Defaults to the production cell, as shapefit's `run_fisher` does:
+    `windowed_cov=True`, with the label worker's window resolved when
+    none is passed, at `core.LABEL_KMAX_COV` when `kmax_cov` is None. Callers
+    that WANT the unwindowed arm -- the eval
     quantity `covar`, the legacy 2x2 worker, the sliced-n(z) path -- say so with
     `windowed_cov=False`.
 
@@ -417,7 +409,7 @@ def run_fisher(
 
 
 # The DESI-fiducial Cosmology for the fixed template, one instance per process so its
-# CLASS run is paid once (bao/§127).
+# CLASS run is paid once.
 _FID_COSMO: Dict[str, object] = {}
 
 
@@ -433,8 +425,7 @@ def _fid_cosmology():
 def fixed_template_fisher(sample, tracer_bin="LRG2", zrange=None, z_eff=None, area=None,
                           data_release="dr1", wmatrix=None, kmax_cov=None):
     """Windowed Fourier σ of the measurement a DESI-fiducial analysis makes of
-    universe θ -- the Fourier counterpart of `config_space.fixed_template_sigmas`
-    (bao/§127).
+    universe θ -- the Fourier counterpart of `config_space.fixed_template_sigmas`.
 
     1. The truth: θ's likelihood build gives θ's template and nuisances; its
        windowed model and thecov covariance are evaluated at the AP remap
@@ -460,7 +451,7 @@ def fixed_template_fisher(sample, tracer_bin="LRG2", zrange=None, z_eff=None, ar
     apmode = "qiso" if core.is_iso_tracer_bin(tracer_bin, data_release) else "qparqper"
     if z_eff is None:
         z_eff = float(util.effective_redshift(tracer_bin, n_tracers=N, data_release=data_release))
-    # Both builds go through `_build_prod_info`, the production build (§129),
+    # Both builds go through `_build_prod_info`, the production build,
     # so the window, kmax and apmode are specified once; `cosmo`, `cov_params`
     # and `cov_override` are this analysis's deliberate additions.
     build = dict(tracer_bin=tracer_bin, zrange=zrange, z_eff=float(z_eff),
@@ -634,8 +625,7 @@ def production_wmatrix(tracer_bin: str, kmax_cov: float, data_release: str = "dr
 
     It depends only on (tracer, grid, apmode) -- nothing about the design point
     -- so a spawn worker pays for it once. One definition, so a caller that
-    wants "what the labels use" cannot end up with a different grid or apmode
-    (S128).
+    wants "what the labels use" cannot end up with a different grid or apmode.
     """
     from tracer_forecast_emulator.bao import windowed_cov as _wc
     apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
@@ -678,7 +668,7 @@ def _build_prod_info(N_tracers, theta_cosmo, hrdrag, tracer_bin="LRG2",
     info = build_bao_likelihood(**call)
     # Everything the builder actually resolved, defaults included, minus the
     # per-sample inputs: what DEFINES the build. The regression harness records
-    # this instead of describing the configuration in words (shapefit/§164).
+    # this instead of describing the configuration in words.
     from tracer_forecast_emulator.util import resolved_call
     info["build_args"] = resolved_call(build_bao_likelihood, call,
                                        exclude=("N_tracers", "theta_cosmo", "hrdrag"))
@@ -690,10 +680,9 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", **kwargs):
 
     The same build `run_fisher` makes -- both go through `_build_prod_info` --
     taking the emulator's sample (N_tracers + cosmology) rather than desilike's
-    parameters. The regression harness uses it: until bao/§128 it called
-    `build_bao_likelihood` directly and inherited `windowed_cov=False`, so the
-    Fourier arm of the golden was the UNWINDOWED forecast while the labels have
-    been windowed since §106.
+    parameters. The regression harness uses it, so its Fourier arm is the
+    windowed forecast the labels are, not a direct `build_bao_likelihood` call
+    that would inherit `windowed_cov=False`.
     """
     theta_cosmo, hrdrag = _to_bao_cosmo_params(sample)
     return _build_prod_info(sample["N_tracers"], theta_cosmo, hrdrag,
@@ -714,10 +703,9 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
      data_release, windowed, kmax_cov) = args_tuple[:10]
     fixed_template = bool(args_tuple[10]) if len(args_tuple) > 10 else False
     coords = str(args_tuple[11]) if len(args_tuple) > 11 else "theta"
-    # S106. Without this the generator emitted UNWINDOWED labels: the
-    # payload carried no windowing and `run_fisher` defaults it off, so
-    # `--space fourier` produced the arm S101 measured well short of DESI
-    # while the windowed one sat at 0.88-1.23.
+    # The payload carries the windowing explicitly: an unwindowed
+    # `--space fourier` label falls well short of DESI, while the windowed
+    # one sits at 0.88-1.23.
     #
     # The wmatrix is built HERE rather than pickled per task. It depends
     # only on (tracer, grid, apmode) -- nothing about the design point --
@@ -728,7 +716,7 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
         if not windowed or nz_slices_path is not None:
             raise NotImplementedError("fixed_template needs the windowed, unsliced path")
         if coords != "theta":
-            raise NotImplementedError("fixed_template is theta-coords only (bao/§127)")
+            raise NotImplementedError("fixed_template is theta-coords only")
         return fixed_template_fisher(
             {**(param_defaults or {}), **sample}, tracer_bin=tracer_bin, zrange=zrange,
             z_eff=z_eff, area=area, data_release=data_release, wmatrix=wmatrix,
@@ -744,7 +732,7 @@ def fisher_sigma_task(args_tuple) -> Dict[str, float]:
         data_release=data_release,
         # N_tracers reaches the kernels through this call: core passes
         # `n_factor=_nz_scale_factor(...)` into `windowed_gaussian_cov`,
-        # which applies the S122 block rescale (terms 9-13 x r, 14 x r^2).
+        # which applies the shot-noise block rescale (terms 9-13 x r, 14 x r^2).
         # So the density axis comes with the windowing, not separately.
         windowed_cov=bool(windowed),
         wmatrix=wmatrix,

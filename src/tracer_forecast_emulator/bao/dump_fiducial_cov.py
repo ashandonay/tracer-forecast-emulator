@@ -3,7 +3,7 @@
 
 The BAO twin of `shapefit/dump_fiducial_cov.py`. It writes the covariance for
 the configuration with the DERIVATIVES at DESI's MAP and the COVARIANCE pinned
-at the fiducial -- DESI's own setup, and what §102 measured at Fisher level.
+at the fiducial -- DESI's own setup.
 Their error bars come from a mock suite built at one cosmology and never move
 with their best fit, so pinning C is what matching them means.
 
@@ -17,9 +17,9 @@ lever that separates them, and this writes what it reads:
     python mcmc.py --space fourier --windowed --marg-linear \\
         --cosmology dr1_map --cov-dir $SCRATCH/.../bao_cov_fiducial
 
-⚠ Expect a SMALL effect. §102 puts the BAO covariance's own cosmology dependence
-at 0.4-0.6% against a ~16% derivative effect. Shapefit is the opposite ordering
-(§144c: ~5% and 0.1%), which is why it got this first. This closes a gap in what
+⚠ Expect a SMALL effect. The BAO covariance's own cosmology dependence is
+0.4-0.6% against a ~16% derivative effect. Shapefit is the opposite ordering
+(~5% and 0.1%). This closes a gap in what
 can be RUN, not a known error.
 
 The settings below must match the run that consumes the files: `kmax`, `apmode`
@@ -77,7 +77,7 @@ def main() -> int:
             N_tracers=_n,
             theta_cosmo=theta, hrdrag=hrdrag_eff, tracer_bin=t,
             zrange=cfg["zrange"],
-            # derived, as `_sweep_fourier` and the labels derive it (bao/§124)
+            # derived, as `_sweep_fourier` and the labels derive it
             z_eff=effective_redshift(t, n_tracers=_n, data_release=a.data_release),
             area=tracer_area(t, a.data_release), apmode=apmode,
             wmatrix=wm, windowed_cov=True)
@@ -87,9 +87,8 @@ def main() -> int:
         # C_SSC being ABSENT, which does not transfer -- bao/core.py always
         # defines the key and merely ZEROES it on the windowed branch (the
         # non-Gaussian terms are dropped there). So check the values, not the
-        # keys. §135 is the case this exists for: a flag reached argparse and
-        # not the builder, and the only symptom was numbers that reproduced the
-        # previous run exactly.
+        # keys. A flag that reaches argparse and not the builder shows no
+        # symptom except numbers that reproduce the previous run exactly.
         comps = info.get("cov_components", {})
         for name in ("C_SSC", "C_recon_shot"):
             arr = comps.get(name)

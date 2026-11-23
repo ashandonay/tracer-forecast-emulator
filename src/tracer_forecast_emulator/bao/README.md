@@ -47,7 +47,7 @@ Diagnostics and one-off validators not listed above — `audit_kernels.py`,
 `regress_report.py`, `validate_thecov_lrg2.py`,
 `validate_thecov_survey_lrg2.py`,
 `window_factor_per_tracer.py` — are each documented by their own module
-docstring and the CHANGELOG section that prompted them.
+docstring.
 
 The N_tracers box itself is `ntracers_range` in the package-root `util.py`: the
 range of N each bin takes over the release's design budget, read from
@@ -94,8 +94,7 @@ projections of the single `qiso` dilation. All other tracers use the anisotropic
 
 The two frames carry the same target contract but do **not** give the same
 numbers: at the fiducial cosmology and DR1 `N_tracers` the windowed Fourier σ
-and the config σ differ by tens of percent, by tracer and distance (CHANGELOG
-§123). They are two different forecasts, not a cross-check of one. Measure the
+and the config σ differ by tens of percent, by tracer and distance. They are two different forecasts, not a cross-check of one. Measure the
 gap rather than quoting it:
 
 ```bash
@@ -132,7 +131,7 @@ LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
 > ```
 
 `regress_sigmas.py` checks that a dependency change leaves the σ-triplets
-untouched — run `dump` before and after, then `compare` (see CHANGELOG §35).
+untouched — run `dump` before and after, then `compare`.
 `mcmc.py` additionally needs `blackjax`, and its chains are *not* expected to
 reproduce across a desilike upgrade (samplers were rewritten upstream). NERSC's
 `~/.conda/envs/emulator` is still on the old versions; match the pins before
@@ -180,7 +179,7 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
   only affect `--space fourier`.
 - **z_eff is derived per sample in both spaces** from the n(z) slices at the
   sample's `N_tracers`, with DESI 2024 III Eq. (2.1) evaluated in DESI's
-  fiducial frame (`util.effective_redshift`, shapefit CHANGELOG §159). It moves
+  fiducial frame (`util.effective_redshift`). It moves
   with `N_tracers` and not with cosmology. `--z-eff` pins it, in either space.
   The `tracers.yaml` value is DESI's published reference, not an input.
 - **`--windowed` is the default for `--space fourier`**; `--no-windowed` gives
@@ -189,12 +188,11 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
   per tracer at `--kmax-cov 0.30`, and costs ~9 s and 3.3–6.5 GB per sample per
   worker. It is the default because the windowed and unwindowed arms share a
   quantity segment (`fourier_thetacoords/` under `--coords theta`) — while
-  `util.get_pipeline`'s Fourier eval quantities always apply the window. With
-  windowing off by default, the plain call produced labels the matching eval
-  misread, and nothing raised (~18–22% on LRG2, pure convention). §101 measures this arm at 0.88–1.23 of
-  DESI, four of six tracers within ~10%. (The 0.72–0.85 it is recorded against
-  is **config-space Grieb**, not the unwindowed Fourier arm — §106 states the
-  pairing explicitly. No section gives unwindowed Fourier's own ratio.)
+  `util.get_pipeline`'s Fourier eval quantities always apply the window, so
+  unwindowed labels would be misread by the matching eval with nothing raised
+  (~18–22% on LRG2, pure convention). This arm sits at 0.88–1.23 of DESI, four
+  of six tracers within ~10%. (The 0.72–0.85 sometimes quoted beside it is
+  **config-space Grieb**, not the unwindowed Fourier arm.)
   `--no-windowed` output lands in `fourier_thetacoords/`, beside the
   windowed theta-coordinate labels, so keep it out of a directory an emulator
   will be trained from, or expect the same mismatch.
@@ -202,7 +200,7 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
   sliced-n(z) path has no windowing support. Since windowing is now on by
   default, using slices means passing `--no-windowed` explicitly.
 - **Fourier labels are forecast in DESI's fiducial coordinates by default**
-  (`--coords fiducial`, §137): the frozen thecov kernels are exact there and θ
+  (`--coords fiducial`): the frozen thecov kernels are exact there and θ
   enters through the AP dilation q' = D_θ/D_fid, so the labels stay
   consistent away from the fiducial, w0/wa/Ω_k included. They are written to
   `fourier/` (`core.FOURIER_QUANTITY`), and train/eval select them with
@@ -212,7 +210,7 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
   `--fixed-template`, Lya_QSO) default to it. The two agree at the fiducial
   and differ away from it by construction, so never mix them in one dataset.
 
-- **Generation is resumable** (§145). Finished rows go to
+- **Generation is resumable**. Finished rows go to
   `{save_path}/{tracer}_partial.npz`, beside the `v{N}` directories, every
   `--checkpoint-every` samples (default 200), at the end of each round and on
   exit; it is removed once the splits are saved. After a kill, rerun the same
@@ -256,7 +254,7 @@ python mcmc.py --space fourier --tracers LRG2 QSO --cov analytic --data-release 
 python mcmc.py --space fourier --cov bundle              # DR1 RascalC cov_ξ as precision
 python mcmc.py --space fourier --cov bundle --seeds 42 43 44 45 46   # sweep → error bars
 
-# config — native-ξ theory + Grieb/bundle cov (config_space §4)
+# config — native-ξ theory + Grieb/bundle cov (config_space section 4)
 python mcmc.py --space config                           # all tracers → mcmc_config.json
 python mcmc.py --space config --tracers LRG1 --seeds 42 43 44 45 46  # merge-updates LRG1 only
 ```
@@ -312,8 +310,7 @@ python comparison_plots.py theory                # → theory_comparison_dr1.png
   **The DESI-covariance series are diagnostics, not closure**: the config
   `bundle` arm (DESI's RascalC ξ-cov), `--m-projected` and `--desi-kcov`
   substitute DESI's own covariance on purpose. The MCMC markers come from
-  `mcmc.py` sweeps, which derive z_eff at DR1's N like the Fisher series
-  (bao/§124); chains swept before 2026-09-15 used the tracers.yaml value.
+  `mcmc.py` sweeps, which derive z_eff at DR1's N like the Fisher series.
 - `comparison_plots.py cov --matrix {corr|cov|both}` — 3×6 grid of analytic Grieb
   Gaussian vs DESI bundle RascalC covariance and their difference. →
   `cov_comparison_{matrix}_dr1.png`.
@@ -360,7 +357,7 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
 - **σ(D_V/r_d)** from the Fourier 2×2 cov uses the AP combination
   `D_V/r_d = (z · (D_M/r_d)² · (D_H/r_d))^(1/3)`
   (`fourier_space._cov_to_sigma_triplet`); the config frame produces it natively.
-- **Broadband follows DESI 2024 III per frame** (CHANGELOG §125). Fourier: `pcs`
+- **Broadband follows DESI 2024 III per frame**. Fourier: `pcs`
   splines, 9 per fitted multipole. Config: DESI's `pcs2` — the b_{ℓ,0}, b_{ℓ,2}
   polynomial columns of `bb_basis` plus the Hankel-transformed a_{2,0}, a_{2,1}
   spline columns of `pcs2_spline_columns` on the quadrupole; the native ξ theory
@@ -382,4 +379,4 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
 | `_ISO_TRACERS` | `("BGS", "QSO")` — isotropic (qiso) tracers |
 | `fourier_space.run_fisher` / `_worker_run_fisher_sigma` | Fourier Fisher + σ-triplet worker |
 | `config_space.XiSigmaGenerator` | per-tracer config σ-triplet generator (varies cosmology + N_tracers) |
-| `config_space.build_native_theory_mcmc` / `make_log_prob` | config-space MCMC engine (§4); emcee driver `_run_emcee` is in `mcmc.py` |
+| `config_space.build_native_theory_mcmc` / `make_log_prob` | config-space MCMC engine; emcee driver `_run_emcee` is in `mcmc.py` |

@@ -4,7 +4,7 @@
 Completeness cannot be read from the filesystem. A kernel is a pickle whose
 `WinKernel` array is allocated at full size and filled ROW BY ROW, with NaN as
 the "not computed yet" sentinel, so a 0%-complete file and a 100%-complete one
-are the SAME SIZE. Measured directly (bao/S108): a 45/58 partial ELG2 kernel was
+are the SAME SIZE. Measured directly: a 45/58 partial ELG2 kernel was
 520 MB, LARGER than a COMPLETE 269 MB one at another Omega_m, and re-pulling it
 moved it 45 -> 18 rows uncomputed at byte-identical size. Nor are sizes
 comparable across Omega_m: the mode-sampling axis grows as the box does, so the
@@ -15,8 +15,8 @@ this does. It also separates the two failure modes the loader distinguishes:
 
   PARTIAL    rows never started (their [0,0,0] is NaN) -- a killed job; resume.
   TRUNCATED  every row started but NaNs remain -- a broken TRANSFER; re-fetch.
-             S108 records SFTP truncating a kernel twice with neither file size
-             nor an apparently-successful session catching it.
+             SFTP can truncate a kernel with neither file size nor an
+             apparently-successful session catching it.
 
 Per-row cost spans ~64x and is set by the randoms count and the box volume
 (which grows as Omega_m FALLS), so `--rate` turns rows-remaining into hours
@@ -60,7 +60,7 @@ _NAME = re.compile(
     r"(?:_kmax(?P<kmax>[0-9.]+))?(?:_om(?P<om>[0-9.]+))?"
     r"(?:_w0(?P<w0>-?[0-9.]+)_wa(?P<wa>-?[0-9.]+))?\.npz$")
 # Files that carry no grid in the name at all -- `kernels_<T>_nersc.npz` and
-# friends. They predate the convention S110/util.thecov_kernel_path settled and
+# friends. They predate the util.thecov_kernel_path naming convention and
 # nothing resolves to them, so they are listed as UNTRACKED rather than silently
 # reported as "?" with a blank Omega_m, which reads like a real kernel.
 _LEGACY = re.compile(r"kernels_(?P<t>[A-Za-z0-9_]+)_nersc\.npz$")

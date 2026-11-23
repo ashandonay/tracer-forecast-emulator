@@ -89,7 +89,7 @@ def _dump_config(out: Dict[str, np.ndarray], tracer: str) -> None:
     init = {"tracer": tracer}
     gen = config_space.XiSigmaGenerator(**init)
     N_fid = float(ntracers(tracer, "dr1"))
-    # The config arm's build_args (shapefit/§164): the generator's construction
+    # The config arm's build_args: the generator's construction
     # and its sigma_triplet call, bound against their real signatures with the
     # defaults applied, minus the per-sample N and cosmology.
     G = config_space.XiSigmaGenerator
@@ -136,24 +136,22 @@ def _dump_fourier(out: Dict[str, np.ndarray], tracer: str, coords: str = "theta"
         label, N_factor = row[0], row[6]
         cosmo, _ = _sample_for(row)
         sample = {**core.PARAM_DEFAULTS, **config_space._FID, **cosmo}
-        # z_eff is DERIVED here, not pinned from the yaml. Pinning it made the
-        # golden blind to the entire z_eff code path: it never reached
-        # _compute_z_eff_from_nz, so §36 and §37 both changed production
-        # labels while the regression stayed green. The lowN/highN grid rows
-        # now also exercise the N dependence (§37a), since z_eff moves with
+        # z_eff is DERIVED here, not pinned from the yaml. Pinning it would
+        # make the golden blind to the entire z_eff code path: it would never
+        # reach _compute_z_eff_from_nz, so a change there could move
+        # production labels while the regression stayed green. The lowN/highN
+        # grid rows also exercise the N dependence, since z_eff moves with
         # the sample size.
         #
         # NOTE the config dump above deliberately does the opposite -- config
-        # space pins z_eff from the DESI bundle by design (§36), so pinning
+        # space pins z_eff from the DESI bundle by design, so pinning
         # there IS production behaviour.
         # The LABELS' cell: thecov's windowed covariance AND the pypower
-        # wmatrix on the derivatives, at the generator's own kmax. Until S128
-        # this called `build_bao_likelihood` directly and inherited
-        # `windowed_cov=False`, so the Fourier arm of the golden pinned the
-        # UNWINDOWED forecast -- the arm S101 measured well short of DESI --
-        # while the labels have been windowed since S106. It could not have
-        # caught a change in the windowed covariance, which is most of what a
-        # Fourier label now is. `build_prod_likelihood` is the build
+        # wmatrix on the derivatives, at the generator's own kmax. A direct
+        # `build_bao_likelihood` call would inherit `windowed_cov=False` and
+        # pin the UNWINDOWED forecast, blind to a change in the windowed
+        # covariance, which is most of what a Fourier label is.
+        # `build_prod_likelihood` is the build
         # `run_fisher` reaches through `get_bao_fisher_covariance`.
         info = fourier_space.build_prod_likelihood(
             {**sample, "N_tracers": N_factor * N_fid},
@@ -198,7 +196,7 @@ def cmd_dump(args: argparse.Namespace) -> int:
                 _dump_fourier(out, tracer, coords)
     write_dump(out,
                "fourier / fourier_thetacoords: windowed thecov covariance + convolved "
-               "derivatives (the production cell, S128) in DESI's fiducial and in "
+               "derivatives (the production cell) in DESI's fiducial and in "
                "theta's coordinates; config: XiSigmaGenerator bundle window",
                args.out)
     return 0

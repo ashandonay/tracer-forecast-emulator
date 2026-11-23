@@ -1,18 +1,16 @@
 """Validate `fkp_analytic_cov` against `thecov`, an independent implementation.
 
-`fkp_analytic_cov` is our own coding of the FKP-1994 Gaussian formula. Nothing
-had ever checked it against a separately written implementation, so a factor of
-2, a (2 pi)^3, a mu-quadrature normalization or a wrong power of `w` in one of
-the I_xy integrals would have been invisible: the pipeline would be
-self-consistent and wrong. Its docstring claimed "Calibrated against thecov at
-fid (see validate_thecov_lrg2.py)" -- this file, which did not exist, while
-NORM_CALIB sat at its untuned default of 1.0. See shapefit CHANGELOG S103.
+`fkp_analytic_cov` is our own coding of the FKP-1994 Gaussian formula. Without
+a check against a separately written implementation, a factor of 2, a
+(2 pi)^3, a mu-quadrature normalization or a wrong power of `w` in one of the
+I_xy integrals would be invisible: the pipeline would be self-consistent and
+wrong. NORM_CALIB stays at its untuned default of 1.0.
 
-Why this matters now. shapefit S102/S103 found our P(k) covariance diagonal
-running 2.7-4.3x DESI's EZmock on the four cosmic-variance-dominated bins while
-agreeing to ~19% on the two shot-noise-dominated ones, and eliminated P (S103,
-`--check pk`), the shot noise (S46) and any global volume error (it cannot be
-regime-dependent) as causes. That leaves two candidates with OPPOSITE signs --
+Why it matters: the unwindowed P(k) covariance diagonal runs 2.7-4.3x DESI's
+EZmock on the four cosmic-variance-dominated bins while agreeing to ~19% on
+the two shot-noise-dominated ones, and P (`--check pk`), the shot noise and
+any global volume error (it cannot be regime-dependent) are ruled out as
+causes. That leaves two candidates with OPPOSITE signs --
 our CV-weighted integrals, or DESI's mocks under-representing cosmic variance
 for dense tracers -- and no comparison against DESI can tell them apart. Two
 codes on identical inputs can.
@@ -37,9 +35,9 @@ Reading the result
 ------------------
 * agree  -> our core formula and its normalization are right, and the 3-4x
             against DESI is NOT in this term. That puts it on the survey/FKP
-            layer or on DESI's mock fidelity (S45's withdrawn claim).
+            layer or on DESI's mock fidelity.
 * differ -> we have a bug. A discrepancy confined to the CV-dominated regime
-            would match S102's regime dependence exactly; run with a low
+            would match the regime dependence against DESI exactly; run with a low
             `--nbar` (shot-noise-dominated) and a high one to see which term
             carries it.
 
@@ -69,8 +67,7 @@ warnings.filterwarnings("ignore")
 from tracer_forecast_emulator.bao import fkp_analytic_cov as ours
 
 # LRG2, DR1 z 0.6-0.8. nbar is mid-range from the vendored LRG2_desi_nx.csv
-# (shapefit S86 quotes 3.5-4.0e-4 across the bin); volume is the geometric
-# comoving shell volume in shapefit S45's V_geom column.
+# (3.5-4.0e-4 across the bin); volume is the geometric comoving shell volume.
 _NBAR = 3.9e-4          # (h/Mpc)^3
 _VOLUME = 2.775         # (Gpc/h)^3
 _KLIM = (0.02, 0.2, 0.005)

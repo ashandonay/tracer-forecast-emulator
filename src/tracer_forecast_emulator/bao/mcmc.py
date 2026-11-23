@@ -59,7 +59,7 @@ _TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 _ISO = ("BGS", "QSO")
 
 # config-space sampler default
-# DESI's configuration-space broadband, matching the Fisher labels (bao/§125).
+# DESI's configuration-space broadband, matching the Fisher labels.
 # "desi_adame24" reproduces chains run before it (polynomial terms only).
 _BB_BASIS = "desi_pcs2"
 
@@ -187,10 +187,10 @@ def _sweep_config(tracer, covs, seeds, nwalkers, niter, burn,
     cov_map = {"gaussxi": Cg, "bundle": Cb}
 
     tmpl = info["template"]
-    # The template's own z_eff -- derived at DR1's N since bao/§124 -- so DV's
+    # The template's own z_eff -- derived at DR1's N -- so DV's
     # AP combination is evaluated at the redshift the chain's distances are.
     z = float(info["z_eff"])
-    # S103: hrdrag must set r_d. DV from the AP combination, as before.
+    # hrdrag must set r_d. DV from the AP combination.
     DH, DM, _ = core.fid_over_rd(tmpl, info["rd"] * core._H_FID)
     DV = (z * DM * DM * DH) ** (1.0 / 3.0)
     print(f"\n{'=' * 70}\n  {tracer}  (config, apmode={apmode})\n{'=' * 70}")
@@ -220,11 +220,10 @@ def _run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
     """Flat, burned chain. `checkpoint` is a path to dump the raw chain to
     periodically; `tag` labels the heartbeat line.
 
-    Both exist because `run_mcmc(progress=False)` is opaque and all-or-nothing.
-    A 30-job sweep produced NOTHING when its parent shell was killed ~1 min in:
-    the JSON is written only at exit, so three hours of compute left no trace,
-    and while it ran there was no way to tell a slow chain from a hung one.
-    shapefit's `run_emcee` has had both since S72; this is the BAO port.
+    Both exist because `run_mcmc(progress=False)` is opaque and all-or-nothing:
+    the JSON is written only at exit, so a sweep whose parent shell is killed
+    leaves no trace of hours of compute, and while it runs there is no way to
+    tell a slow chain from a hung one. Ported from shapefit's `run_emcee`.
 
     NOT ported: shapefit's convergence stop. That changes how long a chain runs
     and therefore what it measures, which is a science change, not a recovery
@@ -272,7 +271,7 @@ def _run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
 # fourier-space sweep (+ bundle cov → precision machinery)
 # ===========================================================================
 def _get_ntracers(data_release, tracer):
-    """Delegates to util.ntracers (S80).
+    """Delegates to util.ntracers.
 
     Was a fourth private copy of this lookup, reading desi_data.csv straight
     from ~/data -- which the repo no longer ships to, so it would have failed on
@@ -332,7 +331,7 @@ def _fast_marg(likelihood, observable, phys_names, bb_names, fid):
     """Closed-form marginalisation over the LINEAR broadband, as
     `config_space._chi2_marg` does -- instead of desilike's `derived='.marg'`.
 
-    S104. Profiling a windowed LRG2 chain: 115 ms per likelihood call, of which
+    Profiling a windowed LRG2 chain: 115 ms per likelihood call, of which
     `desilike.likelihoods.base._solve` is 97% and a JAX Jacobian (jacfun ->
     vmap -> _jvp) is 78%. That Jacobian is d(model)/d(al) -- and the model is
     LINEAR in al, which is the whole premise of marginalising them. So it is
@@ -399,9 +398,9 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
 
     `cov_dir` pins the covariance to matrices on disk while `--cosmology` moves
     the theory and the synthetic mock: DERIVATIVES at the MAP, COVARIANCE at
-    the fiducial, which is DESI's own setup and what §102 measured.
+    the fiducial, which is DESI's own setup.
     Without it one `theta` drives all three and a chain can only move them
-    together, which is why that cell existed at Fisher level and nowhere else.
+    together.
 
     Files are `<cov_dir>/cov_<TRACER>.npz` carrying `cov`, as
     `dump_fiducial_cov.py` writes on the shapefit side. Incompatible with
@@ -424,7 +423,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
         # z_eff is DERIVED at the chain's N, as the Fourier training labels
         # derive it (fourier_space.fisher_sigma_task passes z_eff=None). It was
         # pinned to tracers.yaml, which put the chains at a different redshift
-        # from the Fisher series they are plotted beside (bao/§124).
+        # from the Fisher series they are plotted beside.
         _rel = "dr1" if cov == "bundle" else data_release
         _n_chain = _get_ntracers(_rel, tracer)
         _z_chain = effective_redshift(tracer, n_tracers=_n_chain, data_release=_rel)
@@ -469,13 +468,13 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
             # The derivatives and the covariance must agree on the window --
             # core.py refuses the half-set for the same reason.
             # Same for the redshift. The derived z_eff at the fiducial is the
-            # chain's own (it depends on N, not cosmology), so a file dumped
-            # before bao/§124 -- no stamp, pinned yaml z_eff -- is refused.
+            # chain's own (it depends on N, not cosmology), so a file with no
+            # z_eff stamp, or one at the pinned yaml z_eff, is refused.
             if _zf is None or abs(_zf - _z_chain) > 1e-9:
                 raise SystemExit(
                     f"cov_override {_cp.name} was built at z_eff={_zf} but this "
                     f"chain derives {_z_chain:.6f}. Re-dump it with "
-                    f"dump_fiducial_cov.py (unstamped files predate bao/§124).")
+                    f"dump_fiducial_cov.py (unstamped files pinned the yaml z_eff).")
             if _stamp.get("windowed") not in (None, str(bool(windowed))):
                 raise SystemExit(
                     f"cov_override was built windowed={_stamp['windowed']} but "
@@ -485,7 +484,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                 or abs(hrdrag - pc.resolve_cosmology("fiducial")["hrdrag"])
                 > 1e-9):
             # DESI's configuration, and the DEFAULT: theory and synthetic mock
-            # at --cosmology, covariance at the fiducial (§102).
+            # at --cosmology, covariance at the fiducial.
             #
             # Built here rather than read from disk so the default needs no
             # `dump_fiducial_cov.py` run first; --cov-dir stays the faster path
@@ -561,7 +560,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
             return info, likelihood, template, ap_params
 
         info, likelihood, template, ap_params = _fresh()
-        # S103: hrdrag must set r_d; see core.fid_over_rd.
+        # hrdrag must set r_d; see core.fid_over_rd.
         DH, DM, DV = core.fid_over_rd(template, info["rd"] * core._H_FID)
         ref = _recon_ref(tracer, DH, DM, DV)
 
@@ -593,7 +592,7 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                 _fast, _nbb = _fast_marg(likelihood, info["observable"],
                                          names, _bb, fid)
                 print(f"  analytic marginalisation: {_nbb} linear broadband "
-                      f"solved (closed form, S104)", flush=True)
+                      f"solved (closed form)", flush=True)
 
             def _log_prob(x, _names=names, _priors=priors, _lik=likelihood):
                 lp = 0.0
@@ -611,11 +610,11 @@ def _sweep_fourier(tracer, covs, seeds, nwalkers, niter, burn, *,
                         # prior contribution -- add it.
                         ll = -0.5 * _fast(x) + lp
                     else:
-                        # S104b: desilike's __call__ returns the log-POSTERIOR,
+                        # desilike's __call__ returns the log-POSTERIOR,
                         # not the log-likelihood (likelihoods/base.py:412
                         # `return self.loglikelihood + self.logprior`). Adding
-                        # `lp` on top DOUBLE COUNTS every sampled prior, which
-                        # is what this path did. Measured: lik() - (-chi2/2)
+                        # `lp` on top DOUBLE COUNTS every sampled prior.
+                        # Measured: lik() - (-chi2/2)
                         # equals sum(logprior) EXACTLY at every point. Gaussian
                         # priors of scale 2 on sigmas/sigmapar/sigmaper then act
                         # as scale 1.414, over-constraining the nuisances and
@@ -686,21 +685,21 @@ def main():
                          "(core.DR1_BESTFIT). In fourier this also moves the "
                          "MOCK, since desilike builds the data vector from the "
                          "theory -- moving one without the other is the "
-                         "mismatch S102 is about. Config has no synthetic data "
+                         "mismatch to avoid. Config has no synthetic data "
                          "vector: it fits DESI's real xi, so the cosmology sets "
                          "the template alone. The thecov kernels and the window "
-                         "stay fiducial either way (S102: worth 0.4-0.6%%, "
+                         "stay fiducial either way (worth 0.4-0.6%%, "
                          "against a ~16%% derivative effect).")
     ap.add_argument("--cov-at", choices=["fiducial", "cosmology"],
                     default="fiducial",
                     help="[fourier] which cosmology the COVARIANCE is built "
                          "at, independently of --cosmology, which places the "
                          "theory and the synthetic mock. 'fiducial' (DEFAULT) "
-                         "is DESI's own setup (§102): their sigmas carry a "
+                         "is DESI's own setup: their sigmas carry a "
                          "mock covariance built at AbacusSummit c000 that "
                          "CANNOT follow their best fit. Measured as a chain it "
-                         "lowers sigma ~1%% coherently, 12 of 14 channels "
-                         "(§114). 'cosmology' is the old behaviour, both "
+                         "lowers sigma ~1%% coherently, 12 of 14 channels. "
+                         "'cosmology' moves both "
                          "halves moving together. Config space ignores it: "
                          "fitting DESI's real xi already puts the covariance "
                          "at the fiducial and the theory at the MAP.")
@@ -709,11 +708,11 @@ def main():
                          "<dir>/cov_<TRACER>.npz while --cosmology moves the "
                          "theory and the synthetic mock -- derivatives at the "
                          "MAP with the covariance at the fiducial, DESI's own "
-                         "setup (§102), which until now could not be run as a "
-                         "CHAIN because one theta drove theory, mock and "
-                         "covariance together. §102 put it at 0.4-0.6%% at "
+                         "setup, which cannot otherwise be run as a "
+                         "CHAIN because one theta drives theory, mock and "
+                         "covariance together. It is 0.4-0.6%% at "
                          "FISHER level against a ~16%% derivative effect; "
-                         "measured as a chain it is ~1%% (§114), and that gap "
+                         "measured as a chain it is ~1%%, and that gap "
                          "is not yet explained. Equivalent to the --cov-at "
                          "fiducial default, but reuses matrices from "
                          "dump_fiducial_cov.py instead of rebuilding one per "
@@ -736,7 +735,7 @@ def main():
     ap.add_argument("--marg-linear", action="store_true",
                     help="[fourier] solve the LINEAR broadband (al*/bl*) "
                          "analytically via desilike `derived='.marg'` instead of "
-                         "sampling them, as shapefit S142 does for its EFT "
+                         "sampling them, as shapefit does for its EFT "
                          "nuisances. They enter the model linearly, so their "
                          "posterior is exactly Gaussian and the marginalisation "
                          "is exact -- and here they are 18 of 25 sampled "
@@ -784,9 +783,8 @@ def main():
         print(f"  cosmology: {_cos}  (NOT the fiducial -- the kernels and "
               f"window stay fiducial regardless)", flush=True)
 
-    # A flag that is accepted and does nothing is the failure mode shapefit's
-    # CHANGELOG calls out by name (--windowed-cov, --moves, --pool: "fails
-    # silently, looks configured, and burns the run"). Config marginalises its
+    # A flag that is accepted and does nothing fails silently, looks
+    # configured, and burns the run. Config marginalises its
     # broadband unconditionally in `config_space._chi2_marg`, so there is
     # nothing here for --marg-linear to switch on, and accepting it would
     # imply the run differed from one without it.
@@ -823,7 +821,7 @@ def main():
                   + (" --windowed" if getattr(args, "windowed", False) else "")
                   + " (full seed sweep)",
         "windowed": bool(getattr(args, "windowed", False)),
-        # S103b: WITHOUT this a dr1_map sweep is indistinguishable from a
+        # WITHOUT this a dr1_map sweep is indistinguishable from a
         # fiducial one -- same `windowed` flag, newer timestamp -- so
         # `_resolve_mcmc` would silently serve it to every plot.
         "cosmology": getattr(args, "cosmology_name", "fiducial"),

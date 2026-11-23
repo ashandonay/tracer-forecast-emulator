@@ -2,15 +2,15 @@
 
 The production Gaussian covariance (`ObservablesCovarianceMatrix`) carries no
 window at all -- desilike has no window handling in it, as the note above
-`C_gauss_arr` in shapefit/core.py records. §108 measured what that omission is
-worth: **1.7-3.8x on the diagonal, monotonic in n̄P₀**, and ~30% in σ. §109 showed
-the windowed construction reproduces DESI's nearest-neighbour correlation to
-3-14% on all six tracers where ours has essentially none, which is shape rather
-than scale and is the strongest evidence in that stretch.
+`C_gauss_arr` in shapefit/core.py records. That omission is worth
+**1.7-3.8x on the diagonal, monotonic in n̄P₀**, and ~30% in σ. The windowed
+construction reproduces DESI's nearest-neighbour correlation to 3-14% on all
+six tracers where the unwindowed one has essentially none, which is shape
+rather than scale.
 
 This module turns the cached kernels into that covariance.
 
-Two grids, and the difference matters (§110):
+Two grids, and the difference matters:
 
     kernel grid   0.0125  0.0175 | 0.0225 ... 0.1975      38 bins
     fit grid                     | 0.0225 ... 0.1975      36 bins
@@ -21,10 +21,9 @@ built below the fit range and the fit bins are sliced out. The covariance is
 assembled on all 38 bins -- elements involving the discarded pair are computed
 and then dropped, which is right because those k are not in the data vector.
 
-Frame-fixing and the shot-noise rescale (§122). Kernels cost 1-8 h apiece, so
+Frame-fixing and the shot-noise rescale. Kernels cost 1-8 h apiece, so
 one set per tracer at N=1.0 is frame-fixed across the design box. Freezing them
-OUTRIGHT is not viable: §107 put that at 2.96%, which is wrong by an order of
-magnitude. Measured against kernels actually built at each density, frozen
+OUTRIGHT is not viable. Measured against kernels actually built at each density, frozen
 kernels cost -67% to +20% in sigma for QSO and -41% to +18% for ELG2, because a
 shot-noise-dominated covariance scales as (1/n̄)^2 and frozen kernels hold n̄ at
 DR1 everywhere. It is worst exactly where the density axis matters most, and it
@@ -41,7 +40,7 @@ between the design point and the fiducial, restores the density dependence
 exactly and leaves only the window SHAPE frozen. Randoms-derived, no free
 parameters, microseconds per design point.
 
-Normalisation (§133). thecov cannot know what normalisation the supplied `P` is
+Normalisation. thecov cannot know what normalisation the supplied `P` is
 on: it normalises the covariance by its own `I('22')`, a PARTICLE sum over the
 randoms, while DESI's estimator normalises by the MESH quantity of 2024 II
 Eq. (10.5). The package exposes `pk_renorm` for exactly this and sets it itself
@@ -53,7 +52,7 @@ The cosmic-variance term is untouched by it, which is why the effective volume
 was never the problem: ours/DESI is 0.92-1.14, mean 1.02.
 
 Residual after the rescale, against per-density kernels on all six tracers
-across their full boxes (§122), worst corner of each:
+across their full boxes, worst corner of each:
 
     QSO 1.4%   LRG2 4.4%   LRG3 11.5%   ELG2 13.7%    covariance diagonal
     QSO 0.7%   LRG2 3.0%   LRG3  8.2%   ELG2  7.8%    after Fisher compression
@@ -64,7 +63,7 @@ the two steep-n(z) bins are the worst and the near-uniformly-weighted sparse
 ones are near-exact -- QSO's rescaled covariance agrees with the true kernels
 better than two independent kernel runs agree with each other. Shortening the
 lever with kernels at a second density would take ELG2/LRG3 to ~2%; interpolating
-kernels in N is worse than either (§107's 17.5%, reproduced at 7-22%).
+kernels in N is worse than either (7-22%).
 """
 from __future__ import annotations
 
@@ -120,16 +119,13 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     # cached geometry -- which produced a false "identical covariance" result
     # when the bao kmax=0.30 kernel was compared against the shapefit kmax=0.20
     # one in the same process.
-    # LRG3_ELG1's kernel was once refused here: it had been built from the raw
-    # `NX` column, which for a combined bin is each object's PARENT density
-    # rather than the sum over both parents, giving <nP0> = 1.480 where DESI's
-    # own weights imply 2.823. `thecov_kernels._load_randoms` now takes the
-    # density from WEIGHT_FKP and the kernel has been rebuilt (S101), so the
-    # refusal is gone. The rebuild was verified by USING it, not by inspecting
-    # it -- the wrong kernel passed every structural check and returned
-    # plausible sigmas, which is why the guard existed at all.
-    # S145a. omega_m joins the key for the same reason `analysis` and the grid
-    # did: without it a request for true-Omega_m kernels is served the cached
+    # A kernel's density has to be checked by USING it, not by inspecting it:
+    # a combined-bin kernel built from the raw `NX` column (each object's
+    # PARENT density, <nP0> = 1.480 where DESI's own weights imply 2.823)
+    # passes every structural check and returns plausible sigmas.
+    # `thecov_kernels._load_randoms` takes the density from WEIGHT_FKP.
+    # omega_m is in the key for the same reason `analysis` and the grid
+    # are: without it a request for true-Omega_m kernels is served the cached
     # FIDUCIAL geometry, and the frozen-vs-true comparison compares a file to
     # itself and reports zero error -- the one answer this measurement must not
     # be able to fake.
@@ -156,7 +152,7 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
             f"scripts/nersc_thecov_kernels.sh -- they are a data dependency, "
             f"not something this can compute on demand. Cost is NOT uniform: "
             f"LRG2 at Omega_m=0.5 took 1.8 h, QSO at 0.2 projects to ~21.6 h, "
-            f"because the comoving box grows as Omega_m falls (S145).")
+            f"because the comoving box grows as Omega_m falls.")
 
     with open(path, "rb") as _f:          # context manager: these are 16-590 MB
         g = pickle.load(_f)               # and a sweep leaks one handle per tracer
@@ -182,8 +178,8 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
             f"{path.name}: {todo}/{W.shape[0]} rows uncomputed -- a partial "
             f"checkpoint, not finished kernels.")
     # ...but that row check cannot see a TRANSFER truncated mid-array, which
-    # leaves a row whose first element is finite and the rest NaN. S108 records
-    # transfers truncating silently twice, with neither the file size nor an
+    # leaves a row whose first element is finite and the rest NaN. Transfers
+    # can truncate silently, with neither the file size nor an
     # apparently-successful SFTP session catching it, and the resulting partial
     # kernel contracts into a finite, WRONG covariance. The NERSC-side guard in
     # nersc_thecov_kernels.sh already tests the whole array; this is the same
@@ -236,7 +232,7 @@ _NXZ_HIST_BINS = (400, 200)   # (NX, z) -- see `_nxz_hist`
 
 
 def _random_redshifts(g):
-    """Recover each random's z from its FIDUCIAL comoving distance (S145).
+    """Recover each random's z from its FIDUCIAL comoving distance.
 
     `_load_randoms` keeps only POSITION/WEIGHT/WEIGHT_FKP/NZ -- no Z column --
     but it BUILT the positions as chi_fid(z) * n_hat, so |POSITION| is chi_fid
@@ -257,7 +253,7 @@ def _random_redshifts(g):
 
 
 def _nz_jacobian(z, cosmo):
-    """dV_fid/dV_new at each z: the factor a COMOVING density picks up (S145).
+    """dV_fid/dV_new at each z: the factor a COMOVING density picks up.
 
     `NZ` in the catalogue is dN/dV measured in the fiducial frame. The same
     galaxies in another cosmology fill a different comoving volume, so
@@ -303,9 +299,9 @@ def _zrange(tracer_bin: str):
 
 
 def _cv_volume_factor(tracer_bin: str, cosmo) -> float:
-    """V_fid / V_new -- the cosmic-variance blocks' cosmology rescale (S145b).
+    """V_fid / V_new -- the cosmic-variance blocks' cosmology rescale.
 
-    Blocks 0-8 (W22xW22) carry no DENSITY after the I22^2 division (S122), but
+    Blocks 0-8 (W22xW22) carry no DENSITY after the I22^2 division, but
     they do carry the survey GEOMETRY, frozen at the fiducial. A Gaussian
     covariance goes as 1/V, so at another cosmology they are wrong by V_fid/V_new.
 
@@ -313,9 +309,9 @@ def _cv_volume_factor(tracer_bin: str, cosmo) -> float:
     not merely fitted to it: the median true/frozen ratio of those blocks is
     0.8075 and 1.3672 against a predicted 0.8000 and 1.3383 (0.9% and 2.2%), and
     it is FLAT in k -- per-k-bin medians span 0.759-0.837 and 1.287-1.499 with no
-    tilt, a scatter consistent with the 5000-mode Monte-Carlo floor S122 puts at
-    +-8-13% in the worst eigendirection. Flatness is what matters: S122 records
-    that a k-TILT is worse than an amplitude error, because the sigma
+    tilt, a scatter consistent with the 5000-mode Monte-Carlo floor of
+    +-8-13% in the worst eigendirection. Flatness is what matters: a k-TILT
+    is worse than an amplitude error, because the sigma
     compression hides it.
 
     Shell volume only -- the area fraction is common to both and cancels.
@@ -331,14 +327,13 @@ def _cv_volume_factor(tracer_bin: str, cosmo) -> float:
 
 
 def _nxz_hist(g, tracer_bin: str, geom_n_factor: float = 1.0):
-    """(nx, jz_index, weight) cells for the cosmology-aware ratio (S145).
+    """(nx, jz_index, weight) cells for the cosmology-aware ratio.
 
     `geom_n_factor` is what `g`'s own NZ column is ALREADY scaled by, because
     `_load_geometry` reattaches the randoms at the geometry's own n_factor. It
     is 1.0 for every frozen-kernel path -- those load the fiducial geometry --
     and n_factor for the joint-corner branch, whose kernels were built at that
-    density. Dividing it out recovers the raw NX the ratio is defined on
-    (S107).
+    density. Dividing it out recovers the raw NX the ratio is defined on.
 
     The 1-D `_nx_hist` compresses the randoms in NX alone, which is only valid
     because `n_factor` scales every object identically. A cosmology rescales
@@ -346,8 +341,8 @@ def _nxz_hist(g, tracer_bin: str, geom_n_factor: float = 1.0):
     the same trick one dimension up, over (NX, z).
 
     Kept separate from `_nx_hist` on purpose. The fiducial path must stay
-    bit-identical -- every kernel on disk and every number in the CHANGELOG
-    came through it -- and a 2-D binning of the same randoms does not reproduce
+    bit-identical -- every kernel on disk and every stored label came through
+    it -- and a 2-D binning of the same randoms does not reproduce
     a 1-D one exactly.
     """
     if getattr(g, "_nxz_hist_gnf", None) not in (None, float(geom_n_factor)):
@@ -388,7 +383,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
     never did -- `_i22_over_i12` returns I22/I12, so the quotient below is this
     expression.)
 
-    The one number the block rescale needs (§122). I12 = sum w_FKP^2 W and
+    The one number the block rescale needs. I12 = sum w_FKP^2 W and
     I22 = sum NZ w_FKP^2 W over the randoms, with NZ = NX * n_factor and
     w_FKP = 1/(1 + NZ P0) RECOMPUTED at the design density -- reusing the
     catalogue's own weight column instead would make the rescale N-independent
@@ -398,12 +393,11 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
     away from it. It is 1.0 for every frozen path -- those kernels are the
     fiducial ones -- and n_factor for the joint-corner branch, whose kernels
     were built at the design density already, leaving only the cosmology's
-    density Jacobian to apply (S107).
+    density Jacobian to apply.
 
     `geom_n_factor` is what `g`'s NZ column is already scaled by; see
     `_nxz_hist`. With both at their defaults `g` must be the fiducial geometry,
-    whose NZ column is the raw NX -- which is what every caller before S107
-    passed.
+    whose NZ column is the raw NX.
 
     alpha cancels in the ratio. The randoms enter only through (NX, WEIGHT), so
     they are compressed once into a weighted histogram in NX: the error is
@@ -436,7 +430,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
     if cosmo is None:
         return _i22_over_i12(nx, w, p0, n_ref) / _i22_over_i12(nx, w, p0, n_factor)
 
-    # S145. A cosmology rescales NZ by dV_fid/dV_new(z), so the density is no
+    # A cosmology rescales NZ by dV_fid/dV_new(z), so the density is no
     # longer a single multiplier and the 1-D compression above cannot express
     # it. Same algebra, one dimension up, with J(z) in the density but not in
     # the weights (`_i22_over_i12`). J = 1 reduces to the branch above exactly
@@ -444,7 +438,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
     #
     # The REFERENCE is (n_ref, J=1): the state the kernels on disk were built
     # in, and r rescales away from it. n_ref is 1 for the frozen paths and
-    # n_factor for the joint corner (S107).
+    # n_factor for the joint corner.
     nx2, z2, w2, p02 = _nxz_hist(g, tracer_bin, geom_n_factor=geom_n_factor)
     jz = _nz_jacobian(z2, cosmo)
     return (_i22_over_i12(nx2, w2, p02, n_ref)
@@ -457,7 +451,7 @@ def _i22_over_i12(nx, w, p0: float, n_factor: float, jz=1.0) -> float:
         I22/I12 = sum(NZ t) / sum(t),  t = w w_FKP^2,  NZ = NX n_factor J(z)
 
     `n_factor` enters the FKP weight, w_FKP = 1/(1 + NX n_factor P0): a denser
-    survey is weighted for its own density. J(z) does not (bao/§136). A
+    survey is weighted for its own density. J(z) does not. A
     cosmology change relabels the same galaxies; their weights are numbers in
     the catalogue, and n P0 is frame-invariant anyway (n gains J, a power
     spectrum in volume units loses it). Putting J into w_FKP with P0 unchanged
@@ -472,7 +466,7 @@ _NORM_CELL = 10.0   # Mpc/h, FIXED by DESI 2024 II Eq. (10.5)
 
 def _desi_shot_renorm(g, tracer_bin: str, n_factor: float,
                       geom_n_factor: float = 1.0) -> float:
-    """s such that thecov's FKP shot noise lands on DESI's normalisation (§133).
+    """s such that thecov's FKP shot noise lands on DESI's normalisation.
 
     thecov cannot know what normalisation the supplied `P` is on, so it exposes
     `pk_renorm` for exactly this and sets it automatically only when the
@@ -488,24 +482,25 @@ def _desi_shot_renorm(g, tracer_bin: str, n_factor: float,
     Two independent pieces, both pure random-catalogue geometry:
 
       NORM       gamma = I22 / A_mesh.  thecov's I('22') is a PARTICLE sum, i.e.
-                 §46's A_naive; DESI normalises by the MESH quantity of
+                 a naive particle normalisation; DESI normalises by the MESH quantity of
                  Eq. (10.5). Reproduced here from the randoms alone as
 
                      A = (alpha^2/dV) [ sum_cells (sum_R w)^2 - sum_j w_j^2 ]
 
                  with dV^(1/3) = 10 Mpc/h and w = WEIGHT * WEIGHT_FKP. The
-                 self-pair subtraction is what makes it NRAN-independent (§47).
+                 self-pair subtraction is what makes it NRAN-independent.
 
       NUMERATOR  thecov's (1+alpha) I12 carries ONE power of the completeness
                  weight; DESI's Eq. (10.6) numerator carries TWO. With
                  sum_D f = alpha sum_R f the gap is the w_comp dispersion,
                  sum_R w^2 w_fkp^2 / sum_R w w_fkp^2.
 
-    Measured against the published bundles (§133i): A to 1.5-3.1%, the product
-    to 1.2-9.0% (BGS worst, as it is in §46 too). No DESI product is read.
+    Measured against the published bundles: A to 1.5-3.1%, the product
+    to 1.2-9.0% (BGS worst). No DESI product is read.
 
     w_fkp is RECOMPUTED at the design density, so both pieces keep their
-    N-dependence -- freezing them is the failure mode §47 warns about.
+    N-dependence; frozen at DR1 they would hold the normalisation at DR1's
+    density across the design box.
     """
     from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
     r = g._randoms
@@ -539,7 +534,7 @@ def _desi_shot_renorm(g, tracer_bin: str, n_factor: float,
     # carries the density. Dropped from both, so what is left is the patchiness
     # ratio, N-dependent only through w_fkp: measured -0.1% to -2.4% over
     # N in [0.5, 1.5] on five tracers and -10.7% on ELG2, whose n(z) is the
-    # steepest -- the same ordering as §122's kernel-rescale residual.
+    # steepest -- the same ordering as the kernel-rescale residual.
     A_mesh = (g.alpha ** 2 / _NORM_CELL ** 3) * (float((cell ** 2).sum())
                                                  - float((wt * wt).sum()))
     I22 = g.alpha * float((nx * wf * wf * w).sum())
@@ -585,9 +580,9 @@ def windowed_gaussian_cov(
     why, and for the residual. `frame_fixed=False` instead loads kernels built
     AT `n_factor`, which is exact but needs those kernels on disk (1-8 h each);
     it exists so the approximation can be scored against the real thing, and is
-    what the §122 measurements used as their reference.
+    the reference the rescale's residuals are measured against.
 
-    `cosmo` (S145) makes the density rescale COSMOLOGY-aware. The kernels are
+    `cosmo` makes the density rescale COSMOLOGY-aware. The kernels are
     frozen in the fiducial frame, so a design point at another cosmology has a
     comoving density off by dV_fid/dV_new(z) -- 1.6-5.3% at DR1's MAP, but 1.23x
     (BGS) to 2.28x (QSO) at Omega_m = 0.1, and the training box runs to
@@ -603,17 +598,17 @@ def windowed_gaussian_cov(
         reference rather than a per-sample option).
       * `_desi_shot_renorm`'s A_mesh is a mesh normalisation over the randoms'
         FIDUCIAL positions. Applying the Jacobian to its I22 but not to A_mesh
-        would be a half-fix, so it is deliberately left alone -- see S145.
+        would be a half-fix, so it is deliberately left alone.
 
     `true_omega_m` loads kernels BUILT at that cosmology instead -- flat LCDM,
     flat w0waCDM with `true_w0`/`true_wa`, or curved with `true_omega_k` and
     `true_placement` (the radius the randoms were placed at: thecov's box is
     Euclidean, see `thecov_kernels._kernel_cosmology`). Their density is still the
     catalogue's fiducial-frame one, so `cosmo` must be the same cosmology: its
-    J(z) is what puts the density in the kernels' frame (S145c).
+    J(z) is what puts the density in the kernels' frame.
 
     `desi_shot_norm` puts thecov's FKP shot noise on DESI's normalisation via
-    `pk_renorm` (§133). Leave it on: with it off the covariance carries a shot
+    `pk_renorm`. Leave it on: with it off the covariance carries a shot
     noise 0.57-0.79x of DESI's, which is worth 0.5 in mean Jeffreys divergence
     against DESI's published constraints. It exists only so that A/B is still
     measurable.
@@ -626,25 +621,25 @@ def windowed_gaussian_cov(
             f"pk_ext must be (3, n_ext) for P0/P2/P4; got {pk_ext.shape}")
 
     if true_omega_m is not None and not frame_fixed:
-        # S107. THE FOURTH BRANCH: kernels built at BOTH axes -- this density
-        # AND this Omega_m. The other three each pin one axis (`true_omega_m`
+        # THE FOURTH BRANCH: kernels built at BOTH axes -- this density AND
+        # this Omega_m. The other three each pin one axis (`true_omega_m`
         # forces n=1.0 below; `frame_fixed=False` forces the fiducial cosmology
-        # above), so until now the 2-D design box could only ever be measured on
-        # its edges, which is what S150 showed is not enough.
+        # above), so only this branch measures the interior of the 2-D design
+        # box rather than its edges.
         #
         # The rescale here is NOT "none". `thecov_kernels --n-factor` scales NZ
         # and recomputes w_FKP, and `--omega-m` moves the randoms' POSITIONS --
         # but `nz_raw` stays a comoving density in DESI's FIDUCIAL frame under
-        # both, exactly as S145c found for the geometry-only kernels. So a joint
+        # both, as for the geometry-only kernels below. So a joint
         # kernel arrives with the right density MULTIPLIER and the wrong density
         # FRAME, and what remains is the cosmology's J(z) alone, applied from an
         # n_ref of n_factor rather than 1.0.
         #
         # With `cosmo=None` that reduces to r = 1.0 exactly: kernels used as
         # built, frame uncorrected. That is the arm to compare against, not the
-        # ground truth to score with -- scoring against it would repeat S145c,
-        # where the true arm differed from the frozen one in density as well as
-        # geometry and inflated every number by 2-5x.
+        # ground truth to score with -- scoring against it makes the true arm
+        # differ from the frozen one in density as well as geometry, which
+        # inflates every number by 2-5x.
         g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
                            analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa,
                            omega_k=true_omega_k, placement=true_placement)
@@ -658,22 +653,22 @@ def windowed_gaussian_cov(
             K[:, :, 14, :] *= r * r
             g.WinKernel = K
     elif true_omega_m is not None:
-        # S145a. Kernels built AT this Omega_m -- the ground truth the frozen
+        # Kernels built AT this Omega_m -- the ground truth the frozen
         # +Tier-1 approximation is scored against, the same role `frame_fixed
         # =False` plays on the density axis.
         #
-        # S145c FIX. This originally passed `cosmo=None`, on the reasoning that
-        # "the geometry already IS at this cosmology". The POSITIONS are: that
-        # is what `thecov_kernels --omega-m` moves. The DENSITY is not --
+        # `cosmo` applies here even though "the geometry already IS at this
+        # cosmology". The POSITIONS are: that is what `thecov_kernels
+        # --omega-m` moves. The DENSITY is not --
         # `_load_randoms` takes nz from the catalogue's WEIGHT_FKP, which is a
         # comoving density in DESI's FIDUCIAL frame and is untouched by the
         # cosmology argument. So without J(z) here the true arm carries
         # fiducial-frame density against off-fiducial geometry, and differs from
         # the frozen arm in BOTH -- when only the geometry is meant to vary.
         #
-        # It shows up where the density matters most: LRG2 (<nP0> 3.67, cosmic-
-        # variance dominated) looked subtly off, QSO (<nP0> 0.165, shot-noise
-        # dominated) came back 7x worse, which is what exposed it.
+        # It matters most where the density does: without J(z), LRG2 (<nP0>
+        # 3.67, cosmic-variance dominated) is subtly off and QSO (<nP0> 0.165,
+        # shot-noise dominated) 7x worse.
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
                            analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa,
                            omega_k=true_omega_k, placement=true_placement)
@@ -689,9 +684,9 @@ def windowed_gaussian_cov(
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
                            analysis)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
-        # S145b. `cosmo` now drives BOTH halves of the cosmology correction, and
-        # it has to: S145a measured the shot-noise half ALONE making the answer
-        # worse, because a larger volume lowers n-bar (shot noise up) and adds
+        # `cosmo` drives BOTH halves of the cosmology correction, and it has
+        # to: the shot-noise half ALONE makes the answer worse than neither,
+        # because a larger volume lowers n-bar (shot noise up) and adds
         # modes (cosmic variance down), the frozen kernels miss both, and the two
         # partially cancel. Correcting one breaks the cancellation.
         v = 1.0 if cosmo is None else _cv_volume_factor(tracer_bin, cosmo)
@@ -705,7 +700,7 @@ def windowed_gaussian_cov(
             # is shared across every design point in the run.
             K = np.array(g._winkernel_fid, copy=True)
             if v != 1.0:
-                K[:, :, 0:9, :] *= v          # cosmic variance ~ 1/V (S145b)
+                K[:, :, 0:9, :] *= v          # cosmic variance ~ 1/V
             K[:, :, 9:14, :] *= r
             K[:, :, 14, :] *= r * r
             g.WinKernel = K
@@ -715,15 +710,14 @@ def windowed_gaussian_cov(
 
     c = tc.GaussianCovariance(g)
     # BEFORE set_galaxy_pk_multipole: `pk_renorm` is what tells thecov which
-    # normalisation the supplied P is on, and get_pk divides by it (§133).
+    # normalisation the supplied P is on, and get_pk divides by it.
     if desi_shot_norm:
         c.pk_renorm = _desi_shot_renorm(
             g, tracer_bin, n_factor,
             # The geometry carries n_factor exactly when it was LOADED at it,
             # which is `not frame_fixed` -- both the density-truth branch and
-            # S107's joint corner. The old form keyed on `true_omega_m is not
-            # None` as well, which was right while that branch always loaded
-            # n=1.0 and wrong the moment a joint kernel could reach it.
+            # the joint corner. `true_omega_m` alone does not decide it: the
+            # joint corner has it set and is loaded at n_factor.
             geom_n_factor=1.0 if frame_fixed else n_factor)
     c.set_kbins(kernel_kmin, kmax, dk)
     # has_shotnoise=False: our P0 is the theory multipole WITHOUT the 1/n̄ term,
@@ -738,18 +732,18 @@ def windowed_gaussian_cov(
               for i in ells]
     C = np.block(blocks)
     # thecov's estimator is not exactly symmetric -- 1.1-6.8% across the six BAO
-    # bins on this grid (BGS worst, ELG2 least), against the 7.5% §106 measured
-    # for LRG2 on shapefit's. Symmetrising is standard, and is done here.
+    # bins on this grid (BGS worst, ELG2 least), and 7.5% for LRG2 on
+    # shapefit's. Symmetrising is standard, and is done here.
     #
-    # It is NOT what makes the covariance positive definite, which §108 recorded
-    # and this grid contradicts. Measured per tracer at fiducial N and Omega_m,
+    # It is NOT what makes the covariance positive definite. Measured per
+    # tracer at fiducial N and Omega_m,
     # LRG1's RAW matrix carries 3 negative eigenvalues (min -2.93e4) and
     # symmetrising leaves 3 (min -3.32e4, marginally worse); the other five have
     # none to begin with. What clears them is the FIT-GRID SLICE below -- all six
     # are PD once the padding bins are gone, and that holds across 54 points
     # spanning every tracer's N box and Omega_m 0.20-0.50.
     #
-    # Consistent with §110: thecov miscounts modes in the first bin of its own
+    # thecov miscounts modes in the first bin of its own
     # enumeration, which is why kernel_kmin sits a bin below fit_kmin. So the
     # padding is load-bearing for POSITIVE-DEFINITENESS too, not only for the
     # miscounted bin. Lowering fit_kmin toward kernel_kmin would carry those
@@ -767,7 +761,7 @@ def windowed_gaussian_cov(
         raise ValueError(
             f"kernel_kmin={kernel_kmin} gives no padding below fit_kmin="
             f"{fit_kmin}; thecov's miscounted first bin would be in the fit "
-            f"range (§110)")
+            f"range")
     idx = np.concatenate([np.arange(off, off + n_fit) + b * n_ext
                           for b in range(len(ells))])
     return C[np.ix_(idx, idx)]

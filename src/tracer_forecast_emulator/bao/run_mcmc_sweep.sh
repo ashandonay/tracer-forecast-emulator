@@ -42,7 +42,7 @@ WINDOWED="${WINDOWED:-0}"      # fourier only; needs a thecov kernel per tracer
 MARG="${MARG:-0}"              # fourier only; config marginalises unconditionally
 # Where the THEORY is evaluated, BOTH frames. Defaults to fiducial, unlike
 # shapefit's runner which defaults to dr1_map -- BAO's alphas are ratios TO
-# the fiducial, so that is the measurement frame (S102). dr1_map is DESI's
+# the fiducial, so that is the measurement frame. dr1_map is DESI's
 # published BAO-alone MAP; the kernels and window stay fiducial regardless.
 COSMO="${COSMO:-fiducial}"
 

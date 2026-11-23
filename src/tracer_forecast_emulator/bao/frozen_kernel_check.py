@@ -22,14 +22,14 @@ the kernels held identical:
     frozen+full   fiducial kernels, cosmo=<sampled>       <- both corrections on
     true          true_omega_m=<Om>, AND cosmo=<sampled>  <- ground truth
 
-THE THIRD LINE IS THE TRAP (S145c). `thecov_kernels --omega-m` moves the
+THE THIRD LINE IS THE TRAP. `thecov_kernels --omega-m` moves the
 randoms' POSITIONS and nothing else: `nz_raw = (1/WEIGHT_FKP - 1)/fkp_p0` is a
 comoving density in DESI's FIDUCIAL frame and the cosmology argument never
 touches it. So the true arm needs `cosmo=` as well, or it differs from the
 frozen arms in DENSITY as well as geometry when only geometry is meant to vary.
-Omitting it inflated every number in S145a/S145b by 2-5x and produced a
-spurious 7x degradation on QSO. It survived two changelog sections because it
-scales with how much the density term matters -- a plausible-looking inflation
+Omitting it inflates every number by 2-5x and produces a spurious 7x
+degradation on QSO. It is easy to miss because it scales with how much the
+density term matters -- a plausible-looking inflation
 on the cosmic-variance-dominated tracer, absurd only on the shot-noise-dominated
 one.
 
@@ -38,8 +38,8 @@ WHAT IS REPORTED, AND WHY SEPARATELY
 D_J (Jeffreys divergence) against the true arm is the summary, but sigma, the
 covariance diagonal and rho are reported alongside because they DISAGREE: the
 Fisher compression is about twice as forgiving as the covariance it is built
-from, so a sigma-only summary understates the error. S145b found the frozen
-kernels excellent for orientation (|drho| ~ 0.005) and mediocre for scale.
+from, so a sigma-only summary understates the error. The frozen kernels are
+excellent for orientation (|drho| ~ 0.005) and mediocre for scale.
 
 Usage (from bao/, emulator env):
     python frozen_kernel_check.py --tracers LRG2 --omega-m 0.20 0.50
@@ -92,12 +92,11 @@ def _spy(extra):
     what went in and what came out.
 
     Intercepting the REAL call rather than reconstructing `pk_ext` here is
-    deliberate: the plan's S5.2 asks for byte-identical theory input across
+    deliberate: the comparison needs byte-identical theory input across
     arms, and rebuilding it would be a second implementation that could drift
     from the one production uses. `_captured["pk"]` is then compared across
     arms, which is what would catch an arm differing in something unintended --
-    the S145c failure mode, and the same check that found `W` was a rebinning
-    matrix in S106.
+    such as a density-frame mismatch.
     """
     orig = wc.windowed_gaussian_cov
     cap = {}
@@ -184,7 +183,7 @@ def compare(tracer, om, n_factor=1.0, w0=None, wa=None):
          **_w0wa(w0, wa)})
     # The one cosmology for the sample, the true kernel's file AND its J(z):
     # the true arm's density correction comes from `cosmo`, so a w0wa kernel
-    # scored with a flat-LCDM `cosmo` would repeat S145c in the w0wa direction.
+    # scored with a flat-LCDM `cosmo` would mix density frames in the w0wa direction.
     cosmo = core.get_cosmo(("DESI", dict(theta)))
 
     arms = {
@@ -208,11 +207,10 @@ def compare(tracer, om, n_factor=1.0, w0=None, wa=None):
             raise RuntimeError(
                 f"{tracer} Om={om}: theory input differs between 'frozen' and "
                 f"'{name}' by {d:.3e}. The arms would then differ in the THEORY "
-                f"as well as the kernels, which is the S145c failure mode.")
+                f"as well as the kernels.")
 
     # And the covariances must NOT be identical: a silent no-op would score the
-    # approximation against itself and report zero error (S106 found exactly
-    # that, for `W`).
+    # approximation against itself and report zero error.
     for a, b in (("frozen", "frozen+full"), ("frozen", "true")):
         r = (np.linalg.norm(out[a]["C"] - out[b]["C"])
              / max(np.linalg.norm(out[a]["C"]), 1e-300))

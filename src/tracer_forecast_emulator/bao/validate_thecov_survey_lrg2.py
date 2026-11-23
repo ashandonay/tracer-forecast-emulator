@@ -1,16 +1,14 @@
 """thecov with the REAL survey window vs ours vs DESI's EZmock, for LRG2.
 
-§104 validated `fkp_analytic_cov` against thecov in the periodic-box limit to
-0.02%, and §105 eliminated every other ingredient of our covariance diagonal
-(P, shot noise, I_22, I_44/V_eff). The 2.7-4.3x excess against DESI's EZmock on
-the dense bins survived all of it, which shifted the weight of evidence toward
-DESI's mocks -- by elimination, which is not the same as evidence.
+`fkp_analytic_cov` agrees with thecov in the periodic-box limit to 0.02%
+(validate_thecov_lrg2.py), and every other ingredient of the unwindowed
+covariance diagonal (P, shot noise, I_22, I_44/V_eff) checks out on its own.
+Against DESI's EZmock it still runs 2.7-4.3x high on the dense bins.
 
-The box limit cannot see one thing: the survey window. Ours is unwindowed by
-construction (§44 argues `W C W^T` on top would double-count, since
-`fkp_analytic_cov` is already the covariance of the window-convolved estimator
-in its NORMALIZATION -- but that argument is about normalization, not about
-mode-coupling, §102). thecov's `SurveyGeometry` computes the windowed Gaussian
+The box limit cannot see one thing: the survey window. `fkp_analytic_cov` is
+unwindowed by construction (it is the covariance of the window-convolved
+estimator in its NORMALIZATION, but that says nothing about mode-coupling).
+thecov's `SurveyGeometry` computes the windowed Gaussian
 covariance from the randoms directly, so it can arbitrate.
 
 The design
@@ -25,16 +23,15 @@ Fixed in advance, so the result is not read after the fact. LRG2's measured
 excess is 3.858:
 
   * thecov/EZmock ~ 3-4 and thecov/ours ~ 1
-        -> DESI's mock is low. §105's elimination holds and §45's withdrawn
-           claim is supported by evidence rather than by exhaustion.
+        -> DESI's mock is low, on evidence rather than by elimination.
   * thecov/EZmock ~ 1 and thecov/ours ~ 1/3-1/4
         -> the window costs a factor 3-4 that our unwindowed covariance cannot
-           see. OUR covariance is wrong for a cutsky survey, §45 stays
-           withdrawn, and §44's "applying W double-counts" needs revisiting.
+           see. OUR covariance is wrong for a cutsky survey, and "applying W
+           double-counts" does not hold for mode-coupling.
   * anything else
         -> the k-grid, normalization or FKP convention did not line up and the
            number means nothing yet. The box-limit control below (which must
-           reproduce §104's 1.0002) is there to catch exactly that.
+           reproduce the box-limit 1.0002) is there to catch exactly that.
 
 Usage (from bao/, emulator env):
     python validate_thecov_survey_lrg2.py
@@ -74,13 +71,13 @@ def _fiducial_multipoles(k, theory_name="rept"):
     Grieb formula needs the hexadecapole to build the (0,2) block -- the same
     construction as `compare_to_desi._analytic_cov_on_obs_grid`.
 
-    REPT by default, NOT Kaiser. That function uses Kaiser as a cheap control,
-    and copying it here put a Kaiser P into the covariance (Var ~ (P + 1/n)^2)
-    while the Fisher that consumes the covariance runs REPT derivatives. Ratios
-    between covariance variants were unaffected -- they all share this P, so it
-    cancels -- but the ABSOLUTE sigmas came out ~9% low against production
-    (sigma(qiso) 0.01363 vs 0.01494), which quietly depressed every ratio quoted
-    against DESI's published values. See §107.
+    REPT by default, NOT Kaiser. That function uses Kaiser as a cheap control;
+    here a Kaiser P in the covariance (Var ~ (P + 1/n)^2) would sit beside a
+    Fisher running REPT derivatives. Ratios between covariance variants are
+    unaffected -- they all share this P, so it cancels -- but the ABSOLUTE
+    sigmas come out ~9% low against production (sigma(qiso) 0.01363 vs
+    0.01494), which would depress every ratio quoted
+    against DESI's published values.
     """
     from tracer_forecast_emulator.shapefit import compare_to_desi as ctd
     from desilike.theories.galaxy_clustering import (
@@ -117,7 +114,7 @@ def _load_randoms(cosmo, zrange, n_factor=1.0):
 
     `n_factor` scales n(z) the way N_tracers does, and RECOMPUTES
     w_FKP = 1/(1 + n P0) from the scaled density rather than reusing the
-    catalogue column. That is the whole point of the S107 sweep: if the weights
+    catalogue column. That is the whole point of the N sweep: if the weights
     were held fixed the window kernels would be N-independent by construction
     and the test would assume its own answer.
     """
@@ -183,7 +180,7 @@ def main() -> int:
                    help="scale n(z) as N_tracers does; recomputes the FKP "
                         "weights, so the window kernels must be recomputed too")
     p.add_argument("--save-npz", default=None,
-                   help="write the three diagonals here for the S107 sweep")
+                   help="write the three diagonals here for the N sweep")
     args = p.parse_args()
 
     t0 = time.time()
@@ -266,7 +263,7 @@ def main() -> int:
     else:
         print(f"  -> neither pattern (ours/thecov={ot:.3f}, thecov/EZ={te:.3f}). "
               "Suspect a grid/normalization/FKP mismatch before believing it; "
-              "§104's box control gives 1.0002 when conventions line up.")
+              "the box-limit control gives 1.0002 when conventions line up.")
     return 0
 
 

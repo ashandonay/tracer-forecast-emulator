@@ -628,7 +628,7 @@ class LyaForecast:
         cosmology k_par maps onto the table at k_par (dr/dv) / (dr/dv)_fid, per z bin.
         Without the table it is the analytic `continuum_transfer` averaged over the
         coverage of forest lengths, which ignores the weights and mask gaps and runs
-        0.5-3% high at BAO scales (bao/§160).
+        0.5-3% high at BAO scales.
         """
         inp = self.inp
         table = inp.transfer if region == "A" else inp.transfer_B

@@ -18,7 +18,7 @@ the reason the tool is worth generalising:
     be fixed upstream or accepted as a noise floor.
   * a smooth oscillation says something physical -- the BAO feature moving
     through fixed k bins as the comoving distance changes.
-  * a clean power law says the axis is nearly free. MEASURED (S120): `hrdrag`
+  * a clean power law says the axis is nearly free. MEASURED: `hrdrag`
     is EXACTLY a scale. All six tracers on the Fourier path and LRG2/LRG3_ELG1/
     QSO on the config path return slope -1.0000 over the full two-decade prior,
     with sigma*hrdrag constant to 2.2e-14 % and rho's spread 0.00 (config) /
@@ -161,7 +161,7 @@ def _box_from_training(tracer, version="fourier_thetacoords/v1"):
 
 def _slope(x, y, xlog):
     """d log y / d log x over the whole scan, NaN-safe. For `hrdrag` this is the
-    one number that says whether S103's exact 1/hrdrag law is still in force."""
+    one number that says whether the exact 1/hrdrag law is still in force."""
     m = np.isfinite(y) & (y > 0) & (x > 0)
     if m.sum() < 8:
         return np.nan

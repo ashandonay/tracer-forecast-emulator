@@ -94,10 +94,9 @@ _ISO_TRACERS = ("BGS", "QSO")
 # ---------------------------------------------------------------------------
 # THE fiducial, and the guard that keeps it DESI's
 # ---------------------------------------------------------------------------
-# One definition. `config_space`, `desi_reference` and `mcmc` each carried
-# their own `_FID = {"Om": 0.3152, "hrdrag": 99.08}` literal; three copies of a
-# constant is precisely the seam S54 left open for eight sections, and here it
-# is load-bearing in a way a lookup is not.
+# One definition, imported by `config_space`, `desi_reference` and `mcmc`.
+# Separate copies of a constant drift apart silently, and here it is
+# load-bearing in a way a lookup is not.
 #
 # It has to be DESI's fiducial, not merely a consistent choice of our own.
 # DESI's BAO measurement is a set of alphas DEFINED RELATIVE to the frame they
@@ -167,7 +166,7 @@ def assert_desi_fiducial(fid=None, rtol=1e-3):
 # forecast evaluated here is being compared to the data that placed it.
 #
 # NOT ADOPTED as the evaluation point; `_FID` stays DESI's fiducial. Two
-# reasons survive measurement (S102):
+# reasons survive measurement:
 #   - BAO's alphas are ratios TO the fiducial, so the measurement frame IS the
 #     fiducial. The bao-recon files carry a 2x2 alpha covariance with no model
 #     attached, and `_triplet_from_recon_cov` converts it with our own fiducial
@@ -176,19 +175,18 @@ def assert_desi_fiducial(fid=None, rtol=1e-3):
 #   - closure: the MAP was fitted to the same measurements we score against.
 #
 # A FRAME argument was also offered and does NOT survive: that residual is
-# +0.4% (config) and -0.6% (fourier), opposite in sign (S102).
+# +0.4% (config) and -0.6% (fourier), opposite in sign.
 #
-# The fid->MAP shift is -16.6%, but S102b CORRECTS WHAT IT IS. Only -4.1% is
-# the derivative/template effect; -13.0% is our own HOD and damping
-# prescriptions being RE-DERIVED at the new cosmology, since
-# `build_bao_likelihood` computes b1, Sigma_par/perp and sigma_s from it. That
-# is a modelling choice, not BAO signal-to-noise, and S102's "essentially all
-# derivatives, real physics" was wrong. Matched against shapefit (whose
+# The fid->MAP shift in sigma is -16.6%. Only -4.1% is the derivative/template
+# effect; -13.0% is our own HOD and damping prescriptions being RE-DERIVED at
+# the new cosmology, since `build_bao_likelihood` computes b1, Sigma_par/perp
+# and sigma_s from it. That is a modelling choice, not BAO signal-to-noise.
+# Matched against shapefit (whose
 # --fisher-cosmo moves only the evaluation point) the numbers are -4.1% vs
 # 0.1%, not a disagreement about physics.
 #
 # `hrdrag` moves sigma by exactly 0.00%, cancelling in sigma_q and again in the
-# ratio to DESI; the fiducial distances move 0.3%. See S102 and S102b.
+# ratio to DESI; the fiducial distances move 0.3%.
 #
 # NB `--cosmology dr1_map` still moves the derived nuisances, because that is
 # what build_bao_likelihood does. The derivative effect ALONE needs them pinned.
@@ -237,8 +235,7 @@ def resolve_cosmology(spec):
     end up at different points. That is not hypothetical: desilike builds the
     Fourier data vector BY EVALUATING THE THEORY (`data=params`, a dict), so a
     cosmology passed to the derivatives but not to it leaves the residual
-    non-zero and fits a deliberately mismatched dataset -- the mismatch S102 is
-    about.
+    non-zero and fits a deliberately mismatched dataset.
 
     NB desilike calls that a "mock measurement". It is NOT a mock in the usual
     sense -- no N-body, no EZmock, no noise realisation. It is the model's own
@@ -336,9 +333,9 @@ _NMU_DISP = 64
 # not a fit: DESI pipelines use alpha in [20, 50]; 50 is conservative.
 _N_RAND_OVER_N_DATA = 50.0
 
-# n(z) slice tables now live in the REPO (data/{data_release}/nz_slices), resolved by
-# util.nz_slices_path. The old ~/data/desi/nz_slices constant is gone: a second
-# copy is how a machine silently disagrees with what is version-controlled (S80).
+# n(z) slice tables live in the REPO (data/{data_release}/nz_slices), resolved by
+# util.nz_slices_path. There is no machine-local copy: a second copy is how a
+# machine silently disagrees with what is version-controlled.
 
 
 def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
@@ -350,7 +347,7 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
       - nbar_file is `Nbin_file / Vol_bin_file` from the slices table: a VOLUME
         AVERAGE of the tracer over the nominal footprint, NOT the local density.
 
-    THAT DISTINCTION IS THE POINT (S85). `nbar_file` divides the count by the
+    THAT DISTINCTION IS THE POINT. `nbar_file` divides the count by the
     geometric shell volume at `file_area_deg2`, so wherever fibre-assignment
     completeness is patchy it sits BELOW the local density DESI's own weights
     are built from. Measured as `nbar_file / NX`:
@@ -358,10 +355,9 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
         BGS 0.987   LRG1 0.990   LRG2 0.990   LRG3 0.981   QSO 0.990
         ELG2 0.825      <- lowest fibre priority, patchiest completeness
 
-    S54 measured that spread at 0.63-1.01 per tracer and S85 moved the
-    covariance onto `NX` = n(z)<C_assign> because of it, worth -8 to -12% on
-    ELG2's sigma. z_eff (S51-S53) and the config-space driver (S90) are on the
-    randoms too. So `nbar_file` reaches NO production quantity: it survives as
+    The spread is 0.63-1.01 per tracer, so the covariance uses `NX` =
+    n(z)<C_assign> instead (worth -8 to -12% on ELG2's sigma). z_eff and the
+    config-space driver are on the randoms too. So `nbar_file` reaches NO production quantity: it survives as
     the fallback for a bin with no NX table (LRG3_ELG1) and inside the retained
     non-default "fisher_veff" z_eff convention.
 
@@ -370,7 +366,7 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
 
     Use `cov_nbar_per_slice` for any density that feeds a result.
 
-    `data_release` is keyword-only and REQUIRED (S62c): every caller already threads
+    `data_release` is keyword-only and REQUIRED: every caller already threads
     a release for `ntracers`/`tracer_area`, so a missing one here is a bug, and
     a TypeError at the call site is the cheap way to find it.
     """
@@ -389,7 +385,7 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
 
 
 # FKP pivot power P_0 used in the weight w = 1/(1 + n̄ P_0), per tracer BIN.
-# Measured from the vendored `*_desi_nx.csv` tables via fkp_p0_for (S97); for
+# Measured from the vendored `*_desi_nx.csv` tables via fkp_p0_for; for
 # single-parent bins this recovers DESI 2024 II Eq. (8.4) / III Table 2.
 # These are DESI's DR1 analysis choices (KP3 / Adame+24), not free parameters:
 # the weight definition is part of how the published measurements — and their
@@ -402,13 +398,13 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
 # depends on P_0.
 # Which z_eff definition the pipeline reports. See _compute_z_eff_from_nz.
 #   "desi_eq21"   DESI 2024 III Eq. (2.1): weight (n̄ w_FKP)^2 V   (default)
-#   "desi_fkp"    linear FKP weight, n̄ V w_FKP        (§36; WRONG power)
-#   "fisher_veff" FKP squared but with the z-DEPENDENT P_g(k,z)  (pre-§36)
+#   "desi_fkp"    linear FKP weight, n̄ V w_FKP        (not DESI's power)
+#   "fisher_veff" FKP squared but with the z-DEPENDENT P_g(k,z)
 Z_EFF_CONVENTION = "desi_eq21"
 
 
 def _fkp_p0_for_tracer(tracer_bin: str, data_release: str = "dr1") -> float:
-    """FKP pivot P0 for a tracer BIN, measured from `*_desi_nx.csv` (S97).
+    """FKP pivot P0 for a tracer BIN, measured from `*_desi_nx.csv`.
 
     Per BIN, not per tracer_type: DESI 2024 III Table 2 gives LRG1 and LRG2
     8.9e3 but LRG3 8.4e3, so a type-keyed lookup cannot represent them. For
@@ -416,10 +412,9 @@ def _fkp_p0_for_tracer(tracer_bin: str, data_release: str = "dr1") -> float:
     the combined LRG3_ELG1 bin is measured rather than transcribed.
     """
     # Delegates to fkp_analytic_cov.fkp_p0_for so there is ONE definition of
-    # this lookup (S96). There were two, with OPPOSITE failure policies: this
-    # one raised, the other warned and fell back to LRG's pivot -- and that
-    # warning was swallowed by config_space's filterwarnings("ignore"). Both
-    # raise now. Safe import: fkp_analytic_cov is numpy-only and never imports
+    # this lookup, and it raises on a missing pivot: a warning would be
+    # swallowed by config_space's filterwarnings("ignore"), and a fallback to
+    # LRG's pivot would go unnoticed. Safe import: fkp_analytic_cov is numpy-only and never imports
     # core, so there is no cycle.
     from tracer_forecast_emulator.bao.fkp_analytic_cov import fkp_p0_for
     return fkp_p0_for(tracer_bin, data_release=data_release)
@@ -459,14 +454,13 @@ def _desi_nz_geometry(tracer_bin: str, nbar_file, *, data_release: str):
                     imaging systematics, Eqs. 8.1-8.2). Mask, tiling and
                     per-region normalization -- survey GEOMETRY, fixed in N.
 
-    Both are randoms-derived: selection function, not clustering. See
-    shapefit CHANGELOG S51-S53.
+    Both are randoms-derived: selection function, not clustering.
 
     Returns `(nbar_file, None)` with a warning when no table exists, so callers
     fall back to the density form. LRG3_ELG1 (the BAO combined bin) has none --
     it needs the LRG+ELG_LOPnotqso catalogue, which was never extracted.
     """
-    # Cache key carries the release (S62c): keyed on tracer alone, a DR2 run
+    # Cache key carries the release: keyed on tracer alone, a DR2 run
     # after a DR1 run in the same process would have been served DR1 rows.
     cache_key = (str(data_release), tracer_bin)
     if cache_key not in _DESI_NX_CACHE:
@@ -479,8 +473,8 @@ def _desi_nz_geometry(tracer_bin: str, nbar_file, *, data_release: str):
             df = pd.read_csv(path)
             nx = df["nbar_desi_nx"].to_numpy(dtype=np.float64)
             s1 = df["S1_weight"].to_numpy(dtype=np.float64)
-            # p0_eff (S82): DESI's OWN FKP pivot, back-solved per object from
-            # their WEIGHT_FKP and averaged per slice. Absent in pre-S82 tables,
+            # p0_eff: DESI's OWN FKP pivot, back-solved per object from
+            # their WEIGHT_FKP and averaged per slice. Absent in older tables,
             # in which case callers fall back to the scalar tracers.yaml pivot.
             # CALIBRATED per-slice pivot: the one that reproduces DESI's own
             # slice-mean FKP weight when combined with this file's <NX>.
@@ -488,8 +482,8 @@ def _desi_nz_geometry(tracer_bin: str, nbar_file, *, data_release: str):
             #     p0 = (1/<w_fkp> - 1) / <NX>
             #
             # NOT the `p0_eff` column, which back-solves per object and then
-            # averages. That was S83's choice and it is wrong for MIXED samples
-            # (S84): <NX> is WEIGHT*WEIGHT_FKP-weighted while a per-object <P0>
+            # averages. That is wrong for MIXED samples: <NX> is
+            # WEIGHT*WEIGHT_FKP-weighted while a per-object <P0>
             # is WEIGHT-weighted, and in a mixed bin NX and P0 are correlated
             # within the slice, so 1/(1+<NX><P0>) != <1/(1+NX P0)>. It cost
             # LRG3_ELG1 -2.370% where this form gives -0.077%.
@@ -516,7 +510,7 @@ def _desi_nz_geometry(tracer_bin: str, nbar_file, *, data_release: str):
             else:
                 # stderr, not warnings.warn: this module calls
                 # filterwarnings("ignore") at import (l.32), so a warning here
-                # is swallowed by its OWN module (S96).
+                # is swallowed by its OWN module.
                 print(f"WARNING {path.name}: {nx.size} rows vs "
                       f"{len(nbar_file)} slices, or non-positive values; "
                       "falling back to nbar_file.", file=sys.stderr, flush=True)
@@ -525,14 +519,14 @@ def _desi_nz_geometry(tracer_bin: str, nbar_file, *, data_release: str):
     if entry is None:
         print(f"WARNING no DESI n(z) geometry table for {tracer_bin!r}; z_eff "
               "falls back to `nbar_file`, which runs 1.19-2.37x high and "
-              "degrades agreement with DESI's published z_eff (S53).",
+              "degrades agreement with DESI's published z_eff.",
               file=sys.stderr, flush=True)
         return np.asarray(nbar_file, dtype=np.float64), None, None, None
     return entry
 
 
 def _fid_volume_ratio(tracer_bin: str, cosmo, data_release: str):
-    """V_fid / V(cosmo) per slice -- 1.0 when `cosmo` is None (S92).
+    """V_fid / V(cosmo) per slice -- 1.0 when `cosmo` is None.
 
     DESI's `NX` is a COMOVING density measured in their fiducial frame, so it
     carries that frame's volume: NX = N_gal / V_fid. Forecasting at another
@@ -540,12 +534,11 @@ def _fid_volume_ratio(tracer_bin: str, cosmo, data_release: str):
 
         nbar(X) = NX * alpha(N) * V_fid / V(X).
 
-    Dropping the ratio -- which S85 did, by handing `V_bin` to a branch that
-    ignores it -- freezes n-bar in the fiducial frame. That is invisible at the
-    fiducial and grows to tens of percent at the prior edges, with the SIGN
-    FLIPPING between low and high Om (S92 measured QSO sigma at +63% for highOm).
-    The old `N*frac/V` had this scaling right and its normalisation wrong; this
-    keeps DESI's normalisation AND the scaling.
+    Dropping the ratio freezes n-bar in the fiducial frame. That is invisible
+    at the fiducial and grows to tens of percent at the prior edges, with the
+    SIGN FLIPPING between low and high Om (QSO sigma +63% at high Om).
+    `N*frac/V` has this scaling right and its normalisation wrong; this keeps
+    DESI's normalisation AND the scaling.
 
     `cosmo=None` means "already in the fiducial frame, do not rescale" -- the
     config path evaluates its geometry at _FID by design, so it passes None and
@@ -610,7 +603,7 @@ _FID_CHI3_CACHE: Dict[Tuple[str, str], np.ndarray] = {}
 
 
 def _fid_shell_chi3(tracer_bin: str, data_release: str) -> np.ndarray:
-    """(chi_hi^3 - chi_lo^3) per slice at DESI's FIDUCIAL cosmology (S92).
+    """(chi_hi^3 - chi_lo^3) per slice at DESI's FIDUCIAL cosmology.
 
     Area-free on purpose: only the RATIO against the sampled cosmology is ever
     used, and the sky fraction cancels in it, so this never has to know which
@@ -627,23 +620,22 @@ def _fid_shell_chi3(tracer_bin: str, data_release: str) -> np.ndarray:
 
 def cov_nbar_per_slice(tracer_bin: str, frac, V_bin, n_tracers, *,
                        data_release: str = "dr1", cosmo=None):
-    """Per-slice comoving density for the COVARIANCE path (S85).
+    """Per-slice comoving density for the COVARIANCE path.
 
     Returns (nbar, source) with source in {"NX", "N*frac/V"}.
 
-    Until S85 the covariance built its own density as `N_tracers * frac / V`,
-    a VOLUME AVERAGE over the nominal footprint, while z_eff used DESI's `NX`
-    = n(z)<C_assign> -- the LOCAL density their own weights are built from.
-    Two densities for one sample: z_eff said one thing, the shot noise and FKP
-    weighting another. S54 measured the gap at 0.63-1.01 per tracer.
+    `N_tracers * frac / V` is a VOLUME AVERAGE over the nominal footprint,
+    while z_eff uses DESI's `NX` = n(z)<C_assign> -- the LOCAL density their
+    own weights are built from. The two differ by 0.63-1.01 per tracer, and
+    one sample must have one density for z_eff, shot noise and FKP weighting.
 
     Prefers NX, scaled to the requested N by the same `_nz_scale_factor` z_eff
-    uses, so both halves now describe the same sample. Exactly linear in
+    uses, so both halves describe the same sample. Exactly linear in
     N_tracers, which `config_space` relies on when it caches `nbar_per_N`.
 
     Falls back to `N*frac/V` when a tracer has no NX table, so a partial
-    data_release degrades to the old behaviour rather than raising -- and says so,
-    because a silent fallback here is the S58 failure mode.
+    data_release degrades to the volume average rather than raising -- and says
+    so, because a silent fallback here changes sigma without any visible sign.
     """
     frac = np.asarray(frac, dtype=np.float64)
     V_bin = np.asarray(V_bin, dtype=np.float64)
@@ -655,17 +647,17 @@ def cov_nbar_per_slice(tracer_bin: str, frac, V_bin, n_tracers, *,
     if s1 is None or np.asarray(nx).shape != frac.shape:
         return fallback, "N*frac/V"
 
-    # `nbar_total` (S87) is the TOTAL density -- for a combined bin the SUM over
+    # `nbar_total` is the TOTAL density -- for a combined bin the SUM over
     # parent populations, identical to <NX> for a single-parent one. That is
     # what the covariance needs: how many objects are there, not the FKP-weighted
-    # mean across two samples. It removes the S85 mixed-bin special case; the
-    # p0_eff MIXED test below survives only as a guard for tables predating it.
+    # mean across two samples. With it no mixed-bin special case is needed; the
+    # p0_eff MIXED test below is a guard for tables without the column.
     if ntot is not None and np.asarray(ntot).shape == frac.shape:
         return (np.asarray(ntot, dtype=np.float64)
                 * _nz_scale_factor(tracer_bin, n_tracers, data_release)
                 * _fid_volume_ratio(tracer_bin, cosmo, data_release)), "NX total"
 
-    # MIXED bins must NOT use NX here (S85). For a combined catalogue DESI's
+    # MIXED bins must NOT use NX here. For a combined catalogue DESI's
     # `NX` is each object's PARENT-sample density -- exactly what its own FKP
     # weight needs -- so the slice mean is a weighted average of the parents,
     # not their sum. The covariance needs the TOTAL density of the sample.
@@ -674,7 +666,7 @@ def cov_nbar_per_slice(tracer_bin: str, frac, V_bin, n_tracers, *,
     # the latter is right because 4.28e-4 ~ 1.99e-4 (LRG3 alone) + 2.3e-4
     # (ELG1) -- a sum. Using NX there would inflate 1/n by 1.79x.
     #
-    # Detected by the same p0_eff signature S84 uses: a bin whose back-solved
+    # Detected by the p0_eff signature: a bin whose back-solved
     # pivot is not constant is a mixed sample. Self-describing, so a future
     # combined bin is handled without anyone remembering to special-case it.
     if p0 is not None and float(np.max(p0)) / float(np.min(p0)) > 1.01:
@@ -819,24 +811,23 @@ def _fkp_band_weight_sq_randoms(tracer_bin: str, i_slice: int,
     """`_fkp_band_weight_sq` averaged over the slice's REAL density distribution.
 
     The scalar form evaluates f(<n>) where the integral wants <f(n)> -- the same
-    Jensen approximation S121 fixes for the config path's FKP moments, in the
-    Fourier path's variable. Since f is concave in n over the relevant range, a
+    Jensen approximation the config path's randoms-derived FKP moments avoid,
+    in the Fourier path's variable. Since f is concave in n over the relevant range, a
     slice mean biases V_eff HIGH and so sigma low, worst where the selection
     function is patchiest (ELG2, lowest fibre priority).
 
     The histogram supplies the SHAPE only: it is rescaled so its weighted mean is
     exactly the `nbar_3d` the caller already computed, which keeps every existing
-    density correction (alpha(N), the S92 volume ratio, NX vs nbar_file) intact
+    density correction (alpha(N), the fiducial volume ratio, NX vs nbar_file) intact
     and makes this a pure variance restoration. If the distribution is a delta
     function the result is the scalar form EXACTLY, which is the regression test.
 
     Returns None when the bin has no usable table, so the caller keeps the
     scalar form rather than silently getting a different quantity.
     """
-    # No combined-bin gate here either: this consulted
-    # `fkp_analytic_cov._S121_COMBINED_BINS` so a bin could not be trusted for the
-    # band weight while distrusted for the I integrals. Both are gone since S119
-    # -- see the note at the top of `fkp_analytic_cov`.
+    # No combined-bin gate: the band weight and the I integrals in
+    # `fkp_analytic_cov` trust the same bins, so neither can disagree with the
+    # other about a combined bin.
     try:
         nx_all, w_all, offs = _slice_nx_hist(tracer_bin, data_release)
     except FileNotFoundError:
@@ -1120,20 +1111,18 @@ def _to_bao_cosmo_params(sample: Dict[str, float]) -> Tuple[Dict[str, float], fl
 def fid_over_rd(template, hrdrag):
     """(DH, DM, DV)/r_d at the REQUESTED `hrdrag`, not CLASS's derived r_drag.
 
-    S103. `_to_bao_cosmo_params` fixes h and omega_b, so CLASS derives r_drag
-    from Omega_m alone and the SAMPLED `hrdrag` reached only `info["rd"]`, which
-    nothing consumed -- both frames read `template.*_over_rd_fid`. The parameter
-    was INERT: varying it 90 -> 110 gave byte-identical sigma and DH_fid, while
-    every training set samples it over 10-1000 against labels flat in it to four
-    decimals (corr 0.0006, slope 0.0014 where -1.00000 is required).
+    `_to_bao_cosmo_params` fixes h and omega_b, so CLASS derives r_drag from
+    Omega_m alone and the SAMPLED `hrdrag` reaches only `info["rd"]`, which
+    nothing consumes -- both frames read `template.*_over_rd_fid`. Without this
+    rescale the parameter is INERT: sigma and DH_fid are identical for any
+    hrdrag, while every training set samples it over 10-1000.
 
     D_H/r_d = c / (100 E(z) h r_d) = c / (100 E(z) * hrdrag), so the ratio is
     EXACTLY proportional to 1/hrdrag. Rescale by (derived / requested).
 
     APPLIED AT THE CONSUMER, not by mutating the template: desilike recomputes
     `*_over_rd_fid` from the cosmology whenever the pipeline is evaluated, so an
-    override survives construction but is silently wiped by the first call --
-    which is exactly how this looked fixed while still returning 20.1691.
+    override survives construction but is silently wiped by the first call.
 
     `hrdrag` is a NORMALISATION here, not a physical sound horizon. Moving r_d
     physically would also shift the BAO wiggle in k relative to the survey and
@@ -1833,10 +1822,10 @@ def _cov_to_array(obj) -> np.ndarray:
 LABEL_KMAX_COV = 0.30
 
 
-# The coordinates `build_bao_likelihood` forecasts in (bao/§135).
+# The coordinates `build_bao_likelihood` forecasts in.
 #   theta     the data in the sampled cosmology's own coordinates, q = 1. The
 #             thecov kernels are fiducial geometry, so away from the fiducial
-#             the windowed covariance mixes coordinate systems (§111: 1-13% in
+#             the windowed covariance mixes coordinate systems (1-13% in
 #             sigma).
 #   fiducial  the data in DESI's fiducial coordinates, as DESI lays them out.
 #             The frozen kernels are exact there; theta's spectrum is AP-remapped
@@ -1879,11 +1868,11 @@ def ap_remap_poles(k, poles, qpar, qper, nmu=64):
 
     The FULL map, Jacobian included. Evaluating a BAO model at q' (`cov_params`)
     is not this: desilike computes the Jacobian there and no BAO model applies
-    it, and 'fog-damping' moves only the wiggles (§135).
+    it, and 'fog-damping' moves only the wiggles.
 
     Linear extrapolation beyond the grid's ends: k' leaves it by up to ~1/q'.
     Holding P constant there instead moves the marginalised sigma by <= 0.8% at
-    Omega_m 0.95 (§135).
+    Omega_m 0.95.
     """
     from scipy.interpolate import interp1d
     from scipy.special import eval_legendre
@@ -1912,7 +1901,7 @@ class FixedSmoothBAOWigglesPowerSpectrumMultipoles(DampedBAOWigglesPowerSpectrum
     Kaiser factor, FoG) has to sit there for the model to match them at q':
     'fog-damping' leaves it at the observed k and rescales the BAO signal by
     ~q'^-1.5, and 'move-all' matches the mean but lets the q's take AP
-    information from the broadband too (§135, §137). At smooth_q = (1, 1) this
+    information from the broadband too. At smooth_q = (1, 1) this
     is 'fog-damping' exactly.
 
     Passed to `DampedBAOWigglesTracerPowerSpectrumMultipoles` as its `pt`, so
@@ -2049,7 +2038,7 @@ def build_bao_likelihood(
     if coords == "fiducial":
         # The remap acts on the windowed covariance's theory; the unwindowed and
         # lean paths have no such step, and cov_params is the wiggle-only remap
-        # this replaces (§135).
+        # this replaces.
         if not windowed_cov or lean or cov_params is not None:
             raise ValueError(
                 "coords='fiducial' needs windowed_cov=True, lean=False and no "
@@ -2074,8 +2063,8 @@ def build_bao_likelihood(
 
     # Construct DESI fiducial cosmology object and Fourier-space helper.
     # `cosmo`, if given, must be the Cosmology for `theta_cosmo`; a caller that
-    # builds the same cosmology every sample (the fixed DESI-fiducial template,
-    # bao/§127) passes one instance so its CLASS run is paid once per process.
+    # builds the same cosmology every sample (the fixed DESI-fiducial template)
+    # passes one instance so its CLASS run is paid once per process.
     if cosmo is None:
         cosmo = get_cosmo(("DESI", dict(theta_cosmo)))
     fo = cosmo.get_fourier()
@@ -2086,7 +2075,7 @@ def build_bao_likelihood(
         # the yaml cfg value only if the slices file is missing/empty.
         #
         # Reached when the caller leaves z_eff unset. config_space derives it
-        # with the same function (shapefit/§159) and passes it in explicitly.
+        # with the same function and passes it in explicitly.
         try:
             z_eff = _compute_z_eff_from_nz(
                 tracer_bin=tracer_bin,
@@ -2132,21 +2121,20 @@ def build_bao_likelihood(
             V_bin_slice = (4.0 / 3.0) * np.pi * (comoving_volume_chi3(cosmo, z_hi)
                                                  - comoving_volume_chi3(cosmo, z_lo)) * sky_frac
             # DESI's NX where the bin is single-tracer, N*frac/V otherwise
-            # (S85). Before this the covariance built its own density while
-            # z_eff used NX -- one sample, two densities.
+            # so the covariance and z_eff describe the same sample.
             # `cosmo` is the SAMPLED cosmology (l.1589), so pass it: NX is a
             # comoving density in DESI's fiducial frame and must be converted
-            # into this one (S92). Omitting it froze n-bar at the fiducial.
+            # into this one. Omitting it freezes n-bar at the fiducial.
             nbar_slice, _nbar_src = cov_nbar_per_slice(
                 tracer_bin, frac_slice, V_bin_slice, float(N_tracers),
                 data_release=data_release, cosmo=cosmo)
             if not str(_nbar_src).startswith("NX"):
                 # cov_nbar_per_slice's docstring promises the fallback "says
-                # so"; it returned a source string that this call site threw
-                # away, so it never did (S96).
+                # so"; it returns the source string, and this is where it is
+                # said.
                 print(f"WARNING {tracer_bin}: covariance density fell back to "
                       f"'{_nbar_src}' instead of DESI NX -- this sigma is NOT "
-                      "the S85/S87 density.", file=sys.stderr, flush=True)
+                      "the production density.", file=sys.stderr, flush=True)
             tracer_type_slice = str(cfg.get("tracer_type", "")).strip()
             if not tracer_type_slice:
                 raise ValueError(
@@ -2447,7 +2435,7 @@ def build_bao_likelihood(
     # with_now: the no-wiggle (dewiggling) method. MUST be set explicitly --
     # desilike's BAOPowerSpectrumTemplate defaults to 'peakaverage', which is NOT
     # what DESI uses: the DR1 BAO template follows Wallisch (2018) (Chen et al.
-    # 2024, arXiv:2402.14070 §7.4 and §8(v), which quotes a 0.02%/0.09% max
+    # 2024, arXiv:2402.14070 Sec. 7.4 and Sec. 8(v), which quotes a 0.02%/0.09% max
     # systematic on alpha_iso/alpha_ap from this choice).
     #
     # The distinction matters far more here than it does for DESI, because this
@@ -2517,20 +2505,19 @@ def build_bao_likelihood(
     #     Sigma_par. Our Sigma_par is recon theory alone and Sigma_s carries
     #     the velocity dispersion and redshift error, so 'fog-damping' puts
     #     that damping on the wiggles. With it folded into 'standard''s
-    #     Sigma_par the two agree closely (bao/§138). Both models leave the
+    #     Sigma_par the two agree closely. Both models leave the
     #     smooth part undilated.
-    # BB basis: broadband='pcs' matches DESI Adame+24 §4.3.1 (BAO baseline).
+    # BB basis: broadband='pcs' matches DESI Adame+24 Sec. 4.3.1 (BAO baseline).
     # 'pcs' is a B-spline of order 3 (M_4 kernel) with compact support per node,
     # placed at k-nodes spaced by kp = 2π/r_drag. Unlike the polynomial 'power'
     # basis, the local kernels cannot mimic BAO-shaped oscillations, so they
     # absorb broadband without eating the BAO peak signal. This is the correct
-    # choice for a pure BAO (not full-shape) analysis. CHANGELOG §33r switched
-    # from 'power' (which had artificially-loose σ via BAO-signal leakage into
-    # global polynomial BB terms) — verified by §33q ξ-space MCMC test that
-    # showed analogous BB-form sensitivity in BGS/QSO. Note: 'pcs' alone gives
-    # a TIGHTER σ than DESI for some tracers; the remaining gap is in the
-    # analytic Gaussian-only cov (no window-aware RascalC terms) and is the
-    # §34 work item.
+    # choice for a pure BAO (not full-shape) analysis. The polynomial 'power'
+    # basis gives artificially loose σ through BAO-signal leakage into global
+    # BB terms; a ξ-space MCMC test shows the same BB-form sensitivity in
+    # BGS/QSO. Note: 'pcs' alone gives a TIGHTER σ than DESI for some tracers;
+    # the remaining gap is in the analytic Gaussian-only cov (no window-aware
+    # RascalC terms).
     bb_kwargs = {"broadband": "pcs"}
     # In fiducial coordinates the smooth part sits at q' and only the
     # wiggles move with the q's (FixedSmoothBAOWigglesPowerSpectrumMultipoles).
@@ -2568,7 +2555,7 @@ def build_bao_likelihood(
     klim = {0: [kmin_eff, _kmax, 0.005]}
     if apmode != "qiso":
         klim[2] = [kmin_eff, _kmax, 0.005]
-    # `wmatrix` + `windowed_cov` must move TOGETHER (S127g, and the capitalised
+    # `wmatrix` + `windowed_cov` must move TOGETHER (see the capitalised
     # warning in shapefit/core.py). The Fisher is F = D^T C^-1 D and needs D and
     # C to describe the SAME observable:
     #
@@ -2629,7 +2616,7 @@ def build_bao_likelihood(
         )
         # `cov_params` (default none) evaluates the covariance's theory at extra
         # parameter values, e.g. the AP remap of a truth into DESI's fiducial
-        # frame (bao/§127). It has to happen HERE, before the likelihood exists:
+        # frame. It has to happen HERE, before the likelihood exists:
         # evaluating any calculator of this pipeline directly afterwards makes it a
         # new pipeline root and drops the broadband pinning and priors set below.
         # In fiducial coordinates the covariance's theory is theta's own field
@@ -2643,8 +2630,8 @@ def build_bao_likelihood(
         if coords == "fiducial":
             _pk_cov = ap_remap_poles(_k_ext, _pk_cov, _qpar_f, _qper_f)
         # n_factor is this design point's density relative to DR1: the frozen
-        # kernels carry DR1's shot noise otherwise (S122, worth -67% on QSO at
-        # its sparse edge).
+        # kernels carry DR1's shot noise otherwise (worth -67% on QSO at its
+        # sparse edge).
         C_gauss_arr = np.asarray(_wc.windowed_gaussian_cov(
             tracer_bin, _pk_cov,
             ells=tuple(int(l) for l in observable.ells),
@@ -2656,7 +2643,7 @@ def build_bao_likelihood(
             # jac = 1/(qpar qper^2) the AP Jacobian no BAO model applies. Scaling
             # the covariance by 1/jac^2 is scaling every derivative by jac, and
             # unlike rescaling b1 it also holds for qiso bins, whose dbeta is
-            # fixed (§135).
+            # fixed.
             C_gauss_arr = C_gauss_arr * (_qpar_f * _qper_f ** 2) ** 2
         C_gauss_arr = 0.5 * (C_gauss_arr + C_gauss_arr.T)
     else:
@@ -2690,7 +2677,7 @@ def build_bao_likelihood(
         #
         # A `BaseFootprint` with the volume passed in, not a `CutskyFootprint`:
         # the latter recomputes its volume as chi^3, which disagrees with the
-        # curvature-correct V_shell the density above was set from (bao/§130),
+        # curvature-correct V_shell the density above was set from,
         # so for Omega_k != 0 desilike would recover n_eff * V_true / V_chi3.
         # Volume and shot noise are all desilike's covariance reads from a
         # footprint, and both are the same floats as CutskyFootprint's when
@@ -2723,7 +2710,7 @@ def build_bao_likelihood(
     C_full = C_gauss_arr.copy()
     cov_components: Dict[str, np.ndarray] = {"C_gauss": C_gauss_arr}
     if windowed_cov:
-        # Keys kept, values zero -- see the S112 note at the `if not windowed_cov`
+        # Keys kept, values zero -- see the note at the `if not windowed_cov`
         # block below for why the non-Gaussian terms are dropped when windowed.
         _z = np.zeros_like(C_gauss_arr)
         cov_components["C_SSC"] = _z.copy()
@@ -2742,8 +2729,8 @@ def build_bao_likelihood(
     # non-Gaussian additions below are built on the UNCONVOLVED observable grid
     # -- with `wmatrix` set, `observable.k` is the window's input grid, so they
     # do not even conform (the `_ssc_cov` assertion fires). Dropping them is not
-    # a shape workaround: S112 measured all four choices through the same Fisher
-    # on LRG1 and found SSC does not survive windowing --
+    # a shape workaround: all four choices through the same Fisher on LRG1
+    # show SSC does not survive windowing --
     #
     #     windowed Gaussian only        diag/DESI 0.936
     #     + thecov SSC (b2=g2=0)                  0.937
@@ -2826,17 +2813,17 @@ def build_bao_likelihood(
     # substitute an externally-supplied covariance for the analytic one, holding
     # the theory, the derivatives and the marginalization fixed.
     #
-    # §102 named the configuration this exists for -- derivatives at dr1_map
+    # The configuration this exists for is derivatives at dr1_map
     # with the covariance pinned at the fiducial, which is the Fisher-equivalent
     # of DESI's own setup. That cell was measurable at Fisher level by rebuilding
     # twice, but NOT in a chain: `_sweep_fourier` drives theory, synthetic mock
     # and covariance from one `theta`, so a chain could only move all three
     # together. This is the lever that separates them.
     #
-    # It matters less here than on the shapefit grid -- §102 puts the
-    # covariance's own cosmology dependence at 0.4-0.6% against a ~16%
-    # derivative effect, where §144c finds ~5% and 0.1% respectively for
-    # shapefit -- so this closes a gap in what CAN be run, not a known error.
+    # It matters less here than on the shapefit grid -- the covariance's own
+    # cosmology dependence is 0.4-0.6% against a ~16% derivative effect, where
+    # shapefit has ~5% and 0.1% respectively -- so this closes a gap in what
+    # CAN be run, not a known error.
     #
     # Never used by the generators (default None): every training sample must
     # carry its own self-consistent covariance.
@@ -2889,7 +2876,7 @@ def build_bao_likelihood(
         # reimplementation of the node arithmetic here.
         #
         # That grid -- not the fit grid -- is the right reference. DESI 2024 III
-        # §4.3.1 evaluates the unconvolved model on 0.001 < k < 0.35 h/Mpc at
+        # Sec. 4.3.1 evaluates the unconvolved model on 0.001 < k < 0.35 h/Mpc at
         # dk=0.001 and convolves it down to the data bins, so a spline node whose
         # support lies above kmax still reaches the data through the window. Node
         # n=7 (centred 7*kp ~ 0.42, support ~[0.30, 0.54]) is exactly such a node:
@@ -2936,8 +2923,8 @@ def build_bao_likelihood(
     # analytically-computed values. Widths follow DESI 2024 III Table 5, which is
     # the same for P(k) and xi: Σ_⊥ ~ N(fid, 1.0), Σ_∥ ~ N(fid, 2.0) Mpc/h
     # (desi-y1-kp's post-recon setup, bindings_fs_bao.py, carries (3, 1) and
-    # (6, 2)). This read 2.0 on BOTH, citing "Adame+24 Sec 4.2.1", until
-    # bao/§125; the data constrain Σ_⊥, so sigma moved by <=0.01%. The CENTRES
+    # (6, 2)). The data constrain Σ_⊥, so the widths move sigma by <=0.01%
+    # against 2.0 on both. The CENTRES
     # stay ours (physics), not DESI's mock-fit Table 6 values. Floating Σ opens
     # the Σ–B amplitude degeneracy that is naturally present in the BAO fit.
     # Lyα QSO is pre-recon so we don't float the damping scales.
@@ -2965,7 +2952,7 @@ def build_bao_likelihood(
         # desi-y1-kp y1_data_fits_tools.py, keyed on the FITTED ells). desilike's
         # own auto-fix only triggers when the THEORY's ells are exactly (0,), and
         # the windowed theory is evaluated at (0, 2, 4), so dbeta stayed free on
-        # that path until bao/§125 (sigma_DV +0.28% BGS, +0.06% QSO). Config space
+        # that path without this (sigma_DV +0.28% BGS, +0.06% QSO). Config space
         # already drops it for qiso.
         likelihood.all_params["dbeta"].update(fixed=True)
 
@@ -2979,10 +2966,10 @@ def build_bao_likelihood(
         "observable": observable,
         "cov_components": cov_components,
         # Surfaced so callers can see WHICH z_eff was used -- it is derived
-        # here unless pinned, and it moves with N_tracers (§37) but not with
-        # cosmology (shapefit/§159: Eq. 2.1 is a fiducial-frame quantity). shapefit's build_shapefit_likelihood has always returned it;
-        # this closes that asymmetry and lets the regression harness record it
-        # directly instead of only through everything downstream.
+        # here unless pinned, and it moves with N_tracers but not with
+        # cosmology (Eq. 2.1 is a fiducial-frame quantity). shapefit's
+        # build_shapefit_likelihood returns it too, and the regression harness
+        # records it directly instead of only through everything downstream.
         "z_eff": float(z),
         "coords": coords,
         # The q's the Fisher is centred on in fiducial coordinates (None in
@@ -3041,7 +3028,7 @@ def generate_dataset(
 
     `diagnostics`: optional dict filled with one list per key, row-aligned with
     X/y, from workers that return a 4th element {name: float} (the config
-    fixed-template fit's chi2_min and alpha bias, bao/§127). Workers returning
+    fixed-template fit's chi2_min and alpha bias). Workers returning
     3-tuples are unaffected.
 
     `sampler`: where the inputs come from (`InputSampler`); by default the prior
