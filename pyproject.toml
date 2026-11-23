@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tracer_forecast_emulator"
-version = "0.1.1"
+version = "0.1.2"
 description = "Neural emulator utilities and training scripts for num_tracers BAO/shapefit covariances."
 requires-python = ">=3.10"
 
