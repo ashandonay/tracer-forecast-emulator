@@ -5,6 +5,9 @@ policies are inherited from `bao/CHANGELOG.md` (no fudge factors; physics
 correctness beats reference-matching; every number that becomes a training
 label gets a regression harness).
 
+> **Frozen at §172.** No new entries are added to this file. Changes from
+> here on are recorded by version in the root `CHANGELOG.md`.
+
 ## READ THIS FIRST — conventions, and how to not be misled
 
 This is a dated lab notebook, ~15k lines. Entries are NOT revised when a later

@@ -28,7 +28,8 @@ Public repo. Omit session links from commits and PRs (`Co-Authored-By` is fine).
 | Emulator training / eval / data layout / `scale_data.py` | root `README.md` |
 | Shared figures, marker + colour scheme | `plotting/README.md` |
 | Architecture search and promotion protocol | `autoresearch/README.md`, `autoresearch/program.md` |
-| **Why** a choice was made, and whether it still stands | `bao/CHANGELOG.md`, `shapefit/CHANGELOG.md` |
+| **Why** a choice was made, and whether it still stands | `bao/CHANGELOG.md`, `shapefit/CHANGELOG.md` (frozen at bao §166, shapefit §172) |
+| What each version changed for users | root `CHANGELOG.md` |
 | Vendored DESI tables and their origin | `data/dr1/PROVENANCE.md`; builders in `survey/README.md` |
 
 ### The changelogs are the real memory
@@ -44,6 +45,31 @@ The short version:
   shapefit §104 are unrelated entries. Always qualify across files:
   `bao/§104`, `shapefit/§104`.
 - Before acting on a section, grep forward for its number.
+
+**Both notebooks are frozen** at bao §166 and shapefit §172. Do not add
+entries to them. Record what a change does in the root `CHANGELOG.md` (below),
+and the reasoning behind it in the PR description.
+
+## Versioning and the root changelog
+
+Every PR bumps `version` in `pyproject.toml` and adds an entry at the top of
+the root `CHANGELOG.md`, following [Semantic Versioning](https://semver.org).
+The file's header gives the entry format.
+
+- **MAJOR** (from 1.0.0 on): an incompatible change to the public API
+  (`forecast`, `predict`, `emulator_box`, the root exports), to the checkpoint
+  format consumers read, or to the CLIs' required arguments. Below 1.0.0 these
+  bump MINOR instead.
+- **MINOR**: new features or quantities, behavior changes, and any change that
+  moves training labels.
+- **PATCH**: fixes that leave labels and outputs unchanged, plus docs, tests
+  and refactors.
+
+Every entry ends with a **Labels** line. It is `unchanged`, or it names the
+analyses and quantities whose forecasts moved and whether datasets and
+emulators need regenerating. The regression harness (Standing rules) is how
+you know which it is. Bump the version once per PR, not per commit. If main
+moves past your version before merge, rebase and take the next number.
 
 ## Environment
 
@@ -150,8 +176,8 @@ silently. Do not reintroduce it.
   The claim had been copied into a commit message and two files before anyone
   opened §106.
 - **Write down what a later entry overturns.** When a change refutes an earlier
-  changelog section, say so in the new entry in the form the index greps for
-  (`CORRECTION`/`SUPERSEDES` naming the section).
+  changelog section, say so in the change's root `CHANGELOG.md` entry and PR
+  description, naming the section (`CORRECTION`/`SUPERSEDES` bao/§N).
 
 ## Traps with a track record
 

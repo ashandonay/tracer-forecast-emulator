@@ -203,7 +203,7 @@ To check one point by hand, `predict(ckpt, inputs)` against
 | `survey/` | Offline builders that regenerate the `data/dr1/` tables from DESI's catalogs and randoms |
 | `scripts/` | NERSC kernel job lists and launchers |
 | `notebooks/` | Exploration |
-| root | `submit_train.sh`, `submit_generate_training_data.sh` |
+| root | `CHANGELOG.md` (what each version changed), `submit_train.sh`, `submit_generate_training_data.sh` |
 
 Outside this table, `bao/`, `shapefit/`, `plotting/` and `data/` mean paths
 under the package. Imports are package-qualified
