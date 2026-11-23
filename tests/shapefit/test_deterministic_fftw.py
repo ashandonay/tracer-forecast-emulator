@@ -1,4 +1,4 @@
-"""shapefit/§165: FFTW plans are never chosen by timing.
+"""FFTW plans are never chosen by timing.
 
 velocileptors (REPT's engine) builds its FFTs with `pyfftw.FFTW(...)` and no
 `flags`, i.e. FFTW_MEASURE, which times candidate algorithms and keeps the

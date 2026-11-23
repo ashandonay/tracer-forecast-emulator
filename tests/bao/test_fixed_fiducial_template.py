@@ -1,18 +1,18 @@
-"""bao/§127: the fixed-DESI-fiducial-template analysis, in both frames.
+"""The fixed-DESI-fiducial-template analysis, in both frames.
 
 `--fixed-template` / `fixed_template=True` forecasts the measurement DESI's pipeline
 makes of universe θ: DESI's fiducial template and frame fitted to θ's data vector,
 σ from the Fisher at that fit with Table 5's α box. It is NOT the label default
-(template at θ stays the default; see §127). Pinned here:
+(template at θ stays the default). Pinned here:
 
-1. At the fiducial the fixed-template analysis IS the old template-at-θ one:
+1. At the fiducial the fixed-template analysis IS the template-at-θ one:
    same σ, χ²_min = 0, no α bias.
 2. The fit is a fit: data made by the fiducial template itself at a shifted α is
    recovered exactly, at χ² = 0.
 3. Off the fiducial the α bias and χ²_min come back per sample, and the worker
    hands them to the dataset as diagnostics.
 4. `save_dataset` splits extras with the same rows as x/y, and x/y are split
-   exactly as before extras existed.
+   exactly as they are without extras.
 5. The quoted σ is the posterior with Table 5's flat α box: the Fisher's where the
    BAO is detected, the box's spread (0.4/√12) where the Fisher has no information,
    and never divergent.
@@ -140,7 +140,7 @@ def test_label_default_is_template_at_theta():
 def test_fourier_fixed_template_equals_labels_at_fiducial(tracer):
     """Also guards the pipeline-root trap: evaluating the observable or the
     covariance theory directly after the likelihood exists drops the broadband
-    pinning and inflates σ 1.5-2x (§127)."""
+    pinning and inflates σ 1.5-2x."""
     from tracer_forecast_emulator import util
     from tracer_forecast_emulator.bao import generate_covar_data as g
     if not util.thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30).exists():

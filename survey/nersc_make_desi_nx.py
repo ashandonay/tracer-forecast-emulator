@@ -22,8 +22,7 @@ Per redshift slice, over the DR1 v1.5 random catalogues, both caps pooled:
 The `WEIGHT_FKP` factor is NOT optional. DESI 2024 III Eq. (2.1) weights by the
 random density n_ran = S1 * w_fkp, so <NX> has to carry the same FKP weighting
 that appears in the z_eff weight. Measured against the committed LRG2 table,
-this estimator lands at 0.071% while WEIGHT-alone is 4.8% off (shapefit
-CHANGELOG S80).
+this estimator lands at 0.071% while WEIGHT-alone is 4.8% off.
 
 `S1_weight` is a SUM, so it scales linearly with NFILES. The committed tables
 used 2 files per cap; keep --nfiles 2 unless you are regenerating all of them.
@@ -60,7 +59,7 @@ STEMS = {
     # ELG1 is DESI's 0.8-1.1 ELG slice. It is not a fit bin -- it exists so the
     # COMBINED bin's total density can be formed as NX(LRG3) + NX(ELG1), which
     # is what the covariance needs and what <NX> on the combined catalogue does
-    # NOT give (that averages the parents, S85). Run it with the combined bin's
+    # NOT give (that averages the parents). Run it with the combined bin's
     # edges: --tracers ELG1 --edges-from LRG3_ELG1_nz_slices.csv
     "ELG1": "ELG_LOPnotqso",
 }
@@ -113,10 +112,9 @@ def build(tracer: str, nfiles: int, cat_dir: Path, edges, zmid):
             S1 += np.bincount(idx[ok], weights=w[ok], minlength=nslice)
             num += np.bincount(idx[ok], weights=(nx * ww)[ok], minlength=nslice)
             den += np.bincount(idx[ok], weights=ww[ok], minlength=nslice)
-            # DESI's own FKP weight and the per-slice pivot it implies (S82).
+            # DESI's own FKP weight and the per-slice pivot it implies.
             # p0 is back-solved PER OBJECT then averaged: 1/(1+nP) is convex, so
-            # deriving it from slice means would import the Jensen bias S49
-            # measured at 6.5%.
+            # deriving it from slice means would import a 6.5% Jensen bias.
             good = ok & (nx > 0) & (wf > 0)
             wsum += np.bincount(idx[good], weights=w[good], minlength=nslice)
             wf_num += np.bincount(idx[good], weights=(wf * w)[good], minlength=nslice)

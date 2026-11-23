@@ -7,8 +7,8 @@ stacked over a shared tracer axis, colour for the covariance, shape for the
 estimator -- so it is drawn once here and fed by each pipeline's own gatherer.
 
 CLOSURE in this repo's sense: the loop closes, the same DR1 data standing behind
-both sides, NOT DESI's mock-recovery sense of the term. shapefit/CHANGELOG.md
-S68 sets that out; nothing here is a recovery test against a known truth.
+both sides, NOT DESI's mock-recovery sense of the term. Nothing here is a
+recovery test against a known truth.
 
 Closure is the primary reading, not the only one. The same figure also carries
 comparisons internal to a pipeline -- Fisher against MCMC, one covariance

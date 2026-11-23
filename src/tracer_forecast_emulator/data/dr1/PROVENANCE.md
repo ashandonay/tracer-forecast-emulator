@@ -62,10 +62,9 @@ S1 data    + NX data      0.111%
 
 `S1` is a sum, so data/randoms differ by a constant (0.0772) that cancels in
 Eq. (2.1)'s ratio; its residual 0.30% scatter is at the 0.36% Poisson floor.
-`NX` is a density-weighted mean of a density and does not cancel. See
-shapefit/CHANGELOG.md S79.
+`NX` is a density-weighted mean of a density and does not cancel.
 
-## The `_desi_nx` recipe (recovered in S80)
+## The `_desi_nx` recipe
 
 `nbar_desi_nx` is `NX` averaged with weights **`WEIGHT * WEIGHT_FKP`**, over
 **2** random files per cap; `S1_weight` is the plain `sum(WEIGHT)` over the same.
@@ -91,7 +90,7 @@ tables -- including the four originally reduced on NERSC by
 `survey/nersc_make_desi_nx.py`, so the two generators are identical, not merely
 consistent.
 
-## Parent decompositions (S88)
+## Parent decompositions
 
 `ELG1_desi_nx.csv` is not an analysis bin — DR1 fits 0.8<z<1.1 as the combined
 `LRG3_ELG1`, and `tracers.yaml` has no `ELG1` entry, so nothing in the pipeline

@@ -1,7 +1,7 @@
 # shapefit kernels ABOVE Omega_m 0.50 on a SECOND and THIRD tracer.
 #
-# S155 measured LRG2 full curve and found the frozen-kernel error does not
-# simply grow with |dOm| -- it MIGRATES. At Om 0.80 sigma is 5.15% (no worse
+# On LRG2's full curve the frozen-kernel error does not simply grow with
+# |dOm| -- it MIGRATES. At Om 0.80 sigma is 5.15% (no worse
 # than at 0.20 or 0.50) while max|drho| is 0.1416, an order of magnitude above
 # every other point on the curve (0.003-0.030). Six of the ten shapefit labels
 # are correlations, so that is a real exposure, and it is invisible below
@@ -14,7 +14,7 @@
 # while the box induced Omega_m has median 0.534 and 21% above 0.80.
 #
 # BGS and LRG3 BRACKET the volume distortion: BGS has the smallest dV of any
-# shapefit bin (S145c: "essentially exact" on this axis, D_J 0.0026-0.0059) and
+# shapefit bin ("essentially exact" on this axis, D_J 0.0026-0.0059) and
 # LRG3 the largest outside QSO. If both show the rho migration it is generic;
 # if only LRG3 does, it tracks dV and BGS-like bins are safe. Unlike the BAO
 # grid there is no qiso/qparqper split here -- every shapefit tracer carries the
@@ -22,7 +22,7 @@
 # which on the BAO grid it cannot.
 #
 # Both points are SMALLER boxes than fiducial, so these are the cheap end of
-# the Omega_m axis (S145: cost tracks box volume; LRG2 at Om 0.50 took 1.8 h).
+# the Omega_m axis (cost tracks box volume; LRG2 at Om 0.50 took 1.8 h).
 # An array runs all four in parallel, so four rows cost one row of wall time.
 #
 # Run (from the repo root, on NERSC) -- shapefit is the DEFAULT analysis and

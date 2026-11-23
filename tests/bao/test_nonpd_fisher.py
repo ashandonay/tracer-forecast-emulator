@@ -1,11 +1,9 @@
-"""bao/§132, §133: the Fisher reductions refuse, rather than patch, a Fisher
-that is not positive definite -- the Fourier frame's (§132) and the config
-frame's hand-built one (§133).
+"""The Fisher reductions refuse, rather than patch, a Fisher
+that is not positive definite -- the Fourier frame's and the config
+frame's hand-built one.
 
-`_regularize_fisher_matrix` used to add a diagonal jitter of |min eigenvalue|,
-and `_cov_q_from_fisher_matrix` fell back to `pinv`. bao/§131 found neither
-had ever fired on a label; they are gone in favour of the guard shared with
-shapefit (`tracer_forecast_emulator.fisher_guard`). These pin the refusal, that a
+There is no diagonal jitter and no `pinv` fallback: both use the guard shared
+with shapefit (`tracer_forecast_emulator.fisher_guard`). These pin the refusal, that a
 healthy bao-shaped Fisher -- condition number ~1e18 -- still passes, and that
 the label worker turns a refusal into a failed sample. The Fourier tests build
 no likelihood; the config tests build lean templates (a few seconds each).
@@ -43,14 +41,14 @@ def test_regularization_and_pinv_are_gone():
 
 @pytest.mark.parametrize("min_eig", [-6.1e-2, -1e-6])
 def test_non_positive_definite_fisher_is_refused(min_eig):
-    """Before §132 this returned a covariance, jittered by |min_eig|."""
+    """No jittered covariance is returned."""
     with pytest.raises(fs.NonPositiveFisher, match="not positive definite"):
         fs._cov_q_from_fisher_matrix(_fisher(min_eig), NAMES)
 
 
 def test_healthy_bao_fisher_passes_unchanged():
-    """The al* prior floors bao's Fisher at 1e-8 against q directions at ~1e10
-    (bao/§131). No ratio cut, so it passes, and the qiso path keeps working."""
+    """The al* prior floors bao's Fisher at 1e-8 against q directions at
+    ~1e10. No ratio cut, so it passes, and the qiso path keeps working."""
     F = np.diag([3e10, 2e10, 5e2, 1e-8, 1e-8])
     F[0, 1] = F[1, 0] = 1e10
     F[0, 2] = F[2, 0] = 1e5
@@ -95,7 +93,7 @@ def test_the_label_worker_turns_it_into_a_failed_sample(monkeypatch):
     assert "NonPositiveFisher" in out[2]
 
 
-# --- config frame (bao/§133) -------------------------------------------------
+# --- config frame -------------------------------------------------
 # `bundle_fisher_sigmas` builds F = Jᵀ C⁻¹ J by hand and inverts C with
 # `np.linalg.inv`, which never checks definiteness. It now refuses a C with an
 # eigenvalue <= 0 before the inversion.
@@ -136,10 +134,10 @@ def test_config_worker_returns_a_failed_sample(config_space, monkeypatch):
 
 
 def test_config_worker_refuses_the_near_edge_sample_from_config_v6(config_space):
-    """A real case (bao/§133): LRG2 v6 train row with rho = +0.999999. At
+    """A real case: LRG2 v6 train row with rho = +0.999999. At
     Omega_m 0.0525, just above omega_cdm = 0, sigma8 is 0.063, b1 is 666 and
     the Grieb cov's eigenvalues span > 1/eps, so roundoff leaves ~20 of them
-    negative. Before §133 this gave NaN sigmas, or rho clipped at +-0.999999."""
+    negative. Unrefused, it gives NaN sigmas, or rho clipped at +-0.999999."""
     cs = config_space
     sample = {"N_tracers": 954070.55, "Om": 0.0525133, "hrdrag": 212.34218}
     out = cs._worker_xi_sigma((sample, "LRG2", "dr1"))

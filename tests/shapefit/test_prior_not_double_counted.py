@@ -1,4 +1,4 @@
-"""S146: `make_log_prob` must not add priors that desilike already applied.
+"""`make_log_prob` must not add priors that desilike already applied.
 
 `desilike`'s likelihood `__call__` returns the log-POSTERIOR
 (`likelihoods/base.py:413`), so a sampler wrapper that adds its own prior sum on
@@ -38,7 +38,7 @@ def test_the_likelihood_really_returns_the_log_posterior(built):
     ll = float(np.ravel(lik.loglikelihood)[0])
     lpr = float(np.ravel(lik.logprior)[0])
     assert val == pytest.approx(ll + lpr, rel=1e-10), (
-        "desilike's __call__ is no longer loglike+logprior; S146's fix assumes it is")
+        "desilike's __call__ is no longer loglike+logprior; make_log_prob assumes it is")
 
 
 def test_log_prob_does_not_re_add_the_prior(built):

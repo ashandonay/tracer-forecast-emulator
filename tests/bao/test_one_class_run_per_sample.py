@@ -1,11 +1,11 @@
-"""bao/§126: one label-generator sample runs CLASS once for its cosmology.
+"""One label-generator sample runs CLASS once for its cosmology.
 
-desilike re-runs a template's initialize() each time a theory adopts it. When
-`build_bao_likelihood` handed the template its cosmology as a ("DESI", theta)
-tuple, every re-initialisation built a fresh Cosmology and repeated the full
-linear-power CLASS run for identical parameters: 5 per config sample, 7 per
-Fourier sample, 74-90% of the generator's time. Passing the Cosmology instance
-reuses its computed engine. The labels are bit-identical either way (§126).
+desilike re-runs a template's initialize() each time a theory adopts it. Handed
+its cosmology as a ("DESI", theta) tuple, every re-initialisation builds a
+fresh Cosmology and repeats the full linear-power CLASS run for identical
+parameters: 5 per config sample, 7 per Fourier sample, 74-90% of the
+generator's time. Passing the Cosmology instance
+reuses its computed engine. The labels are bit-identical either way.
 
 The count is of CLASS engines created for the SAMPLED parameters; engines for the
 fixed DESI fiducial (window, volumes) only compute background and are cheap.

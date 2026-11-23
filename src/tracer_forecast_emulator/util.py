@@ -25,7 +25,7 @@ _TRACER_CONFIG_PATH = _THIS_DIR / "tracers.yaml"
 _REQUIRED_TRACER_KEYS = {
     "zrange",
     # `z_eff` and `area_deg2` are NOT here: they are RELEASE-scoped and live
-    # under `data_release:`, validated per release below (S95).
+    # under `data_release:`, validated per release below.
     "data_release",
 }
 
@@ -50,7 +50,7 @@ def _load_tracer_configs(path: Path) -> Dict[str, Dict[str, object]]:
         if missing:
             raise ValueError(f"Tracer config for {key!r} missing keys: {sorted(missing)}")
 
-        # Release-scoped values sit under a per-release block (S94); every
+        # Release-scoped values sit under a per-release block; every
         # release entry must carry z_eff, so a half-filled block fails at
         # import rather than at sampling time. The N_tracers box is not here:
         # util.ntracers_range derives it from design_budget.yaml.
@@ -172,7 +172,7 @@ def tracers_for(analysis: str) -> List[str]:
 
     A block with no ``analyses`` key belongs to every analysis. Exists because
     DESI's 0.8-1.1 bin differs between analyses: LRG3+ELG1 for BAO, LRG3-only
-    for full shape (see the tracers.yaml header and shapefit CHANGELOG S31).
+    for full shape (see the tracers.yaml header).
     """
     out = []
     for key, cfg in TRACER_CONFIGS.items():
@@ -191,12 +191,10 @@ def get_tracer_config(tracer_bin: str, analysis: str | None = None,
     callers (all of ``bao/``, which is regression-frozen) are untouched.
 
     Passing ``analysis`` validates the bin against the block's ``analyses``
-    list. There used to be an `overrides` merge here for per-analysis /
-    per-release deltas; it was removed in S98 -- no tracer ever populated it,
-    the per-release half is now `data_release:`, and the per-analysis half has
-    no use case because the bins that differ between analyses (LRG3_ELG1 vs
-    LRG3) are separate blocks. An untested path that silently `cfg.update()`s
-    is the S58 failure mode waiting to happen.
+    list. There is no per-analysis `overrides` merge: per-release deltas go
+    under `data_release:`, and the bins that differ between analyses
+    (LRG3_ELG1 vs LRG3) are separate blocks. An untested path that silently
+    `cfg.update()`s would be a silent fallback waiting to happen.
     """
     key = tracer_bin.strip()
     if key not in TRACER_CONFIGS:
@@ -213,17 +211,17 @@ def get_tracer_config(tracer_bin: str, analysis: str | None = None,
                 f"(tracers.yaml declares analyses={list(allowed)}). "
                 f"Valid bins: {tracers_for(analysis)}")
 
-    # Per-release block (S94). Selected, never merged-with-fallback: if the
+    # Per-release block. Selected, never merged-with-fallback: if the
     # requested release has no entry we RAISE, because the values are not
     # release-portable (the factors follow bedcosmo's per-class design bounds,
-    # which differ between releases) and a silently-wrong N box is exactly the
-    # S58 failure mode. Left unresolved when no release is requested, so the
+    # which differ between releases) and a silently-wrong N box changes every
+    # label without any visible sign. Left unresolved when no release is requested, so the
     # many callers that never read these keys are untouched.
     by_release = cfg.pop("data_release", None)
     if by_release is not None and data_release is None:
         raise ValueError(
             f"get_tracer_config({tracer_bin!r}) needs `data_release=`: "
-            f"z_eff, area_deg2 and the N_tracers box are RELEASE-scoped (S95). "
+            f"z_eff, area_deg2 and the N_tracers box are RELEASE-scoped. "
             f"Available: {sorted(by_release)}.")
     if by_release is not None and data_release is not None:
         if data_release not in by_release:
@@ -243,7 +241,7 @@ _COMPONENTS_CACHE: Dict[str, Dict[str, float]] = {}  # data_release -> {componen
 
 _DATASET_AREA_FALLBACK = {"dr1": 7500.0, "dr2": 14000.0}
 
-# Small DESI-derived reference tables live IN THE REPO (S79/S80), so a fresh
+# Small DESI-derived reference tables live IN THE REPO, so a fresh
 # checkout runs the forecast with no downloads: the n(z) slice tables, the
 # {tracer}_desi_nx.csv summaries reduced from DESI's randoms (20.9 GB in, ~10 KB
 # out), and the two N_tracers tables. 39 KB total.
@@ -276,13 +274,12 @@ def nz_slices_path(filename: str, data_release: str,
                    base_dir=None) -> Path:
     """Resolve a release-scoped n(z) file: ``{base}/{data_release}/{filename}``.
 
-    Release-scoped since S62c, because `ntracers`, `tracer_area` and
+    Release-scoped because `ntracers`, `tracer_area` and
     `get_default_save_path` all switch on `data_release` -- a release-mixing bug in
-    the n(z) layer would surface only as a subtly wrong covariance, the same
-    silent class as S58 (a fallback that never fired) and S59 (a caller never
-    updated).
+    the n(z) layer would surface only as a subtly wrong covariance, with nothing
+    raised.
 
-    The base is the REPO's data/ (S80). There is no ~/data/desi fallback and no
+    The base is the REPO's data/. There is no ~/data/desi fallback and no
     flat-layout fallback: those existed while the tables lived outside the repo,
     and keeping them would allow a stale local copy to shadow the committed one.
     `base_dir` overrides for a scratch regeneration.
@@ -311,10 +308,8 @@ def tracer_area(tracer_bin: str, data_release: str = "dr1") -> float:
 
     against the ~7500 nominal DR1 footprint. Using 7500 everywhere inflates V
     by 1.31x for LRG and 1.27x for ELG, which depresses nbar = N/V by the same
-    factor -- most of the n(z) gap measured in shapefit CHANGELOG S50 -- and
-    inflates the covariance mode count. BGS (0.996) and QSO (0.967) are barely
-    affected, which is why they behaved differently from LRG/ELG throughout
-    S46-S51.
+    factor, and inflates the covariance mode count. BGS (0.996) and QSO (0.967)
+    are barely affected.
 
     ``area`` is survey GEOMETRY and is held fixed: `N_tracers` is the design
     variable and scales the DENSITY within this footprint. Scaling area with N
@@ -323,7 +318,7 @@ def tracer_area(tracer_bin: str, data_release: str = "dr1") -> float:
     Falls back to the release footprint, with a warning, for bins carrying no
     `area_deg2` (e.g. Lya_QSO).
     """
-    # area_deg2 moved under the per-release block (S95); resolve through
+    # area_deg2 moved under the per-release block; resolve through
     # get_tracer_config so the release actually selects it.
     try:
         cfg = get_tracer_config(tracer_bin, data_release=data_release)
@@ -341,7 +336,7 @@ def tracer_area(tracer_bin: str, data_release: str = "dr1") -> float:
     warnings.warn(
         f"tracers.yaml has no `area_deg2` for {tracer_bin!r}; falling back to "
         f"the {data_release} footprint ({fallback:.0f} deg^2). Per-tracer areas are "
-        "DESI 2024 II Table 2 -- see shapefit CHANGELOG S54.")
+        "DESI 2024 II Table 2.")
     return float(fallback)
 
 
@@ -515,8 +510,7 @@ def _effective_redshift_tables(tracer_bin: str, data_release: str) -> Tuple[np.n
     The pivot is the CALIBRATED one, P0 = (1/<w_fkp> - 1) / <NX>: the value that
     reproduces DESI's own slice-mean FKP weight at this file's <NX>. It is NOT
     the vendored `p0_eff` column, a per-object average, which is wrong for a
-    mixed bin where NX and P0 correlate within a slice (shapefit §84: -2.37% on
-    LRG3_ELG1). For single-tracer bins the two are identical.
+    mixed bin where NX and P0 correlate within a slice (-2.37% on LRG3_ELG1). For single-tracer bins the two are identical.
     """
     key = (tracer_bin, str(data_release))
     if key not in _EFFECTIVE_REDSHIFT_TABLES:
@@ -557,7 +551,7 @@ def effective_redshift(tracer_bin: str, n_tracers=None, data_release: str = "dr1
     with alpha = n_tracers / N_DR1 (`ntracers`). Every input is a
     fiducial-frame catalogue quantity, so z_eff depends on N_tracers (through
     the FKP weight, which is not linear in density) and NOT on the cosmology
-    being forecast (shapefit CHANGELOG §159). At DR1's density it reproduces
+    being forecast. At DR1's density it reproduces
     DESI's published values to <=0.12%.
 
     `n_tracers` may be None (DR1's own density), a scalar, a numpy array or a
@@ -955,7 +949,7 @@ def fiducial_sample(analysis: str) -> Dict[str, float]:
 # The bao quantity each coordinate system's windowed Fourier labels are stored
 # under (training_data/.../{quantity}/vN) and scored against. Same sigma-triplet
 # contract, different numbers, so they are separate quantities, as config and
-# fourier are. Fiducial coordinates are the label default (bao/§143).
+# fourier are. Fiducial coordinates are the label default.
 FOURIER_QUANTITY = {"theta": "fourier_thetacoords", "fiducial": "fourier"}
 
 
@@ -967,7 +961,7 @@ def fourier_coords(quantity: str) -> str | None:
 def check_checkpoint_coords(ckpt: dict, quantity: str) -> None:
     """Refuse a bao Fourier checkpoint whose recorded coordinates disagree.
 
-    The quantity names were swapped (bao/§166): `fourier` once meant theta's
+    The quantity names were swapped: `fourier` once meant theta's
     coordinates and now means DESI's fiducial ones. train.py records `coords`
     beside `quantity`, and the migration added it to every checkpoint it
     rewrote, so a Fourier checkpoint without it predates the rename and its
@@ -981,7 +975,7 @@ def check_checkpoint_coords(ckpt: dict, quantity: str) -> None:
         raise ValueError(
             f"checkpoint quantity {quantity!r} is in {want} coordinates but the "
             f"checkpoint records coords={have!r}. A checkpoint without `coords` "
-            f"predates the bao/§166 quantity rename (when 'fourier' meant theta "
+            f"predates the quantity rename (when 'fourier' meant theta "
             f"coordinates): migrate it, or pass --quantity explicitly.")
 
 
@@ -1035,9 +1029,8 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             priors["N_tracers"] = {"dist": "uniform", "low": _nt_lo, "high": _nt_hi}
 
             # Match generate_covar_data.py's DEFAULT (--windowed): thecov survey
-            # kernel + matching wmatrix together (S149 production cell). A bare
-            # run_fisher() call here used to leave both OFF, so eval scored
-            # windowed-trained models against an unwindowed generator.
+            # kernel + matching wmatrix together (the production cell), so eval
+            # scores windowed-trained models against the windowed generator.
             # z_eff stays None -> derived per sample inside the likelihood build.
             def ground_truth_fn(_setup, sample, _tracer=tracer_bin):
                 from tracer_forecast_emulator.shapefit import window_matrix as _wmx
@@ -1054,24 +1047,20 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             else list(sf_core.COSMO_MODELS["base"])
         priors = {p: dict(sf_core.DEFAULT_PRIORS[p])
                   for p in varied if p != "N_tracers"}
-        # This call site had drifted twice out of step with the worker it calls,
-        # and the second one made shapefit mean eval raise on every sample:
+        # This call site must stay in step with the worker it calls:
         #
         #   1. the task tuple is 6 fields (sample, tracer, z_eff,
-        #      param_defaults, area, data_release). It was passing 4, so
-        #      _worker_run_mean_targets died on the unpack -- which happens
-        #      BEFORE its try/except, so the failure was a hard ValueError, not
-        #      the (None, None, traceback) the contract promises. Verified:
-        #      "not enough values to unpack (expected 6, got 4)".
+        #      param_defaults, area, data_release). A short tuple dies on the
+        #      unpack in _worker_run_mean_targets -- BEFORE its try/except, so
+        #      the failure is a hard ValueError, not the (None, None, traceback)
+        #      the contract promises.
         #
-        #   2. it pinned z_eff to a single fiducial value. S42 made z_eff depend
-        #      on the sampled cosmology AND on N_tracers, and the generator
+        #   2. z_eff is None. z_eff depends on N_tracers, and the generator
         #      passes z_eff=None so the worker derives it per sample. Pinning it
         #      here would score the emulator against labels evaluated at a
-        #      different redshift from the ones it was trained on -- reviving
-        #      exactly the frozen-z_eff bug S42 removed.
+        #      different redshift from the ones it was trained on.
         #
-        # The area is this TRACER's footprint (S54/S58), not the release's; it
+        # The area is this TRACER's footprint, not the release's; it
         # is the argument the worker hands to _fs_compute_z_eff. shapefit is
         # DR1-only (generate_covar_data.py restricts --data-release), so pin DR1
         # rather than thread a data_release argument through get_pipeline.
@@ -1144,12 +1133,12 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         # Scoring a windowed-trained model under 'covar' compares it to a
         # different observable -- hence a separate quantity. 'covar' used to BE
         # unwindowed by inheriting run_fisher's default; that default is now the
-        # production cell (bao/§129), so it asks for the unwindowed arm by name.
+        # production cell, so it asks for the unwindowed arm by name.
         from tracer_forecast_emulator.bao import fourier_space
         kw = {"tracer_bin": tracer_bin}
         if tracer_bin_cfg:
             # z_eff stays None -> derived per sample, matching the generator
-            # (shapefit/§159). Pinning it here scored derived labels against a
+            #. Pinning it here scored derived labels against a
             # ground truth evaluated at a different redshift.
             kw.update(zrange=tracer_bin_cfg["zrange"])
         # eval.py draws ONLY the varied params (`priors` above is restricted to
@@ -1166,7 +1155,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         _coords = {q: c for c, q in FOURIER_QUANTITY.items()}
         if quantity in _coords:
             # The production cell: the label worker's window at the labels'
-            # kmax, from their single definitions (bao/§129) rather than a
+            # kmax, from their single definitions rather than a
             # re-derived apmode and a literal 0.30.
             kw.update(
                 coords=_coords[quantity],
@@ -1305,10 +1294,9 @@ def subset_tag(tracers, all_tracers) -> str:
     """`""` for a full-tracer run, else a filename tag naming the subset.
 
     Every plotting entry point writes to a FIXED filename regardless of how many
-    tracers it was handed, so `--tracers LRG2` -- the cheapest way to exercise a
-    code path -- silently overwrote the canonical six-tracer figure. That
-    happened three times in one session before it was fixed (shapefit CHANGELOG
-    §101). A subset run is nearly always a smoke test, and a smoke test must not
+    tracers it was handed, so without this `--tracers LRG2` -- the cheapest way
+    to exercise a code path -- would silently overwrite the canonical six-tracer
+    figure. A subset run is nearly always a smoke test, and a smoke test must not
     be able to destroy a deliverable, so it gets its own file instead.
     """
     keep = set(tracers)
@@ -1491,7 +1479,7 @@ def resolved_call(func, kwargs: Dict, exclude=()) -> Dict[str, str]:
     The regression harness used to describe its configuration in a hand-written
     sentence, which nothing checked against the build: a changed default would
     have left the sentence -- and `compare`'s check, which compared two
-    copies of it -- unchanged (shapefit/§164). Binding the call against the
+    copies of it -- unchanged. Binding the call against the
     real signature and applying its defaults records what the code resolved,
     including every default the caller never wrote down, which is exactly how
     the harnesses came to pin the unwindowed cell.
@@ -1510,12 +1498,11 @@ def resolved_call(func, kwargs: Dict, exclude=()) -> Dict[str, str]:
 def regression_provenance(description: str, repo_dir: Optional[str] = None) -> Dict[str, str]:
     """Everything needed to say WHAT a regression dump is a baseline OF.
 
-    Before this, a dump recorded its configuration nowhere: the `.log` beside it
-    is captured stdout, and the only identification was whatever the person typed
-    into the filename (`main_56cd920` names a commit, `head_S98b` names a
-    changelog entry, `post_areafix` names neither). Two baselines on this box
-    turned out to be the unwindowed cell with nothing saying so — see
-    bao/CHANGELOG.md §128 and shapefit/CHANGELOG.md §162.
+    Without it a dump records its configuration nowhere: the `.log` beside it
+    is captured stdout, and the only identification is whatever the person
+    typed into the filename (`main_56cd920` names a commit, `post_areafix`
+    names nothing). A baseline in the wrong cell (e.g. unwindowed) would then
+    carry nothing saying so.
 
     `description` is a human-readable label for the dump. It is NOT the record
     of what was built -- that is `build_args`, which the harness takes from the
@@ -1572,7 +1559,7 @@ def report_provenance(a, b) -> bool:
     keys = [k for k in keys if not k.startswith("build_args/")]
     if not keys and not arg_keys:
         print("PROVENANCE: neither dump records any -- written before the "
-              "harness recorded what it dumped (bao/S128, shapefit/S162). "
+              "harness recorded what it dumped. "
               "Its configuration is whatever the code did then, which for a "
               "pre-fix dump is the UNWINDOWED forecast.\n")
         return True
@@ -1621,12 +1608,12 @@ def resolve_regress_dump(arg: str, dumps_dir) -> str:
     """The dump `compare` should load for `arg`: a path, or the word `baseline`.
 
     Nothing else records which baseline is current: dumps are gitignored, and a
-    changelog entry naming a file goes stale the next time the baseline is
-    regenerated (shapefit/§162 still names one two generations old). So the
+    note naming a file goes stale the next time the baseline is
+    regenerated. So the
     current baseline is derived from what each dump says about itself -- the
     `baseline_*.npz` in `dumps_dir` with the newest `provenance/created`, among
     those taken on main from a clean tree, the only ones whose commit is
-    permanent and reproducible (shapefit/§164). Dumps too old to record
+    permanent and reproducible. Dumps too old to record
     provenance cannot anchor a comparison anyway. The choice is printed, so a
     run always says which file it compared against. To retire a baseline, rename
     it out of `baseline_*`.
@@ -1699,7 +1686,7 @@ def regress_dumps_dir(analysis: str) -> Path:
     Sibling of logs/ and chains/ under emulator/{analysis}/. It sits in scratch,
     not beside the script, so every checkout and worktree on a machine resolves
     `compare baseline` to the same files. Dumps are only comparable within one
-    machine anyway (XLA's reductions depend on the thread count, shapefit/§165).
+    machine anyway (XLA's reductions depend on the thread count).
     """
     d = Path(_scratch_root()) / "bedcosmo" / "num_tracers" / "emulator" \
         / analysis / "regress_dumps"
@@ -1716,7 +1703,7 @@ def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
 
     These are a REAL data dependency, not a cache: ~1.4 GB for the six
     production sets, and regenerating them is ~7h of Perlmutter wall clock
-    across six parallel jobs (CHANGELOG S110). NERSC's $SCRATCH is purged on a
+    across six parallel jobs. NERSC's $SCRATCH is purged on a
     rolling window, so the copies under this path are the only ones.
     """
     scratch = _scratch_root()
@@ -1739,7 +1726,7 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
     decoration. thecov miscounts the first bin of its own k enumeration, so
     kernels built on the fit range's own kmin are wrong in a bin that is inside
     the fit -- ~1.9x low in the covariance and 12% in sigma(m), while passing
-    every structural check (CHANGELOG S110). Encoding the grid keeps corrected
+    every structural check. Encoding the grid keeps corrected
     and old sets from colliding, and stops a re-run resuming off the wrong one.
 
     `n_factor` is formatted the way the joblist writes it (1.0, not 1), so the
@@ -1773,7 +1760,7 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
     # existing filename resolves unchanged.
     n_factor = round(float(n_factor), 6)
     stem = f"kernels_{tracer_bin}_n{float(n_factor)!s}_kmin{kernel_kmin:g}"
-    # S145. Off-fiducial kernels get their own suffix and NEVER fall back to a
+    # Off-fiducial kernels get their own suffix and NEVER fall back to a
     # fiducial file: a silent fallback would score the frozen-kernel
     # approximation against itself and report zero error. Fiducial requests keep
     # the existing names exactly, so nothing on disk moves -- and in particular

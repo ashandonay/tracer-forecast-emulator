@@ -1,20 +1,19 @@
 """The ShapeFit closure test must run the computation the training labels come from.
 
 The closure compares our DR1 sigma against DESI's published compressed
-constraints (`desi_reference`). Until S161 every arm of it went through
-`compare_to_desi.our_forecast`, which makes its OWN `build_shapefit_likelihood`
-call and re-specifies the configuration through three arguments the caller has to
-remember:
+constraints (`desi_reference`). Going through `compare_to_desi.our_forecast`,
+which makes its OWN `build_shapefit_likelihood` call, would re-specify the
+configuration through three arguments the caller has to remember:
 
-  * `theory="kaiser"` by default, where the labels are REPT (S22) -- Kaiser
-    under-reports sigma by 1.6-2.1x and inverts two rho signs (S15/S16);
-  * `windowed=False` by default, where the labels are windowed (S151);
+  * `theory="kaiser"` by default, where the labels are REPT -- Kaiser
+    under-reports sigma by 1.6-2.1x and inverts two rho signs;
+  * `windowed=False` by default, where the labels are windowed;
   * `wmatrix=None`, which pairs a windowed covariance with UNCONVOLVED
-    derivatives -- S149's worst corner, D_J 1.572 against 0.828.
+    derivatives -- the worst corner, D_J 1.572 against 0.828.
 
-That is the shape of bao/§123, which cost the BAO closure months of scoring a
-different quantity from the labels; `tests/bao/test_closure_matches_labels.py`
-pins its fix. `desi_reference._prod_covar_targets` is the ShapeFit equivalent of
+A closure that scores a different quantity from the labels gives a fake
+error with nothing raised; `tests/bao/test_closure_matches_labels.py` pins the
+same property for BAO. `desi_reference._prod_covar_targets` is the ShapeFit equivalent of
 bao's `_prod_fourier_targets`: it builds `generate_covar_data`'s task from the
 generator's own defaults and runs the body of the label worker.
 
@@ -48,7 +47,7 @@ TRACERS = ["BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO"]
 # when the generator's production cell CHANGES, even if the closure follows it.
 EXPECTED_WINDOWED = True
 EXPECTED_FIXED_TEMPLATE = False
-EXPECTED_DERIVED_Z_EFF = None      # derived per sample, per N (S159)
+EXPECTED_DERIVED_Z_EFF = None      # derived per sample, per N
 EXPECTED_DATA_RELEASE = "dr1"
 
 
@@ -109,7 +108,7 @@ def test_generator_cell_is_what_the_closure_claims(tracer):
     assert fixed_template is EXPECTED_FIXED_TEMPLATE
     assert z_eff is EXPECTED_DERIVED_Z_EFF
     assert data_release == EXPECTED_DATA_RELEASE
-    # Per-tracer footprint, not the release's (S54).
+    # Per-tracer footprint, not the release's.
     assert area == pytest.approx(tracer_area(tracer, EXPECTED_DATA_RELEASE))
     assert zrange == tuple(get_tracer_config(
         tracer, data_release=EXPECTED_DATA_RELEASE)["zrange"])
@@ -162,8 +161,8 @@ def test_closure_targets_equal_label_targets(tracer):
 
 
 def test_builder_refuses_a_half_set_window_pair():
-    """S163: `build_shapefit_likelihood` refuses a covariance and derivatives
-    describing different observables, as bao/core.py has since bao/§127g.
+    """`build_shapefit_likelihood` refuses a covariance and derivatives
+    describing different observables, as bao/core.py does.
 
     Cheap because it must raise BEFORE any forecast is built.
     """
@@ -182,8 +181,8 @@ def test_builder_refuses_a_half_set_window_pair():
 
 
 def test_theory_suffix_names_the_corner_it_builds():
-    """The CLI cannot spell the old `+windowed`, which read like the production
-    cell while building S149's worst corner."""
+    """The CLI cannot spell a bare `+windowed`, which reads like the production
+    cell while building the worst corner."""
     from tracer_forecast_emulator.shapefit import comparison_plots as cp
 
     assert cp._split_theory("rept+windowedcov") == ("rept", True)
@@ -195,7 +194,7 @@ def test_theory_suffix_names_the_corner_it_builds():
 
 @pytest.mark.slow
 def test_half_windowed_is_not_the_production_cell():
-    """`--theory rept+windowed` builds the covariance-only cell (S149's worst
+    """`--theory rept+windowedcov` builds the covariance-only cell (the worst
     corner). It is a legitimate diagnostic and NOT the labels; if the two ever
     coincide, the warning in comparison_plots.main is wrong and the series
     crossing it belongs to has collapsed.

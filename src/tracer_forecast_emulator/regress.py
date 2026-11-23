@@ -13,7 +13,7 @@ moves by ~1e-10 relative between thread counts. That is small in absolute terms
 but it lands squarely on top of the signal the harness exists to detect, and
 shapefit's near-degenerate f_sigmar-m direction amplifies it (sigma moves
 ~1e-12 while rho_f_sigmar_m moves ~2e-10). Unpinned, an otherwise
-byte-identical rerun reports hundreds of differing arrays (S99). The generators
+byte-identical rerun reports hundreds of differing arrays. The generators
 pin this already, in bao.core._worker_init, but that runs in the spawn pool and
 never covers a single-process harness.
 """
@@ -26,14 +26,14 @@ import sys
 # Must precede `import numpy`: BLAS reads these at load time, so setting them
 # afterwards is a silent no-op. Forced rather than setdefault -- an inherited
 # OMP_NUM_THREADS is precisely what would defeat the pin -- but audible, since
-# overriding the caller's environment without saying so is its own trap (S96).
+# overriding the caller's environment without saying so is its own trap.
 _THREAD_VARS = ("OMP_NUM_THREADS", "MKL_NUM_THREADS",
                 "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS")
 for _v in _THREAD_VARS:
     _prev = os.environ.get(_v)
     if _prev not in (None, "1"):
         print(f"NOTE: {_v}={_prev} overridden to 1 -- this harness requires "
-              f"deterministic BLAS reduction order (S99).", file=sys.stderr)
+              f"deterministic BLAS reduction order.", file=sys.stderr)
     os.environ[_v] = "1"
 
 import argparse

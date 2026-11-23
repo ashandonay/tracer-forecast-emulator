@@ -1,10 +1,9 @@
-"""S135 regression: the covariance the chains sample must be the one requested.
+"""The covariance the chains sample must be the one requested.
 
-`mcmc.build()` omitted `windowed_cov=` from its `build_shapefit_likelihood`
-call, so every thecov-series chain from S108 to S135 sampled desilike's
-UNWINDOWED Gaussian+SSC. It survived that long because nothing automated ever
-exercised the windowed path -- every check compared chains to other chains,
-where the missing window cancels.
+If `mcmc.build()` drops `windowed_cov=` from its `build_shapefit_likelihood`
+call, every thecov-series chain samples desilike's UNWINDOWED Gaussian+SSC,
+and comparing chains to other chains cannot see it: the missing window
+cancels.
 
 These tests are cheap (no sampling) and assert on the returned likelihood
 object, not on the flag.
@@ -37,8 +36,8 @@ def test_windowed_cov_flag_reaches_the_likelihood():
     from tracer_forecast_emulator.shapefit import mcmc
 
     off = mcmc.build(TRACER, cosmo="dr1_map", windowed_cov=False)
-    # windowed_cov with no wmatrix is S149's covariance-only corner, which
-    # build_shapefit_likelihood refuses unless asked (S163). Asked for here on
+    # windowed_cov with no wmatrix is the covariance-only corner, which
+    # build_shapefit_likelihood refuses unless asked. Asked for here on
     # purpose: this asserts the flag's WIRING, not that the forecast is one
     # anybody should quote.
     on = mcmc.build(TRACER, cosmo="dr1_map", windowed_cov=True,
@@ -46,14 +45,14 @@ def test_windowed_cov_flag_reaches_the_likelihood():
 
     assert off["cov_label"] == "desilike-unwindowed+ssc"
     assert on["cov_label"] == "thecov-windowed"
-    # S112: the windowed path drops SSC. Its presence is the tell that the
+    # The windowed path drops SSC. Its presence is the tell that the
     # unwindowed ObservablesCovarianceMatrix was built instead.
     assert "C_SSC" in off["cov_components"]
     assert "C_SSC" not in on["cov_components"]
 
     d_off = np.diag(np.asarray(off["cov_components"]["C_gauss"], float))
     d_on = np.diag(np.asarray(on["cov_components"]["C_gauss"], float))
-    # S135 measured 3.34x on LRG2 at dr1_map. Assert only that they differ by a
+    # The ratio is 3.34x on LRG2 at dr1_map. Assert only that they differ by a
     # lot, so the test does not break on a legitimate covariance change.
     assert np.median(d_off / d_on) > 2.0
 
@@ -74,7 +73,7 @@ def test_cov_override_wins_and_is_labelled():
 
 @needs_kernels
 def test_sweep_stamps_the_covariance_into_its_result():
-    """The JSON must record WHICH covariance was sampled (S135 provenance)."""
+    """The JSON must record WHICH covariance was sampled (provenance)."""
     from tracer_forecast_emulator.shapefit import mcmc
 
     out = mcmc.sweep(TRACER, seeds=[42], nwalkers=None, niter=4, burn=0.5,

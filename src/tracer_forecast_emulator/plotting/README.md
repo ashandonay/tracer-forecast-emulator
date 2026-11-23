@@ -73,8 +73,8 @@ Draw order, highest last: `Z_DESI` 6, `Z_MCMC` 5, `Z_FISHER` 4, `Z_ERRORBAR` 3.
 
 Panels stacked over a shared tracer axis; colour = covariance, shape =
 estimator. Closure in this repo's sense — the loop closes, the same DR1 data
-behind both sides — **not** DESI's mock-recovery sense; see
-`shapefit/CHANGELOG.md` §68.
+behind both sides — **not** DESI's mock-recovery sense, and nothing here is a
+recovery test against a known truth.
 
 ### How to reach it from the CLI
 
@@ -108,7 +108,7 @@ python comparison_plots.py sigma --relative --cov-series windowed_conv bundle_fu
 **ShapeFit `sigma` flags**
 
 The default series is `windowed_conv` — thecov's windowed covariance with the
-derivatives convolved by the matching window, S149's production cell — and the
+derivatives convolved by the matching window, the production cell — and the
 MCMC it pairs with must be windowed too. `generate_covar_data.py` and
 `run_mcmc_sweep.sh` default to the same pair, so labels, chains and this figure
 are one experiment.
@@ -116,13 +116,13 @@ are one experiment.
 | flag | effect |
 |---|---|
 | `--relative` | as above. |
-| `--windowed` | adds a **diagnostic** series: thecov's windowed covariance against *bare* derivatives. That is S149's worst cell (D_J 1.572, against 1.448 for no window at all and 0.828 for the default), so despite the name it is not an upgrade on the default — it is the half-window cell, kept to show what the window on the derivatives is worth. |
-| `--desi-cov` | add the §94 swap — our forecast with DESI's covariance substituted. |
+| `--windowed` | adds a **diagnostic** series: thecov's windowed covariance against *bare* derivatives. That is the worst cell (D_J 1.572, against 1.448 for no window at all and 0.828 for the default), so despite the name it is not an upgrade on the default — it is the half-window cell, kept to show what the window on the derivatives is worth. |
+| `--desi-cov` | add the covariance swap — our forecast with DESI's covariance substituted. |
 | `--cov-series NAME[=MCMC_DIR] ...` | draw several covariances on one axis instead of the pipeline default alone. Names are the keys of `_COV_SERIES`. `=MCMC_DIR` attaches that series' chains; without it the series is Fisher-only. |
 | `--theory {kaiser,rept,...}` | template. Default `rept`. |
 | `--mcmc-config {marg,plain}` | which chain config to read. |
 | `--fisher-cosmo {desi,fiducial,chains}` | where the Fisher half is evaluated. |
-| `--mcmc-dir DIR` | a specific sweep. **Default: the newest complete sweep in DESI's configuration whose window matches the Fisher** — `cosmology dr1_map`, covariance pinned at the fiducial, and the same windowing as the series it is drawn against, all read from each sweep's recorded `RUN.md` rather than a hardcoded name. If nothing matches, **no MCMC series is drawn** and the reason is printed: the window is worth 20-30% on sigma (§108-§113), more than the estimator effect the pairing exists to show, so a mismatched pair would be worse than none. Falls back to the legacy `logs/shapefit_mcmc_*.json` glob only if that is all there is; it unions every run ever written and is what put stale markers on the published PNG. The source is printed in every case — read it before believing the figure. |
+| `--mcmc-dir DIR` | a specific sweep. **Default: the newest complete sweep in DESI's configuration whose window matches the Fisher** — `cosmology dr1_map`, covariance pinned at the fiducial, and the same windowing as the series it is drawn against, all read from each sweep's recorded `RUN.md` rather than a hardcoded name. If nothing matches, **no MCMC series is drawn** and the reason is printed: the window is worth 20-30% on sigma, more than the estimator effect the pairing exists to show, so a mismatched pair would be worse than none. Falls back to the legacy `logs/shapefit_mcmc_*.json` glob only if that is all there is; it unions every run ever written and can put stale markers on a figure. The source is printed in every case — read it before believing the figure. |
 | `--tracers ...` | subset. |
 
 ### Calling it directly

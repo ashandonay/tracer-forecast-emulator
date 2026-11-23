@@ -5,7 +5,7 @@ this repo made. Every ShapeFit mean training label is defined RELATIVE to
 whatever `fiducial="DESI"` resolves to inside desilike's
 ShapeFitPowerSpectrumExtractor, so if that object moves, every label silently
 changes meaning -- and every ratio-based check still passes, because the
-fiducial sits in both numerator and denominator (shapefit CHANGELOG S38-S40).
+fiducial sits in both numerator and denominator.
 
 `DESI` is an alias upstream (`DESI = AbacusSummitBase` in cosmoprimo/fiducial.py),
 and the same module already ships DESIDR2Flatw0waCDM with materially different
@@ -51,7 +51,7 @@ def test_fiducial_identity_unchanged(check):
 
 def test_fiducial_reference_values_are_self_consistent(check):
     """The recorded ln10A_s/omega_cdm must be the ones the mean pipeline's own
-    fiducial sample uses, up to the rounding S40 documented.
+    fiducial sample uses, up to a known rounding.
 
     Guards against someone editing one encoding of the fiducial and not the
     other. The tolerance is 1e-6, which admits the known 8.4e-8 ln10A_s

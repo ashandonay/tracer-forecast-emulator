@@ -1,4 +1,4 @@
-"""bao/§128: the hand-built config Fisher equals desilike's own.
+"""The hand-built config Fisher equals desilike's own.
 
 `config_space.bundle_fisher_sigmas` assembles the ξ likelihood by hand (5-point FD
 Jacobian, pcs2 broadband columns, Table 5 priors, Schur complement). This builds the
@@ -7,11 +7,11 @@ with broadband="pcs2" restricted to DESI's Table 5 set, the bundle's W as the
 observable's window matrix, ObservablesGaussianLikelihood on the same Grieb covariance,
 desilike.Fisher -- and requires the marginalised σ_q and ρ to agree.
 
-Measured over all six tracers, Ω_m 0.2-0.5 and N×0.6-1.3 (§128): σ_q ≤3.4e-4,
-ρ ≤3e-4, the residual of the directly computed pcs2 spline columns (§125).
+Measured over all six tracers, Ω_m 0.2-0.5 and N×0.6-1.3: σ_q ≤3.4e-4,
+ρ ≤3e-4, the residual of the directly computed pcs2 spline columns.
 
 Parameters are set on the THEORY's init.params before the pipeline is built;
-updates made through a built likelihood's all_params did not take effect.
+updates made through a built likelihood's all_params do not take effect.
 """
 from pathlib import Path
 

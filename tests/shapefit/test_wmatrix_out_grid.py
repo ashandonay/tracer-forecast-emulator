@@ -1,4 +1,4 @@
-"""S151 regression: the wmatrix guard must accept DESI's bundle window.
+"""The wmatrix guard must accept DESI's bundle window.
 
 `build_shapefit_likelihood` checks that a window matrix's OUT grid is the grid
 the likelihood is about to fit on, because a mismatch raises nowhere

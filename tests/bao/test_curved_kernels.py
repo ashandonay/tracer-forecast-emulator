@@ -1,4 +1,4 @@
-"""Curved reference kernels (bao/§136, §140): thecov's box is Euclidean, so a
+"""Curved reference kernels: thecov's box is Euclidean, so a
 curved build places the randoms at radius chi or D_M, and the two are named
 and resolved apart from every flat kernel."""
 

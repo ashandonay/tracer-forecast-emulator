@@ -1,4 +1,4 @@
-"""S147: `nuisance_fid` must reach the COVARIANCE, not only the derivatives.
+"""`nuisance_fid` must reach the COVARIANCE, not only the derivatives.
 
 The trap this guards: setting the values on `likelihood.all_params` after the
 build moves the derivatives while C_gauss is already constructed, so a
@@ -42,7 +42,7 @@ def test_data_vector_also_moves(builds):
 
 
 def test_none_is_a_no_op(builds):
-    """The default must reproduce the pre-S147 build exactly."""
+    """The default must reproduce the build without nuisance_fid exactly."""
     from tracer_forecast_emulator.shapefit import mcmc
     a, _ = builds
     c = mcmc.build(TR, "rept", cosmo="fiducial", nuisance_fid=None)

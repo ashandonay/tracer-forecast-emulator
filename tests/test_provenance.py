@@ -3,7 +3,7 @@
 `git_dirty` exists to say "this cannot be reproduced from anything in git". It
 counted untracked files too, so a scratch note sitting in the tree stamped every
 artefact made beside it as unreproducible -- which trains the reader to ignore
-the flag, and the flag is the whole point (shapefit/§164).
+the flag, and the flag is the whole point.
 
 These run against a throwaway repo in tmp_path, so they assert the semantics
 rather than whatever this checkout happens to look like.
@@ -90,7 +90,7 @@ def test_regression_provenance_carries_the_cell_and_the_pins():
 
 
 # ---------------------------------------------------------------------------
-# build_args (shapefit/§164): what the builder saw, not a description of it.
+# build_args: what the builder saw, not a description of it.
 # ---------------------------------------------------------------------------
 def _builder(N_tracers, theta, windowed_cov=False, klim=(0.02, 0.2), wmatrix=None):
     return None

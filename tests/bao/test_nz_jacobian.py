@@ -1,4 +1,4 @@
-"""S145: the cosmology-aware density rescale in `bao/windowed_cov.py`.
+"""The cosmology-aware density rescale in `bao/windowed_cov.py`.
 
 The kernels are frozen in the fiducial frame, so a design point at another
 cosmology carries a comoving density off by dV_fid/dV_new(z). These check the
@@ -73,7 +73,7 @@ def test_ratio_reduces_to_the_1d_form_when_j_is_one():
 
 
 def test_cosmology_moves_the_density_not_the_weights():
-    """bao/§136. A uniform J is a pure relabelling: the galaxies, and so their
+    """A uniform J is a pure relabelling: the galaxies, and so their
     FKP weights, are unchanged, and I22/I12 scales by exactly J. Putting J
     into w_FKP with P0 left in fiducial units breaks this."""
     wc = _load_bao("windowed_cov")
@@ -103,8 +103,7 @@ def test_flat_jacobian_is_the_chi_form_exactly():
 
 
 def test_curved_jacobian_matches_the_curved_volume_ratio():
-    """With Omega_k the volume element is D_M^2 dchi (bao/§140's Omega_k
-    references), not chi^2 dchi."""
+    """With Omega_k the volume element is D_M^2 dchi, not chi^2 dchi."""
     wc = _load_bao("windowed_cov")
     from cosmoprimo.fiducial import DESI
     c, closed = DESI(), DESI().clone(Omega_m=0.2966, Omega_k=-0.2275)

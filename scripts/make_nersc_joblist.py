@@ -4,13 +4,13 @@ Run LOCALLY. Every repo-derived quantity -- parent catalogue, redshift cut, FKP
 pivot -- is resolved here, where `fkp_analytic_cov.fkp_p0_for` and the vendored
 n(z) tables are known good, and written into the job list as literals. The
 NERSC side (`bao/thecov_kernels.py`) then imports nothing from this repo, which
-is what keeps it clear of desilike and torch and of the version skew recorded
-in `reference_bedcosmo_env`.
+is what keeps it clear of desilike and torch and of the version skew between
+the local and NERSC environments.
 
-The pivot in particular must not be re-derived remotely: §49/§53 record it as a
-per-tracer measured quantity back-solved from the vendored tables, and §77
-killed the last uniform 1e4. A hardcoded Eq-8.4 value on the NERSC side would
-silently reintroduce that bug.
+The pivot in particular must not be re-derived remotely: it is a per-tracer
+measured quantity back-solved from the vendored tables. A hardcoded Eq-8.4
+value (or a uniform 1e4) on the NERSC side would silently mis-weight every
+kernel.
 
 Usage (from repo root, emulator env):
     python scripts/make_nersc_joblist.py                      # 6x6 grid minus LRG2
@@ -56,9 +56,9 @@ def main() -> int:
                         "per-tracer, spanning each one's own design box.")
     p.add_argument("--n-points", type=int, default=6,
                    help="sample points per tracer when --n-factors is not given")
-    # Defaulted to ["LRG2"] while LRG2's kernels existed locally. §110 invalidated
-    # every kernel built on the fit's own kmin, LRG2's included, so that default
-    # silently produced a FIVE-tracer joblist when six were needed -- and the
+    # No tracer is excluded by default: excluding one whose local kernels are
+    # stale (e.g. built on the fit's own kmin) silently produces a FIVE-tracer
+    # joblist when six are needed -- and the
     # array indices shift with it, so the omission shows up as a missing tracer
     # rather than an error. Skip explicitly if you mean to.
     p.add_argument("--skip", nargs="*", default=[],
@@ -70,12 +70,12 @@ def main() -> int:
                         "0.8<z<1.1 (bao: LRG3_ELG1, shapefit: LRG3)")
     p.add_argument("--omega-m", nargs="+", type=float, default=None,
                    help="Build kernels at these Omega_m as well as (or instead "
-                        "of) the fiducial (S145). One job per (tracer, N, Om). "
+                        "of) the fiducial. One job per (tracer, N, Om). "
                         "Omit for the fiducial only, which is what every "
                         "existing joblist means. The point of a non-fiducial "
                         "run is to MEASURE how wrong frozen fiducial kernels "
                         "are off-fiducial -- the frozen-kernel rescale is "
-                        "validated on the N axis (S122) and unvalidated on "
+                        "validated on the N axis and unvalidated on "
                         "this one.")
     p.add_argument("--out", default="scripts/nersc_joblist.tsv")
     args = p.parse_args()
