@@ -62,7 +62,7 @@ PY="$HOME/miniconda3/envs/emulator/bin/python"
 # EMULATOR_DATA_DIR is REQUIRED in practice: prepare.py's built-in default
 # predates the current training_data layout and points at a path that no
 # longer exists. Point it at the dataset the search is for (see Data below).
-export EMULATOR_DATA_DIR="$SCRATCH/bedcosmo/num_tracers/emulator/<analysis>/training_data/<release>/<cosmo_model>/<quantity>/v<N>"
+export EMULATOR_DATA_DIR="$SCRATCH/tracer-forecast-emulator/<analysis>/training_data/<release>/<cosmo_model>/<quantity>/v<N>"
 export EMULATOR_TRACER=LRG2
 # Set EMULATOR_LOG_NORMALIZE=1 to search in symlog target space (see program.md);
 # whether that wins is a property of the DATA, so screen both arms.
@@ -81,8 +81,8 @@ analysis, any quantity. Both analyses use the same layout, differing only in
 their quantities:
 
 ```
-bao:      {SCRATCH}/.../emulator/bao/training_data/{release}/{cosmo_model}/{config|fourier|fourier_thetacoords}/{vN}
-shapefit: {SCRATCH}/.../emulator/shapefit/training_data/{release}/{cosmo_model}/{covar|mean}/{vN}
+bao:      {SCRATCH}/tracer-forecast-emulator/bao/training_data/{release}/{cosmo_model}/{config|fourier|fourier_thetacoords}/{vN}
+shapefit: {SCRATCH}/tracer-forecast-emulator/shapefit/training_data/{release}/{cosmo_model}/{covar|mean}/{vN}
 ```
 
 Which dataset a search should use is the current production one for that

@@ -29,7 +29,7 @@ import torch
 # Repo root is the importable package (flat layout); support both
 # `python plotting/compare_emulators.py` and package imports.
 from tracer_forecast_emulator.util import (  # noqa: E402
-    _scratch_root,
+    data_root,
     decode_and_unscale,
     emulator_per_target_error,
     get_default_save_path,
@@ -48,11 +48,7 @@ _DEFAULT_TRACERS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO"]
 
 def _default_models_root(analysis: str, quantity: str, cosmo_model: str, data_release: str) -> Path:
     return (
-        Path(_scratch_root())
-        / "bedcosmo"
-        / "num_tracers"
-        / "emulator"
-        / analysis
+        data_root(analysis)
         / "models"
         / data_release
         / cosmo_model

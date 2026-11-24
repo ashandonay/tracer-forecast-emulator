@@ -164,7 +164,7 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
     --n-samples 20000 --workers 24 --ntracers-dist loguniform
 ```
 
-- Output: `$SCRATCH/.../emulator/bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz`,
+- Output: `$SCRATCH/tracer-forecast-emulator/bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz`,
   where `{quantity}` is `config`, `lya`, or for `--space fourier` the coordinate
   system's label quantity (`fourier` or `fourier_thetacoords`, below),
   with `target_names = [sigma_DH_over_rd, sigma_DM_over_rd, sigma_DV_over_rd]`

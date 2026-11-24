@@ -60,10 +60,8 @@ def describe_dataset(data_dir: str, tracer: str) -> str:
         names = ("dataset", "cosmo", "space", "data")
         for key, val in zip(names, tail):
             bits.append((key, val.upper() if key == "dataset" else val))
-    if "emulator" in parts:
-        i = parts.index("emulator")
-        if i + 1 < len(parts):
-            bits.insert(1, ("analysis", parts[i + 1].upper()))
+    if "training_data" in parts and parts.index("training_data") > 0:
+        bits.insert(1, ("analysis", parts[parts.index("training_data") - 1].upper()))
     bits.append(("tracer", tracer))
     return ", ".join(f"{k}: {v}" for k, v in bits)
 

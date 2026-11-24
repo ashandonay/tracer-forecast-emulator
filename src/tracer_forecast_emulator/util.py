@@ -1322,6 +1322,19 @@ def _scratch_root() -> str:
     return os.environ.get("SCRATCH") or os.path.expanduser("~/scratch")
 
 
+def data_root(analysis: Optional[str] = None) -> Path:
+    """Root of this package's run output and data, or one analysis's subtree.
+
+    ``$TFE_DATA_ROOT`` if set, else ``$SCRATCH/tracer-forecast-emulator``.
+    Each analysis owns ``{root}/{analysis}/`` with its training_data/, models/,
+    mlruns/, logs/, chains/, regress_dumps/ and thecov_kernels/. Build every
+    path under it through this function or the helpers below.
+    """
+    root = os.environ.get("TFE_DATA_ROOT") or os.path.join(
+        _scratch_root(), "tracer-forecast-emulator")
+    return Path(root) / analysis if analysis else Path(root)
+
+
 # The checkout root when running from a source tree (src/ layout), else None.
 _REPO_ROOT = _THIS_DIR.parents[1] if _THIS_DIR.parent.name == "src" else None
 
@@ -1356,9 +1369,7 @@ def mlflow_tracking_dir(analysis: str) -> str:
     resolvable within one analysis, so cross-analysis run comparison needs two
     stores opened separately (two `mlflow ui` invocations).
     """
-    scratch = _scratch_root()
-    return os.path.join(
-        scratch, "bedcosmo", "num_tracers", "emulator", analysis, "mlruns")
+    return str(data_root(analysis) / "mlruns")
 
 
 def git_provenance(repo_dir: Optional[str] = None) -> Dict[str, str]:
@@ -1651,14 +1662,12 @@ def logs_dir(analysis: str) -> str:
     """Filesystem path of the per-analysis log directory, created on demand.
 
     Sibling of training_data/, models/ and mlruns/ under
-    emulator/{analysis}/. Exists so generation drivers write their logs
+    data_root(analysis). Exists so generation drivers write their logs
     somewhere discoverable instead of wherever the caller happened to
     redirect -- a run whose log lands in a scratch dir is a run nobody can
     audit later.
     """
-    scratch = _scratch_root()
-    d = os.path.join(
-        scratch, "bedcosmo", "num_tracers", "emulator", analysis, "logs")
+    d = str(data_root(analysis) / "logs")
     os.makedirs(d, exist_ok=True)
     return d
 
@@ -1667,15 +1676,14 @@ def chains_dir(analysis: str) -> Path:
     """Directory holding raw MCMC chains and their in-flight checkpoints.
 
     Sibling of training_data/, models/, mlruns/ and logs/ under
-    emulator/{analysis}/, for the same reason as `logs_dir`: chains are RUN
+    data_root(analysis), for the same reason as `logs_dir`: chains are RUN
     OUTPUT, not source. They previously landed in `bao/chains_fourier/` inside
     the working tree, where a single sweep's checkpoints reached 106 MB (headed
     for ~400 MB) and `.gitignore`'s `bao/*.npz` did not cover them, since that
     pattern matches only the top level -- so they showed up as untracked
     content in a PUBLIC repo.
     """
-    d = Path(_scratch_root()) / "bedcosmo" / "num_tracers" / "emulator" \
-        / analysis / "chains"
+    d = data_root(analysis) / "chains"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -1683,13 +1691,12 @@ def chains_dir(analysis: str) -> Path:
 def regress_dumps_dir(analysis: str) -> Path:
     """Directory holding `regress_sigmas.py` baselines, created on demand.
 
-    Sibling of logs/ and chains/ under emulator/{analysis}/. It sits in scratch,
+    Sibling of logs/ and chains/ under data_root(analysis). It sits in scratch,
     not beside the script, so every checkout and worktree on a machine resolves
     `compare baseline` to the same files. Dumps are only comparable within one
     machine anyway (XLA's reductions depend on the thread count).
     """
-    d = Path(_scratch_root()) / "bedcosmo" / "num_tracers" / "emulator" \
-        / analysis / "regress_dumps"
+    d = data_root(analysis) / "regress_dumps"
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -1698,7 +1705,7 @@ def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
     """Directory holding the cached thecov survey-window kernels.
 
     Sibling of training_data/, models/, mlruns/ and logs/ under
-    emulator/{analysis}/, so the kernels live in the analysis tree rather than
+    data_root(analysis), so the kernels live in the analysis tree rather than
     beside the code that computes them.
 
     These are a REAL data dependency, not a cache: ~1.4 GB for the six
@@ -1706,9 +1713,7 @@ def thecov_kernels_dir(analysis: str = "shapefit") -> Path:
     across six parallel jobs. NERSC's $SCRATCH is purged on a
     rolling window, so the copies under this path are the only ones.
     """
-    scratch = _scratch_root()
-    return Path(scratch) / "bedcosmo" / "num_tracers" / "emulator" / analysis \
-        / "thecov_kernels"
+    return data_root(analysis) / "thecov_kernels"
 
 
 def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
@@ -1802,15 +1807,12 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
 def get_default_save_path(analysis: str = "shapefit", quantity: str = "mean",
                           cosmo_model: str | None = None,
                           data_release: str | None = None) -> str:
-    scratch = os.environ.get("SCRATCH")
-    if not scratch:
-        raise EnvironmentError("SCRATCH is not set; please pass --save-path explicitly.")
     # {analysis}/training_data/[{data_release}/][{cosmo_model}/]{quantity}
-    # The analysis segment is the TOP level under emulator/ so that each
+    # The analysis segment is the TOP level under data_root() so that each
     # pipeline owns its own training_data/, models/ and logs/ subtree. It must
     # stay above the quantity: 'covar' is a valid quantity for both bao (the
     # Fourier Fisher backend) and shapefit, so an analysis-last layout collides.
-    parts = [scratch, "bedcosmo", "num_tracers", "emulator", analysis, "training_data"]
+    parts = [str(data_root(analysis)), "training_data"]
     if data_release is not None:
         parts.append(data_release)
     if cosmo_model is not None:
@@ -1828,7 +1830,7 @@ def deploy_checkpoint_path(
 
     ``bao/training_data/dr1/base/config/v2`` + ``LRG1`` →
     ``bao/models/dr1/base/config/v2/LRG1.pt`` (under
-    SCRATCH/bedcosmo/num_tracers/emulator). The analysis segment is kept in the
+    data_root()). The analysis segment is kept in the
     deploy path — dropping it made bao and shapefit collide whenever they shared
     a quantity name ('covar' is valid for both). Returns None if ``tracer_bin``
     is unset or ``data_path`` is not under ``{analysis}/training_data/``.
@@ -1841,10 +1843,7 @@ def deploy_checkpoint_path(
     if idx < 0:
         return None
     rel = norm[idx + len(marker):]
-    scratch = _scratch_root()
-    deploy_dir = os.path.join(
-        scratch, "bedcosmo", "num_tracers", "emulator", analysis, "models", rel,
-    )
+    deploy_dir = os.path.join(str(data_root(analysis)), "models", rel)
     return os.path.join(deploy_dir, f"{tracer_bin}.pt")
 
 

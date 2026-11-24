@@ -40,7 +40,7 @@ case "$ANALYSIS" in
     *) echo "ERROR: ANALYSIS must be 'shapefit' or 'bao' (got '$ANALYSIS')" >&2
        exit 1 ;;
 esac
-_TREE="$SCRATCH/bedcosmo/num_tracers/emulator/$ANALYSIS"
+_TREE="${TFE_DATA_ROOT:-$SCRATCH/tracer-forecast-emulator}/$ANALYSIS"
 LOGDIR="${LOGDIR:-$_TREE/logs}"
 mkdir -p "$LOGDIR"
 

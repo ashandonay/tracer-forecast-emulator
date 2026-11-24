@@ -147,7 +147,7 @@ esac
 # $SCRATCH-rooted (as in submit_train.sh) rather than a hardcoded /pscratch
 # path, so the dispatch is exercisable off-NERSC; the fallback is Perlmutter's.
 EMU_SCRATCH="${SCRATCH:-/pscratch/sd/a/ashandon}"
-LOG_DIR="$EMU_SCRATCH/bedcosmo/num_tracers/emulator/$ANALYSIS/logs"
+LOG_DIR="${TFE_DATA_ROOT:-$EMU_SCRATCH/tracer-forecast-emulator}/$ANALYSIS/logs"
 
 if [[ ! -f "$GEN_SCRIPT" ]]; then
     echo "Error: $GEN_SCRIPT not found"

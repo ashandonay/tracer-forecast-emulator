@@ -117,7 +117,7 @@ provides both the REPT theory and the 1-loop displacement variances.
 ./generate_training_data.sh --quantity covar --version 1 --tracers LRG3
 ```
 
-- Output: `$SCRATCH/bedcosmo/num_tracers/emulator/shapefit/training_data/dr1/{cosmo_model}/{covar|mean}/v{N}/{tracer}_{train,test}.npz`.
+- Output: `$SCRATCH/tracer-forecast-emulator/shapefit/training_data/dr1/{cosmo_model}/{covar|mean}/v{N}/{tracer}_{train,test}.npz`.
   Note this is **6 levels deep** — a shallow `find` will miss it.
 - `--n-samples` is *accepted* rows; the generator redraws against the ~42%
   Ω_m acceptance, so it costs attempts, not samples.

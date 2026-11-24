@@ -14,6 +14,27 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.2.0] - 2026-11-24
+
+### Changed
+
+- The data and run-output tree moved from `$SCRATCH/bedcosmo/num_tracers/emulator/`
+  to `$SCRATCH/tracer-forecast-emulator/`, with the same layout below it
+  (`{bao,shapefit}/{training_data,models,mlruns,logs,...}`).
+  `scripts/move_data_root.sh --apply` moves an existing tree and rewrites the
+  absolute artifact paths in its `mlruns/**/meta.yaml` (a dry run without the flag). Checkpoints that record the old `data_path` still find their
+  test split: eval rebuilds the path from the checkpoint's release, cosmology
+  model, quantity and version.
+- `util.get_default_save_path` no longer raises when `SCRATCH` is unset; it uses
+  the same `~/scratch` fallback as every other path.
+
+### Added
+
+- `util.data_root(analysis=None)`, the one place that root is defined.
+  `TFE_DATA_ROOT` overrides it; the submit scripts honor it too.
+
+**Labels:** unchanged.
+
 ## [0.1.2] - 2026-11-23
 
 ### Removed

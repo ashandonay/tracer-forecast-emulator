@@ -53,7 +53,7 @@ Usage
     python regress_sigmas.py compare baseline after.npz   # against the current baseline
 
 `baseline` means the newest `baseline_*.npz` in `util.regress_dumps_dir("{analysis}")`
-($SCRATCH/bedcosmo/num_tracers/emulator/{analysis}/regress_dumps) taken on main
+($SCRATCH/tracer-forecast-emulator/{analysis}/regress_dumps) taken on main
 from a clean tree, read from each dump's own provenance
 (util.resolve_regress_dump); `compare` prints which file that was. Name a new
 baseline `baseline_main_<commit>.npz` there.

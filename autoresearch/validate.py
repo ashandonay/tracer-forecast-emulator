@@ -423,7 +423,7 @@ if __name__ == "__main__":
     ap.add_argument("--analysis", default=None, choices=("bao", "shapefit"),
                     help="Analysis: picks the model_config.yaml, the default band and "
                          "the MLflow store. Default: inferred from EMULATOR_DATA_DIR "
-                         "(.../emulator/<analysis>/...), else bao.")
+                         "(.../<analysis>/training_data/...), else bao.")
     ap.add_argument("--mlflow-exp", default=None,
                     help="Log each run to this MLflow experiment, alongside the "
                          "production train.py runs. Off by default so ad-hoc probing "

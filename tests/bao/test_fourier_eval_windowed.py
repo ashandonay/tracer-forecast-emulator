@@ -60,13 +60,10 @@ def _v2_dir():
     """
     try:
         from tracer_forecast_emulator import util
-        scratch = util._scratch_root()
+        root = util.data_root("bao")
     except Exception:                                          # pragma: no cover
-        scratch = os.environ.get("SCRATCH")
-    if not scratch:
         return None
-    p = Path(scratch) / ("bedcosmo/num_tracers/emulator/bao/training_data/"
-                         "dr1/base/fourier_thetacoords/v2")
+    p = root / "training_data/dr1/base/fourier_thetacoords/v2"
     return p if (p / f"{TRACER}_test.npz").exists() else None
 
 
