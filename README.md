@@ -1,11 +1,12 @@
 # tracer-forecast-emulator
 
-A forecasting pipeline for the measurement errors of DESI's BAO and full-shape
-(ShapeFit) analyses, and a framework for training neural emulators of them, as
-a function of cosmology and the number of tracers in each redshift bin. The
-forecasts are anchored to DESI DR1's survey geometry and n(z); the emulators
-make them cheap enough to evaluate inside a likelihood (bedcosmo's
-`num_tracers` experiment).
+This package includes:
+- a forecasting pipeline for the measurement errors of DESI's BAO and full-shape
+(ShapeFit) analyses as a function of cosmology and number of tracers in each redshift bin
+- a framework for training and evaluating neural emulators of the forecast
+
+The forecasts are anchored to DESI DR1's survey geometry and n(z); the emulators
+make them cheap enough to evaluate inside a likelihood.
 
 | analysis | quantity | targets (per tracer bin) |
 |---|---|---|
