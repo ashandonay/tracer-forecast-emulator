@@ -42,7 +42,7 @@ with `GLIBCXX_3.4.29 not found`, and torch fails the same way at 3.4.30. Which
 paths hit it is not predictable from the command line, so always set it.
 
 `$LOGDIR` in the ShapeFit examples below is
-`~/scratch/bedcosmo/num_tracers/emulator/shapefit/logs`.
+`~/scratch/tracer-forecast-emulator/shapefit/logs`.
 
 ---
 
@@ -282,8 +282,8 @@ scaled rewrites plot in physical units.
 ```bash
 LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
   ~/miniconda3/envs/emulator/bin/python plotting/compare_data.py \
-  $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/fourier_thetacoords/v2 \
-  $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v5
+  $SCRATCH/tracer-forecast-emulator/bao/training_data/dr1/base/fourier_thetacoords/v2 \
+  $SCRATCH/tracer-forecast-emulator/bao/training_data/dr1/base/config/v5
 .../python plotting/compare_data.py DIR_A DIR_B --tracers LRG2 --split test
 ```
 
@@ -424,7 +424,7 @@ Stat-only on both sides: the emulator predicts σ_stat, and DESI's systematic
 layer is applied after it.
 
 **Emulator overlay** (`--emulator`). `SPEC` is a directory of `{tracer}.pt`, or
-a version name under `emulator/{analysis}/models/dr1/base/{quantity}/`;
+a version name under `$SCRATCH/tracer-forecast-emulator/{analysis}/models/dr1/base/{quantity}/`;
 `analysis=SPEC` per analysis. Which version bedcosmo actually deploys is
 bedcosmo's `experiments/num_tracers/emulators.yaml` — read it there, do not
 assume. Predictions go through `util.load_model`,

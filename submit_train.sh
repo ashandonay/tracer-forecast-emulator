@@ -59,7 +59,7 @@ for ((_i = 1; _i <= $#; _i++)); do
         _j=$((_i + 1)); _LOG_ANALYSIS="${!_j:-$_LOG_ANALYSIS}"; break
     fi
 done
-LOG_DIR="${SCRATCH}/bedcosmo/num_tracers/emulator/${_LOG_ANALYSIS}/logs"
+LOG_DIR="${TFE_DATA_ROOT:-${SCRATCH}/tracer-forecast-emulator}/${_LOG_ANALYSIS}/logs"
 
 # ── Defaults ──
 TIME="01:00:00"

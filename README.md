@@ -39,7 +39,8 @@ from those SHAs, not bare `main`.** Neither is on PyPI, and both report version
 evaluation also need `torch` and `mlflow`.
 
 Set `SCRATCH`. All data, models, kernels and runs live under
-`$SCRATCH/bedcosmo/num_tracers/emulator/`; with it unset, `~/scratch` is used.
+`$SCRATCH/tracer-forecast-emulator/` (`~/scratch` when `SCRATCH` is unset);
+set `TFE_DATA_ROOT` to put the tree somewhere else.
 On some machines the env's own libstdc++ must come first:
 `export LD_LIBRARY_PATH=$CONDA_PREFIX/lib:$LD_LIBRARY_PATH` (scipy and torch
 fail with `GLIBCXX_… not found` without it).
@@ -73,7 +74,7 @@ reuse it.
 
 **Data it needs.** The windowed Fourier forecasts (bao `fourier`,
 `fourier_thetacoords`; ShapeFit `covar`) read two precomputed inputs per
-tracer from under `$SCRATCH/bedcosmo/num_tracers/emulator/`: the thecov
+tracer from under `$SCRATCH/tracer-forecast-emulator/`: the thecov
 survey-window kernels in `{analysis}/thecov_kernels/`, and the window matrix
 in `shapefit/window_matrices/`, which both analyses use (`python -m
 tracer_forecast_emulator.shapefit.window_matrix --tracers LRG2` builds it).
@@ -110,7 +111,7 @@ array}` in the units `forecast` returns.
 **Where checkpoints live:** one `.pt` per tracer bin, at
 
 ```
-$SCRATCH/bedcosmo/num_tracers/emulator/{analysis}/models/{release}/{cosmo_model}/{quantity}/{version}/{tracer}.pt
+$SCRATCH/tracer-forecast-emulator/{analysis}/models/{release}/{cosmo_model}/{quantity}/{version}/{tracer}.pt
 ```
 
 bedcosmo's `experiments/num_tracers/emulators.yaml` names the deployed set.
@@ -127,7 +128,7 @@ Each driver runs every tracer bin (`--tracers "LRG2 QSO"` for a subset) into one
 new shared version folder:
 
 ```
-$SCRATCH/bedcosmo/num_tracers/emulator/{analysis}/training_data/[{release}/]{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz
+$SCRATCH/tracer-forecast-emulator/{analysis}/training_data/[{release}/]{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz
 ```
 
 The draws are a Latin hypercube over `N_tracers` (the design-budget box,
@@ -215,7 +216,7 @@ shell drivers put their own checkout's `src/` first on `PYTHONPATH`.
 
 ### Data on disk
 
-Under `$SCRATCH/bedcosmo/num_tracers/emulator/{analysis}/`: `training_data/`,
+Under `$SCRATCH/tracer-forecast-emulator/{analysis}/`: `training_data/`,
 `models/`, `mlruns/`, `logs/`, `thecov_kernels/` (plus `chains/` where MCMC
 runs). MLflow is per analysis, so a run ID resolves in one store only. The
 `{release}` path segment is bao-only, since ShapeFit is DR1-only. Each `.npz`

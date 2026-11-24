@@ -88,8 +88,11 @@ LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
 `scipy.optimize` pulls `_highspy` (`GLIBCXX_3.4.29 not found`) and torch fails
 the same way at 3.4.30. Set it always.
 
-`SCRATCH` must be set, or output lands under `~/scratch` by the fallback in
-`util._scratch_root`.
+All data and run output live under `util.data_root()`:
+`$SCRATCH/tracer-forecast-emulator/`, or `$TFE_DATA_ROOT` when set. `SCRATCH`
+must be set, or the tree lands under `~/scratch` by the fallback in
+`util._scratch_root`. Build paths through `data_root` and the helpers beside it,
+never by hand.
 
 ### Imports: package-qualified
 

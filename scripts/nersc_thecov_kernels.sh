@@ -46,7 +46,7 @@
 #
 # Watch:      squeue -u $USER
 # Post-mortem: sacct -X --format=JobID,State,Elapsed,MaxRSS,ExitCode -j <jobid>
-# Outputs:    $SCRATCH/bedcosmo/num_tracers/emulator/shapefit/thecov_kernels/kernels_<TRACER>_n<N>.npz
+# Outputs:    $SCRATCH/tracer-forecast-emulator/shapefit/thecov_kernels/kernels_<TRACER>_n<N>.npz
 #             NB $SCRATCH is PURGED on a rolling window -- pull these back
 #             rather than leaving them there.
 # Fewer jobs (e.g. one N per tracer):
@@ -61,7 +61,7 @@ JOBLIST="${JOBLIST:-scripts/nersc_joblist.tsv}"
 # `dr1` in the catalogs path -- `survey/catalogs/DR1/...` does not exist.
 LSS_DIR="${LSS_DIR:-/global/cfs/cdirs/desi/public/dr1/survey/catalogs/dr1/LSS/iron/LSScats/v1.5}"
 # Mirrors what util.logs_dir/plots_dir build locally:
-# $SCRATCH/bedcosmo/num_tracers/emulator/<analysis>/<kind>. These are shapefit
+# $SCRATCH/tracer-forecast-emulator/<analysis>/<kind>. These are shapefit
 # work even though the entry point lives in bao/ next to
 # the covariance engine it validates. The script mkdir -p's this, so nothing
 # needs creating by hand.
@@ -77,7 +77,7 @@ case "$ANALYSIS" in
     *) echo "ERROR: ANALYSIS must be 'shapefit' or 'bao' (got '$ANALYSIS')" >&2
        exit 2 ;;
 esac
-OUTDIR="${OUTDIR:-$SCRATCH/bedcosmo/num_tracers/emulator/$ANALYSIS/thecov_kernels}"
+OUTDIR="${OUTDIR:-${TFE_DATA_ROOT:-$SCRATCH/tracer-forecast-emulator}/$ANALYSIS/thecov_kernels}"
 KMODES="${KMODES:-5000}"
 # Kernel k-grid. KMIN sits a bin below FIT_KMIN on purpose: thecov miscounts
 # Nmodes in the first bin of its enumeration, so building on the fit's own

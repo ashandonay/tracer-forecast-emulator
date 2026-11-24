@@ -70,6 +70,7 @@ import numpy as np
 from tracer_forecast_emulator.util import (  # noqa: E402
     TRACER_COLORS,
     _scratch_root,
+    data_root,
     desi_dr1_stat_sigmas,
     emulator_box,
     fiducial_sample,
@@ -305,15 +306,14 @@ def emulator_dir(analysis: str, quantity: str, spec: str) -> Path:
     """A checkpoint directory from a version name or a path.
 
     An existing directory is used as given; anything else is a version under
-    the deploy tree, ``emulator/{analysis}/models/dr1/base/{quantity}/{spec}``
+    the deploy tree, ``{data_root}/{analysis}/models/dr1/base/{quantity}/{spec}``
     (`util.deploy_checkpoint_path`'s layout). Which version bedcosmo deploys is
     bedcosmo's ``emulators.yaml``, not this script's to know.
     """
     p = Path(spec).expanduser()
     if p.is_dir():
         return p
-    p = (Path(_scratch_root()) / "bedcosmo" / "num_tracers" / "emulator"
-         / analysis / "models" / "dr1" / "base" / quantity / spec)
+    p = data_root(analysis) / "models" / "dr1" / "base" / quantity / spec
     if not p.is_dir():
         raise SystemExit(f"--emulator {spec!r}: no such directory {p}")
     return p

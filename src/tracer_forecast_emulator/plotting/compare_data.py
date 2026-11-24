@@ -11,8 +11,8 @@ physical units before plotting so a scaled rewrite is still comparable.
 Usage:
     LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \\
       ~/miniconda3/envs/emulator/bin/python plotting/compare_data.py \\
-      $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/fourier_thetacoords/v2 \\
-      $SCRATCH/bedcosmo/num_tracers/emulator/bao/training_data/dr1/base/config/v5
+      $SCRATCH/tracer-forecast-emulator/bao/training_data/dr1/base/fourier_thetacoords/v2 \\
+      $SCRATCH/tracer-forecast-emulator/bao/training_data/dr1/base/config/v5
 """
 from __future__ import annotations
 

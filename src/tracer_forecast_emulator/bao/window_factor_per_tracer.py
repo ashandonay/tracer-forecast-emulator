@@ -46,10 +46,11 @@ from pathlib import Path
 
 import numpy as np
 
+from tracer_forecast_emulator.util import thecov_kernels_dir
+
 warnings.filterwarnings("ignore")
 
-_KERNELS = (Path.home() / "scratch" / "bedcosmo" / "num_tracers" / "emulator"
-            / "shapefit" / "thecov_kernels")
+_KERNELS = thecov_kernels_dir("shapefit")
 _LSS = Path.home() / "data" / "desi" / "lss_dr1"
 _KLIM = (0.02, 0.2, 0.005)
 # Kernel-grid kmin, a bin below the FIT kmin in _KLIM. thecov miscounts the

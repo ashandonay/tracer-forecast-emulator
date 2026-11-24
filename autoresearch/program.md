@@ -24,7 +24,7 @@ cd ~/tracer-forecast-emulator/autoresearch
 PY="$HOME/miniconda3/envs/emulator/bin/python"
 # EMULATOR_DATA_DIR is required: prepare.py's built-in default predates the
 # current training_data layout and no longer resolves.
-export EMULATOR_DATA_DIR=$SCRATCH/bedcosmo/num_tracers/emulator/<analysis>/training_data/<release>/<cosmo_model>/<quantity>/v<N>
+export EMULATOR_DATA_DIR=$SCRATCH/tracer-forecast-emulator/<analysis>/training_data/<release>/<cosmo_model>/<quantity>/v<N>
 export EMULATOR_TRACER=LRG2
 $PY prepare.py    # verify the data loads + print stats
 ```
