@@ -40,6 +40,8 @@ validate_forecast.py     fiducial σ table, σ(N) scaling, damping, kmax
 validate_mean.py         mean-pipeline checks (mapping, AP, shape, covar)
 desi_reference.py        DESI 2024 V App. A datavectors + 4×4 covariances,
                          and App. C Table 11 fiducials (the comparison anchor)
+dr1_likelihood.py        DR1 compressed ShapeFit likelihood with the mean
+                         labels' theory (bedcosmo's tempered DR1 prior)
 compare_to_desi.py       forecast vs DESI data products (shot, pk, cov, sigma)
 comparison_plots.py      sigma / rho / rhomat / mean / score plots vs DESI
 model_config.yaml        NN hyperparameters, one block per cosmo model and quantity
@@ -124,6 +126,10 @@ provides both the REPT theory and the 1-loop displacement variances.
 
 - Output: `$SCRATCH/tracer-forecast-emulator/shapefit/training_data/dr1/{cosmo_model}/{covar|mean}/v{N}/{tracer}_{train,test}.npz`.
   Note this is **6 levels deep** — a shallow `find` will miss it.
+- `--cosmo-samples NPZ` draws the cosmology from a prior-sample file instead
+  of the box, e.g. bedcosmo's tempered DR1 ShapeFit chain; N_tracers stays a
+  Latin hypercube. `--cosmo-uniform-fraction` mixes in uniform rows over the
+  box. `bao/core.InputSampler` holds the mechanism, shared with bao's generator.
 - `--n-samples` is *accepted* rows; the generator redraws against the ~42%
   Ω_m acceptance, so it costs attempts, not samples.
 - `--maxtasksperchild` defaults to 50. **Do not disable it** — the covar

@@ -60,7 +60,9 @@ from tracer_forecast_emulator.bao.core import (
     PARAM_DEFAULTS,
     emulator_target_names,
     generate_dataset,
-    InputSampler,
+    add_cosmo_samples_args,
+    describe_input_sampler,
+    input_sampler_from_args,
     LABEL_KMAX_COV,
 )
 from tracer_forecast_emulator.bao.generation_checkpoint import (
@@ -180,34 +182,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--cosmo-model", type=str, default="base", choices=list(COSMO_MODELS.keys()),
         help="Cosmology model determining which params are varied (default: base).",
     )
-    p.add_argument(
-        "--cosmo-samples", type=str, default=None, metavar="NPZ",
-        help="Draw the cosmology parameters from this file of prior samples "
-             "(an .npz with `samples` and a JSON `metadata` naming its "
-             "`param_names`, e.g. bedcosmo's tempered DR1 prior chains) instead "
-             "of the prior box. N_tracers is still a Latin hypercube over its "
-             "box. Its path, sha256 and metadata are written to "
-             "{name}_meta.json.",
-    )
-    p.add_argument(
-        "--cosmo-uniform-fraction", type=float, default=0.0,
-        help="With --cosmo-samples: the fraction of rows drawn uniformly "
-             "(over --cosmo-uniform-box) instead, so the prior's tails stay "
-             "covered. Recorded per row as `from_cosmo_samples`.",
-    )
-    p.add_argument(
-        "--cosmo-uniform-box", choices=("prior", "samples"), default="prior",
-        help="Where the uniform rows are drawn: 'prior' (default), the model's "
-             "prior box and constraints -- the support bedcosmo's prior samples "
-             "from, so the emulator covers every cosmology it can draw -- or "
-             "'samples', the samples' own range (see --cosmo-uniform-quantile).",
-    )
-    p.add_argument(
-        "--cosmo-uniform-quantile", type=float, default=0.0,
-        help="With --cosmo-uniform-box samples: the uniform box is the samples' "
-             "[q, 1-q] quantile range per parameter (default 0: their full "
-             "extent, set by a few extreme chain draws).",
-    )
+    add_cosmo_samples_args(p)
     p.add_argument(
         "--area", type=float, default=None,
         help="Effective survey area in deg^2 (fourier only; config is fixed by "
@@ -327,12 +302,7 @@ def main() -> None:
 
     worker_fn, make_task = _backend(args, zrange, z_eff, param_defaults)
 
-    if not args.cosmo_samples and (args.cosmo_uniform_fraction or args.cosmo_uniform_quantile):
-        raise SystemExit("--cosmo-uniform-fraction/--cosmo-uniform-quantile need --cosmo-samples")
-    sampler = InputSampler(
-        priors, constraints, seed=args.seed, sigma_clip=args.sigma_clip,
-        samples_path=args.cosmo_samples, uniform_fraction=args.cosmo_uniform_fraction,
-        uniform_box=args.cosmo_uniform_box, box_quantile=args.cosmo_uniform_quantile)
+    sampler = input_sampler_from_args(args, priors, constraints)
 
     target_names = emulator_target_names(args.tracer_bin, args.data_release)
 
@@ -346,11 +316,7 @@ def main() -> None:
           f"[{priors['N_tracers']['low']:.3g}, {priors['N_tracers']['high']:.3g}]")
     print("Using priors:", priors)
     if sampler.from_samples:
-        print(f"Cosmology from samples: {sampler.provenance['path']} "
-              f"({sampler.provenance['n_rows']} rows, "
-              f"{sampler.uniform_fraction:.0%} uniform over the "
-              f"{sampler.provenance['uniform_box']} box "
-              f"{sampler.provenance['bounding_box']})")
+        print(describe_input_sampler(sampler))
     print(f"Active constraints: {list(constraints.keys())}")
     if args.space == "fourier":
         print(f"Redshift range: {zrange}, z_eff = "

@@ -14,6 +14,32 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.4.1] - 2026-12-05
+
+### Added
+
+- `shapefit/dr1_likelihood.py`: DESI DR1's compressed ShapeFit-alone
+  likelihood (Appendix A, six tracers) with the `mean` labels' theory, the
+  same extractor read at DESI's z_eff. One CLASS run serves all six tracers.
+  `evaluate` computes the theory on an .npz of cosmologies; bedcosmo's
+  tempered DR1 ShapeFit prior fits its surrogate to these files and
+  reweights its chains with them.
+- `shapefit/generate_covar_data.py` takes `--cosmo-samples`,
+  `--cosmo-uniform-fraction`, `--cosmo-uniform-box` and
+  `--cosmo-uniform-quantile`, as bao's generator does, through the same
+  `bao.core.InputSampler`. The source file is recorded in
+  `{tracer}_meta.json` and each row's source in `from_cosmo_samples`.
+
+### Changed
+
+- `InputSampler`'s uniform rows over the prior box (`uniform_box="prior"`)
+  take a normal prior's ±`sigma_clip` interval as its box, so ShapeFit's
+  Gaussian `omega_b` and `n_s` work in file mode. The `--cosmo-samples`
+  options and their sampler are built by `bao.core.add_cosmo_samples_args`
+  and `input_sampler_from_args`, shared by both generators.
+
+**Labels:** unchanged.
+
 ## [0.4.0] - 2026-12-03
 
 ### Removed

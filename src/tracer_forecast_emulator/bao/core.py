@@ -904,6 +904,67 @@ def _sample_constrained_pair(
     return out
 
 
+def _prior_bounds(spec, sigma_clip):
+    """(low, high) of one prior: its box, or a normal's +-sigma_clip interval."""
+    if spec["dist"] == "normal":
+        mu, sigma = float(spec["mu"]), float(spec["sigma"])
+        return mu - sigma_clip * sigma, mu + sigma_clip * sigma
+    return float(spec["low"]), float(spec["high"])
+
+
+def add_cosmo_samples_args(p) -> None:
+    """The generators' --cosmo-samples options (`InputSampler`'s file mode)."""
+    p.add_argument(
+        "--cosmo-samples", type=str, default=None, metavar="NPZ",
+        help="Draw the cosmology parameters from this file of prior samples "
+             "(an .npz with `samples` and a JSON `metadata` naming its "
+             "`param_names`, e.g. bedcosmo's tempered DR1 prior chains) instead "
+             "of the prior box. N_tracers is still a Latin hypercube over its "
+             "box. Its path, sha256 and metadata are written to "
+             "{name}_meta.json.",
+    )
+    p.add_argument(
+        "--cosmo-uniform-fraction", type=float, default=0.0,
+        help="With --cosmo-samples: the fraction of rows drawn uniformly "
+             "(over --cosmo-uniform-box) instead, so the prior's tails stay "
+             "covered. Recorded per row as `from_cosmo_samples`.",
+    )
+    p.add_argument(
+        "--cosmo-uniform-box", choices=("prior", "samples"), default="prior",
+        help="Where the uniform rows are drawn: 'prior' (default), the model's "
+             "prior box and constraints -- the support bedcosmo's prior samples "
+             "from, so the emulator covers every cosmology it can draw -- or "
+             "'samples', the samples' own range (see --cosmo-uniform-quantile).",
+    )
+    p.add_argument(
+        "--cosmo-uniform-quantile", type=float, default=0.0,
+        help="With --cosmo-uniform-box samples: the uniform box is the samples' "
+             "[q, 1-q] quantile range per parameter (default 0: their full "
+             "extent, set by a few extreme chain draws).",
+    )
+
+
+def input_sampler_from_args(args, priors, constraints) -> "InputSampler":
+    """The `InputSampler` the --cosmo-samples options and --seed/--sigma-clip name."""
+    if not args.cosmo_samples and (args.cosmo_uniform_fraction or args.cosmo_uniform_quantile):
+        raise SystemExit("--cosmo-uniform-fraction/--cosmo-uniform-quantile need --cosmo-samples")
+    return InputSampler(
+        priors, constraints, seed=args.seed, sigma_clip=args.sigma_clip,
+        samples_path=args.cosmo_samples, uniform_fraction=args.cosmo_uniform_fraction,
+        uniform_box=args.cosmo_uniform_box, box_quantile=args.cosmo_uniform_quantile)
+
+
+def describe_input_sampler(sampler) -> str | None:
+    """One line on where a file-mode sampler's cosmologies come from."""
+    if not sampler.from_samples:
+        return None
+    return (f"Cosmology from samples: {sampler.provenance['path']} "
+            f"({sampler.provenance['n_rows']} rows, "
+            f"{sampler.uniform_fraction:.0%} uniform over the "
+            f"{sampler.provenance['uniform_box']} box "
+            f"{sampler.provenance['bounding_box']})")
+
+
 class InputSampler:
     """The label generator's inputs, drawn one stratified batch at a time.
 
@@ -920,7 +981,8 @@ class InputSampler:
       `uniform_fraction` is instead drawn uniformly, rejecting draws that break
       `constraints`, to keep the prior's tails covered; each row's
       `from_samples` records which it was. `uniform_box` sets where:
-      'prior' (default), the `priors` box -- the support the samples' prior has,
+      'prior' (default), the `priors` box (a normal prior's is its
+      +-sigma_clip interval) -- the support the samples' prior has,
       so an emulator trained on these rows covers every cosmology that prior
       can draw -- or 'samples', the samples' [box_quantile, 1 - box_quantile]
       range per parameter (0 is their full extent, which a long chain sets by a
@@ -969,8 +1031,9 @@ class InputSampler:
         self.samples = samples
         self.uniform_fraction = float(uniform_fraction)
         if uniform_box == "prior":
-            self.low = np.array([self.priors[p]["low"] for p in names], dtype=np.float64)
-            self.high = np.array([self.priors[p]["high"] for p in names], dtype=np.float64)
+            bounds = [_prior_bounds(self.priors[p], self.sigma_clip) for p in names]
+            self.low = np.array([b[0] for b in bounds], dtype=np.float64)
+            self.high = np.array([b[1] for b in bounds], dtype=np.float64)
         else:
             self.low = np.quantile(samples, box_quantile, axis=0)
             self.high = np.quantile(samples, 1.0 - box_quantile, axis=0)
