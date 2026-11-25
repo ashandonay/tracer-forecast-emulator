@@ -358,8 +358,7 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     # against the Fourier-space ('covar') ground truth (they differ ~10%).
     if quantity is None:
         quantity = ckpt.get("quantity") or ("config" if analysis == "bao" else "covar")
-        if analysis == "bao":
-            check_checkpoint_coords(ckpt, quantity)
+        check_checkpoint_coords(ckpt, quantity, analysis)
     print(f"Using ground-truth quantity: {quantity}"
           + (f"  (from checkpoint)" if ckpt.get("quantity") == quantity else "  (default/CLI)"))
 
@@ -648,7 +647,8 @@ def main() -> None:
              "XiSigmaGenerator), 'fourier' / 'fourier_thetacoords' (windowed Fourier "
              "Fisher in DESI's fiducial / theta's coordinates) or 'covar' "
              "(unwindowed Fourier Fisher). For "
-             "shapefit: 'covar' or 'mean'. Pass explicitly only to override.",
+             "shapefit: 'covar' / 'covar_thetacoords' (windowed Fisher in DESI's "
+             "fiducial / theta's coordinates) or 'mean'. Pass explicitly only to override.",
     )
     parser.add_argument(
         "--save-path",

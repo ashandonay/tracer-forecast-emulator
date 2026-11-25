@@ -12,7 +12,7 @@ make them cheap enough to evaluate inside a likelihood.
 |---|---|---|
 | `bao` | `fourier` (default), `config`, `fourier_thetacoords` | anisotropic bins: `sigma_DH_over_rd`, `sigma_DM_over_rd`, `rho_DH_DM`; isotropic bins (BGS, QSO): `sigma_DV_over_rd` |
 | `bao` | `lya` | the Lya_QSO bin, same anisotropic triplet |
-| `shapefit` | `covar` (default) | `sigma_qiso`, `sigma_qap`, `sigma_f_sigmar`, `sigma_m` and the six `rho_*` between them |
+| `shapefit` | `covar` (default), `covar_thetacoords` | `sigma_qiso`, `sigma_qap`, `sigma_f_sigmar`, `sigma_m` and the six `rho_*` between them, of the quantities `mean` predicts |
 | `shapefit` | `mean` (emulator only) | `qiso`, `qap`, `f_sigmar`, `m` |
 
 Every target is dimensionless: σ of a distance ratio (D/r_d) or of a ShapeFit
@@ -244,7 +244,9 @@ keep such runs out of a directory you train from.
 > legacy `fourier_space.py main()`'s 2×2 covariance contract
 > (`cov_DH_over_rd_DH_over_rd`, …). As an eval quantity in `util.get_pipeline`,
 > it is the σ-triplet from an unwindowed Fourier forecast. Neither is a label
-> set `forecast` produces. In ShapeFit, `covar` is simply the σ/ρ labels.
+> set `forecast` produces. In ShapeFit, `covar` is the σ/ρ labels in DESI's
+> fiducial coordinates and `covar_thetacoords` the same in θ's
+> (`shapefit/generate_covar_data.py --coords theta`).
 
 ### DESI inputs
 

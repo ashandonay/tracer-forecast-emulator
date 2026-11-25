@@ -212,6 +212,103 @@ def resolve_cosmology(spec=None) -> Dict[str, float]:
         return desi_reference.dr1_bestfit_cosmology()
     raise ValueError(f"cosmology must be 'fiducial', 'dr1_map' or a dict, got {spec!r}")
 
+
+# The coordinates `build_shapefit_likelihood` forecasts in, as in bao
+# (`bao.core.COORDS`).
+#   theta     the data in the sampled cosmology's own coordinates, q = 1. The
+#             thecov kernels and the window are fiducial geometry, so away from
+#             the fiducial the windowed forecast mixes coordinate systems.
+#   fiducial  the data in DESI's fiducial coordinates, as DESI lays them out.
+#             The frozen kernels and the window are exact there. The template
+#             stays theta's; theta's field is seen through the AP dilation
+#             q' = D_theta / D_fid at z_eff, so the Fisher is centred at q'.
+#             REPT applies the full AP map, Jacobian included (velocileptors'
+#             `Vfac`), so the model at q' IS theta's field in fiducial
+#             coordinates -- the data vector and the covariance's theory are
+#             both that model, and nothing like bao's fixed-smooth model or
+#             covariance rescale is needed.
+# The cosmology is theta in both: this is not a cosmology held at the fiducial
+# (bedcosmo's `emulator_covariance: fiducial` is that).
+COORDS = ("theta", "fiducial")
+
+# The template fiducial's Cosmology, one instance per process so its CLASS run
+# is paid once (a ("DESI", theta) tuple re-runs CLASS). It is the cosmology the
+# thecov kernels and window matrices were built at (cosmoprimo's DESI()).
+_FID_STATE: Dict[str, object] = {}
+
+
+def fiducial_cosmology() -> Dict:
+    """{'theta': cosmoprimo params, 'cosmo': Cosmology} of `FIDUCIAL_SAMPLE`."""
+    if "cosmo" not in _FID_STATE:
+        theta = _to_shapefit_cosmo_params({**PARAM_DEFAULTS, **FIDUCIAL_SAMPLE})
+        _FID_STATE.update(theta=theta, cosmo=get_cosmo(("DESI", dict(theta))))
+    return _FID_STATE
+
+
+def fiducial_dilation(cosmo_t, z: float, cosmo_f=None) -> Dict[str, float]:
+    """desilike's (qiso, qap) for coordinates assumed fiducial, universe theta.
+
+    `APEffect` builds qpar = DH/DH_fid and qper = DM/DM_fid in Mpc/h (h cancels
+    in both ratios), then qiso = qpar^(1/3) qper^(2/3), qap = qpar/qper. This is
+    the GEOMETRIC dilation, with no r_d in it: it is what puts theta's own model
+    on DESI-fiducial coordinates. DESI's compressed q's are r_d-normalized; the
+    map to them is `mean_convention`'s.
+    """
+    if cosmo_f is None:
+        cosmo_f = fiducial_cosmology()["cosmo"]
+    qpar = float(cosmo_f.efunc(z) / cosmo_t.efunc(z))
+    qper = float(cosmo_t.comoving_angular_distance(z)
+                 / cosmo_f.comoving_angular_distance(z))
+    return {"qiso": qpar ** (1.0 / 3.0) * qper ** (2.0 / 3.0), "qap": qpar / qper}
+
+
+def mean_convention(theta_cosmo: Dict[str, float], cosmo, tracer_bin: str,
+                    z: float, center: Dict[str, float] | None = None) -> Dict[str, float]:
+    """The map from the Fisher's template parameters to the quantities the MEAN
+    labels are in, at theta.
+
+    The Fisher varies (qiso, qap, df, dm) of a template at theta, centred at
+    `center` (q = 1 in theta's coordinates, q' in fiducial ones). The mean
+    labels -- and so the emulator likelihood that pairs the two -- are DESI's
+    compressed parameters of theta against the DESI fiducial
+    (`fourier_space._worker_run_mean_targets`). The covariance labels are the
+    covariance of those same quantities, as bao's are of the D/r_d its means
+    predict. The map, exact in the template parameters:
+
+        qiso_mean = qiso * qiso_DESI(theta) / center_qiso
+        qap_mean  = qap  * qap_DESI(theta)  / center_qap
+        m_mean    = m_DESI(theta) + j_m * dm,       j_m = sech^2(a ln s)
+        f_sigmar_mean = f_sigmar_DESI(theta) * df * exp(c * j_m * dm)
+
+    with s = r_d,theta / r_d,fid (h^-1 Mpc) and c = DESI's Eq. (4.10)
+    coefficient. A dilation of theta's template moves D at theta's r_d, so it
+    moves D/r_d by the same fraction. The template's tilt dm is applied about
+    kp, while DESI's slope is read at kp / s (desilike's
+    `ShapeFitPowerSpectrumExtractor._set_base`), where the tilt's log-slope is
+    dm sech^2(a ln s). df scales f; DESI's f sigma_s8 is f times a fixed
+    amplitude times exp(c m).
+
+    The DESI values come from the mean labels' own extractor (z rounded to
+    `fourier_space._MEAN_Z_QUANTUM` decimals, as the mean labels are), so the
+    two label sets share one definition. At the fiducial every factor is 1 and
+    the map is the template's own (f_sigmar_fid * df * exp(c dm), m = dm).
+    """
+    from tracer_forecast_emulator.shapefit import fourier_space as _fs
+    sample = {"omega_cdm": theta_cosmo["omega_cdm"], "omega_b": theta_cosmo["omega_b"],
+              "h": theta_cosmo["h"], "ln10A_s": theta_cosmo["logA"],
+              "n_s": theta_cosmo["n_s"], "w0": theta_cosmo["w0_fld"],
+              "wa": theta_cosmo["wa_fld"]}
+    truth = _fs._truth_compressed(sample, tracer_bin, float(z))
+    center = center or {"qiso": 1.0, "qap": 1.0}
+    s = float(cosmo.rs_drag / fiducial_cosmology()["cosmo"].rs_drag)
+    return {
+        "qiso": truth["qiso"] / float(center["qiso"]),
+        "qap": truth["qap"] / float(center["qap"]),
+        "f_sigmar": truth["f_sigmar"],
+        "m": truth["m"],
+        "j_m": float(1.0 / np.cosh(_SHAPEFIT_A * np.log(s)) ** 2),
+    }
+
 # ===========================================================================
 # Emulator targets: 4x4 (qiso, qap, f_sigmar, m) marginalized covariance,
 # emitted as 4 marginal sigmas + 6 pairwise correlations. The sigma_/rho_
@@ -552,6 +649,7 @@ def build_shapefit_likelihood(
     nuisance_fid: Dict[str, float] | None = None,
     cov_params: Dict[str, float] | None = None,
     allow_mixed_window: bool = False,
+    coords: str = "theta",
 ) -> Dict:
     """Build the pre-recon full-shape Gaussian likelihood for one tracer bin.
 
@@ -578,6 +676,15 @@ def build_shapefit_likelihood(
     `wmatrix` and `windowed_cov` must be set together or not at all; a half-set
     pair raises unless `allow_mixed_window=True`.
 
+    `coords` picks the coordinates the data are forecast in (`COORDS`).
+    'fiducial' needs the windowed cell (covariance and window together): the
+    frozen kernels and the window are what it makes exact. Its q's are centred
+    on q' (`coords_q`).
+
+    The returned `to_mean` is the map from the Fisher's template parameters to
+    the quantities the mean labels are in (`mean_convention`), which
+    `fourier_space._sf_fisher_reduction` applies.
+
     `windowed_cov` replaces the unwindowed `ObservablesCovarianceMatrix`
     Gaussian with the windowed one built from thecov's cached survey kernels.
     It needs kernels on disk for this tracer at N=1.0 and the
@@ -586,6 +693,20 @@ def build_shapefit_likelihood(
     until the six production sets land; the numbers it changes are large
     (sigma drops ~30%, and sigma(m) is 12% higher than on the miscounted grid).
     """
+    if coords not in COORDS:
+        raise ValueError(f"coords={coords!r}; expected one of {COORDS}")
+    if coords == "fiducial" and (not windowed_cov or wmatrix is None
+                                 or cov_params is not None
+                                 or cov_override is not None):
+        # The unwindowed covariance is not fiducial geometry, and cov_params /
+        # cov_override supply a covariance this build would not describe.
+        raise ValueError(
+            "coords='fiducial' needs windowed_cov=True with a wmatrix, and no "
+            f"cov_params or cov_override (got windowed_cov={windowed_cov}, "
+            f"wmatrix={'set' if wmatrix is not None else 'None'}, "
+            f"cov_params={cov_params}, cov_override="
+            f"{'set' if cov_override is not None else 'None'})")
+
     cfg = get_tracer_config(tracer_bin, data_release=data_release)
     if tracer_config is not None:
         cfg.update(tracer_config)
@@ -856,6 +977,15 @@ def build_shapefit_likelihood(
         apmode="qisoqap",
         with_now="peakaverage",
     )
+
+    # The template stays theta's. In fiducial coordinates the data are theta's
+    # field as DESI lays it out, which is the model at the AP dilation q', so
+    # the q's are centred there: the data vector, the covariance's theory and
+    # the Fisher are all evaluated at q'.
+    coords_q = None
+    if coords == "fiducial":
+        coords_q = fiducial_dilation(cosmo, z)
+        params.update(coords_q)
 
     # Merge the EFT nuisance fiducials HERE, not where `params` is first
     # built: for REPT `theory_fiducial_params` returns {b1p} alone -- every
@@ -1258,6 +1388,7 @@ def build_shapefit_likelihood(
         )
 
     cov_components["C_total"] = np.array(C_full, copy=True)
+    to_mean = mean_convention(theta_cosmo, cosmo, tracer_bin, z, center=coords_q)
     return {
         "likelihood": likelihood,
         "template": template,
@@ -1266,6 +1397,14 @@ def build_shapefit_likelihood(
         "z_eff": float(z),
         "f_sigmar_fid": f_sigmar_fid,
         "m_fid": m_fid,
+        "coords": coords,
+        # The q's the Fisher is centred on in fiducial coordinates (None in
+        # theta's, where they are 1).
+        "coords_q": coords_q,
+        "to_mean": to_mean,
+        # The f_sigmar sigma(f_sigmar) is an error on: the mean labels' value at
+        # theta. Fractional errors divide by this, not by f_sigmar_fid.
+        "f_sigmar_ref": float(to_mean["f_sigmar"]),
         "shapefit_kp": _SHAPEFIT_KP,
         "shapefit_a": _SHAPEFIT_A,
         "cov_components": cov_components,

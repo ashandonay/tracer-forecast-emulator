@@ -26,9 +26,24 @@ THE ARMS
 Per (tracer, Omega_m), from ONE theory evaluation each, everything except the
 kernels held identical:
 
-    frozen        fiducial kernels, cosmo=None            <- production today
+    frozen        fiducial kernels, cosmo=None            <- theta-coordinate labels
     frozen+full   fiducial kernels, cosmo=<sampled>       <- both corrections on
     true          true_omega_m=<Om>, AND cosmo=<sampled>  <- ground truth
+    fidcoords     fiducial kernels, cosmo=None, the forecast in DESI's fiducial
+                  coordinates (core.COORDS)               <- the `covar` labels
+
+All arms emit the same targets (the mean labels' quantities), so `fidcoords`
+against `true` measures the coordinates, not the convention. Its theory input
+is theta's field in fiducial coordinates, so it is exempt from the
+identical-theory check; in those coordinates the frozen kernels ARE the
+survey's geometry and the catalog density is native, so it takes no `cosmo=`.
+
+`fidcoords` and `true` are not the same measurement: the fit range
+[0.02, 0.2] in fiducial k is [0.02/q', 0.2/q'] in theta's k, anisotropically
+(q'_par != q'_per). For full shape sigma depends strongly on kmax, so their
+difference is mostly that range, not an error in either. Matching the range
+(isotropically, by q'_iso) removes most of it where |q' - 1| is small; the
+anisotropic part cannot be matched in multipole space.
 
 `cosmo=` on the true arm is NOT optional: `thecov_kernels
 --omega-m` moves the randoms' POSITIONS and nothing else, while `nz_raw` stays a
@@ -156,7 +171,7 @@ def _sample_for(tracer, om, n_factor):
             "N_tracers": float(ntracers(tracer, "dr1")) * float(n_factor)}
 
 
-def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None):
+def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None, coords="theta"):
     """One arm: (data cov, sigmas, rhos, pk_ext, target cov).
 
     `cap_out`, if given, is updated with the raw spy capture -- `ells` in
@@ -171,7 +186,7 @@ def run_arm(tracer, om, extra, *, n_factor=1.0, cap_out=None):
         targets = fs.run_fisher(
             sample, tracer_bin=tracer, zrange=tuple(cfg["zrange"]),
             z_eff=float(cfg["z_eff"]), area=tracer_area(tracer, "dr1"),
-            windowed_cov=True, wmatrix=W,
+            windowed_cov=True, wmatrix=W, coords=coords,
         )
     if cap_out is not None:
         cap_out.update(cap)
@@ -205,15 +220,19 @@ def compare(tracer, om, n_factor=1.0, joint=False):
     if joint:
         arms["joint"] = dict(cosmo=cosmo, true_omega_m=float(om),
                              frame_fixed=False)
+    arms["fidcoords"] = dict(cosmo=None)
     ref = "joint" if joint else "true"
     out = {}
     for name, extra in arms.items():
-        C, sig, rho, pk, Ct = run_arm(tracer, om, extra, n_factor=n_factor)
+        C, sig, rho, pk, Ct = run_arm(
+            tracer, om, extra, n_factor=n_factor,
+            coords="fiducial" if name == "fidcoords" else "theta")
         out[name] = dict(C=C, sigma=sig, rho=rho, pk=pk, Ctgt=Ct)
 
-    # The theory must be identical across arms; only the kernels may differ.
+    # The theory must be identical across the theta-coordinate arms; only the
+    # kernels may differ.
     pk_ref = out["frozen"]["pk"]
-    for name in [k for k in arms if k != "frozen"]:
+    for name in [k for k in arms if k not in ("frozen", "fidcoords")]:
         d = float(np.max(np.abs(out[name]["pk"] - pk_ref)))
         if d > 0:
             raise RuntimeError(
@@ -223,7 +242,7 @@ def compare(tracer, om, n_factor=1.0, joint=False):
 
     # And the covariances must NOT be identical: a silent no-op would score the
     # approximation against itself and report zero error.
-    pairs = [("frozen", "frozen+full"), ("frozen", "true")]
+    pairs = [("frozen", "frozen+full"), ("frozen", "true"), ("frozen", "fidcoords")]
     if joint:
         # `true` and `joint` differ ONLY in whether the density was rescaled or
         # built in. Identical would mean the joint kernel never loaded.
@@ -253,7 +272,7 @@ def _report(tracer, om, res):
     print(f"  {'arm':<13}{'D_J data':>10}{'D_J tgt':>10}{'max|sig-1|':>12}"
           f"{'max|drho|':>11}   sigma ratios (" + ", ".join(_PHYS) + ")")
     print(f"  reference arm: {ref}")
-    for name in [k for k in ("frozen", "frozen+full", "true", "joint")
+    for name in [k for k in ("frozen", "frozen+full", "fidcoords", "true", "joint")
                  if k in res and k != ref]:
         s, r = res[name]["sigma"], res[name]["rho"]
         # NO D_J -> sigma conversion, in EITHER column. Both sqrt(D_J/2) and the

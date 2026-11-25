@@ -855,7 +855,7 @@ def check_compressed(tracers: List[str], theory: str = "rept",
             continue
         ours = our_forecast(tracer, theory=theory, windowed=windowed)
         t = ours["targets"]
-        fsr_frac = t["sigma_f_sigmar"] / float(ours["info"]["f_sigmar_fid"])
+        fsr_frac = t["sigma_f_sigmar"] / float(ours["info"]["f_sigmar_ref"])
         pairs = [
             (t["sigma_qiso"], ref["sigma_qiso"]),
             (t["sigma_qap"], ref["sigma_qap"]),

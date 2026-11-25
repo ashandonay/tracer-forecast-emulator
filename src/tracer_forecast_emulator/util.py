@@ -946,37 +946,49 @@ def fiducial_sample(analysis: str) -> Dict[str, float]:
     raise ValueError(f"Unknown analysis: {analysis!r}")
 
 
-# The bao quantity each coordinate system's windowed Fourier labels are stored
-# under (training_data/.../{quantity}/vN) and scored against. Same sigma-triplet
-# contract, different numbers, so they are separate quantities, as config and
-# fourier are. Fiducial coordinates are the label default.
-FOURIER_QUANTITY = {"theta": "fourier_thetacoords", "fiducial": "fourier"}
+# The quantity each coordinate system's windowed Fourier labels are stored under
+# (training_data/.../{quantity}/vN) and scored against, per analysis. Same
+# target contract, different numbers, so they are separate quantities, as bao's
+# config and fourier are. Fiducial coordinates are the label default and keep
+# the plain name; theta's carry the suffix.
+COORDS_QUANTITY = {
+    "bao": {"theta": "fourier_thetacoords", "fiducial": "fourier"},
+    "shapefit": {"theta": "covar_thetacoords", "fiducial": "covar"},
+}
+FOURIER_QUANTITY = COORDS_QUANTITY["bao"]
+
+
+def quantity_coords(analysis: str, quantity: str) -> str | None:
+    """The coordinate system an analysis' quantity is in; None for quantities
+    without one (bao's config, lya, unwindowed covar; shapefit's mean)."""
+    return {q: c for c, q in COORDS_QUANTITY.get(analysis, {}).items()}.get(quantity)
 
 
 def fourier_coords(quantity: str) -> str | None:
     """The Fourier coordinate system a bao quantity is in; None for the others."""
-    return {q: c for c, q in FOURIER_QUANTITY.items()}.get(quantity)
+    return quantity_coords("bao", quantity)
 
 
-def check_checkpoint_coords(ckpt: dict, quantity: str) -> None:
-    """Refuse a bao Fourier checkpoint whose recorded coordinates disagree.
+def check_checkpoint_coords(ckpt: dict, quantity: str, analysis: str | None = None) -> None:
+    """Refuse a checkpoint whose recorded coordinates disagree with its quantity.
 
-    The quantity names were swapped: `fourier` once meant theta's
-    coordinates and now means DESI's fiducial ones. train.py records `coords`
-    beside `quantity`, and the migration added it to every checkpoint it
-    rewrote, so a Fourier checkpoint without it predates the rename and its
-    `quantity` cannot be trusted.
+    In both analyses the plain quantity name (bao `fourier`, shapefit `covar`)
+    once meant theta's coordinates and now means DESI's fiducial ones. train.py
+    records `coords` beside `quantity`, so a checkpoint of a coordinate quantity
+    without it predates the rename and its `quantity` cannot be trusted.
     """
-    want = fourier_coords(quantity)
-    if want is None or ckpt.get("analysis", "bao") != "bao":
+    analysis = analysis or ckpt.get("analysis", "bao")
+    want = quantity_coords(analysis, quantity)
+    if want is None:
         return
     have = ckpt.get("coords")
     if have != want:
         raise ValueError(
-            f"checkpoint quantity {quantity!r} is in {want} coordinates but the "
-            f"checkpoint records coords={have!r}. A checkpoint without `coords` "
-            f"predates the quantity rename (when 'fourier' meant theta "
-            f"coordinates): migrate it, or pass --quantity explicitly.")
+            f"{analysis} checkpoint quantity {quantity!r} is in {want} "
+            f"coordinates but the checkpoint records coords={have!r}. A "
+            f"checkpoint without `coords` predates the quantity rename (when "
+            f"{quantity!r} meant theta coordinates): migrate it, or pass "
+            f"--quantity explicitly.")
 
 
 # The fiducial D/r_d the bao generators converted sigma_q with. Returned beside
@@ -1000,7 +1012,8 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
     trained on (the rest stay at their fiducial defaults).
 
     ``ground_truth_fn`` returns the targets by name plus bookkeeping keys that
-    are not targets: shapefit covar's ``z_eff``, ``f_sigmar_fid``, ``m_fid``;
+    are not targets: shapefit covar's ``z_eff``, ``f_sigmar_fid``, ``m_fid``,
+    ``f_sigmar_ref``;
     bao's ``{DH,DM,DV}_over_rd_fid``. Read targets through ``target_names``.
     """
 
@@ -1009,9 +1022,11 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
                       if tracer_bin and not (analysis == "bao" and quantity == "lya") else None)
 
     if analysis == "shapefit":
-        if quantity not in ("covar", "mean"):
+        _sf_coords = quantity_coords("shapefit", quantity)
+        if _sf_coords is None and quantity != "mean":
             raise ValueError(
-                f"Unknown quantity for shapefit: {quantity!r} (expected 'covar' or 'mean')"
+                f"Unknown quantity for shapefit: {quantity!r} "
+                "(expected 'covar', 'covar_thetacoords' or 'mean')"
             )
         if not tracer_bin:
             raise ValueError(
@@ -1020,7 +1035,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         from tracer_forecast_emulator.shapefit import fourier_space as sf_fs
         sf_core = sf_fs.sf_core
 
-        if quantity == "covar":
+        if _sf_coords is not None:
             target_names = list(sf_core.TARGET_NAMES)
             varied = [str(p) for p in param_names] if param_names is not None \
                 else (["N_tracers"] + sf_core.COSMO_MODELS["base"])
@@ -1030,14 +1045,16 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
 
             # Match generate_covar_data.py's DEFAULT (--windowed): thecov survey
             # kernel + matching wmatrix together (the production cell), so eval
-            # scores windowed-trained models against the windowed generator.
+            # scores windowed-trained models against the windowed generator,
+            # in the coordinates the quantity names ('covar' fiducial,
+            # 'covar_thetacoords' theta).
             # z_eff stays None -> derived per sample inside the likelihood build.
-            def ground_truth_fn(_setup, sample, _tracer=tracer_bin):
+            def ground_truth_fn(_setup, sample, _tracer=tracer_bin, _coords=_sf_coords):
                 from tracer_forecast_emulator.shapefit import window_matrix as _wmx
                 wmatrix = _wmx.fit_wmatrix(_tracer)
                 return sf_fs.run_fisher(
                     sample, tracer_bin=_tracer,
-                    windowed_cov=True, wmatrix=wmatrix,
+                    windowed_cov=True, wmatrix=wmatrix, coords=_coords,
                 )
             return priors, target_names, ground_truth_fn, None
 
@@ -1186,7 +1203,7 @@ DEFAULT_FORECAST_QUANTITY = {"bao": "fourier", "shapefit": "covar"}
 # are not among them.
 FORECAST_QUANTITIES = {
     "bao": (*FOURIER_QUANTITY.values(), "config", "lya"),
-    "shapefit": ("covar",),
+    "shapefit": tuple(COORDS_QUANTITY["shapefit"].values()),
 }
 
 
@@ -1224,13 +1241,20 @@ def _label_backend(analysis: str, quantity: str, tracer: str):
             worker, make_task = gcd._backend(args, *gcd._task_inputs(args))
             target_names = list(bao_core.emulator_target_names(tracer, data_release="dr1"))
         elif analysis == "shapefit":
-            if quantity != "covar":
+            coords = quantity_coords("shapefit", quantity)
+            if coords is None:
                 raise ValueError(
-                    f"shapefit forecast computes the 'covar' labels, got {quantity!r}")
+                    f"shapefit forecast computes the 'covar' or 'covar_thetacoords' "
+                    f"labels, got {quantity!r}")
             from tracer_forecast_emulator.shapefit import fourier_space as sf_fs
             from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
+            argv = [] if coords == "fiducial" else ["--coords", coords]
             args = gcd._build_arg_parser().parse_args(
-                ["--tracer-bin", tracer, "--data-release", "dr1"])
+                argv + ["--tracer-bin", tracer, "--data-release", "dr1"])
+            if gcd._quantity(args) != quantity:
+                raise ValueError(
+                    f"the shapefit generator writes {tracer} under "
+                    f"{gcd._quantity(args)!r}, not {quantity!r}")
             worker, make_task = gcd._backend(args, *gcd._task_inputs(args))
             target_names = list(sf_fs.TARGET_NAMES)
         else:
@@ -1253,7 +1277,8 @@ def forecast(analysis: str, tracer: str, N_tracers: float, *,
     N_tracers  absolute number of tracers in the bin.
     quantity   the label quantity; default `DEFAULT_FORECAST_QUANTITY` (bao
                'fourier', shapefit 'covar'), and 'lya' for bao's Lya_QSO.
-               bao also takes 'config' and 'fourier_thetacoords'.
+               bao also takes 'config' and 'fourier_thetacoords', shapefit
+               'covar_thetacoords'.
     cosmology  keyword overrides of `fiducial_sample(analysis)` (bao: Om,
                hrdrag, Ok, w0, wa; shapefit: omega_cdm, omega_b, h, ln10A_s,
                n_s, w0, wa). Anything not given stays at the DESI fiducial;
@@ -2535,8 +2560,9 @@ def desi_dr1_stat_sigmas(analysis: str, tracer_bin: str, fid: Dict[str, float]) 
     shapefit: DESI 2024 V Appendix A (ShapeFit-alone), via `sigma_targets`.
         sigma_qiso/qap are fractional and sigma_m absolute in both; DESI's
         f sigma_s8 error is a fraction of THEIR fiducial, so it is put back on
-        OUR scale with `fid["f_sigmar_fid"]` -- the normalisation
-        `compare_to_desi.py` uses.
+        OUR scale with `fid["f_sigmar_ref"]` (the f_sigmar our
+        sigma_f_sigmar is an error on) -- the normalisation `compare_to_desi.py`
+        uses.
     """
     if analysis == "bao":
         from tracer_forecast_emulator.bao import desi_reference as ref
@@ -2550,7 +2576,7 @@ def desi_dr1_stat_sigmas(analysis: str, tracer_bin: str, fid: Dict[str, float]) 
     if analysis == "shapefit":
         from tracer_forecast_emulator.shapefit import desi_reference as ref
         t = dict(ref.sigma_targets(tracer_bin))
-        t["sigma_f_sigmar"] = float(t.pop("sigma_f_sigmar_frac")) * float(fid["f_sigmar_fid"])
+        t["sigma_f_sigmar"] = float(t.pop("sigma_f_sigmar_frac")) * float(fid["f_sigmar_ref"])
         return t
     raise ValueError(f"Unknown analysis: {analysis!r}")
 
