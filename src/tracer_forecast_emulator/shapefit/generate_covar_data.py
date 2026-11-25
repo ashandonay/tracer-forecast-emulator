@@ -11,7 +11,8 @@ theory, with the template at the sampled cosmology, forecast in DESI's fiducial
 coordinates, where the frozen kernels and the window are exact. Needs thecov
 kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid; it raises if
 they are absent rather than falling back. The sampling
-(constrained Latin-hypercube), spawn worker Pool, progress/ETA loop and the
+(constrained Latin-hypercube, or a prior-sample file via --cosmo-samples:
+bao/core.InputSampler), spawn worker Pool, progress/ETA loop and the
 train/test .npz writer are shared with the BAO pipeline (bao/core.py
 generate_dataset); only the per-sample compute lives here.
 
@@ -44,6 +45,11 @@ import traceback
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
+from tracer_forecast_emulator.bao.core import (
+    add_cosmo_samples_args,
+    describe_input_sampler,
+    input_sampler_from_args,
+)
 from tracer_forecast_emulator.bao.generation_checkpoint import (
     GenerationCheckpoint,
     add_checkpoint_args,
@@ -132,6 +138,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         "--cosmo-model", type=str, default="base", choices=list(COSMO_MODELS.keys()),
         help="Cosmology model determining which params are varied (default: base).",
     )
+    add_cosmo_samples_args(p)
     p.add_argument(
         "--area", type=float, default=None,
         help="Effective survey area in deg^2, for the survey shell volume "
@@ -227,6 +234,10 @@ def main() -> None:
     # nbar, so the emulator would learn that DESI is MORE constraining than it
     # is, worst exactly on the LRG bins.
     worker_fn, make_task = _backend(args, zrange, z_eff, param_defaults, area)
+    # Rows outside the Omega_m domain (core._check_omega_m) fail in the worker
+    # and are redrawn, in both modes. A prior-sample file drawn under the same
+    # constraint never produces one; its uniform rows can.
+    sampler = input_sampler_from_args(args, priors, constraints)
 
     target_names = sf_core.emulator_target_names(args.tracer_bin, args.data_release)
 
@@ -238,6 +249,8 @@ def main() -> None:
     print(f"N_tracers prior: [{priors['N_tracers']['low']:.3g}, "
           f"{priors['N_tracers']['high']:.3g}]")
     print("Using priors:", priors)
+    if sampler.from_samples:
+        print(describe_input_sampler(sampler))
     print(f"Active constraints: {list(constraints.keys())}")
     print(f"Redshift range: {zrange}, z_eff = "
           f"{'derived per sample' if z_eff is None else f'{z_eff:.3f} (pinned)'}")
@@ -282,6 +295,7 @@ def main() -> None:
             maxtasksperchild=args.maxtasksperchild or None,
             diagnostics=diagnostics,
             checkpoint=checkpoint,
+            sampler=sampler,
         )
         print(f"Generated dataset with shape X={X.shape}, y={y.shape}")
         save_dataset(
@@ -294,6 +308,9 @@ def main() -> None:
             name=name,
             version=args.version,
             extras=diagnostics,
+            metadata={"ntracers_prior": priors["N_tracers"],
+                      **({"cosmo_samples": sampler.provenance}
+                         if sampler.from_samples else {})},
         )
         # Only now: the dataset is on disk, so the partial file is redundant.
         checkpoint.remove()
