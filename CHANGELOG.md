@@ -14,6 +14,54 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.3.0] - 2026-11-24
+
+### Changed
+
+- ShapeFit covariance labels are forecast in DESI's fiducial coordinates by
+  default, as bao's Fourier labels are. The template stays at θ; θ's field
+  is seen through the AP dilation q' = D_θ/D_fid at z_eff, where the frozen
+  thecov kernels and the window are exact. `generate_covar_data.py` takes
+  `--coords {fiducial,theta}`: fiducial coordinates write to `covar/`,
+  θ coordinates to the new quantity `covar_thetacoords/`. `--no-windowed` and
+  `--fixed-template` resolve to `theta`; an explicit `--coords fiducial` there
+  is refused.
+- ShapeFit σ and ρ are now those of the quantities the `mean` labels are in
+  (DESI's compressed parameters of θ against the DESI fiducial), so they
+  mean what bao's σ(D/r_d) mean. Before, they were the template's own
+  parameters: σ(qiso) and σ(qap) fractional rather than errors on the mean's
+  r_d-normalized q, σ(f_sigmar) relative to the template's f σ_r(8) rather
+  than DESI's f σ_r(8 r_d,θ/r_d,fid), and σ(m) at the template's pivot
+  rather than DESI's. The factors are 1 at the fiducial and can be far from
+  it elsewhere; bedcosmo's likelihood assumed this convention all along.
+- `util.check_checkpoint_coords` covers ShapeFit: eval refuses a `covar`
+  checkpoint without a matching `coords` record, as it does for bao `fourier`.
+  `train.py` records `coords` for ShapeFit quantities.
+- `shapefit/frozen_kernel_check.py` has a `fidcoords` arm (fiducial
+  coordinates, frozen kernels) beside the theta-coordinate ones.
+- `shapefit/regress_sigmas.py` dumps both arms (`covar/`, `covar_thetacoords/`)
+  with the template-basis 4×4 and the map to the mean's quantities.
+
+### Added
+
+- `util.COORDS_QUANTITY` and `util.quantity_coords` (bao's
+  `FOURIER_QUANTITY` and `fourier_coords` remain);
+  `shapefit.core.COORDS`, `fiducial_dilation`, `mean_convention`;
+  `shapefit.fourier_space.to_mean_basis`; `coords` on
+  `build_shapefit_likelihood`, `build_prod_likelihood` and `run_fisher`
+  (library default `theta`); `f_sigmar_ref` in `run_fisher`'s output.
+- `forecast("shapefit", ..., quantity="covar_thetacoords")`.
+- `shapefit/fid_frame_check.py`, the ShapeFit counterpart of
+  `bao/fid_frame_check.py`: `covar` and `covar_thetacoords` scored against
+  references with kernels and window rebuilt at θ, and the figure
+  (`plots/shapefit_fid_coords_validation.png`).
+
+**Labels:** ShapeFit `covar` moves: fiducial coordinates, and σ/ρ in the
+mean labels' quantities (both coordinate systems). Every ShapeFit covar
+dataset and emulator needs regenerating; existing `covar/v*` are θ-coordinate,
+template-convention sets, and eval refuses their checkpoints under `covar`.
+bao and ShapeFit `mean` unchanged.
+
 ## [0.2.0] - 2026-11-24
 
 ### Changed

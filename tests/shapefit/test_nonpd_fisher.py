@@ -100,7 +100,7 @@ def _v4_task(row):
 
     ns = argparse.Namespace(tracer_bin="LRG2", data_release="dr1", zrange=None,
                             z_eff=None, cosmo_model="base", area=None,
-                            windowed=True, fixed_template=False)
+                            windowed=True, fixed_template=False, coords="theta")
     zrange, z_eff, param_defaults, area = gcd._task_inputs(ns)
     _, make_task = gcd._backend(ns, zrange, z_eff, param_defaults, area)
     return make_task(dict(zip(_V4_PARAMS, _V4_ROWS[row][0])))
@@ -117,8 +117,15 @@ def test_v4_degenerate_row_is_caught_by_the_data_covariance():
 
 @pytest.mark.slow
 def test_v4_healthy_row_still_reproduces_its_label():
-    """Row 37 passes. Its label moved by at most 2e-4 since v4, so this
-    is a tolerance check; the bit-exact check is the regression harness."""
-    out = fs.covar_task(_v4_task(37))
-    got = [out[t] for t in fs.TARGET_NAMES[:4]]
+    """Row 37 passes. v4 stored sigma in the template's own convention (theta
+    coordinates, f_sigmar relative to the template's f_sigmar_fid), so the
+    check reduces the same build with the template's map: the Fisher moved by
+    at most 2e-4 since v4, so this is a tolerance check; the bit-exact check is
+    the regression harness."""
+    sample, tracer, zrange, z_eff, param_defaults, area, release = _v4_task(37)[:7]
+    info = fs.build_prod_likelihood({**param_defaults, **sample}, tracer_bin=tracer,
+                                    zrange=zrange, z_eff=z_eff, area=area,
+                                    data_release=release, coords="theta")
+    info.pop("to_mean")              # the template's own map (`_mean_map`)
+    got = np.sqrt(np.diag(fs._sf_fisher_reduction(info)))
     np.testing.assert_allclose(got, _V4_ROWS[37][1], rtol=1e-3)

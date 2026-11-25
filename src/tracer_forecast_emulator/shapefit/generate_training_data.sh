@@ -9,7 +9,10 @@
 #
 # Options (all have defaults):
 #   --quantity     covar | mean            (default: covar)
-#                    covar -> generate_covar_data.py (errors: sigma/rho)
+#                    covar -> generate_covar_data.py (errors: sigma/rho); the
+#                             folder is the generator's own quantity: covar/
+#                             (DESI's fiducial coordinates, the default) or
+#                             covar_thetacoords/ under `-- --coords theta`
 #                    mean  -> generate_mean_data.py     (qiso,qap,f_sigmar,m)
 #   --data-release      dr1                      (default: dr1) anchors N_tracers box
 #   --cosmo-model  base | base_w | base_w_wa (default: base)
@@ -72,6 +75,29 @@ esac
 
 save_args=()
 [[ -n "$SAVE_PATH" ]] && save_args=(--save-path "$SAVE_PATH")
+
+# The covar folder comes from the generator's own argument resolution (--coords
+# and its default included), per tracer, so the version is counted in the
+# folder the tracers are actually written to. A batch whose tracers resolve to
+# different folders cannot share one v{N}, so it is refused.
+if [[ "$QUANTITY" == "covar" ]]; then
+  QUANTITY="$("$PYBIN" - "$TRACERS" "${EXTRA[@]}" <<'PY'
+import sys
+from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
+tracers, *extra = sys.argv[1:]
+got = {t: gcd._quantity(gcd._build_arg_parser().parse_args(
+           ["--tracer-bin", t, *extra])) for t in tracers.split()}
+if len(set(got.values())) != 1:
+    sys.exit(f"tracers resolve to different quantities {got}; run them as "
+             f"separate batches")
+print(next(iter(got.values())))
+PY
+)"
+  if [[ -z "$QUANTITY" ]]; then
+    echo "ERROR: could not resolve the covar quantity folder." >&2
+    exit 1
+  fi
+fi
 
 # Resolve the version ONCE up front so all tracers land in the same folder.
 # Default (empty) = next free v{N} via util._next_version (no overwrite). All

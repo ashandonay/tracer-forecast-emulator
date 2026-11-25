@@ -266,7 +266,7 @@ def _ours_desi_cov(tracer: str, theory: str, source: str = "plain") -> dict | No
                 return _DESICOV_CACHE[key]
             o = our_forecast(tracer, cov_override=C, theory=base_th, wmatrix=W)
             tg = dict(o["targets"])
-            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_ref"])
             _DESICOV_CACHE[key] = tg
             print(f"  [desi-cov] {tracer}: ok")
     return _DESICOV_CACHE[key]
@@ -286,7 +286,7 @@ def _gather(tracers, theories):
             o = _ours(t, th)
             tg = dict(o["targets"])
             tg["fsr_frac"] = (tg["sigma_f_sigmar"]
-                              / float(o["info"]["f_sigmar_fid"]))
+                              / float(o["info"]["f_sigmar_ref"]))
             entry["theories"][th] = {"targets": tg, "info": o["info"],
                                      "z": o["z_eff"]}
         out[t] = entry
@@ -303,7 +303,8 @@ def _mean_targets(tracer, sample=None):
     info dict. They agree to ~0.02% at the fiducial, but they are different
     objects (the covar template's fiducial IS the sample, so its
     f_sigmar_fid is f*sigma_r(8) while the mean extractor returns
-    f*sigma_r(8s)), and this plot is about the MEAN pipeline.
+    f*sigma_r(8s) in DESI's convention -- the covar path's `f_sigmar_ref`),
+    and this plot is about the MEAN pipeline.
     """
     if sample is None:
         from tracer_forecast_emulator.shapefit.compare_to_desi import FID_SAMPLE
@@ -350,7 +351,7 @@ def _corr_matrix(targets):
 def _sigma_diag(targets, desi=False):
     """The 4 sigmas in matrix order (qiso, qap, f_sigmar, m).
 
-    f_sigmar is FRACTIONAL on both sides -- ours divided by f_sigmar_fid, DESI's
+    f_sigmar is FRACTIONAL on both sides -- ours divided by f_sigmar_ref, DESI's
     by its own f sigma_s8 -- because the two are evaluated at slightly different
     z_eff and f*sigma8 evolves fast (desi_reference docstring). The other three
     are absolute. This common basis is what makes the two covariances comparable
@@ -969,13 +970,13 @@ def _cov_series_targets(name, tracer, theory):
                               cov_override=o["info"]["cov_components"]["C_gauss"],
                               theory=base_th)
             tg = dict(og["targets"])
-            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(og["info"]["f_sigmar_fid"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(og["info"]["f_sigmar_ref"])
             _CACHE[key] = tg
         return _CACHE[key]
     if name == "windowed":
         o = _ours(tracer, f"{theory}+windowedcov")
         tg = dict(o["targets"])
-        tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+        tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_ref"])
         return tg
     if name == "labels":
         key = (tracer, theory, "labels")
@@ -987,7 +988,7 @@ def _cov_series_targets(name, tracer, theory):
                     "--cov-series labels is the production label path, which is "
                     f"REPT; --theory {theory!r} would mislabel it.")
             tg = dict(_dr._prod_covar_targets(tracer))
-            tg["fsr_frac"] = tg["sigma_f_sigmar"] / tg["f_sigmar_fid"]
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / tg["f_sigmar_ref"]
             _CACHE[key] = tg
         return _CACHE[key]
     if name == "windowed_conv_desicfg":
@@ -1009,7 +1010,7 @@ def _cov_series_targets(name, tracer, theory):
                              cov_override=o0["info"]["cov_components"]["C_gauss"],
                              allow_mixed_window=True)
             tg = dict(o["targets"])
-            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_ref"])
             _CACHE[key] = tg
         return _CACHE[key]
     if name == "windowed_conv":
@@ -1024,7 +1025,7 @@ def _cov_series_targets(name, tracer, theory):
             o = our_forecast(tracer, theory=base_th, windowed=True,
                              wmatrix=wmx.fit_wmatrix(tracer))
             tg = dict(o["targets"])
-            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_fid"])
+            tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(o["info"]["f_sigmar_ref"])
             _CACHE[key] = tg
         return _CACHE[key]
     return _ours_desi_cov(tracer, theory, name)
@@ -1268,7 +1269,7 @@ def _fisher_targets_from_info(info):
     R = cov_f / np.outer(s, s)
     names = ("qiso", "qap", "f_sigmar", "m")
     out = {f"sigma_{p}": float(s[i]) for i, p in enumerate(names)}
-    out["fsr_frac"] = float(s[2]) / float(info["f_sigmar_fid"])
+    out["fsr_frac"] = float(s[2]) / float(info["f_sigmar_ref"])
     out["sigma_f_sigmar_frac"] = out["fsr_frac"]
     for a in range(4):
         for b in range(a + 1, 4):
@@ -1761,7 +1762,7 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
             got = _ours(t, f"{theory}+windowedcov")
             tg = dict(got["targets"])
             tg["fsr_frac"] = tg["sigma_f_sigmar"] / float(
-                got["info"]["f_sigmar_fid"])
+                got["info"]["f_sigmar_ref"])
             win[t] = tg
         series.append(Series(*_COV_SERIES["windowed"], fisher=_targets(win)))
         annotate = [(0, "fisher"), (len(series) - 1, "fisher")]

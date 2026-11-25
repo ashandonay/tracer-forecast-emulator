@@ -202,7 +202,9 @@ silently. Do not reintroduce it.
   `fourier_space.py main()`'s older 2×2 covariance contract
   (`cov_DH_over_rd_DH_over_rd`, …); as an eval quantity in `util.get_pipeline`
   it is the σ-triplet from an unwindowed Fourier `run_fisher`. Same name, two
-  meanings, and no `covar/` on disk. For ShapeFit, `covar` is unambiguous.
+  meanings, and no `covar/` on disk. For ShapeFit, `covar` is the σ/ρ labels
+  in DESI's fiducial coordinates and `covar_thetacoords` the same in θ's, the
+  split bao makes between `fourier` and `fourier_thetacoords`.
 - **Keep `--maxtasksperchild`.** The covar workers leak; a wide pool has
   OOM-killed the box. Default is 50; do not disable it.
 - **Do not read σ off a saved PNG.** Recompute. Saved figures lag committed

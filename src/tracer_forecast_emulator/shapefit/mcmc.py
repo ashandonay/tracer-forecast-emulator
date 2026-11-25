@@ -426,28 +426,21 @@ def run_emcee(log_prob, names, fid, seed, nwalkers, niter, burn,
         pool.join()
 
 def compress(chain, names, info):
-    """Chain -> the four physical targets, in DESI's sigma_s8 convention.
-
-        f_sigmar = df * f_sigmar_fid * exp(c * dm),   c = _SF_DM_COEFF
-        m        = m_fid + dm                          (unit Jacobian)
-
-    matching `_sf_fisher_reduction`. Dropping the exponential would put the
-    chain targets in a different convention from DESI's Appendix A and flip
-    the sign of rho(f_sigmar, m) against it on five of six tracers.
+    """Chain -> the four physical targets, in the mean labels' convention
+    (DESI's compressed parameters, sigma_s8 convention):
+    `fourier_space.to_mean_basis`, the map `_sf_fisher_reduction` linearises.
+    Dropping its exponential would put the chain targets in a different
+    convention from DESI's Appendix A and flip the sign of rho(f_sigmar, m)
+    against it on five of six tracers.
 
     Note this applies the EXACT map, not the linearisation the Fisher is forced
     into: we have samples here, so `exp` can be evaluated per sample. The two
     agree to first order and the chains are the better number.
     """
     idx = {n: i for i, n in enumerate(names)}
-    fsr = float(info["f_sigmar_fid"])
-    dm = chain[:, idx["dm"]]
-    out = {
-        "qiso": chain[:, idx["qiso"]],
-        "qap": chain[:, idx["qap"]],
-        "f_sigmar": chain[:, idx["df"]] * fsr * np.exp(dr._SF_DM_COEFF * dm),
-        "m": dm,                            # dm IS DESI's m
-    }
+    out = dict(zip(("qiso", "qap", "f_sigmar", "m"), fs.to_mean_basis(
+        chain[:, idx["qiso"]], chain[:, idx["qap"]], chain[:, idx["df"]],
+        chain[:, idx["dm"]], info)))
     return np.column_stack([out[p] for p in _PARAMS])
 
 
@@ -474,7 +467,7 @@ def sweep(tracer, seeds, nwalkers, niter, burn, theory="rept", save=None,
                  marg_linear=marg_linear, wmatrix=wmatrix,
                  windowed_cov=windowed_cov, nuisance_fid=nuisance_fid,
                  allow_mixed_window=allow_mixed_window)
-    fsr = float(info["f_sigmar_fid"])
+    fsr = float(info["f_sigmar_ref"])
 
     cov_f, F_full, f_names = fs._sf_fisher_reduction(info, return_full=True)
     sf = np.sqrt(np.diag(cov_f))

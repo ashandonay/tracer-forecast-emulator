@@ -10,6 +10,12 @@ covar : (cosmology θ, N_tracers) ──► [σ(qiso), σ(qap), σ(f_sigmar), σ
 mean  : (cosmology θ)            ──► [qiso, qap, f_sigmar, m]
 ```
 
+The σ and ρ are those of the quantities the mean labels are in — DESI's
+compressed parameters of θ against the DESI fiducial — as bao's are σ of the
+D/r_d its means predict. `covar` forecasts them in DESI's fiducial coordinates
+(the default); `covar_thetacoords` in θ's (`--coords theta`). See
+"Coordinates and the label convention" below.
+
 The mean side exists because bedcosmo has no differentiable `f_sigmar`/`m`;
 together the two emulators define a per-tracer Gaussian ShapeFit likelihood.
 
@@ -49,7 +55,7 @@ Dependency direction: `core.py` → (`bao/core.py`, `util.py`); `fourier_space.p
 
 | choice | value | why |
 |---|---|---|
-| Template | `ShapeFitPowerSpectrumTemplate(apmode="qisoqap", with_now="peakaverage")`, fiducial at the sampled cosmology | `with_now` MUST be explicit — but here the value is `peakaverage`, not BAO's `wallish2018`: REPT overwrites this argument unconditionally, and DESI's full-shape baseline IS REPT, so `peakaverage` is what they ran. `dn` stays fixed — un-fixing it changes the definition of `m`. The template sits at the sampled cosmology, not at DESI's fiducial; `--fixed-template` runs the other convention. |
+| Template | `ShapeFitPowerSpectrumTemplate(apmode="qisoqap", with_now="peakaverage")`, fiducial at the sampled cosmology | `with_now` MUST be explicit — but here the value is `peakaverage`, not BAO's `wallish2018`: REPT overwrites this argument unconditionally, and DESI's full-shape baseline IS REPT, so `peakaverage` is what they ran. `dn` stays fixed — un-fixing it changes the definition of `m`. The template sits at the sampled cosmology, not at DESI's fiducial, in both coordinate systems; `--fixed-template` runs the other convention. |
 | **Theory** | **`REPTVelocileptorsTracerPowerSpectrumMultipoles`** (pluggable `theory_cls`) | **This is DESI's own baseline** — 2024 V Sec. 4.7 item 2, *"We select velocileptors with its EPT option as our baseline choice"*. Kaiser remains available but is a different model, not an approximation: it under-reports σ by 1.6–2.1× and inverts two ρ signs on every tracer. Audited over the full prior box: REPT adds **zero** failures relative to Kaiser. |
 | Nuisances | `prior_basis='physical'` → b1p, b2p, bsp, alpha0p, alpha2p, sn0p, sn2p — all Schur-marginalised | Matches DESI Table 4 **exactly**, including prior widths. `prior_basis='physical'` is what puts SN0 in units of 1/n̄ and SN2 in f_sat σ_v²/n̄, which is DESI's normalisation. Per-tracer preset (fsat, sigv) resolved by `core.default_theory_kwargs` from `tracers.yaml`. |
 | Fit range | ells (0, 2), klim `[0.02, 0.2, 0.005]` | Matches DESI: Sec. 4.7 item 3 drops the hexadecapole deliberately ("it causes stronger prior weight effects"), and item 4 sets 0.02 < k < 0.20. |
@@ -117,7 +123,7 @@ provides both the REPT theory and the 1-loop displacement variances.
 ./generate_training_data.sh --quantity covar --version 1 --tracers LRG3
 ```
 
-- Output: `$SCRATCH/tracer-forecast-emulator/shapefit/training_data/dr1/{cosmo_model}/{covar|mean}/v{N}/{tracer}_{train,test}.npz`.
+- Output: `$SCRATCH/tracer-forecast-emulator/shapefit/training_data/dr1/{cosmo_model}/{covar|covar_thetacoords|mean}/v{N}/{tracer}_{train,test}.npz`.
   Note this is **6 levels deep** — a shallow `find` will miss it.
 - `--n-samples` is *accepted* rows; the generator redraws against the ~42%
   Ω_m acceptance, so it costs attempts, not samples.
@@ -128,6 +134,39 @@ provides both the REPT theory and the 1-loop displacement variances.
   run is continued by rerunning the same command with `--resume`.
 - The `N_tracers` box comes from `util.ntracers_range`. **Never hardcode N.**
 - REPT costs ~3.2× Kaiser per accepted sample (~10.7 s vs ~3.3 s).
+
+### Coordinates and the label convention
+
+- **Labels are forecast in DESI's fiducial coordinates by default**
+  (`--coords fiducial`, quantity `covar`): the frozen thecov kernels and the
+  window matrix are fiducial geometry, so they are exact there. The template
+  stays at θ; θ's field is seen through the AP dilation q' = D_θ/D_fid at
+  z_eff (`core.fiducial_dilation`), so the data vector, the covariance's
+  theory and the Fisher are all the REPT model at qiso', qap'. REPT applies
+  the full AP map, Jacobian included, so that model *is* θ's field in
+  fiducial coordinates. `--coords theta` forecasts at q = 1 in θ's
+  coordinates and writes to `covar_thetacoords/`; `--no-windowed` and
+  `--fixed-template` default to it. The two agree at the fiducial and differ
+  away from it by construction, so never mix them in one dataset. Checked
+  against an explicit AP remap of θ's spectrum for q' between 0.61 and 1.8
+  (≤4e-3 of P0); the `base_w_wa` prior reaches q' ≈ 0.35–2.8.
+- **σ and ρ are of the mean labels' quantities** (`core.mean_convention`,
+  applied by `fourier_space._sf_fisher_reduction`). The Fisher varies the
+  template's (qiso, qap, df, dm); the map to DESI's (qiso, qap, f_sigmar, m)
+  of θ is a rescale of the q's by q_DESI(θ)/q_centre (r_d-normalized), DESI's
+  f_sigmar at θ (σ_r at 8 r_d,θ/r_d,fid) times exp(c j_m dm), and m's slope
+  transfer j_m = sech²(a ln s), s = r_d,θ/r_d,fid. Every factor is 1 at the
+  fiducial and can be far from it elsewhere (the harness records them as
+  `to_mean_*`). `f_sigmar_ref` in
+  `run_fisher`'s output is the f_sigmar σ(f_sigmar) is an error on.
+- The regression harness dumps both arms (`covar/` and
+  `covar_thetacoords/`), each with the template-basis 4×4 (`cov_template`)
+  beside the converted `cov_phys`.
+- `fid_frame_check.py` scores both coordinate systems against a forecast
+  whose kernels and window are rebuilt from randoms placed at θ, over DESI's
+  fiducial-unit fit range, with l = 0, 2 and with the hexadecapole added
+  (`score`, then `plot` for the figure). Its docstring says what each arm is
+  and which inputs it needs.
 
 ## 2. Validation against DESI
 

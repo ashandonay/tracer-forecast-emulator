@@ -28,7 +28,7 @@ from tracer_forecast_emulator.util import (
     mlflow_tracking_uri as util_mlflow_tracking_uri,
     mlflow_tracking_dir as util_mlflow_tracking_dir,
     NETWORK_CHECKPOINT_IDENTITY,
-    fourier_coords,
+    quantity_coords,
 )
 from tracer_forecast_emulator.eval import run_eval
 
@@ -358,8 +358,9 @@ def main() -> None:
         type=str,
         default="mean",
         help="Which generator's labels to train on -- it selects the data path "
-             "segment and must match what wrote it. shapefit: 'mean' or "
-             "'covar'. bao: 'config' or 'fourier' (the two covariance frames, "
+             "segment and must match what wrote it. shapefit: 'mean', "
+             "'covar' (in DESI's fiducial coordinates) or 'covar_thetacoords' "
+             "(generate_covar_data.py --coords theta). bao: 'config' or 'fourier' (the two covariance frames, "
              "the generator's --space; 'fourier' is in DESI's fiducial "
              "coordinates), 'fourier_thetacoords' (--space fourier --coords "
              "theta), 'lya' (--space lya, the Lya_QSO forest forecast), plus "
@@ -810,9 +811,10 @@ def main() -> None:
             # Records the ground-truth generator this model was trained against so eval
             # can auto-select it instead of defaulting to the wrong ('covar') pipeline.
             "quantity": args.quantity,
-            # The Fourier coordinates of a bao Fourier quantity, so a checkpoint
-            # names them explicitly (util.check_checkpoint_coords); None otherwise.
-            "coords": fourier_coords(args.quantity) if args.analysis == "bao" else None,
+            # The coordinates of a coordinate quantity (bao fourier*, shapefit
+            # covar*), so a checkpoint names them explicitly
+            # (util.check_checkpoint_coords); None otherwise.
+            "coords": quantity_coords(args.analysis, args.quantity),
             # The scale_data.py recipe this dataset was rewritten with, so eval.py
             # can invert it and score the model in physical units. Empty = unscaled.
             "scale_expressions": list(scale_expressions),

@@ -58,7 +58,7 @@ def check_fiducial(tracers) -> None:
     for tracer in tracers:
         out = fourier_space.run_fisher(_fid_sample_for(tracer), tracer_bin=tracer)
         rows[tracer] = out
-        frac_fsr = out["sigma_f_sigmar"] / out["f_sigmar_fid"]
+        frac_fsr = out["sigma_f_sigmar"] / out["f_sigmar_ref"]
         print(f"{tracer:>10s} {out['z_eff']:>6.3f} "
               f"{ntracers(tracer, 'dr1'):>9.0f} "
               f"{out['sigma_qiso']:>8.4f} {out['sigma_qap']:>8.4f} "

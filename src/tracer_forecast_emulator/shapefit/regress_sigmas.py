@@ -9,9 +9,13 @@ or numpy upgrade (same rationale as bao/regress_sigmas.py: these outputs are
 emulator training labels; a silent numeric shift mislabels every dataset
 generated afterwards).
 
-The covar arm runs the PRODUCTION cell (windowed covariance + convolved
-derivatives), so it needs this tracer's thecov kernels and window matrix
-on disk. `compare` refuses a baseline in the unwindowed cell or one that
+The covar arms run the PRODUCTION cell (windowed covariance + convolved
+derivatives), so they need this tracer's thecov kernels and window matrix
+on disk. There is one arm per coordinate system, named by its quantity
+(util.COORDS_QUANTITY): `covar/` in DESI's fiducial coordinates, with the AP
+dilations q' the Fisher is centred on, and `covar_thetacoords/` in theta's.
+Each records the template-basis 4x4 (`cov_template`) beside the converted
+`cov_phys` and the map between them (`to_mean_*`). `compare` refuses a baseline in the unwindowed cell or one that
 records no `build_args`, rather than reporting a thousand differing arrays.
 
 Run from the ``shapefit/`` directory.
@@ -33,7 +37,8 @@ warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
-from tracer_forecast_emulator.util import ntracers, record_build_args, tracer_area
+from tracer_forecast_emulator.util import (
+    COORDS_QUANTITY, ntracers, record_build_args, tracer_area)
 
 
 # ---------------------------------------------------------------------------
@@ -83,10 +88,12 @@ def _sample_for(row) -> Dict[str, float]:
 # ---------------------------------------------------------------------------
 # Dump
 # ---------------------------------------------------------------------------
-def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
+def _dump_covar(out: Dict[str, np.ndarray], tracer: str, coords: str = "fiducial") -> None:
     """Error-pipeline path: build the likelihood, capture the raw desilike
     surfaces (C_gauss / C_SSC / C_total, observable k-grid and data vector)
-    and the marginalized physical 4x4 + the 10 emulator targets on top."""
+    and the marginalized physical 4x4 + the 10 emulator targets on top, in
+    `coords` (the arm `COORDS_QUANTITY["shapefit"][coords]`)."""
+    arm = COORDS_QUANTITY["shapefit"][coords]
     _cells = []
     N_fid = float(ntracers(tracer, "dr1"))
     for row in COSMO_GRID:
@@ -103,9 +110,10 @@ def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
             {**sample, "N_tracers": N_factor * N_fid},
             tracer_bin=tracer,
             area=_area(tracer),
+            coords=coords,
         )
         _cells.append(info["build_args"])
-        pfx = f"covar/{tracer}/{label}"
+        pfx = f"{arm}/{tracer}/{label}"
 
         # Raw desilike surfaces.
         for name, arr in info["cov_components"].items():
@@ -120,6 +128,15 @@ def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
         record(out, f"{pfx}/z_eff", info["z_eff"])
         record(out, f"{pfx}/f_sigmar_fid", info["f_sigmar_fid"])
         record(out, f"{pfx}/m_fid", info["m_fid"])
+        for name, q in sorted((info.get("coords_q") or {}).items()):
+            record(out, f"{pfx}/coords_{name}", float(q))
+        for name, v in sorted(info["to_mean"].items()):
+            record(out, f"{pfx}/to_mean_{name}", float(v))
+        # The Fisher's own 4x4 (qiso, qap, df, dm), before the map to the mean
+        # labels' quantities.
+        F_full, names = fourier_space.fisher_matrix(info["likelihood"], info["params"])
+        record(out, f"{pfx}/cov_template", fourier_space._cov_keep_from_fisher_matrix(
+            F_full, names, fourier_space._SF_INTERNAL))
 
         # Marginalized physical 4x4 and the emulator targets.
         cov_phys = fourier_space._sf_fisher_reduction(info)
@@ -128,7 +145,7 @@ def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
         for name, val in zip(fourier_space.TARGET_NAMES, targets):
             record(out, f"{pfx}/{name}", val)
 
-    record_build_args(out, tracer, "covar", _cells)
+    record_build_args(out, tracer, arm, _cells)
 
 
 def _dump_mean(out: Dict[str, np.ndarray], tracer: str) -> None:
@@ -186,11 +203,14 @@ def cmd_dump(args: argparse.Namespace) -> int:
         print(f"[dump] {tracer} mean ...", flush=True)
         _dump_mean(out, tracer)
         if not args.mean_only:
-            print(f"[dump] {tracer} covar ...", flush=True)
-            _dump_covar(out, tracer)
+            for coords in args.coords or sf_core.COORDS:
+                print(f"[dump] {tracer} {COORDS_QUANTITY['shapefit'][coords]} ...",
+                      flush=True)
+                _dump_covar(out, tracer, coords)
     write_dump(out,
-               "covar: windowed thecov covariance + convolved derivatives "
-               "(the production cell); mean: ShapeFitPowerSpectrumExtractor",
+               "covar / covar_thetacoords: windowed thecov covariance + convolved "
+               "derivatives (the production cell) in DESI's fiducial / theta's "
+               "coordinates; mean: ShapeFitPowerSpectrumExtractor",
                args.out)
     return 0
 
@@ -198,6 +218,8 @@ def cmd_dump(args: argparse.Namespace) -> int:
 def _add_dump_args(d: argparse.ArgumentParser) -> None:
     d.add_argument("--mean-only", action="store_true",
                    help="skip the covar path (much faster smoke run)")
+    d.add_argument("--coords", nargs="+", choices=sf_core.COORDS, default=None,
+                   help="covar arms to dump (default both)")
 
 
 def main() -> int:

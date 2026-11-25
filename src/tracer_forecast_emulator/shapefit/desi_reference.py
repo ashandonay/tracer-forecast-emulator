@@ -275,14 +275,15 @@ _COV_SCALE = 1e-4
 # the n(z) slices) stays frame-fixed at the fiducial, as it does in the
 # generator -- a known, measured, uncorrected bias.
 def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
-                data_release: str = "dr1"):
+                data_release: str = "dr1", coords=None):
     """The generator's task tuple for one sample at DR1's N and `cosmology`.
 
     Built through `generate_covar_data`'s own argument resolution, so any
-    default the generator changes (windowing, z_eff, the area, the fixed
-    cosmology parameters) reaches the closure without anyone editing this.
+    default the generator changes (windowing, coordinates, z_eff, the area, the
+    fixed cosmology parameters) reaches the closure without anyone editing this.
     `windowed=False` is for the diagnostic series only; it is not the label
-    computation.
+    computation. `coords=None` leaves --coords to the generator's default
+    (`_resolve_coords`): fiducial coordinates when windowed, theta when not.
     """
     from tracer_forecast_emulator.shapefit import core as sf_core
     from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
@@ -290,6 +291,8 @@ def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
 
     argv = ["--tracer-bin", tracer_bin, "--data-release", data_release,
             "--windowed" if windowed else "--no-windowed"]
+    if coords is not None:
+        argv += ["--coords", coords]
     args = gcd._build_arg_parser().parse_args(argv)
     zrange, z_eff, param_defaults, area = gcd._task_inputs(args)
     _, make_task = gcd._backend(args, zrange, z_eff, param_defaults, area)
@@ -299,14 +302,15 @@ def _label_task(tracer_bin: str, cosmology=None, windowed: bool = True,
 
 
 def _prod_covar_targets(tracer_bin: str, cosmology=None, windowed: bool = True,
-                        data_release: str = "dr1") -> Dict[str, float]:
+                        data_release: str = "dr1", coords=None) -> Dict[str, float]:
     """The 10 emulator targets from the label generator at DR1's N, plus the
-    bookkeeping they are relative to (z_eff, f_sigmar_fid, m_fid).
+    bookkeeping they are relative to (z_eff, f_sigmar_fid, m_fid, f_sigmar_ref).
 
     Runs `fourier_space.covar_task` -- the label worker's own body -- on the
     task `generate_covar_data` builds, so it inherits whatever cell the
     generator uses: the production cell by default (windowed covariance AND the
-    matching window on the derivatives). `windowed=False` is a diagnostic.
+    matching window on the derivatives) in the generator's default coordinates
+    (`coords=None`; 'covar') or the ones named. `windowed=False` is a diagnostic.
     Mirrors bao's `_prod_fourier_targets`, which likewise returns its fiducial
     distances beside the sigmas.
     """
@@ -314,8 +318,9 @@ def _prod_covar_targets(tracer_bin: str, cosmology=None, windowed: bool = True,
 
     res = fourier_space.covar_task(_label_task(
         tracer_bin, cosmology=cosmology, windowed=windowed,
-        data_release=data_release))
-    keep = list(fourier_space.TARGET_NAMES) + ["z_eff", "f_sigmar_fid", "m_fid"]
+        data_release=data_release, coords=coords))
+    keep = list(fourier_space.TARGET_NAMES) + ["z_eff", "f_sigmar_fid", "m_fid",
+                                               "f_sigmar_ref"]
     return {k: float(res[k]) for k in keep}
 
 

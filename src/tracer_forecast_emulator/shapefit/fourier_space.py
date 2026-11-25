@@ -64,32 +64,64 @@ def _cov_keep_from_fisher_matrix(
     return cov_keep_from_fisher(F_matrix, all_names, keep_names)
 
 
+def _mean_map(info: Dict) -> Dict[str, float]:
+    """The factors of `sf_core.mean_convention`, or the template's own map when
+    the build carries none.
+
+    Every `build_shapefit_likelihood` returns `to_mean`; a hand-assembled dict
+    without it reduces with the template's own map, which is the mean
+    convention up to the extractor's own f_sigmar when the template is DESI's
+    fiducial.
+    """
+    conv = info.get("to_mean")
+    if conv is None:
+        return {"qiso": 1.0, "qap": 1.0, "f_sigmar": float(info["f_sigmar_fid"]),
+                "m": 0.0, "j_m": 1.0}
+    return conv
+
+
+def to_mean_basis(qiso, qap, df, dm, info: Dict):
+    """Template parameters -> (qiso, qap, f_sigmar, m) in the mean labels'
+    convention, exactly (`sf_core.mean_convention`). Broadcasts, so the MCMC
+    maps its chains through it sample by sample."""
+    conv = _mean_map(info)
+    c = desi_reference._SF_DM_COEFF
+    jm = float(conv["j_m"])
+    return (np.asarray(qiso) * conv["qiso"],
+            np.asarray(qap) * conv["qap"],
+            conv["f_sigmar"] * np.asarray(df) * np.exp(c * jm * np.asarray(dm)),
+            conv["m"] + jm * np.asarray(dm))
+
+
 def _sf_fisher_reduction(info: Dict, return_full: bool = False):
     """Fisher for one likelihood -> marginalized 4x4 covariance in the
-    PHYSICAL basis (qiso, qap, f_sigmar, m).
+    PHYSICAL basis (qiso, qap, f_sigmar, m) of the MEAN labels.
 
-    desilike's ShapeFit template varies (qiso, qap, df, dm) internally. `df` is
-    a free multiplier on f, and Eq. (4.9)'s tilt vanishes at the pivot, so
-    `df * f_sigmar_fid` alone is m-INDEPENDENT. DESI's published f sigma_s8 is
-    not: Eq. (4.10) gives `d ln(f sigma_s8)/dm = 0.75577`, and Table 9's caption
-    confirms the published values carry it. So
+    desilike's ShapeFit template varies (qiso, qap, df, dm) internally, around
+    a template at theta. The covariance labels are the covariance of the
+    quantities the mean labels -- DESI's compressed parameters of theta against
+    the DESI fiducial -- are in, so they mean the same thing as bao's sigma(D/r_d).
+    The map is `to_mean_basis` (`sf_core.mean_convention`): a diagonal rescale
+    of the q's by q_DESI(theta) / q_centre, and for (f_sigmar, m)
 
-        f_sigmar = f_sigmar_fid * df * exp(c * dm),   c = _SF_DM_COEFF
-        m        = m_fid + dm                          (unit Jacobian)
+        f_sigmar = F * df * exp(c * j_m * dm),   c = _SF_DM_COEFF
+        m        = m_DESI(theta) + j_m * dm
 
-    and the Jacobian is SHEARED, not diagonal:
+    with F = DESI's f_sigmar at theta and j_m the slope transfer to DESI's
+    pivot. `df * f_sigmar_fid` alone is m-INDEPENDENT, while DESI's published
+    f sigma_s8 is not (Eq. 4.10, d ln(f sigma_s8)/dm = 0.75577), so the
+    Jacobian is SHEARED, not diagonal:
 
-        J = [[1, 0,            0,               0],
-             [0, 1,            0,               0],
-             [0, 0, f_sigmar_fid, c*f_sigmar_fid],
-             [0, 0,            0,               1]]
+        J = [[j_iso, 0,     0,                  0],
+             [0,     j_ap,  0,                  0],
+             [0,     0,     F e^{c j_m dm},     c j_m F df e^{c j_m dm}],
+             [0,     0,     0,                  j_m]]
 
-    Linearised at the fiducial, the same Gaussian approximation DESI apply in
-    Appendix A. `diag(1, 1, f_sigmar_fid, 1)` would put the covar labels in a
-    different convention from the MEAN labels (which come from desilike's
-    extractor and carry the m-dependence) and from DESI: rho(f_sigmar,m) comes
-    out sign-flipped against DESI on five of six tracers, and mean |drho| over
-    the chains is 0.1466 against 0.0918 with the Jacobian.
+    Linearised at `params`, the same Gaussian approximation DESI apply in
+    Appendix A. A diagonal f_sigmar row would put rho(f_sigmar, m)
+    sign-flipped against DESI on five of six tracers. For the labels the point
+    is the truth (df = 1, dm = 0); the fixed-template analysis reduces at a best
+    fit nowhere near it, which is why df and dm are read from `params`.
 
     With ``return_full``, also returns (F_full, all_names) -- the Fisher over
     EVERY varied parameter, nuisances included. The MCMC needs that to shape
@@ -107,18 +139,15 @@ def _sf_fisher_reduction(info: Dict, return_full: bool = False):
 
     cov_sf = _cov_keep_from_fisher_matrix(F_full, all_names, _SF_INTERNAL)
 
-    # The Jacobian is evaluated AT `params`. For the labels that point is the
-    # template's own fiducial (df = 1, dm = 0) and the two lines below reduce to
-    # the previous constants; the fixed-template analysis reduces its
-    # Fisher at a best fit that is nowhere near it, and there
-    # d(f_sigmar)/d(df) = f_sigmar_fid e^{c dm} and
-    # d(f_sigmar)/d(dm) = c f_sigmar_fid df e^{c dm}.
-    f_sigmar_fid = float(info["f_sigmar_fid"])
+    conv = _mean_map(info)
     c = desi_reference._SF_DM_COEFF
+    jm = float(conv["j_m"])
     df_at = float(params.get("df", 1.0))
     dm_at = float(params.get("dm", 0.0))
-    J = np.diag([1.0, 1.0, f_sigmar_fid * np.exp(c * dm_at), 1.0])
-    J[2, 3] = c * f_sigmar_fid * df_at * np.exp(c * dm_at)
+    e = np.exp(c * jm * dm_at)
+    J = np.diag([float(conv["qiso"]), float(conv["qap"]),
+                 float(conv["f_sigmar"]) * e, jm])
+    J[2, 3] = c * jm * float(conv["f_sigmar"]) * df_at * e
     cov_phys = J @ cov_sf @ J.T
     if return_full:
         return cov_phys, F_full, all_names
@@ -144,10 +173,6 @@ def fisher_cov_to_emulator_targets(cov_phys: np.ndarray) -> List[float]:
 # ===========================================================================
 # Fixed-DESI-fiducial-template analysis (bao's fixed_template_fisher is the twin)
 # ===========================================================================
-# The template fiducial's Cosmology, one instance per process so its CLASS run
-# is paid once (a ("DESI", theta) tuple re-runs CLASS).
-_FID_STATE: Dict[str, object] = {}
-
 # Exactly linear in the model, verified to 5e-13 by a three-point test on every
 # one of them (test_fixed_fiducial_template.py). They are marginalized in closed
 # form rather than fitted: with a Gaussian prior N(0, s^2) on a linear direction
@@ -157,28 +182,14 @@ _FID_STATE: Dict[str, object] = {}
 _LINEAR_NUISANCES = ("alpha0p", "alpha2p", "alpha4p", "sn0p", "sn2p", "sn4p")
 
 
-def _fid_cosmology() -> Dict:
-    if "cosmo" not in _FID_STATE:
-        from desilike.theories.primordial_cosmology import get_cosmo
-        theta = sf_core._to_shapefit_cosmo_params(
-            {**sf_core.PARAM_DEFAULTS, **sf_core.FIDUCIAL_SAMPLE})
-        _FID_STATE.update(theta=theta, cosmo=get_cosmo(("DESI", dict(theta))))
-    return _FID_STATE
+# The fiducial Cosmology and the AP dilation live in core, beside the
+# fiducial-coordinates build that uses them.
+_fid_cosmology = sf_core.fiducial_cosmology
 
 
 def _ap_remap(cosmo_t, cosmo_f, z: float) -> Dict[str, float]:
-    """desilike's (qiso, qap) for coordinates assumed fiducial, universe θ.
-
-    `APEffect` builds qpar = DH/DH_fid and qper = DM/DM_fid in Mpc/h (h cancels
-    in both ratios), then qiso = qpar^(1/3) qper^(2/3), qap = qpar/qper. This is
-    the GEOMETRIC remap, with no r_d in it: it is what puts θ's own model on
-    DESI-fiducial coordinates. The compressed q's the fit should RECOVER are
-    r_d-normalized, and `_truth_compressed` takes those from the extractor.
-    """
-    qpar = float(cosmo_f.efunc(z) / cosmo_t.efunc(z))
-    qper = float(cosmo_t.comoving_angular_distance(z)
-                 / cosmo_f.comoving_angular_distance(z))
-    return {"qiso": qpar ** (1.0 / 3.0) * qper ** (2.0 / 3.0), "qap": qpar / qper}
+    """`sf_core.fiducial_dilation` of universe `cosmo_t` in `cosmo_f`'s coordinates."""
+    return sf_core.fiducial_dilation(cosmo_t, z, cosmo_f=cosmo_f)
 
 
 def _truth_compressed(sample: Dict[str, float], tracer_bin: str,
@@ -338,8 +349,12 @@ def fixed_template_fisher(
     at_bound = bool(np.any((sol.x <= lo + 1e-8) | (sol.x >= hi - 1e-8)))
 
     # --- 3. the Fisher at the best fit ------------------------------------
+    # The fiducial build's own map to the mean labels' quantities: its template
+    # is DESI's, so the factors are 1 and only f_sigmar's normalization (DESI's
+    # f_sigmar at the fiducial) is carried, as the labels carry theirs.
     cov_phys = _sf_fisher_reduction({"likelihood": like, "params": best,
-                                     "f_sigmar_fid": info_f["f_sigmar_fid"]})
+                                     "f_sigmar_fid": info_f["f_sigmar_fid"],
+                                     "to_mean": info_f["to_mean"]})
     targets = dict(zip(TARGET_NAMES, fisher_cov_to_emulator_targets(cov_phys)))
     f_sigmar_best = (float(info_f["f_sigmar_fid"]) * best["df"]
                      * float(np.exp(c_dm * best["dm"])))
@@ -417,9 +432,16 @@ def run_fisher(
     theory_kwargs: Dict | None = None,
     windowed_cov: bool = True,
     wmatrix=None,
+    coords: str = "theta",
 ) -> Dict[str, float]:
     """Convert a sample dict (N_tracers + cosmo params) to the 10 emulator
-    targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid).
+    targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid, and
+    f_sigmar_ref, the f_sigmar sigma(f_sigmar) is an error on).
+
+    `coords` defaults to 'theta' here, which every path builds, while the
+    labels' default is fiducial coordinates: the generator resolves that default
+    (`generate_covar_data._resolve_coords`) and passes it in, as
+    `util.get_pipeline` does from the quantity. Same split as bao's `run_fisher`.
 
     `windowed_cov` swaps the unwindowed Gaussian for the thecov survey-kernel
     construction and drops the SSC term. The kernels are frame-fixed
@@ -462,7 +484,7 @@ def run_fisher(
         sample, tracer_bin=tracer_bin, windowed_cov=windowed_cov,
         wmatrix=wmatrix, zrange=zrange, z_eff=z_eff, area=area,
         data_release=data_release, resolution=resolution,
-        float_sigma_damp=float_sigma_damp, **kwargs,
+        float_sigma_damp=float_sigma_damp, coords=coords, **kwargs,
     )
 
     cov_phys = _sf_fisher_reduction(info)
@@ -472,6 +494,7 @@ def run_fisher(
     out["z_eff"] = float(info["z_eff"])
     out["f_sigmar_fid"] = float(info["f_sigmar_fid"])
     out["m_fid"] = float(info["m_fid"])
+    out["f_sigmar_ref"] = float(info["f_sigmar_ref"])
     return out
 
 
@@ -500,6 +523,8 @@ def covar_task(args_tuple) -> Dict[str, float]:
     # 7-element tuple from an older caller still works rather than raising in a
     # spawn worker, where the traceback is easy to lose.
     windowed_cov = bool(args_tuple[7]) if len(args_tuple) > 7 else False
+    # 9th is `fixed_template` (the worker's), 10th the coordinates.
+    coords = str(args_tuple[9]) if len(args_tuple) > 9 else "theta"
     # N_tracers reaches the frozen kernels through this call: `core` passes
     # `n_factor=bao_core._nz_scale_factor(...)` into `windowed_gaussian_cov`,
     # which applies the shot-noise block rescale (terms 9-13 x r, 14 x r^2). The
@@ -509,7 +534,7 @@ def covar_task(args_tuple) -> Dict[str, float]:
     return run_fisher(
         sample, tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff,
         param_defaults=param_defaults, area=area, data_release=data_release,
-        windowed_cov=windowed_cov,
+        windowed_cov=windowed_cov, coords=coords,
     )
 
 
@@ -526,6 +551,8 @@ def _worker_run_fisher_targets(args_tuple):
         if fixed_template:
             (sample, tracer_bin, zrange, z_eff, param_defaults, area,
              data_release) = args_tuple[:7]
+            if len(args_tuple) > 9 and args_tuple[9] != "theta":
+                raise NotImplementedError("fixed_template is theta-coords only")
             # The window resolves inside the production build, as it does for
             # the labels; `--fixed-template` requires `--windowed` (_backend).
             targets, diagnostics = fixed_template_fisher(

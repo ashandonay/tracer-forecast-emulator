@@ -154,7 +154,7 @@ def plot_tracer(run_dir, config, tracer, out_path, cov_name="windowed"):
     cov = np.load(cov_f)["cov"] if cov_f.exists() else None
     info = mc.build(tracer, "rept", cov_override=cov,
                     marg_linear=(config == "marg"))
-    fsr = float(info["f_sigmar_fid"])
+    fsr = float(info["f_sigmar_ref"])
     sfd = np.sqrt(np.diag(fs._sf_fisher_reduction(info)))
     fisher = {f"sigma_{p}": sfd[i] for i, p in enumerate(mc._PARAMS)}
     fisher["sigma_f_sigmar_frac"] = sfd[2] / fsr
