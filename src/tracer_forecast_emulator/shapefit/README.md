@@ -165,7 +165,9 @@ provides both the REPT theory and the 1-loop displacement variances.
 - `fid_frame_check.py` scores both coordinate systems against a forecast
   whose kernels and window are rebuilt from randoms placed at θ, over DESI's
   fiducial-unit fit range, with l = 0, 2 and with the hexadecapole added
-  (`score`, then `plot` for the figure). Its docstring says what each arm is
+  (`score`, then `plot` for the figure). Points are Ω_m values
+  (`--omega-m`) or bao's w0/wa points from the tempered `base_w_wa` prior
+  (`--points T A B`). Its docstring says what each arm is
   and which inputs it needs.
 
 ## 2. Validation against DESI
