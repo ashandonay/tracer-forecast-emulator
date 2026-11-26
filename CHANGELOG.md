@@ -53,7 +53,8 @@ the code as it is, and PR descriptions hold the reasons for each change.
 - `forecast("shapefit", ..., quantity="covar_thetacoords")`.
 - `shapefit/fid_frame_check.py`, the ShapeFit counterpart of
   `bao/fid_frame_check.py`: `covar` and `covar_thetacoords` scored against
-  references with kernels and window rebuilt at θ, and the figure
+  references with kernels and window rebuilt at θ, at Ω_m points and at
+  bao's w0/wa points, and the figure
   (`plots/shapefit_fid_coords_validation.png`).
 
 **Labels:** ShapeFit `covar` moves: fiducial coordinates, and σ/ρ in the
