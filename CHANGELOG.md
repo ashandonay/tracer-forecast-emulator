@@ -36,7 +36,9 @@ the code as it is, and PR descriptions hold the reasons for each change.
   it elsewhere; bedcosmo's likelihood assumed this convention all along.
 - `util.check_checkpoint_coords` covers ShapeFit: eval refuses a `covar`
   checkpoint without a matching `coords` record, as it does for bao `fourier`.
-  `train.py` records `coords` for ShapeFit quantities.
+  `train.py` records `coords` for ShapeFit quantities. The check now also runs
+  when `--quantity` is passed explicitly and equals the checkpoint's recorded
+  quantity (bao too); an explicit different quantity is still scored as asked.
 - `shapefit/frozen_kernel_check.py` has a `fidcoords` arm (fiducial
   coordinates, frozen kernels) beside the theta-coordinate ones.
 - `shapefit/regress_sigmas.py` dumps both arms (`covar/`, `covar_thetacoords/`)
@@ -54,7 +56,7 @@ the code as it is, and PR descriptions hold the reasons for each change.
 - `shapefit/fid_frame_check.py`, the ShapeFit counterpart of
   `bao/fid_frame_check.py`: `covar` and `covar_thetacoords` scored against
   references with kernels and window rebuilt at θ, at Ω_m points and at
-  bao's w0/wa points, and the figure
+  bao's w0/wa points, for all six tracers, and the figure
   (`plots/shapefit_fid_coords_validation.png`).
 
 **Labels:** ShapeFit `covar` moves: fiducial coordinates, and σ/ρ in the

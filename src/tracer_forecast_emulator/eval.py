@@ -358,6 +358,11 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
     # against the Fourier-space ('covar') ground truth (they differ ~10%).
     if quantity is None:
         quantity = ckpt.get("quantity") or ("config" if analysis == "bao" else "covar")
+    # Whenever the quantity is the one the checkpoint records -- resolved or passed
+    # explicitly -- its coordinates must agree: a coordinate quantity's plain name once
+    # meant theta's coordinates. An explicit different quantity is a deliberate
+    # cross-score and is left alone.
+    if ckpt.get("quantity") in (None, quantity):
         check_checkpoint_coords(ckpt, quantity, analysis)
     print(f"Using ground-truth quantity: {quantity}"
           + (f"  (from checkpoint)" if ckpt.get("quantity") == quantity else "  (default/CLI)"))
