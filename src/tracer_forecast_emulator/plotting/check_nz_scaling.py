@@ -153,10 +153,11 @@ def resolve_quantity(analysis: str, space: str) -> str:
 
 
 # Bookkeeping the generators return beside the targets: bao's fiducial D/r_d
-# (for σ(D_V) from the 2×2) and shapefit's f_sigmar_fid (for DESI's fractional
-# σ(f σ_s8)). Kept per point because z_eff, and so all of them, moves with N.
+# (for σ(D_V) from the 2×2) and shapefit's f_sigmar_ref, the f_sigmar our
+# σ(f_sigmar) is an error on (for DESI's fractional σ(f σ_s8)). Kept per point
+# because z_eff, and so all of them, moves with N.
 _EXTRA_KEYS = ("DH_over_rd_fid", "DM_over_rd_fid", "DV_over_rd_fid",
-               "z_eff", "f_sigmar_fid")
+               "z_eff", "f_sigmar_fid", "f_sigmar_ref")
 
 
 def _eval_point(task):
@@ -388,7 +389,7 @@ def desi_reference(sweep_data: dict, analysis: str) -> dict:
     """``{tracer: {target: σ}}``: DESI DR1 stat-only, converted on OUR fiducial.
 
     The conversions (bao: σ_q × our D/r_d; shapefit: fractional σ(f σ_s8) × our
-    f_sigmar_fid) read the forecast's own bookkeeping at N_DR1, which is why the
+    f_sigmar_ref) read the forecast's own bookkeeping at N_DR1, which is why the
     sweep includes that point whenever this is asked for.
     """
     out = {}

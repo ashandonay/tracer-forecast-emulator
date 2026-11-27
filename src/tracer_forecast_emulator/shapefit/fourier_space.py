@@ -360,7 +360,9 @@ def fixed_template_fisher(
                      * float(np.exp(c_dm * best["dm"])))
     m_best = float(best["dm"])
     targets.update(z_eff=float(z_eff), f_sigmar_fid=float(info_f["f_sigmar_fid"]),
-                   m_fid=float(info_f["m_fid"]), template="desi_fiducial")
+                   m_fid=float(info_f["m_fid"]),
+                   f_sigmar_ref=float(info_f["f_sigmar_ref"]),
+                   template="desi_fiducial")
     diagnostics = {
         "fit_chi2_min": float(np.sum(sol.fun ** 2)),
         "fit_bias_qiso": float(best["qiso"] / truth["qiso"] - 1.0),

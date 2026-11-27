@@ -111,11 +111,11 @@ KMAX_LONG = 0.36
 KMAX_BAO = 0.3
 # Tracers whose bao and ShapeFit samples are the same catalog (LRG3 is not:
 # bao fits LRG3_ELG1).
-_SAME_SAMPLE = ("BGS", "LRG1", "LRG2", "QSO")
+_SAME_SAMPLE = ("BGS", "LRG1", "LRG2", "ELG2", "QSO")
 # Finite differences against desilike's derivatives on the full range: far
 # below the effects scored, which are percent-level.
 FD_TOL = 5e-3
-TRACERS = [t for t in fkc.TRACERS if t != "ELG2"]   # ShapeFit DR1 fits no ELG2
+TRACERS = list(fkc.TRACERS)
 Point = bao_ffc.Point
 # bao's flat w0/wa points; ShapeFit has no curved cosmology model.
 NAMED_POINTS = {n: p for n, p in bao_ffc.POINTS.items() if p.w0 is not None and p.ok is None}
@@ -383,7 +383,7 @@ def _row_point(r):
 
 
 def default_results_path():
-    return Path(logs_dir("shapefit")) / "fid_frame_check.jsonl"
+    return Path(logs_dir("shapefit")) / "fid_frame_check_refkmin.jsonl"
 
 
 def null_test(tracer):
@@ -531,7 +531,7 @@ def main() -> int:
     grid_args(p_score, ells=True)
     p_score.add_argument("--out", type=Path, default=None,
                          help="JSON-lines results file, appended to "
-                              "(default: <shapefit logs>/fid_frame_check.jsonl)")
+                              "(default: <shapefit logs>/fid_frame_check_refkmin.jsonl)")
     p_plot = sub.add_parser("plot", help="the old-vs-new figure from scored rows")
     p_plot.add_argument("--results", type=Path, default=None)
     p_plot.add_argument("--out", type=Path, default=None,

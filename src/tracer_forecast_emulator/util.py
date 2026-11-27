@@ -987,8 +987,8 @@ def check_checkpoint_coords(ckpt: dict, quantity: str, analysis: str | None = No
             f"{analysis} checkpoint quantity {quantity!r} is in {want} "
             f"coordinates but the checkpoint records coords={have!r}. A "
             f"checkpoint without `coords` predates the quantity rename (when "
-            f"{quantity!r} meant theta coordinates): migrate it, or pass "
-            f"--quantity explicitly.")
+            f"{quantity!r} meant theta coordinates): migrate it (record its "
+            f"coords), or pass the quantity it was really trained on with --quantity.")
 
 
 # The fiducial D/r_d the bao generators converted sigma_q with. Returned beside
