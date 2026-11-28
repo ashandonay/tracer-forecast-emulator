@@ -231,10 +231,10 @@ Further traps:
   Stopping short of the plateau is a legitimate choice, but it is a choice, not
   convergence -- so compare candidates at the SAME schedule, and say which one.
 - **Mean (value) targets have no `cov` or `sigma` metric.** Both are defined over
-  `sigma_*` only. All three drivers fall back to test_mse and say so (`train.py`
-  records it as the `selected_on` param). That fallback can select a checkpoint
-  much worse than the run's end, so check a mean run's selected epoch against its
-  last.
+  `sigma_*` only. All three drivers fall back to `value` -- the mean over targets
+  of the median |pred - true| / IQR(train) -- and say so (`train.py` records it as
+  the `selected_on` param). The test MSE is no fallback: a few extreme-label rows
+  can pin it for a whole run, and selecting on it kept an early checkpoint.
 
 ## Logging — `experiments.md`
 

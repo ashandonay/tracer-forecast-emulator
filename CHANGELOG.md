@@ -14,6 +14,26 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.3.1] - 2026-11-28
+
+### Changed
+
+- `train.py` selects the checkpoint of networks without `sigma_` targets (the
+  ShapeFit `mean` emulators) on the new `value` metric instead of the raw test
+  MSE: the mean over targets of the median |pred − true|, divided by each
+  target's interquartile range in the training labels. `--select-metric`'s
+  `sigma` (and so the default `cov`) falls back to `value` instead of
+  `test_loss`, and `selected_on` records it. Mean checkpoints trained before
+  this, the base mean v4 emulators included, were selected on test MSE;
+  `--select-metric test_loss` still selects that way.
+
+### Added
+
+- `--select-metric value`; the `epoch_value_score` and `value_score` MLflow
+  metrics and `value_loss.png` for networks without `sigma_` targets.
+
+**Labels:** unchanged.
+
 ## [0.3.0] - 2026-11-24
 
 ### Changed

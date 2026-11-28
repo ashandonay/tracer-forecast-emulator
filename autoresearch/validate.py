@@ -118,10 +118,16 @@ def _decode_context():
     # and the sandbox would then be selecting on a different metric than train.py
     # deploys on -- the very mismatch this metric exists to remove.
     scale_expressions = load_scale_expressions(prepare.DATA_DIR)
+    # value_score's per-target unit, as in train.py: the interquartile range of
+    # the physical training labels.
+    y_tr_phys = (unscale_targets(y_tr, scale_expressions, x_tr, param_names, target_names)
+                 if scale_expressions else y_tr)
+    iqr = np.subtract(*np.percentile(y_tr_phys, [75, 25], axis=0))
     return dict(target_names=target_names, log_normalize=ln, linthresh=linthresh,
                 y_mu=y_mu, y_sigma=y_sigma, y_test_true=y_te, x_test_raw=x_te,
                 param_names=param_names,
-                scale_expressions=scale_expressions)
+                scale_expressions=scale_expressions,
+                y_train_iqr=np.where(iqr > 0, iqr, 1.0))
 
 
 def _physical_test_targets(model, ctx):
@@ -171,7 +177,7 @@ def sigma_score(model, ctx, detect_cap):
 
     Mirrors the sigma score in ``train.py:_physical_scores`` (``--select-metric
     sigma``); blind to rho. Returns None when there are no sigma targets, so the
-    caller can fall back to the standardized test MSE exactly as train.py does.
+    caller can fall back to ``value_score`` as train.py does.
 
     This exists because the two used to disagree. Selecting here on the
     standardized ``test_mse`` while train.py deployed on ``sigma`` made this
@@ -196,6 +202,18 @@ def sigma_score(model, ctx, detect_cap):
             np.log10(np.clip(y_pred[mask, j], 1e-12, None))
             - np.log10(np.clip(yt[mask], 1e-12, None))))))
     return float(np.mean(per_target)) if per_target else None
+
+
+def value_score(model, ctx, detect_cap=None):
+    """Mean over targets of the median |pred - true| / IQR(train), physical units.
+
+    Mirrors ``train.py:_value_score`` (``--select-metric value``), the metric train.py
+    selects on where there are no sigma targets (the ShapeFit mean). Every test row
+    counts; the median keeps the extreme-label rows from setting it, as they set the
+    test MSE. ``detect_cap`` is unused, for the same call shape as the other scores.
+    """
+    y_pred, y_true = _physical_test_targets(model, ctx)
+    return float(np.mean(np.median(np.abs(y_pred - y_true), axis=0) / ctx["y_train_iqr"]))
 
 
 def physical_report(model, ctx, band):
@@ -354,8 +372,9 @@ def run(arch, kw, seed, keep_best=False, ctx=None):
         if epoch % EVAL_EVERY == 0:
             mse = evaluate_test_mse(model)
             cur = mse
-            if SELECT_METRIC in ("cov", "sigma"):
-                score = cov_score if SELECT_METRIC == "cov" else sigma_score
+            if SELECT_METRIC in ("cov", "sigma", "value"):
+                score = {"cov": cov_score, "sigma": sigma_score,
+                         "value": value_score}[SELECT_METRIC]
                 p = score(model, ctx, DETECT_CAP) if ctx is not None else None
                 if p is not None:                    # None = nothing to score;
                     cur = p                          # fall back to mse, as train.py does
@@ -406,14 +425,16 @@ if __name__ == "__main__":
                          "every range. Default util.DEFAULT_BANDS for the analysis "
                          "(bao Om:0.25,0.45; shapefit omega_cdm:0.1,0.2 and "
                          "h:0.6,0.8). 'none' disables.")
-    ap.add_argument("--select-metric", choices=("cov", "sigma", "test_mse", "phys"),
+    ap.add_argument("--select-metric", choices=("cov", "sigma", "value", "test_mse", "phys"),
                     default="cov",
                     help="Metric used to pick each run's best checkpoint. Default "
                          "'cov' MATCHES train.py, so the ladder ranks architectures the "
                          "way production will deploy them; it falls back to 'sigma' "
                          "where the targets are not a sigma/rho covariance, as train.py "
-                         "does. 'sigma' scores the sigma targets alone ('phys' is an "
-                         "alias). 'test_mse' reproduces the pre-2026-09-16 behaviour and "
+                         "does, and from 'sigma' to 'value' where there are no sigma "
+                         "targets. 'sigma' scores the sigma targets alone ('phys' is an "
+                         "alias); 'value' the median |pred - true| / IQR(train) of value "
+                         "targets (the ShapeFit mean). 'test_mse' reproduces the pre-2026-09-16 behaviour and "
                          "is kept only for reproducing historical tables -- it mis-ranks "
                          "on tail-heavy datasets (see sigma_score's docstring).")
     ap.add_argument("--select-detect-cap", type=float, default=100.0,
@@ -489,7 +510,7 @@ if __name__ == "__main__":
           flush=True)
     # 'cov' and 'sigma' selection need the decode context even without --physical reporting.
     _ctx = (_decode_context()
-            if (args.physical or SELECT_METRIC in ("cov", "sigma")) else None)
+            if (args.physical or SELECT_METRIC in ("cov", "sigma", "value")) else None)
     _band = []
     if args.physical:
         _band = parse_band(args.band if args.band is not None
@@ -507,9 +528,9 @@ if __name__ == "__main__":
               "undefined here; selecting on sigma, as train.py does.", flush=True)
     if SELECT_METRIC == "sigma" and _ctx is not None and not any(
             t.startswith("sigma") for t in _ctx["target_names"]):
-        SELECT_METRIC = "test_mse"
+        SELECT_METRIC = "value"
         print("[select] NOTE: no sigma_ targets, so 'sigma' is undefined here; "
-              "selecting on test_mse, as train.py does.", flush=True)
+              "selecting on value, as train.py does.", flush=True)
 
     # Everything that can reject a config does so before any training.
     configs = [parse_config(tok) for tok in args.configs]
