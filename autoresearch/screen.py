@@ -4,8 +4,8 @@ Fast architecture-screening driver (NOT the faithful production run).
 Trains each given config on a short compressed schedule
 and records its best score, to rank architectures cheaply. The score is the one
 production selects on -- 'cov' (validate.cov_score), 'sigma' (validate.sigma_score)
-where the targets are not a sigma/rho covariance, or test_mse where there are no
-sigma_ targets -- not the standardized test MSE it used before 2026-09-25,
+where the targets are not a sigma/rho covariance, or 'value' (validate.value_score)
+where there are no sigma_ targets -- not the standardized test MSE it used before 2026-09-25,
 which program.md's rule 1 had already retired from validate.py. Winners get
 re-run faithfully via validate.py (full 10000-epoch schedule + seed sweep).
 
@@ -30,7 +30,7 @@ from prepare import IN_DIM, OUT_DIM, N_TRAIN, x_train, y_train, evaluate_test_ms
 # One token format for both drivers: validate.py owns the parser.
 from validate import (  # noqa: E402
     DETECT_CAP, _decode_context, complete_configs, cov_score, parse_config, resolve_arch,
-    sigma_score)
+    sigma_score, value_score)
 from tracer_forecast_emulator.util import covariance_layout, model_label  # noqa: E402
 
 # --- compressed screening schedule (relative ranking only) ---
@@ -87,7 +87,7 @@ def screen(arch, kw, seed=42, ctx=None, metric="cov"):
             torch.nn.utils.clip_grad_norm_(model.parameters(), GRAD_CLIP)
             opt.step()
         if epoch % EVAL_EVERY == 0:
-            score = {"cov": cov_score, "sigma": sigma_score}.get(metric)
+            score = {"cov": cov_score, "sigma": sigma_score, "value": value_score}.get(metric)
             cur = score(model, ctx, DETECT_CAP) if score and ctx is not None else None
             if cur is None:
                 cur = evaluate_test_mse(model)
@@ -110,7 +110,7 @@ if __name__ == "__main__":
     ctx = _decode_context()
     names = ctx["target_names"]
     metric = ("cov" if covariance_layout(names) is not None
-              else "sigma" if any(t.startswith("sigma") for t in names) else "test_mse")
+              else "sigma" if any(t.startswith("sigma") for t in names) else "value")
     print(f"[select] metric={metric}", flush=True)
     header = "model\tparams\tbest_score\tmetric\tseconds\tseed\n"
     if os.path.exists(args.out):

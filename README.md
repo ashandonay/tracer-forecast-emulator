@@ -277,7 +277,7 @@ consequences.
 | `--data-dir` | `latest` (highest `v{N}`), a folder name, or an absolute path. |
 | `--log-inputs` | Standardize the log of these inputs (`N_tracers` for datasets drawn over decades of N). |
 | `--log-normalize` | Symlog the targets before the z-score. |
-| `--select-metric` | Which checkpoint is kept. `cov` (default) uses the median physical error of the predicted σ/ρ covariance (`util.emulator_covariance_error`) and counts non-positive-definite rows. `sigma` uses the σ targets alone, and `test_loss` the raw loss. The run's `selected_on` param records which was used. |
+| `--select-metric` | Which checkpoint is kept. `cov` (default) uses the median physical error of the predicted σ/ρ covariance (`util.emulator_covariance_error`) and counts non-positive-definite rows. `sigma` uses the σ targets alone, `value` (where there are no σ targets, as for the ShapeFit mean) the median \|pred − true\| over the training labels' interquartile range, and `test_loss` the raw loss. `cov` falls back to `sigma`, and `sigma` to `value`; the run's `selected_on` param records which was used. |
 
 A `model_config.yaml` block sets `architecture` (a name in
 `architectures.ARCHITECTURE_REGISTRY`; `resnet`, a SiLU residual MLP, for
