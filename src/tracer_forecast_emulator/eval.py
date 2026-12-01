@@ -598,10 +598,9 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
 
     Rows: true, predicted (on the true row's y axis), |pred - true|,
     |pred - true| / |true|. Columns are the targets; sigma_ targets and the rest
-    form separate groups, each sharing one y axis per row. Every row carries the
-    binned median along the input, and the error rows the 90th percentile too
-    (exact-zero errors included), so trends read off the lines rather than off
-    the faint points. Relative error on a
+    form separate groups, each sharing one y axis per row. The error rows carry
+    the binned median and 90th percentile along the input (exact-zero errors
+    included), so trends read off the lines rather than off the faint points. Relative error on a
     rho_ target diverges where rho crosses zero; read rho on the |error| row.
 
     Om is added as a derived input when the network takes omega_cdm, omega_b and
@@ -666,7 +665,7 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                     keep = np.ones(len(v), bool) if r < 2 else v > 0
                     ax.scatter(xv[keep], v[keep], s=2, alpha=0.25, color="tab:blue",
                                linewidths=0, rasterized=True)
-                    for q, ls in ((50, "-"), (90, "--")) if r >= 2 else ((50, "-"),):
+                    for q, ls in ((50, "-"), (90, "--")) if r >= 2 else ():
                         line = [np.percentile(v[which == b], q) if np.any(which == b) else np.nan
                                 for b in range(len(centers))]
                         ax.plot(centers, line, color="tab:red", lw=1.4, ls=ls,
