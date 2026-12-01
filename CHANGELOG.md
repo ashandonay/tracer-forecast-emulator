@@ -14,6 +14,18 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.3.4] - 2026-12-01
+
+### Added
+
+- `eval.py` writes one `eval_vs_<input>_<timestamp>.png` per network input
+  (plus a derived `Om` when the inputs are `omega_cdm`, `omega_b`, `h`). Each
+  shows every target's true value, prediction, |error| and |error|/|true|
+  against that input, with a binned-median line on every row and the 90th
+  percentile on the error rows.
+
+**Labels:** unchanged.
+
 ## [0.3.3] - 2026-12-01
 
 ### Fixed

@@ -587,6 +587,114 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
             y_true, list(ckpt_target_names), per_target=True,
             title=f"{who}\nTarget outputs — {subtitle}", **common)
 
+    _per_input_figures(save_path, timestamp, x_raw, list(param_names), y_true, y_pred,
+                       list(ckpt_target_names), who, f"{src}, n={len(y_true)}")
+
+
+def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
+                       target_names, who, src):
+    """One figure per input: every target's true value, prediction, |error| and
+    |error|/|true| against that input alone.
+
+    Rows: true, predicted (on the true row's y axis), |pred - true|,
+    |pred - true| / |true|. Columns are the targets; sigma_ targets and the rest
+    form separate groups, each sharing one y axis per row. Every row carries the
+    binned median along the input, and the error rows the 90th percentile too
+    (exact-zero errors included), so trends read off the lines rather than off
+    the faint points. Relative error on a
+    rho_ target diverges where rho crosses zero; read rho on the |error| row.
+
+    Om is added as a derived input when the network takes omega_cdm, omega_b and
+    h instead.
+    """
+    inputs = [(name, x_raw[:, i]) for i, name in enumerate(param_names)]
+    if "Om" not in param_names and {"omega_cdm", "omega_b", "h"} <= set(param_names):
+        h = x_raw[:, param_names.index("h")]
+        om = (x_raw[:, param_names.index("omega_cdm")]
+              + x_raw[:, param_names.index("omega_b")]) / h**2
+        inputs.append(("Om", om))
+
+    def wide_positive(v):
+        v = v[np.isfinite(v)]
+        return v.size > 0 and v.min() > 0 and v.max() / v.min() > 30
+
+    sig = [j for j, t in enumerate(target_names) if t.startswith("sigma_")]
+    rest = [j for j in range(len(target_names)) if j not in sig]
+    groups = [g for g in (sig, rest) if g]
+    # A narrow spacer column between the groups keeps the second group's y tick
+    # labels clear of the first group's last panel.
+    order, widths = [], []
+    for gi, g in enumerate(groups):
+        if gi:
+            order.append(None)
+            widths.append(0.25)
+        order += g
+        widths += [1] * len(g)
+
+    err = np.abs(y_pred - y_true)
+    rel = err / np.maximum(np.abs(y_true), 1e-12)
+    rows = [("true", y_true), ("predicted", y_pred),
+            ("|pred - true|", err), ("|pred - true| / |true|", rel)]
+    for name, xv in inputs:
+        logx = wide_positive(xv)
+        edges = (np.geomspace(xv.min(), xv.max(), 21) if logx
+                 else np.linspace(xv.min(), xv.max(), 21))
+        centers = np.sqrt(edges[:-1] * edges[1:]) if logx else 0.5 * (edges[:-1] + edges[1:])
+        which = np.clip(np.digitize(xv, edges) - 1, 0, len(centers) - 1)
+        fig, grid = plt.subplots(4, len(order), figsize=(2.4 * len(target_names) + 1, 10),
+                                 squeeze=False,
+                                 gridspec_kw=dict(width_ratios=widths, wspace=0.12, hspace=0.12))
+        ax_of = {}
+        for c, j in enumerate(order):
+            for r in range(4):
+                if j is None:
+                    grid[r, c].set_visible(False)
+                else:
+                    ax_of[r, j] = grid[r, c]
+        for g in groups:
+            lead = g[0]
+            for r, ref in ((0, 0), (1, 0), (2, 2), (3, 3)):
+                for j in g:
+                    if (r, j) != (ref, lead):
+                        ax_of[r, j].sharey(ax_of[ref, lead])
+            logy = wide_positive(y_true[:, g].ravel())
+            for r, (label, vals) in enumerate(rows):
+                for j in g:
+                    ax = ax_of[r, j]
+                    v = vals[:, j]
+                    # Exact-zero errors (float32 ties) have no place on a log axis.
+                    keep = np.ones(len(v), bool) if r < 2 else v > 0
+                    ax.scatter(xv[keep], v[keep], s=2, alpha=0.25, color="tab:blue",
+                               linewidths=0, rasterized=True)
+                    for q, ls in ((50, "-"), (90, "--")) if r >= 2 else ((50, "-"),):
+                        line = [np.percentile(v[which == b], q) if np.any(which == b) else np.nan
+                                for b in range(len(centers))]
+                        ax.plot(centers, line, color="tab:red", lw=1.4, ls=ls,
+                                label=("median" if q == 50 else "p90")
+                                if (j == lead and r == 2) else None)
+                    if r >= 2:
+                        ax.set_yscale("log")
+                    elif logy:
+                        ax.set_yscale("log")
+                    if logx:
+                        ax.set_xscale("log")
+                    if r == 0:
+                        ax.set_title(target_names[j], fontsize=9)
+                    if j == lead:
+                        ax.set_ylabel(label, fontsize=8)
+                    else:
+                        ax.tick_params(labelleft=False)
+                    if r < 3:
+                        ax.tick_params(labelbottom=False)
+                    else:
+                        ax.set_xlabel(name)
+            ax_of[2, lead].legend(fontsize=7, loc="upper right")
+        fig.suptitle(f"{who}\nper-target value and error vs {name}  ({src})", fontsize=11)
+        out = os.path.join(save_path, f"eval_vs_{name}_{timestamp}.png")
+        fig.savefig(out, dpi=110, bbox_inches="tight")
+        plt.close(fig)
+        print(f"Saved per-input plot to: {out}")
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate ShapeFit NN against the extractor.")

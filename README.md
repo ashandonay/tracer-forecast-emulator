@@ -181,6 +181,9 @@ defaults to `shapefit`. `--tracer-bin` is required.
   (`passfail`, `--triangle-color`). A `sigma_*` target fails above `--rtol`
   relative error and a `rho_*` target above `--atol` absolute error, the split
   `util.emulator_per_target_error` defines.
+- `eval_vs_<input>_*.png` shows each target's true value, prediction, |error|
+  and |error|/|true| against one input at a time (one figure per input, plus a
+  derived `Om`), with binned-median trend lines.
 - `--run-id`, `--run-dir` and `--model-path` are checked in that order, and the
   first one given wins.
 
