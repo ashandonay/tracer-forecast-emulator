@@ -700,9 +700,9 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                     else:
                         ax.set_xlabel(name)
             ax_of[2, lead].legend(fontsize=7, loc="upper right")
-        fig.suptitle(f"{who}\n{_bold('model')}: {model_desc}\nper-target value and error vs {name}  ({src})"
-                     if model_desc else
-                     f"{who}\nper-target value and error vs {name}  ({src})", fontsize=11)
+        head = f"per-target value and error vs {name}  ({src})"
+        fig.suptitle(f"{head}\n{who}\n{_bold('model')}: {model_desc}" if model_desc
+                     else f"{head}\n{who}", fontsize=11)
         out = os.path.join(save_path, f"eval_vs_{name}_{timestamp}.png")
         fig.savefig(out, dpi=110, bbox_inches="tight")
         plt.close(fig)
