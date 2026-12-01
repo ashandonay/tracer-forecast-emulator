@@ -2256,26 +2256,25 @@ def transform_emulator_targets_inverse(
     neg_fill = sigma_floor if sigma_floor is not None else 0.0
 
     if isinstance(y, torch.Tensor):
-        out = y.clone()
+        # Out of place, column by column: each step reads the previous one's
+        # output, so writing back into ``y`` would break autograd through the
+        # decode (bedcosmo differentiates the EIG with respect to N_tracers).
+        cols = []
         for col, name in enumerate(target_names):
+            c = y[..., col]
             if name.startswith("rho_"):
-                out[..., col] = torch.clamp(
-                    torch.tanh(out[..., col]), min=-_RHO_CLIP, max=_RHO_CLIP
-                )
+                c = torch.clamp(torch.tanh(c), min=-_RHO_CLIP, max=_RHO_CLIP)
             elif name.startswith("sigma_"):
                 if log_normalize and y_linthresh is not None:
-                    lt = y_linthresh[..., col]
-                    out[..., col] = torch.sign(out[..., col]) * lt * torch.expm1(torch.abs(out[..., col]))
+                    c = torch.sign(c) * y_linthresh[..., col] * torch.expm1(torch.abs(c))
                 if sigma_ceiling is not None:
-                    out[..., col] = torch.nan_to_num(
-                        out[..., col],
-                        nan=sigma_ceiling,
-                        posinf=sigma_ceiling,
-                        neginf=neg_fill,
+                    c = torch.nan_to_num(
+                        c, nan=sigma_ceiling, posinf=sigma_ceiling, neginf=neg_fill
                     )
                 if sigma_floor is not None or sigma_ceiling is not None:
-                    out[..., col] = torch.clamp(out[..., col], min=sigma_floor, max=sigma_ceiling)
-        return out
+                    c = torch.clamp(c, min=sigma_floor, max=sigma_ceiling)
+            cols.append(c)
+        return torch.stack(cols, dim=-1)
 
     out = np.array(y, dtype=np.float64, copy=True)
     for col, name in enumerate(target_names):

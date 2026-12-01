@@ -14,6 +14,17 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.3.3] - 2026-12-01
+
+### Fixed
+
+- `util.transform_emulator_targets_inverse` decodes tensors out of place, so
+  gradients flow through `predict` and the emulator likelihood: the in-place
+  column writes raised "modified by an inplace operation" under autograd.
+  Values are unchanged.
+
+**Labels:** unchanged.
+
 ## [0.3.2] - 2026-12-01
 
 ### Changed
