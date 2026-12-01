@@ -622,16 +622,11 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
     sig = [j for j, t in enumerate(target_names) if t.startswith("sigma_")]
     rest = [j for j in range(len(target_names)) if j not in sig]
     groups = [g for g in (sig, rest) if g]
-    # A narrow spacer column between the groups keeps the second group's y tick
-    # labels clear of the first group's last panel.
-    order, widths = [], []
-    for gi, g in enumerate(groups):
-        if gi:
-            order.append(None)
-            widths.append(0.25)
-        order += g
-        widths += [1] * len(g)
-
+    # rho_ targets all live on [-1, 1], so their value rows share one axis and
+    # their panels sit close together; every other target differs in scale, so
+    # each of its value columns gets its own axis (and tick labels), wider gaps
+    # and square panels.
+    is_rho = [all(target_names[j].startswith("rho_") for j in g) for g in groups]
     err = np.abs(y_pred - y_true)
     rel = err / np.maximum(np.abs(y_true), 1e-12)
     rows = [("true", y_true), ("predicted", y_pred),
@@ -642,23 +637,25 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                  else np.linspace(xv.min(), xv.max(), 21))
         centers = np.sqrt(edges[:-1] * edges[1:]) if logx else 0.5 * (edges[:-1] + edges[1:])
         which = np.clip(np.digitize(xv, edges) - 1, 0, len(centers) - 1)
-        fig, grid = plt.subplots(4, len(order), figsize=(2.4 * len(target_names) + 1, 10),
-                                 squeeze=False,
-                                 gridspec_kw=dict(width_ratios=widths, wspace=0.3, hspace=0.12))
+        row_h = 2.4
+        widths = [len(g) * (2.3 if rho else 2.9) for g, rho in zip(groups, is_rho)]
+        fig = plt.figure(figsize=(sum(widths) + 1.0 * (len(groups) - 1) + 0.8, 4 * row_h + 1.2))
+        outer = fig.add_gridspec(1, 2 * len(groups) - 1, wspace=0.0,
+                                 width_ratios=sum(([w, 1.0] for w in widths), [])[:-1])
         ax_of = {}
-        for c, j in enumerate(order):
-            for r in range(4):
-                if j is None:
-                    grid[r, c].set_visible(False)
-                else:
-                    ax_of[r, j] = grid[r, c]
+        for gi, (g, rho) in enumerate(zip(groups, is_rho)):
+            inner = outer[0, 2 * gi].subgridspec(4, len(g), hspace=0.12,
+                                                 wspace=0.08 if rho else 0.3)
+            for c, j in enumerate(g):
+                for r in range(4):
+                    ax_of[r, j] = fig.add_subplot(inner[r, c])
+                    if not rho:
+                        ax_of[r, j].set_box_aspect(1)
         for g in groups:
             lead = g[0]
-            # rho_ targets all live on [-1, 1], so their value rows share one
-            # axis; other targets differ in scale, so each value column gets its
-            # own axis, shared only between its true and predicted panels. The
-            # error rows share one axis per group.
-            rho_group = all(target_names[j].startswith("rho_") for j in g)
+            # Value rows: the rho_ group shares one axis, other targets one per
+            # column (true and predicted together). Error rows: one per group.
+            rho_group = is_rho[groups.index(g)]
             for j in g:
                 ref_col = lead if rho_group else j
                 for r, ref in ((0, (0, ref_col)), (1, (0, ref_col)),
