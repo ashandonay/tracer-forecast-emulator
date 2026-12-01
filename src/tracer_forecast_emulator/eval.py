@@ -624,8 +624,8 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
     groups = [g for g in (sig, rest) if g]
     # rho_ targets all live on [-1, 1], so their value rows share one axis and
     # their panels sit close together; every other target differs in scale, so
-    # each of its value columns gets its own axis (and tick labels), wider gaps
-    # and square panels.
+    # each of its value columns gets its own axis (and tick labels) and wider
+    # gaps. Every panel is square.
     is_rho = [all(target_names[j].startswith("rho_") for j in g) for g in groups]
     err = np.abs(y_pred - y_true)
     rel = err / np.maximum(np.abs(y_true), 1e-12)
@@ -638,7 +638,7 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
         centers = np.sqrt(edges[:-1] * edges[1:]) if logx else 0.5 * (edges[:-1] + edges[1:])
         which = np.clip(np.digitize(xv, edges) - 1, 0, len(centers) - 1)
         row_h = 2.4
-        widths = [len(g) * (2.3 if rho else 2.9) for g, rho in zip(groups, is_rho)]
+        widths = [len(g) * (2.5 if rho else 2.9) for g, rho in zip(groups, is_rho)]
         fig = plt.figure(figsize=(sum(widths) + 1.0 * (len(groups) - 1) + 0.8, 4 * row_h + 1.2))
         outer = fig.add_gridspec(1, 2 * len(groups) - 1, wspace=0.0,
                                  width_ratios=sum(([w, 1.0] for w in widths), [])[:-1])
@@ -649,8 +649,7 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
             for c, j in enumerate(g):
                 for r in range(4):
                     ax_of[r, j] = fig.add_subplot(inner[r, c])
-                    if not rho:
-                        ax_of[r, j].set_box_aspect(1)
+                    ax_of[r, j].set_box_aspect(1)
         for g in groups:
             lead = g[0]
             # Value rows: the rho_ group shares one axis, other targets one per
