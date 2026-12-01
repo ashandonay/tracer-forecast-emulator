@@ -14,6 +14,7 @@ from tracer_forecast_emulator.util import (
     check_checkpoint_coords,
     TRACER_TYPE_CHOICES,
     load_model,
+    model_label,
     predict,
     forecast,
     FORECAST_QUANTITIES,
@@ -587,12 +588,15 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
             y_true, list(ckpt_target_names), per_target=True,
             title=f"{who}\nTarget outputs — {subtitle}", **common)
 
+    model_desc = model_label(ckpt.get("architecture", "model"), ckpt.get("model_kwargs") or {})
+    if ckpt.get("epoch") is not None:
+        model_desc += f", epoch {ckpt['epoch']}"
     _per_input_figures(save_path, timestamp, x_raw, list(param_names), y_true, y_pred,
-                       list(ckpt_target_names), who, f"{src}, n={len(y_true)}")
+                       list(ckpt_target_names), who, f"{src}, n={len(y_true)}", model_desc)
 
 
 def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
-                       target_names, who, src):
+                       target_names, who, src, model_desc=""):
     """One figure per input: every target's true value, prediction, |error| and
     |error|/|true| against that input alone.
 
@@ -690,7 +694,9 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                     else:
                         ax.set_xlabel(name)
             ax_of[2, lead].legend(fontsize=7, loc="upper right")
-        fig.suptitle(f"{who}\nper-target value and error vs {name}  ({src})", fontsize=11)
+        fig.suptitle(f"{who}\nmodel: {model_desc}\nper-target value and error vs {name}  ({src})"
+                     if model_desc else
+                     f"{who}\nper-target value and error vs {name}  ({src})", fontsize=11)
         out = os.path.join(save_path, f"eval_vs_{name}_{timestamp}.png")
         fig.savefig(out, dpi=110, bbox_inches="tight")
         plt.close(fig)

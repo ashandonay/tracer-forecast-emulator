@@ -22,7 +22,9 @@ the code as it is, and PR descriptions hold the reasons for each change.
   (plus a derived `Om` when the inputs are `omega_cdm`, `omega_b`, `h`). Each
   shows every target's true value, prediction, |error| and |error|/|true|
   against that input, with the binned median and 90th percentile on the
-  error rows.
+  error rows. The title names the release, analysis, cosmo model, quantity,
+  data version and tracer, and the network's shape and selected epoch. Both
+  analyses get them, from training's automatic eval and from `eval.py` alike.
 
 **Labels:** unchanged.
 
