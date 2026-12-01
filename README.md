@@ -273,7 +273,7 @@ consequences.
 | `--cosmo-model` | `base`, `base_w`, `base_w_wa`, `base_omegak`, `base_omegak_w_wa`: which cosmological parameters vary. |
 | `--data-release` | `dr1` / `dr2`, bao only. Anchors the `N_tracers` box and forms a path segment. |
 | `--tracer-bin` | One bin. Scopes the priors, `zrange` and `z_eff`. |
-| `--nn-model` | A block of `{analysis}/model_config.yaml`. bao has no `base` or `default` block, so name one (`dr1_base_config`, `dr1_base_fourier`, …). ShapeFit's single `default` resolves for any `--cosmo-model`. |
+| `--nn-model` | A block of `{analysis}/model_config.yaml`. bao has no `base` or `default` block, so name one (`dr1_base_config`, `dr1_base_fourier`, …). ShapeFit's `default` (base covar) is the fallback for any `--cosmo-model`; its other blocks are `mean`, `base_w_wa_covar` and `base_w_wa_mean`. |
 | `--data-dir` | `latest` (highest `v{N}`), a folder name, or an absolute path. |
 | `--log-inputs` | Standardize the log of these inputs (`N_tracers` for datasets drawn over decades of N). |
 | `--log-normalize` | Symlog the targets before the z-score. |

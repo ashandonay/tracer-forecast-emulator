@@ -14,6 +14,23 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.3.2] - 2026-12-01
+
+### Changed
+
+- ShapeFit `model_config.yaml`: new network shapes from a config search on the
+  design-N-box datasets. `default` (base covar) is a 96-wide, 13-block ResNet
+  (was 32-wide) and `mean` (base mean) 128-wide with 8 blocks (was 64-wide with
+  4). A retrain with `--nn-model default` or `mean` now builds the larger nets.
+  Existing checkpoints are unaffected: each stores its own shape.
+
+### Added
+
+- ShapeFit `base_w_wa_covar` (64-wide, 13 blocks) and `base_w_wa_mean`
+  (96-wide, 6 blocks) blocks; select them with `--nn-model`.
+
+**Labels:** unchanged.
+
 ## [0.3.1] - 2026-11-28
 
 ### Changed

@@ -1,16 +1,22 @@
-# Shared NN settings for all cosmo models. If --nn-model is omitted and your
-# --cosmo-model name is not a key here, training falls back to this block.
-# (Keyed "default" so the train.py fallback actually fires for every
-# --cosmo-model; the old "base" key only matched --cosmo-model base.)
+# NN settings for the ShapeFit emulators. If --nn-model is omitted, train.py
+# looks up the --cosmo-model name and then falls back to `default` (the base
+# covar block), so name the block for anything else: `mean` for base mean,
+# `base_w_wa_covar` / `base_w_wa_mean` for base_w_wa.
+# Each block was chosen by a config search on that cosmo model's design-N-box data:
+# two seeds per candidate on two tracers, scored on validate.py's best_score
+# (`cov` for covar, `value` for mean); the winner is the smallest net whose mean
+# score ratio is within max(2 x seed noise, 5%) of the best. Extended cosmo models
+# want different shapes, so each has its own blocks; name them with --nn-model.
+
+# The base COVAR emulator (searched on LRG1 + LRG2, base covar/v5). Symlog
+# targets are required: raw targets win the median but lose QSO's tail 2.6-3.7x.
+# Train for 10k epochs: at 20k this net diverges at a late LR restart and the
+# extra epochs only overfit.
 default:
-  # The COVAR emulator. Found by an autoresearch search on LRG2 (shapefit/covar/v3);
-  # re-checked on the filtered covar/v4 (autoresearch/shapefit-covar-v4, E5):
-  # the shape holds at 10k epochs, and symlog targets are now required -- raw wins
-  # LRG2's median by ~16% but loses QSO's tail 2.6-3.7x.
   architecture: resnet
   log_normalize: true
   model:
-    width: 32
+    width: 96
     n_blocks: 13
     expand: 4
     dropout: 0.0
@@ -24,17 +30,56 @@ default:
   lr_gamma: 0.5
   grad_clip: 1.0
 
-# The MEAN emulator (targets qiso, qap, f_sigmar, m -- values, not errors).
-# Select with `train.py --quantity mean --nn-model mean`; without --nn-model a
-# mean run falls back to `default`, which is the covar search's. Found by
-# autoresearch/shapefit-mean-v4 on LRG2 (mean/v4) at 10k epochs: the smallest net
-# within the seed spread of 32/13/4, with 4 residual blocks instead of 13 (~3x
-# faster per epoch). No log_normalize: it only touches sigma_ columns.
+# The base MEAN emulator (targets qiso, qap, f_sigmar, m -- values, not errors;
+# searched on BGS + LRG2, base mean/v5). Select with `train.py --quantity mean
+# --nn-model mean`; without --nn-model a mean run falls back to `default`, the
+# covar block. No log_normalize: it only touches sigma_ columns. Train for 20k
+# epochs.
 mean:
   architecture: resnet
   model:
+    width: 128
+    n_blocks: 8
+    expand: 4
+    dropout: 0.0
+  lr: 1.0e-3
+  final_lr_frac: 0.01
+  weight_decay: 1.0e-5
+  batch_size: 256
+  warmup_fraction: 0.05
+  scheduler_type: lambda
+  lr_restarts: 10
+  lr_gamma: 0.5
+  grad_clip: 1.0
+
+# The base_w_wa COVAR emulator (searched on LRG1 + LRG2, base_w_wa covar/v1).
+# Every width from 64 to 160 at 13 blocks scored within 5%, so the smallest won.
+# Train for 10k epochs.
+base_w_wa_covar:
+  architecture: resnet
+  log_normalize: true
+  model:
     width: 64
-    n_blocks: 4
+    n_blocks: 13
+    expand: 4
+    dropout: 0.0
+  lr: 1.0e-3
+  final_lr_frac: 0.01
+  weight_decay: 1.0e-5
+  batch_size: 256
+  warmup_fraction: 0.05
+  scheduler_type: lambda
+  lr_restarts: 10
+  lr_gamma: 0.5
+  grad_clip: 1.0
+
+# The base_w_wa MEAN emulator (searched on BGS + LRG2, base_w_wa mean/v1).
+# Train for 20k epochs.
+base_w_wa_mean:
+  architecture: resnet
+  model:
+    width: 96
+    n_blocks: 6
     expand: 4
     dropout: 0.0
   lr: 1.0e-3
