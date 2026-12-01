@@ -303,7 +303,8 @@ def _run_descriptor(ckpt, analysis, quantity, tracer_bin, data_path=None):
     Fields come from the checkpoint where present. Checkpoints written before
     train.py recorded data_release/data_dir carry neither, so those are recovered
     from the resolved dataset path (.../training_data/{release}/{cosmo}/{space}/{vN}).
-    Anything still unknown is omitted rather than guessed.
+    Anything still unknown is omitted rather than guessed. Field names are set in
+    bold.
     """
     release = ckpt.get("data_release")
     version = ckpt.get("data_dir")
@@ -323,7 +324,12 @@ def _run_descriptor(ckpt, analysis, quantity, tracer_bin, data_path=None):
         ("data", version),
         ("tracer", tracer_bin),
     ]
-    return ", ".join(f"{k}: {v}" for k, v in bits if v)
+    return ", ".join(f"{_bold(k)}: {v}" for k, v in bits if v)
+
+
+def _bold(label):
+    """A figure-title label in bold (mathtext), so the field names stand out."""
+    return f"$\\bf{{{label}}}$"
 
 
 def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quantity: str | None = None, n_samples: int = 500, seed: int = 42, source: str = "test-split", drift_samples: int = 40, data_dir: str | None = None, rtol: float = 5e-3, atol: float = 1e-4, tracer_bin: str | None = None, min_decades: float = 2.0, triangle_color: str = "relerr") -> None:
@@ -694,7 +700,7 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                     else:
                         ax.set_xlabel(name)
             ax_of[2, lead].legend(fontsize=7, loc="upper right")
-        fig.suptitle(f"{who}\nmodel: {model_desc}\nper-target value and error vs {name}  ({src})"
+        fig.suptitle(f"{who}\n{_bold('model')}: {model_desc}\nper-target value and error vs {name}  ({src})"
                      if model_desc else
                      f"{who}\nper-target value and error vs {name}  ({src})", fontsize=11)
         out = os.path.join(save_path, f"eval_vs_{name}_{timestamp}.png")
