@@ -598,7 +598,9 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
 
     Rows: true, predicted (on the true row's y axis), |pred - true|,
     |pred - true| / |true|. Columns are the targets; sigma_ targets and the rest
-    form separate groups, each sharing one y axis per row. The error rows carry
+    form separate groups. Each target's true and predicted panels share a y axis
+    (the rho_ group shares one across all its targets, all being on [-1, 1]);
+    each error row shares one y axis per group. The error rows carry
     the binned median and 90th percentile along the input (exact-zero errors
     included), so trends read off the lines rather than off the faint points. Relative error on a
     rho_ target diverges where rho crosses zero; read rho on the |error| row.
@@ -642,7 +644,7 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
         which = np.clip(np.digitize(xv, edges) - 1, 0, len(centers) - 1)
         fig, grid = plt.subplots(4, len(order), figsize=(2.4 * len(target_names) + 1, 10),
                                  squeeze=False,
-                                 gridspec_kw=dict(width_ratios=widths, wspace=0.12, hspace=0.12))
+                                 gridspec_kw=dict(width_ratios=widths, wspace=0.3, hspace=0.12))
         ax_of = {}
         for c, j in enumerate(order):
             for r in range(4):
@@ -652,11 +654,17 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                     ax_of[r, j] = grid[r, c]
         for g in groups:
             lead = g[0]
-            for r, ref in ((0, 0), (1, 0), (2, 2), (3, 3)):
-                for j in g:
-                    if (r, j) != (ref, lead):
-                        ax_of[r, j].sharey(ax_of[ref, lead])
-            logy = wide_positive(y_true[:, g].ravel())
+            # rho_ targets all live on [-1, 1], so their value rows share one
+            # axis; other targets differ in scale, so each value column gets its
+            # own axis, shared only between its true and predicted panels. The
+            # error rows share one axis per group.
+            rho_group = all(target_names[j].startswith("rho_") for j in g)
+            for j in g:
+                ref_col = lead if rho_group else j
+                for r, ref in ((0, (0, ref_col)), (1, (0, ref_col)),
+                               (2, (2, lead)), (3, (3, lead))):
+                    if (r, j) != ref:
+                        ax_of[r, j].sharey(ax_of[ref])
             for r, (label, vals) in enumerate(rows):
                 for j in g:
                     ax = ax_of[r, j]
@@ -671,9 +679,7 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                         ax.plot(centers, line, color="tab:red", lw=1.4, ls=ls,
                                 label=("median" if q == 50 else "p90")
                                 if (j == lead and r == 2) else None)
-                    if r >= 2:
-                        ax.set_yscale("log")
-                    elif logy:
+                    if r >= 2 or wide_positive(y_true[:, g if rho_group else [j]].ravel()):
                         ax.set_yscale("log")
                     if logx:
                         ax.set_xscale("log")
@@ -681,7 +687,7 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                         ax.set_title(target_names[j], fontsize=9)
                     if j == lead:
                         ax.set_ylabel(label, fontsize=8)
-                    else:
+                    elif r >= 2 or rho_group:
                         ax.tick_params(labelleft=False)
                     if r < 3:
                         ax.tick_params(labelbottom=False)
