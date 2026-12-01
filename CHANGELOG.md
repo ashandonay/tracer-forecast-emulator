@@ -19,7 +19,8 @@ the code as it is, and PR descriptions hold the reasons for each change.
 ### Added
 
 - `eval.py` writes one `eval_vs_<input>_<timestamp>.png` per network input
-  (plus a derived `Om` when the inputs are `omega_cdm`, `omega_b`, `h`). Each
+  (plus one against `Om`, labeled as derived, when the inputs are `omega_cdm`,
+  `omega_b`, `h`). Each
   shows every target's true value, prediction, |error| and |error|/|true|
   against that input, with the binned median and 90th percentile on the
   error rows. The title names the release, analysis, cosmo model, quantity,

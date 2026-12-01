@@ -182,8 +182,8 @@ defaults to `shapefit`. `--tracer-bin` is required.
   relative error and a `rho_*` target above `--atol` absolute error, the split
   `util.emulator_per_target_error` defines.
 - `eval_vs_<input>_*.png` shows each target's true value, prediction, |error|
-  and |error|/|true| against one input at a time (one figure per input, plus a
-  derived `Om`), with binned median and p90 lines on the error rows.
+  and |error|/|true| against one input at a time (one figure per input, plus
+  `Om` labeled as derived where it is not an input), with binned median and p90 lines on the error rows.
 - `--run-id`, `--run-dir` and `--model-path` are checked in that order, and the
   first one given wins.
 

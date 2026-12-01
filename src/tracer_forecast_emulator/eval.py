@@ -615,15 +615,17 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
     included), so trends read off the lines rather than off the faint points. Relative error on a
     rho_ target diverges where rho crosses zero; read rho on the |error| row.
 
-    Om is added as a derived input when the network takes omega_cdm, omega_b and
-    h instead.
+    When the network takes omega_cdm, omega_b and h instead of Om, an Om figure is
+    added too, its title and axis labels marking Om as derived.
     """
-    inputs = [(name, x_raw[:, i]) for i, name in enumerate(param_names)]
+    # (name, values, note): note is empty for a network input and says how a
+    # derived axis is computed, so a figure never passes one off as an input.
+    inputs = [(name, x_raw[:, i], "") for i, name in enumerate(param_names)]
     if "Om" not in param_names and {"omega_cdm", "omega_b", "h"} <= set(param_names):
         h = x_raw[:, param_names.index("h")]
         om = (x_raw[:, param_names.index("omega_cdm")]
               + x_raw[:, param_names.index("omega_b")]) / h**2
-        inputs.append(("Om", om))
+        inputs.append(("Om", om, "derived: (omega_cdm + omega_b) / h^2, not a network input"))
 
     def wide_positive(v):
         v = v[np.isfinite(v)]
@@ -641,7 +643,7 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
     rel = err / np.maximum(np.abs(y_true), 1e-12)
     rows = [("true", y_true), ("predicted", y_pred),
             ("|pred - true|", err), ("|pred - true| / |true|", rel)]
-    for name, xv in inputs:
+    for name, xv, note in inputs:
         logx = wide_positive(xv)
         edges = (np.geomspace(xv.min(), xv.max(), 21) if logx
                  else np.linspace(xv.min(), xv.max(), 21))
@@ -698,9 +700,10 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                     if r < 3:
                         ax.tick_params(labelbottom=False)
                     else:
-                        ax.set_xlabel(name)
+                        ax.set_xlabel(f"{name} (derived)" if note else name)
             ax_of[2, lead].legend(fontsize=7, loc="upper right")
-        head = f"per-target value and error vs {name}  ({src})"
+        head = (f"per-target value and error vs {name} [{note}]  ({src})" if note
+                else f"per-target value and error vs {name}  ({src})")
         fig.suptitle(f"{head}\n{who}\n{_bold('model')}: {model_desc}" if model_desc
                      else f"{head}\n{who}", fontsize=11)
         out = os.path.join(save_path, f"eval_vs_{name}_{timestamp}.png")
