@@ -33,6 +33,18 @@ from tracer_forecast_emulator.util import (
 from tracer_forecast_emulator.eval import run_eval
 
 def load_data(data_path: str, tracer_bin: str | None = None) -> Dict[str, np.ndarray]:
+    """Load the train and test splits from ``data_path``.
+
+    Reads ``{tracer_bin}_{train,test}.npz`` when that file exists, else
+    ``{train,test}.npz``. Each file holds ``x``, ``y``, ``param_names`` and
+    ``target_names``, and optionally ``target_mask``: a boolean array shaped
+    like ``y`` that marks the targets each row carries, for a dataset whose
+    rows do not all carry the same targets (one network over tracers with
+    different targets). It loads as ``mask_train`` / ``mask_test``, or None when
+    absent, in which case every target applies to every row; it must be in
+    both splits or in neither. Rows with a non-finite input or carried label
+    are dropped, and masked-out labels are filled (see ``_fill_masked_targets``).
+    """
     if tracer_bin and os.path.isfile(f"{data_path}/{tracer_bin}_train.npz"):
         train_file = f"{data_path}/{tracer_bin}_train.npz"
         test_file = f"{data_path}/{tracer_bin}_test.npz"
@@ -49,9 +61,6 @@ def load_data(data_path: str, tracer_bin: str | None = None) -> Dict[str, np.nda
         "y_test": test["y"].astype(np.float32),
         "param_names": train["param_names"],
         "target_names": train["target_names"],
-        # A dataset whose rows do not all carry every target (one network for
-        # tracers with different targets) marks the ones each row has in
-        # `target_mask`; without it every target applies to every row.
         "mask_train": (train["target_mask"].astype(bool) if "target_mask" in train.files else None),
         "mask_test": (test["target_mask"].astype(bool) if "target_mask" in test.files else None),
     }
@@ -79,6 +88,7 @@ def _fill_masked_targets(data: Dict[str, np.ndarray]) -> None:
     for split in ("train", "test"):
         ys, ms = data[f"y_{split}"], data[f"mask_{split}"]
         data[f"y_{split}"] = np.where(ms, ys, fill[None, :]).astype(ys.dtype)
+
 
 def create_scheduler(optimizer, run_args):
     # Setup
