@@ -228,7 +228,10 @@ Under `$SCRATCH/tracer-forecast-emulator/{analysis}/`: `training_data/`,
 runs). MLflow is per analysis, so a run ID resolves in one store only. The
 `{release}` path segment is bao-only, since ShapeFit is DR1-only. Each `.npz`
 holds `x` `(n_samples, n_params)`, `y` `(n_samples, n_targets)`, and the string
-arrays `param_names` and `target_names`.
+arrays `param_names` and `target_names`. A dataset whose rows do not all carry
+every target (one network for tracers with different targets) adds a boolean
+`target_mask` shaped like `y`; `train.py` then fits and scores each row on its
+carried targets only.
 
 `{quantity}` names the generator that wrote the labels. For bao it is the
 covariance frame, and for Fourier also the coordinates the forecast is made in:
