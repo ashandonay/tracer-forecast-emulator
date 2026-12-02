@@ -14,6 +14,26 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.3.5] - 2026-12-02
+
+### Added
+
+- `eval.py --compare RUN_ID RUN_ID [...]` overlays two to four trained runs
+  on one set of `eval_vs_<input>_*.png` figures, all scored on the first run's
+  test split (`--tracer-bin` picks the tracer's split, `--data-dir` overrides
+  the dataset). `--labels` names them in the legend. The runs must predict the
+  same quantity from the same inputs, or it raises. Figures go to
+  `plots/<analysis>_eval_compare_<tracer>/` unless `--save-path` is given.
+  `eval.compare_runs` is the same thing from Python.
+
+### Changed
+
+- In the per-input figures, each model's median and p90 lines are a darker
+  shade of its dot color (blue dots, navy lines for a single model, in place
+  of red lines), the true row is gray, and the legend sits above the panels.
+
+**Labels:** unchanged.
+
 ## [0.3.4] - 2026-12-01
 
 ### Added

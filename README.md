@@ -184,6 +184,10 @@ defaults to `shapefit`. `--tracer-bin` is required.
 - `eval_vs_<input>_*.png` shows each target's true value, prediction, |error|
   and |error|/|true| against one input at a time (one figure per input, plus
   `Om` labeled as derived where it is not an input), with binned median and p90 lines on the error rows.
+- `--compare RUN_ID RUN_ID [...]` (with `--labels` and `--tracer-bin`) draws
+  the same figures for two to four runs at once, each in its own color, all
+  scored on the first run's test split. They go to
+  `plots/<analysis>_eval_compare_<tracer>/`.
 - `--run-id`, `--run-dir` and `--model-path` are checked in that order, and the
   first one given wins.
 
