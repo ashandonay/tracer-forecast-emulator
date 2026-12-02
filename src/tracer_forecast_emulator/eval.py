@@ -4,6 +4,7 @@ from datetime import datetime
 
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
+from matplotlib.lines import Line2D
 import numpy as np
 import torch
 import os
@@ -21,6 +22,7 @@ from tracer_forecast_emulator.util import (
     unscale_targets,
     emulator_per_target_error,
     mlflow_tracking_uri as util_mlflow_tracking_uri,
+    plots_dir,
 )
 
 # Axis-scale decisions live in plotting/ so this module and
@@ -601,10 +603,29 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
                        list(ckpt_target_names), who, f"{src}, n={len(y_true)}", model_desc)
 
 
+# (dots, lines) per model in a per-input figure: each model's median and p90
+# lines are a darker shade of its dot color.
+_MODEL_COLORS = [("#4a90d9", "#0b3d91"), ("#f28e2b", "#b34700"),
+                 ("#59a14f", "#1e5c1a"), ("#b07aa1", "#5e2f55")]
+
+
+def _bold_text(label):
+    """``_bold`` for free text: escapes what mathtext would otherwise interpret."""
+    out = label.replace("$", "").replace("\\", "").replace("-", "\u2010")
+    for ch in "_#%&{}":
+        out = out.replace(ch, "\\" + ch)
+    return _bold(out.replace(" ", "\\ "))
+
+
 def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                        target_names, who, src, model_desc=""):
     """One figure per input: every target's true value, prediction, |error| and
     |error|/|true| against that input alone.
+
+    ``y_pred`` is one model's predictions, or ``{label: predictions}`` to overlay
+    several models scored on the same rows (``model_desc`` then a matching
+    ``{label: description}``). Each model gets its own dot color, and its median
+    and p90 lines a darker shade of it.
 
     Rows: true, predicted (on the true row's y axis), |pred - true|,
     |pred - true| / |true|. Columns are the targets; sigma_ targets and the rest
@@ -639,10 +660,22 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
     # each of its value columns gets its own axis (and tick labels) and wider
     # gaps. Every panel is square.
     is_rho = [all(target_names[j].startswith("rho_") for j in g) for g in groups]
-    err = np.abs(y_pred - y_true)
-    rel = err / np.maximum(np.abs(y_true), 1e-12)
-    rows = [("true", y_true), ("predicted", y_pred),
+    preds = y_pred if isinstance(y_pred, dict) else {"": y_pred}
+    descs = model_desc if isinstance(model_desc, dict) else {"": model_desc}
+    if len(preds) > len(_MODEL_COLORS):
+        raise ValueError(f"at most {len(_MODEL_COLORS)} models per figure, got {len(preds)}")
+    dot = {m: _MODEL_COLORS[k][0] for k, m in enumerate(preds)}
+    line_color = {m: _MODEL_COLORS[k][1] for k, m in enumerate(preds)}
+    err = {m: np.abs(p - y_true) for m, p in preds.items()}
+    rel = {m: e / np.maximum(np.abs(y_true), 1e-12) for m, e in err.items()}
+    # The true row is shared by every model, so it is drawn once, in gray.
+    rows = [("true", {None: y_true}), ("predicted", preds),
             ("|pred - true|", err), ("|pred - true| / |true|", rel)]
+    handles = [Line2D([], [], color=line_color[m], marker="o", mfc=dot[m], mec=dot[m],
+                      ms=6, lw=1.6, label=m) for m in preds if m]
+    handles += [Line2D([], [], color=line_color[m] if len(preds) == 1 else "0.2",
+                       ls=ls, lw=1.6, label=lab)
+                for m in list(preds)[:1] for ls, lab in (("-", "median"), ("--", "p90"))]
     for name, xv, note in inputs:
         logx = wide_positive(xv)
         edges = (np.geomspace(xv.min(), xv.max(), 21) if logx
@@ -651,7 +684,8 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
         which = np.clip(np.digitize(xv, edges) - 1, 0, len(centers) - 1)
         row_h = 2.4
         widths = [len(g) * (2.5 if rho else 2.9) for g, rho in zip(groups, is_rho)]
-        fig = plt.figure(figsize=(sum(widths) + 1.0 * (len(groups) - 1) + 0.8, 4 * row_h + 1.2))
+        fig = plt.figure(figsize=(sum(widths) + 1.0 * (len(groups) - 1) + 0.8,
+                                  4 * row_h + 1.2 + 0.25 * len(descs)))
         outer = fig.add_gridspec(1, 2 * len(groups) - 1, wspace=0.0,
                                  width_ratios=sum(([w, 1.0] for w in widths), [])[:-1])
         ax_of = {}
@@ -673,20 +707,22 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                                (2, (2, lead)), (3, (3, lead))):
                     if (r, j) != ref:
                         ax_of[r, j].sharey(ax_of[ref])
-            for r, (label, vals) in enumerate(rows):
+            for r, (label, series) in enumerate(rows):
                 for j in g:
                     ax = ax_of[r, j]
-                    v = vals[:, j]
-                    # Exact-zero errors (float32 ties) have no place on a log axis.
-                    keep = np.ones(len(v), bool) if r < 2 else v > 0
-                    ax.scatter(xv[keep], v[keep], s=2, alpha=0.25, color="tab:blue",
-                               linewidths=0, rasterized=True)
-                    for q, ls in ((50, "-"), (90, "--")) if r >= 2 else ():
-                        line = [np.percentile(v[which == b], q) if np.any(which == b) else np.nan
-                                for b in range(len(centers))]
-                        ax.plot(centers, line, color="tab:red", lw=1.4, ls=ls,
-                                label=("median" if q == 50 else "p90")
-                                if (j == lead and r == 2) else None)
+                    for m, vals in series.items():
+                        v = vals[:, j]
+                        # Exact-zero errors (float32 ties) have no place on a log axis.
+                        keep = np.ones(len(v), bool) if r < 2 else v > 0
+                        ax.scatter(xv[keep], v[keep], s=2, alpha=0.25 if len(preds) == 1 else 0.2,
+                                   color=dot.get(m, "0.35"), linewidths=0, rasterized=True)
+                    # Lines after every model's dots, so no model's points hide them.
+                    for m, vals in series.items() if r >= 2 else ():
+                        v = vals[:, j]
+                        for q, ls in ((50, "-"), (90, "--")):
+                            line = [np.percentile(v[which == b], q) if np.any(which == b)
+                                    else np.nan for b in range(len(centers))]
+                            ax.plot(centers, line, color=line_color[m], lw=1.6, ls=ls)
                     if r >= 2 or wide_positive(y_true[:, g if rho_group else [j]].ravel()):
                         ax.set_yscale("log")
                     if logx:
@@ -701,15 +737,85 @@ def _per_input_figures(save_path, timestamp, x_raw, param_names, y_true, y_pred,
                         ax.tick_params(labelbottom=False)
                     else:
                         ax.set_xlabel(f"{name} (derived)" if note else name)
-            ax_of[2, lead].legend(fontsize=7, loc="upper right")
         head = (f"per-target value and error vs {name} [{note}]  ({src})" if note
                 else f"per-target value and error vs {name}  ({src})")
-        fig.suptitle(f"{head}\n{who}\n{_bold('model')}: {model_desc}" if model_desc
-                     else f"{head}\n{who}", fontsize=11)
+        models = [f"{_bold_text(m) if m else _bold('model')}: {d}" for m, d in descs.items() if d]
+        title = "\n".join([head, who] + models)
+        # Legend just above the panel titles; the title block sits above it.
+        fig.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.9),
+                   ncol=len(handles), fontsize=9, frameon=False)
+        fig.suptitle(title, fontsize=11, y=0.93, va="bottom")
         out = os.path.join(save_path, f"eval_vs_{name}_{timestamp}.png")
         fig.savefig(out, dpi=110, bbox_inches="tight")
         plt.close(fig)
         print(f"Saved per-input plot to: {out}")
+
+
+def compare_runs(model_paths, labels, save_path=None, analysis="shapefit",
+                 tracer_bin=None, data_dir=None):
+    """Overlay several trained models on one set of per-input figures.
+
+    Every model is scored on the FIRST model's held-out test split (``data_dir``
+    overrides it), so all of them are judged on the same rows. They must predict
+    the same quantity -- two quantities' labels differ by tens of percent, which
+    would show up here as emulator error -- and take the same inputs. Writes
+    ``eval_vs_<input>_<timestamp>.png`` (see ``_per_input_figures``) to
+    ``save_path``, default ``plots/<analysis>_eval_compare_<tracer>/``.
+    """
+    if len(labels) != len(model_paths):
+        raise ValueError(f"{len(labels)} labels for {len(model_paths)} models")
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"labels must be distinct, got {labels}")
+    ckpts = [torch.load(p, map_location="cpu", weights_only=False) for p in model_paths]
+    quantities = {c.get("quantity") for c in ckpts}
+    if len(quantities) > 1:
+        raise ValueError(f"the models predict different quantities {sorted(map(str, quantities))}")
+    quantity = quantities.pop() or ("config" if analysis == "bao" else "covar")
+    first = ckpts[0]
+    for c in ckpts:
+        if c.get("quantity") is not None:
+            check_checkpoint_coords(c, quantity, analysis)
+        if list(c["target_names"]) != list(first["target_names"]):
+            raise ValueError(f"the models predict different targets: {list(c['target_names'])} "
+                             f"vs {list(first['target_names'])}")
+
+    x_raw, y_true, split_targets, split_params, split_path = _load_test_split(
+        first, analysis, quantity, tracer_bin, data_dir=data_dir)
+    target_names = list(first["target_names"])
+    if list(split_targets) != target_names:
+        raise ValueError(f"test split targets {split_targets} != model targets {target_names}")
+    for lab, c in zip(labels, ckpts):
+        if list(c["param_names"]) != list(split_params):
+            raise ValueError(f"{lab} takes inputs {list(c['param_names'])}, the test split "
+                             f"has {list(split_params)}")
+    y_true = unscale_targets(y_true, first.get("scale_expressions") or [], x_raw,
+                             split_params, target_names)
+
+    preds, descs = {}, {}
+    for lab, c in zip(labels, ckpts):
+        pred = predict(c, x_raw)
+        preds[lab] = np.stack([pred[t] for t in target_names], axis=-1)
+        descs[lab] = model_label(c.get("architecture", "model"), c.get("model_kwargs") or {})
+        if c.get("epoch") is not None:
+            descs[lab] += f", epoch {c['epoch']}"
+
+    if save_path is None:
+        save_path = os.path.join(plots_dir(), f"{analysis}_eval_compare_{tracer_bin or 'all'}")
+    os.makedirs(save_path, exist_ok=True)
+    who = _run_descriptor(first, analysis, quantity, tracer_bin, split_path)
+    _per_input_figures(save_path, datetime.now().strftime('%Y%m%d_%H%M%S'), x_raw,
+                       list(split_params), y_true, preds, target_names, who,
+                       f"test split of {labels[0]}, n={len(y_true)}", descs)
+
+
+def _run_model_path(run_id, analysis):
+    """(model_best.pt, artifact dir) of an MLflow run."""
+    import mlflow
+    mlflow.set_tracking_uri(util_mlflow_tracking_uri(analysis))
+    artifact_uri = mlflow.get_run(run_id).info.artifact_uri
+    if artifact_uri.startswith("file://"):
+        artifact_uri = artifact_uri[7:]
+    return os.path.join(artifact_uri, "checkpoints", "model_best.pt"), artifact_uri
 
 
 def main() -> None:
@@ -732,6 +838,16 @@ def main() -> None:
         default=None,
         help="Path to model.pt (ignored if --run-id or --run-dir is set).",
     )
+    parser.add_argument("--compare", nargs="+", metavar="RUN_ID", default=None,
+                        help="Instead of evaluating one model, overlay two to four MLflow runs "
+                             "on one set of per-input figures, scored on the first run's test "
+                             "split (--tracer-bin picks the tracer's split, --data-dir "
+                             "overrides the dataset). The runs must predict the same quantity "
+                             "from the same inputs. Figures go to --save-path, default "
+                             "plots/<analysis>_eval_compare_<tracer>/.")
+    parser.add_argument("--labels", nargs="+", default=None,
+                        help="With --compare: one legend label per run, in order. "
+                             "Default: the first 8 characters of each run ID.")
     parser.add_argument("--n-samples", type=int, default=200)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--source", choices=["test-split", "live"], default="test-split",
@@ -812,14 +928,21 @@ def main() -> None:
     if _bad:
         parser.error(f"--triangle-color: unknown mode(s) {sorted(_bad)}; choose from {sorted(_valid)}")
 
+    if args.compare is not None:
+        if not 2 <= len(args.compare) <= len(_MODEL_COLORS):
+            parser.error(f"--compare takes 2 to {len(_MODEL_COLORS)} run IDs")
+        labels = args.labels or [r[:8] for r in args.compare]
+        if len(labels) != len(args.compare):
+            parser.error("--labels needs one label per --compare run")
+        compare_runs([_run_model_path(r, args.analysis)[0] for r in args.compare], labels,
+                     save_path=args.save_path, analysis=args.analysis,
+                     tracer_bin=args.tracer_bin, data_dir=args.data_dir)
+        return
+    if args.labels is not None:
+        parser.error("--labels needs --compare")
+
     if args.run_id is not None:
-        import mlflow
-        mlflow.set_tracking_uri(util_mlflow_tracking_uri(args.analysis))
-        run = mlflow.get_run(args.run_id)
-        artifact_uri = run.info.artifact_uri
-        if artifact_uri.startswith("file://"):
-            artifact_uri = artifact_uri[7:]
-        model_path = os.path.join(artifact_uri, "checkpoints", "model_best.pt")
+        model_path, artifact_uri = _run_model_path(args.run_id, args.analysis)
         save_path = args.save_path or artifact_uri
     elif args.run_dir is not None:
         model_path = os.path.join(args.run_dir, "checkpoints", "model_best.pt")
