@@ -49,9 +49,36 @@ def load_data(data_path: str, tracer_bin: str | None = None) -> Dict[str, np.nda
         "y_test": test["y"].astype(np.float32),
         "param_names": train["param_names"],
         "target_names": train["target_names"],
+        # A dataset whose rows do not all carry every target (one network for
+        # tracers with different targets) marks the ones each row has in
+        # `target_mask`; without it every target applies to every row.
+        "mask_train": (train["target_mask"].astype(bool) if "target_mask" in train.files else None),
+        "mask_test": (test["target_mask"].astype(bool) if "target_mask" in test.files else None),
     }
+    if (data["mask_train"] is None) != (data["mask_test"] is None):
+        raise ValueError("target_mask must be in both the train and the test split, or in neither")
     _drop_nonfinite_rows(data)
+    if data["mask_train"] is not None:
+        _fill_masked_targets(data)
     return data
+
+
+def _fill_masked_targets(data: Dict[str, np.ndarray]) -> None:
+    """Give masked-out label entries a finite stand-in, in place.
+
+    The stand-in is the column's median over the train rows that carry it, so
+    every transform downstream (symlog, scaling) stays finite. Masked entries
+    never reach the loss, the standardization statistics or any metric.
+    """
+    y, m = data["y_train"], data["mask_train"]
+    names = data["target_names"].tolist()
+    empty = [names[j] for j in range(y.shape[1]) if not m[:, j].any()]
+    if empty:
+        raise ValueError(f"no training row carries target(s) {empty}")
+    fill = np.array([np.median(y[m[:, j], j]) for j in range(y.shape[1])], dtype=y.dtype)
+    for split in ("train", "test"):
+        ys, ms = data[f"y_{split}"], data[f"mask_{split}"]
+        data[f"y_{split}"] = np.where(ms, ys, fill[None, :]).astype(ys.dtype)
 
 def create_scheduler(optimizer, run_args):
     # Setup
@@ -210,16 +237,21 @@ def _drop_nonfinite_rows(data: Dict[str, np.ndarray]) -> None:
     ):
         x = data[x_key]
         y = data[y_key]
+        m = data.get(f"mask_{split}")
+        # A masked-out target is not a label, so its value (often NaN) is ignored.
+        y_bad = ~np.isfinite(y) if m is None else (~np.isfinite(y) & m)
         bad_x = (~np.isfinite(x)).any(axis=1)
-        bad_y = (~np.isfinite(y)).any(axis=1)
+        bad_y = y_bad.any(axis=1)
         bad = bad_x | bad_y
         n_bad = bad.sum()
         if n_bad > 0:
             keep = ~bad
             data[x_key] = x[keep]
             data[y_key] = y[keep]
+            if m is not None:
+                data[f"mask_{split}"] = m[keep]
             bad_cols_x = [param_names[j] for j in range(x.shape[1]) if np.any(~np.isfinite(x[:, j]))]
-            bad_cols_y = [target_names[j] for j in range(y.shape[1]) if np.any(~np.isfinite(y[:, j]))]
+            bad_cols_y = [target_names[j] for j in range(y.shape[1]) if np.any(y_bad[:, j])]
             parts = [f"inputs: {bad_cols_x}" if bad_cols_x else "", f"targets: {bad_cols_y}" if bad_cols_y else ""]
             print(f"Dropped {n_bad} {split} rows with non-finite values ({', '.join(p for p in parts if p)}).")
     n_train = len(data["x_train"])
@@ -252,7 +284,14 @@ def standardize(
     sigma_floor: float = 1e-8,
     param_names=None,
     log_inputs=(),
+    y_mask_train=None,
 ):
+    """z-score inputs and (transformed) targets on the train split's statistics.
+
+    ``y_mask_train`` (bool, like ``y_train``) marks the label entries each row
+    carries; the target statistics and normalized range then come from those
+    entries alone.
+    """
     log_inputs = list(log_inputs or ())
     x_train = transform_emulator_inputs(x_train, param_names, log_inputs)
     x_test = transform_emulator_inputs(x_test, param_names, log_inputs)
@@ -273,11 +312,19 @@ def standardize(
         x_train.std(axis=0, keepdims=True),
         1e-6 * (x_train.max(axis=0, keepdims=True) - x_train.min(axis=0, keepdims=True)),
     ) + 1e-8
-    y_mu = y_train.mean(axis=0, keepdims=True)
-    y_sigma = np.maximum(
-        y_train.std(axis=0, keepdims=True),
-        1e-6 * (y_train.max(axis=0, keepdims=True) - y_train.min(axis=0, keepdims=True)),
-    ) + 1e-8
+    if y_mask_train is None:
+        y_mu = y_train.mean(axis=0, keepdims=True)
+        y_sigma = np.maximum(
+            y_train.std(axis=0, keepdims=True),
+            1e-6 * (y_train.max(axis=0, keepdims=True) - y_train.min(axis=0, keepdims=True)),
+        ) + 1e-8
+    else:
+        cols = [y_train[y_mask_train[:, j], j] for j in range(y_train.shape[1])]
+        y_mu = np.array([[c.mean() for c in cols]], dtype=y_train.dtype)
+        y_sigma = np.maximum(
+            np.array([[c.std() for c in cols]], dtype=y_train.dtype),
+            1e-6 * np.array([[c.max() - c.min() for c in cols]], dtype=y_train.dtype),
+        ) + 1e-8
 
     x_train_n = (x_train - x_mu) / x_sigma
     x_test_n = (x_test - x_mu) / x_sigma
@@ -295,7 +342,12 @@ def standardize(
     stats = {"x_mu": x_mu, "x_sigma": x_sigma, "y_mu": y_mu, "y_sigma": y_sigma,
              "log_normalize": log_normalize, "y_linthresh": y_linthresh,
              "sigma_floor": sigma_floor, "log_inputs": log_inputs,
-             "y_train_norm_min": y_train_n.min(axis=0), "y_train_norm_max": y_train_n.max(axis=0)}
+             "y_train_norm_min": (y_train_n.min(axis=0) if y_mask_train is None else
+                                  np.array([y_train_n[y_mask_train[:, j], j].min()
+                                            for j in range(y_train_n.shape[1])])),
+             "y_train_norm_max": (y_train_n.max(axis=0) if y_mask_train is None else
+                                  np.array([y_train_n[y_mask_train[:, j], j].max()
+                                            for j in range(y_train_n.shape[1])]))}
     return x_train_n, y_train_n, x_test_n, y_test_n, stats
 
 
@@ -620,7 +672,15 @@ def main() -> None:
         log_normalize=args.log_normalize,
         param_names=data["param_names"],
         log_inputs=args.log_inputs,
+        y_mask_train=data["mask_train"],
     )
+    # Which label entries each row carries (all of them unless the dataset says
+    # otherwise), as floats for the loss.
+    masked = data["mask_train"] is not None
+    m_train = (data["mask_train"] if masked else np.ones_like(y_train, bool)).astype(np.float32)
+    m_test = (data["mask_test"] if masked else np.ones_like(y_test, bool)).astype(np.float32)
+    if masked:
+        print(f"Masked targets: {int(m_train.sum())}/{m_train.size} train label entries carried")
     if args.log_inputs:
         print(f"Log inputs: {args.log_inputs}")
 
@@ -641,32 +701,36 @@ def main() -> None:
             return False
         return sum(a.nbytes for a in arrays) < margin * free
 
-    gpu_resident = _fits_on_gpu(x_train, y_train, x_test, y_test)
+    gpu_resident = _fits_on_gpu(x_train, y_train, x_test, y_test, m_train, m_test)
     if gpu_resident:
         _Xtr = torch.from_numpy(x_train).to(device)
         _Ytr = torch.from_numpy(y_train).to(device)
+        _Mtr = torch.from_numpy(m_train).to(device)
         _Xte = torch.from_numpy(x_test).to(device)
         _Yte = torch.from_numpy(y_test).to(device)
+        _Mte = torch.from_numpy(m_test).to(device)
         batches_per_epoch = (n_train + batch_size - 1) // batch_size
 
         def train_batches():
             perm = torch.randperm(n_train, device=device)
             for st in range(0, n_train, batch_size):
                 idx = perm[st:st + batch_size]
-                yield _Xtr[idx], _Ytr[idx]
+                yield _Xtr[idx], _Ytr[idx], _Mtr[idx]
         print(f"Data feed: GPU-resident index-permutation (fast path), device={device}.")
     else:
         train_loader = DataLoader(
-            TensorDataset(torch.from_numpy(x_train), torch.from_numpy(y_train)),
+            TensorDataset(torch.from_numpy(x_train), torch.from_numpy(y_train),
+                          torch.from_numpy(m_train)),
             batch_size=batch_size, shuffle=True)
         test_loader = DataLoader(
-            TensorDataset(torch.from_numpy(x_test), torch.from_numpy(y_test)),
+            TensorDataset(torch.from_numpy(x_test), torch.from_numpy(y_test),
+                          torch.from_numpy(m_test)),
             batch_size=batch_size, shuffle=False)
         batches_per_epoch = len(train_loader)
 
         def train_batches():
-            for xb, yb in train_loader:
-                yield xb.to(device), yb.to(device)
+            for xb, yb, mb in train_loader:
+                yield xb.to(device), yb.to(device), mb.to(device)
         print("Data feed: CPU DataLoader (fallback path, dataset too large for GPU).")
 
     in_dim = x_train.shape[1]
@@ -682,7 +746,13 @@ def main() -> None:
     lr = model_cfg["lr"]
     final_lr = lr * model_cfg.get("final_lr_frac", 0.01)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=model_cfg.get("weight_decay", 1e-5))
-    loss_fn = nn.MSELoss()
+    _mse = nn.MSELoss()
+
+    def loss_fn(pred, y, m):
+        """MSE over the label entries the rows carry (all of them, unless masked)."""
+        if not masked:
+            return _mse(pred, y)
+        return ((pred - y) ** 2 * m).sum() / m.sum().clamp_min(1.0)
 
     total_steps = args.epochs * batches_per_epoch
     scheduler = create_scheduler(opt, {
@@ -716,8 +786,18 @@ def main() -> None:
 
     # Indices of sigma_ targets used by the 'sigma' selection metric.
     _sigma_target_idx = [j for j, t in enumerate(target_names) if t.startswith("sigma")]
+    # Each set of rows that carries the same targets: (its target columns, a row
+    # mask per split, whether those targets form a sigma/rho covariance). One
+    # group, every column, when nothing is masked.
+    _carried = {"train": m_train.astype(bool), "test": m_test.astype(bool)}
+    _patterns = []
+    for pat in np.unique(np.concatenate([_carried["train"], _carried["test"]]), axis=0):
+        cols = np.flatnonzero(pat)
+        rows = {sp: (mk == pat).all(axis=1) for sp, mk in _carried.items()}
+        has_cov = covariance_layout([target_names[c] for c in cols]) is not None
+        _patterns.append((cols, rows, has_cov))
     # Whether the targets form the sigma/rho covariance the 'cov' metric scores.
-    _has_cov = covariance_layout(target_names) is not None
+    _has_cov = any(p[2] for p in _patterns)
     if args.select_metric == "cov" and not _has_cov:
         print(f"Targets {target_names} are not a sigma/rho covariance; selecting on 'sigma'.")
         args.select_metric = "sigma"
@@ -762,7 +842,7 @@ def main() -> None:
         per_target = []
         for j in _sigma_target_idx:
             yt = ytrue[:, j]
-            mask = yt < args.select_detect_cap
+            mask = (yt < args.select_detect_cap) & _carried[split][:, j]
             if not mask.any():
                 continue
             logratio = np.abs(
@@ -773,8 +853,16 @@ def main() -> None:
         sigma = float(np.mean(per_target)) if per_target else None
         if not _has_cov:
             return sigma, None, None
-        rows = (ytrue[:, _sigma_target_idx] < args.select_detect_cap).all(axis=1)
-        err = emulator_covariance_error(yhat[rows], ytrue[rows], target_names)
+        errs = []
+        for cols, pat_rows, has_cov in _patterns:
+            if not has_cov:
+                continue
+            names = [target_names[c] for c in cols]
+            sig = [c for c in cols if target_names[c].startswith("sigma")]
+            rows = pat_rows[split] & (ytrue[:, sig] < args.select_detect_cap).all(axis=1)
+            errs.append(emulator_covariance_error(
+                yhat[rows][:, cols], ytrue[rows][:, cols], names))
+        err = np.concatenate(errs) if errs else np.empty(0)
         err = err[~np.isnan(err)]
         if not err.size:
             return sigma, None, None
@@ -784,7 +872,8 @@ def main() -> None:
     # metric's unit. A quantile, so the extreme-label rows do not set it.
     _y_train_phys = unscale_targets(data["y_train"], scale_expressions, data["x_train"],
                                     data["param_names"], target_names)
-    _value_iqr = np.subtract(*np.percentile(_y_train_phys, [75, 25], axis=0))
+    _value_iqr = np.array([np.subtract(*np.percentile(
+        _y_train_phys[_carried["train"][:, j], j], [75, 25])) for j in range(len(target_names))])
     _value_iqr = np.where(_value_iqr > 0, _value_iqr, 1.0)
 
     def _value_score(model, split="test"):
@@ -807,7 +896,8 @@ def main() -> None:
         )
         ytrue = _y_train_phys if split == "train" else unscale_targets(
             data["y_test"], scale_expressions, data["x_test"], data["param_names"], target_names)
-        return float(np.mean(np.median(np.abs(yhat - ytrue), axis=0) / _value_iqr))
+        absdev = np.where(_carried[split], np.abs(yhat - ytrue), np.nan)
+        return float(np.mean(np.nanmedian(absdev, axis=0) / _value_iqr))
 
     ckpt_dir = os.path.join(artifacts_dir, "checkpoints")
     os.makedirs(ckpt_dir, exist_ok=True)
@@ -876,10 +966,10 @@ def main() -> None:
         model.train()
         train_loss = 0.0
         max_batch_loss = 0.0
-        for xb, yb in train_batches():
+        for xb, yb, mb in train_batches():
             opt.zero_grad()
             pred = model(xb)
-            loss = loss_fn(pred, yb)
+            loss = loss_fn(pred, yb, mb)
             batch_loss = loss.item()
             if not np.isfinite(batch_loss):
                 raise RuntimeError(
@@ -902,12 +992,12 @@ def main() -> None:
         with torch.no_grad():
             if gpu_resident:
                 # one vectorized forward on the resident test set == overall test MSE
-                epoch_test_loss = loss_fn(model(_Xte), _Yte).item()
+                epoch_test_loss = loss_fn(model(_Xte), _Yte, _Mte).item()
             else:
                 test_loss = 0.0
-                for xb, yb in test_loader:
-                    xb, yb = xb.to(device), yb.to(device)
-                    batch_test = loss_fn(model(xb), yb).item()
+                for xb, yb, mb in test_loader:
+                    xb, yb, mb = xb.to(device), yb.to(device), mb.to(device)
+                    batch_test = loss_fn(model(xb), yb, mb).item()
                     global_step += 1
                     if args.log_batch_metrics:
                         mlflow.log_metric("batch_test_loss", batch_test, step=global_step)
@@ -1023,8 +1113,9 @@ def main() -> None:
     )
     y_test_phys = unscale_targets(data["y_test"], scale_expressions, data["x_test"],
                                   data["param_names"], target_names)
-    mae = np.mean(np.abs(yhat - y_test_phys), axis=0)
-    rms = np.sqrt(np.mean((yhat - y_test_phys) ** 2, axis=0))
+    dev = np.where(_carried["test"], yhat - y_test_phys, np.nan)
+    mae = np.nanmean(np.abs(dev), axis=0)
+    rms = np.sqrt(np.nanmean(dev ** 2, axis=0))
     target_names = data["target_names"].tolist()
 
     print("Per-target metrics on test set (best model):")

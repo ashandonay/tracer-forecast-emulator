@@ -14,6 +14,21 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.3.6] - 2026-12-02
+
+### Added
+
+- `train.py` trains on datasets whose rows do not all carry every target. A
+  `target_mask` array (bool, shaped like `y`) in both the train and test
+  `.npz` marks the entries each row carries. Masked entries are left out of
+  the loss, the target standardization, the output clamp range, the
+  selection metrics and the per-target summaries. The `cov` metric scores
+  each set of rows that carries the same targets on its own covariance. Rows
+  are dropped only when a carried target is non-finite. Datasets without a
+  mask train exactly as before.
+
+**Labels:** unchanged.
+
 ## [0.3.5] - 2026-12-02
 
 ### Added
