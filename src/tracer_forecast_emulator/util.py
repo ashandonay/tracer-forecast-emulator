@@ -2256,9 +2256,6 @@ def transform_emulator_targets_inverse(
     neg_fill = sigma_floor if sigma_floor is not None else 0.0
 
     if isinstance(y, torch.Tensor):
-        # Out of place, column by column: each step reads the previous one's
-        # output, so writing back into ``y`` would break autograd through the
-        # decode (bedcosmo differentiates the EIG with respect to N_tracers).
         cols = []
         for col, name in enumerate(target_names):
             c = y[..., col]
