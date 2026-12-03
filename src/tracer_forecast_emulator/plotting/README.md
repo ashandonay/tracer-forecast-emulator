@@ -244,9 +244,10 @@ disagree about whether an axis is log cannot be read side by side.
 
 ## `visualize_training_data.py` — training-set diagnostics
 
-Triangle plots of a generated emulator training set (and, with `--sample-source`,
-each target against `Om` colored by where each row's cosmology came from), written **into the dataset**
-at `<data_dir>/diagnostics_plots/`, so they travel with the `.npz` files they
+Triangle plots of a generated emulator training set (and, with
+`--sample-source`, each target against `Om` colored by where each row's
+cosmology came from), written **into the dataset** at
+`<data_dir>/diagnostics_plots/`, so they travel with the `.npz` files they
 describe. The subdirectory keeps them out of the `*_train.npz` glob that
 discovers training data.
 
