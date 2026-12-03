@@ -17,6 +17,13 @@ input parameters themselves:
 
     <data_dir>/diagnostics_plots/{TRACER}_inputs.png
 
+Pass --sample-source to also plot each target against Om, colored by whether
+the row's cosmology came from the cosmology-sample file or the uniform draw over
+the prior box (generation records this per row as from_cosmo_samples), and by
+each other cosmology input:
+
+    <data_dir>/diagnostics_plots/{TRACER}_sample_source.png
+
 WHY: generate_covar_data.py writes the .npz and prints its configuration, but
 emits nothing you can look at. Every problem that cost real time this session was
 a property of the LABELS, visible before any training: the top-0.1% variance
@@ -68,6 +75,7 @@ def describe_dataset(data_dir: str, tracer: str) -> str:
 
 BLUE = "tab:blue"
 OFF = "crimson"   # anything pushed to an axis edge because it is off-range
+UNIFORM = "tab:orange"  # rows drawn uniformly over the prior box, not from the sample file
 
 
 def _display_range(v, scale, k: float = 3.0, pad: float = 0.04):
@@ -236,9 +244,72 @@ def triangle(y, target_names, title, out_path, cvals=None, cname=None,
     return out_path
 
 
+def sample_source_figure(x, y, param_names, target_names, from_samples, title, out_path,
+                         min_decades: float = 2.0) -> None:
+    """Each target against Om, colored by where each row's cosmology came from.
+
+    Rows are the targets. The first column colors the points by sample source:
+    the cosmology-sample file (``from_cosmo_samples`` = 1; a tempered posterior,
+    so a dense band) or the uniform draw over the prior box (0; a sparse spread
+    over the whole box). Each further column colors the same points by one other
+    cosmology input, which shows what moves the sparse rows off the dense band.
+    For bao, sigma goes as 1/hrdrag and the uniform draws mostly have large
+    hrdrag, so on unscaled labels they sit below the band. Om is derived from
+    omega_cdm, omega_b and h when it is not an input.
+    """
+    names = list(param_names)
+    if "Om" in names:
+        om, om_label = x[:, names.index("Om")], "Om"
+    elif {"omega_cdm", "omega_b", "h"} <= set(names):
+        h = x[:, names.index("h")]
+        om = (x[:, names.index("omega_cdm")] + x[:, names.index("omega_b")]) / h**2
+        om_label = "Om (derived)"
+    else:
+        raise ValueError(f"no Om among the inputs {names}, and no omega_cdm, omega_b, h to derive it")
+    src = np.asarray(from_samples).astype(bool)
+    others = [n for n in names if n not in ("Om", "N_tracers") and not n.startswith("tracer_")]
+    ncol, nrow = 1 + len(others), len(target_names)
+    fig, axes = plt.subplots(nrow, ncol, figsize=(3.6 * ncol + 1.0, 3.2 * nrow + 1.0),
+                             squeeze=False, sharex=True)
+    frac = float(src.mean())
+    for r, t in enumerate(target_names):
+        yv = y[:, r]
+        ax = axes[r, 0]
+        for m, color, label in ((src, BLUE, f"cosmology samples ({frac:.0%})"),
+                                (~src, UNIFORM, f"uniform over the prior box ({1 - frac:.0%})")):
+            ax.scatter(om[m], yv[m], s=2, color=color, linewidths=0, rasterized=True, label=label)
+        ax.set_ylabel(t, fontsize=8)
+        set_log_or_symlog(ax, "y", yv, min_decades)
+        if r == 0:
+            ax.set_title("sample source", fontsize=9)
+            ax.legend(fontsize=7, markerscale=4, loc="best")
+        for c, n in enumerate(others, start=1):
+            ax = axes[r, c]
+            ax.sharey(axes[r, 0])
+            set_log_or_symlog(ax, "y", yv, min_decades)
+            cv = x[:, names.index(n)]
+            # A color scale spans the full range, not the bulk pick_scale measures:
+            # log once an all-positive input covers more than a factor of 30.
+            norm = (plt.matplotlib.colors.LogNorm(cv.min(), cv.max())
+                    if cv.min() > 0 and cv.max() / cv.min() > 30 else None)
+            sc = ax.scatter(om, yv, s=2, c=cv, cmap="viridis", norm=norm, linewidths=0,
+                            rasterized=True)
+            fig.colorbar(sc, ax=ax, label=n, fraction=0.05, pad=0.02)
+            if r == 0:
+                ax.set_title(f"colored by {n}", fontsize=9)
+            ax.tick_params(labelleft=False)
+    for ax in axes[-1]:
+        ax.set_xlabel(om_label)
+    fig.suptitle(f"{title}\ntargets vs Om by sample source (n={len(y)})", fontsize=11)
+    fig.tight_layout()
+    fig.savefig(out_path, dpi=110, bbox_inches="tight")
+    plt.close(fig)
+
+
 def plot_training_data(data_dir: str, split: str = "train", out_dir: str | None = None,
                        min_decades: float = 2.0, color_by_params: bool = False,
-                       clip_iqr: float = 3.0, inputs: bool = False) -> list[str]:
+                       clip_iqr: float = 3.0, inputs: bool = False,
+                       sample_source: bool = False) -> list[str]:
     """Write a targets triangle per tracer, into ``<data_dir>/diagnostics_plots/``.
 
     The figures live inside the dataset so they travel with the .npz files they
@@ -248,6 +319,8 @@ def plot_training_data(data_dir: str, split: str = "train", out_dir: str | None 
         {tracer}.png            plain
         {tracer}_{param}.png    coloured by that input parameter (color_by_params)
         {tracer}_inputs.png     the input parameters themselves (inputs)
+        {tracer}_sample_source.png  targets vs Om by sample source (sample_source;
+                                skipped for a split without from_cosmo_samples)
     """
     out_dir = out_dir or os.path.join(data_dir, DIAG_SUBDIR)
     os.makedirs(out_dir, exist_ok=True)
@@ -277,6 +350,15 @@ def plot_training_data(data_dir: str, split: str = "train", out_dir: str | None 
                      clip_iqr=clip_iqr, label="inputs")
             written.append(out)
             print(f"    -> {tracer}_inputs.png")
+        if sample_source:
+            if "from_cosmo_samples" not in a.files:
+                print(f"    {tracer}: no from_cosmo_samples in this split; no sample-source figure")
+            else:
+                out = os.path.join(out_dir, f"{tracer}_sample_source.png")
+                sample_source_figure(x, y, pn, tn, a["from_cosmo_samples"], title, out,
+                                     min_decades=min_decades)
+                written.append(out)
+                print(f"    -> {tracer}_sample_source.png")
     return written
 
 
@@ -291,6 +373,9 @@ def main() -> None:
                     help="Also write one triangle per input parameter, coloured by it")
     ap.add_argument("--inputs", action="store_true",
                     help="Also write {TRACER}_inputs.png, a triangle of the input parameters")
+    ap.add_argument("--sample-source", action="store_true",
+                    help="Also write {TRACER}_sample_source.png: each target vs Om, colored "
+                         "by sample source and by each other cosmology input")
     ap.add_argument("--iqr-clip", type=float, default=3.0, metavar="K",
                     help="Clip axes to K*IQR past the quartiles, in each axis's own "
                          "scale space; 0 disables (default 3)")
@@ -300,7 +385,8 @@ def main() -> None:
     paths = plot_training_data(args.data_dir, split=args.split, out_dir=args.out,
                                min_decades=args.min_decades,
                                color_by_params=args.color_by_params,
-                               clip_iqr=args.iqr_clip, inputs=args.inputs)
+                               clip_iqr=args.iqr_clip, inputs=args.inputs,
+                               sample_source=args.sample_source)
     print(f"\nWrote {len(paths)} figures.")
 
 

@@ -260,6 +260,7 @@ python plotting/visualize_training_data.py <dir> --color-by-params
 | `--out DIR` | `<data_dir>/diagnostics_plots` | where the figures go. |
 | `--color-by-params` | off | also write `{tracer}_{param}.png` per input parameter, points coloured by it and the 1D panels stacked by its equal-count quantile groups. Default writes only the plain `{tracer}.png`. |
 | `--inputs` | off | also write `{tracer}_inputs.png`, the same triangle of the input parameters. |
+| `--sample-source` | off | also write `{tracer}_sample_source.png`: each target against `Om`, colored by whether the row's cosmology came from the cosmology-sample file or the uniform draw over the prior box (`from_cosmo_samples`, which bao generation records when it reads a sample file), plus one panel per other cosmology input colored by that input. Skipped, with a message, for a split without `from_cosmo_samples`. Run it on the unscaled dataset to see the labels as generated. |
 | `--iqr-clip K` | `3` | clip each axis to `K*IQR` past the quartiles, computed in that axis's own scale space. `0` disables. |
 | `--min-decades F` | `2` | passed to `scales.pick_scale`. |
 
