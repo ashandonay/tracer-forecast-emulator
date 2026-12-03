@@ -18,19 +18,19 @@ the code as it is, and PR descriptions hold the reasons for each change.
 
 ### Added
 
-- `eval.py` writes `eval_sampling_<timestamp>.png` for a test-split eval
-  whose rows record `from_cosmo_samples`. It plots each target's true value
-  against `Om`, with points colored by sample source (the cosmology-sample
-  file or the uniform draw over the prior box), and adds one panel per other
-  cosmology input, colored by that input. For a scaled dataset made without
-  the record, eval reads it from the unscaled source dataset, and only when
-  that dataset's inputs match exactly.
+- `plotting/visualize_training_data.py --sample-source` writes
+  `{tracer}_sample_source.png`. It plots each target against `Om`, with points
+  colored by where the row's cosmology came from (the cosmology-sample file or
+  the uniform draw over the prior box, as recorded in `from_cosmo_samples`),
+  plus one panel per other cosmology input colored by that input. A split
+  without `from_cosmo_samples` is skipped, with a message.
 
-### Changed
+### Fixed
 
 - `scale_data.py` copies every other array in each `.npz` (such as
-  `from_cosmo_samples`) into the scaled copy unchanged. Earlier versions kept
-  only `x`, `y`, `param_names` and `target_names`.
+  `from_cosmo_samples`) into the scaled copy unchanged. It used to keep only
+  `x`, `y`, `param_names` and `target_names`, so scaled datasets lost the
+  record.
 
 **Labels:** unchanged.
 
