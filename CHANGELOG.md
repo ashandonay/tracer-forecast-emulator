@@ -14,6 +14,26 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.3.7] - 2026-12-02
+
+### Added
+
+- `eval.py` writes `eval_sampling_<timestamp>.png` for a test-split eval
+  whose rows record `from_cosmo_samples`. It plots each target's true value
+  against `Om`, with points colored by sample source (the cosmology-sample
+  file or the uniform draw over the prior box), and adds one panel per other
+  cosmology input, colored by that input. For a scaled dataset made without
+  the record, eval reads it from the unscaled source dataset, and only when
+  that dataset's inputs match exactly.
+
+### Changed
+
+- `scale_data.py` copies every other array in each `.npz` (such as
+  `from_cosmo_samples`) into the scaled copy unchanged. Earlier versions kept
+  only `x`, `y`, `param_names` and `target_names`.
+
+**Labels:** unchanged.
+
 ## [0.3.6] - 2026-12-02
 
 ### Added

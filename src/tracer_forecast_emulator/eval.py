@@ -1,7 +1,9 @@
 import argparse
+import json
 import math
 from datetime import datetime
 
+import matplotlib
 import matplotlib.pyplot as plt
 import matplotlib.ticker as mticker
 from matplotlib.lines import Line2D
@@ -601,6 +603,111 @@ def run_eval(model_path: str, save_path: str, analysis: str = "shapefit", quanti
         model_desc += f", epoch {ckpt['epoch']}"
     _per_input_figures(save_path, timestamp, x_raw, list(param_names), y_true, y_pred,
                        list(ckpt_target_names), who, f"{src}, n={len(y_true)}", model_desc)
+    if _split_path is not None:
+        from_samples = _sample_source(_split_path, tracer_bin, x_raw)
+        if from_samples is None:
+            print("No per-row sample source in the test split; skipping the sampling figure.")
+        else:
+            _sampling_figure(save_path, timestamp, x_raw, list(param_names), y_true,
+                             list(ckpt_target_names), from_samples, who,
+                             f"{src}, n={len(y_true)}")
+
+
+def _sample_source(split_path, tracer_bin, x_raw):
+    """Per test row, whether its cosmology came from the cosmology-sample file
+    (True) or the uniform draw over the prior box (False); None when not recorded.
+
+    Generation records this as ``from_cosmo_samples``. A dataset scaled by
+    ``scale_data.py`` carries it too; for one that does not, it is read from the
+    unscaled source the scaled copy was made from (``scale_info.json``'s
+    ``source_dir``, or the directory of that name beside this one), whose rows
+    are the same rows in the same order. The inputs must match exactly.
+    """
+    name = f"{tracer_bin}_test.npz" if tracer_bin else "test.npz"
+    dirs = [split_path]
+    info = os.path.join(split_path, "scale_info.json")
+    if os.path.exists(info):
+        with open(info) as f:
+            source = json.load(f).get("source_dir")
+        if source:
+            dirs += [source, os.path.join(os.path.dirname(split_path.rstrip("/")),
+                                          os.path.basename(source.rstrip("/")))]
+    for d in dirs:
+        f = os.path.join(d, name)
+        if not os.path.exists(f):
+            continue
+        a = np.load(f, allow_pickle=True)
+        if "from_cosmo_samples" not in a.files:
+            continue
+        if a["x"].shape != x_raw.shape or not np.array_equal(a["x"].astype(np.float32), x_raw):
+            print(f"Sample source in {f} is for different rows; not used.")
+            continue
+        return a["from_cosmo_samples"].astype(bool)
+    return None
+
+
+def _sampling_figure(save_path, timestamp, x_raw, param_names, y_true, target_names,
+                     from_samples, who, src):
+    """Where the test rows sit, and why: each target's true value against Om.
+
+    Rows are the targets. The first column colors each row by where its
+    cosmology came from: the cosmology-sample file (a tempered posterior, so a
+    dense band) or the uniform draw over the prior box (a sparse spread over
+    the whole box). Each further column colors the same points by one other
+    cosmology input, which shows what moves the sparse rows off the dense band
+    (for BAO, sigma scales as 1/hrdrag, and the uniform draws mostly have large
+    hrdrag). Om is derived from omega_cdm, omega_b and h when it is not an input.
+    """
+    names = list(param_names)
+    if "Om" in names:
+        om, om_label = x_raw[:, names.index("Om")], "Om"
+    elif {"omega_cdm", "omega_b", "h"} <= set(names):
+        h = x_raw[:, names.index("h")]
+        om = (x_raw[:, names.index("omega_cdm")] + x_raw[:, names.index("omega_b")]) / h**2
+        om_label = "Om (derived)"
+    else:
+        return
+    others = [n for n in names
+              if n not in ("Om", "N_tracers") and not n.startswith("tracer_")]
+    ncol, nrow = 1 + len(others), len(target_names)
+    fig, axes = plt.subplots(nrow, ncol, figsize=(3.6 * ncol + 1.0, 3.2 * nrow + 1.0),
+                             squeeze=False, sharex=True)
+    frac = float(np.mean(from_samples))
+    for r, t in enumerate(target_names):
+        y = y_true[:, r]
+        v = y[np.isfinite(y)]
+        logy = v.size > 0 and v.min() > 0 and v.max() / v.min() > 30
+        ax = axes[r, 0]
+        for m, color, label in ((from_samples, "#4a90d9", f"cosmology samples ({frac:.0%})"),
+                                (~from_samples, "#f28e2b", f"uniform over the prior box ({1 - frac:.0%})")):
+            ax.scatter(om[m], y[m], s=2, color=color, linewidths=0, rasterized=True, label=label)
+        ax.set_ylabel(f"true {t}", fontsize=8)
+        if r == 0:
+            ax.set_title("sample source", fontsize=9)
+            ax.legend(fontsize=7, markerscale=4, loc="best")
+        for c, n in enumerate(others, start=1):
+            ax = axes[r, c]
+            cv = x_raw[:, names.index(n)]
+            pos = cv[np.isfinite(cv)]
+            norm = (matplotlib.colors.LogNorm(pos.min(), pos.max())
+                    if pos.size and pos.min() > 0 and pos.max() / pos.min() > 30 else None)
+            sc = ax.scatter(om, y, s=2, c=cv, cmap="viridis", norm=norm, linewidths=0,
+                            rasterized=True)
+            fig.colorbar(sc, ax=ax, label=n, fraction=0.05, pad=0.02)
+            if r == 0:
+                ax.set_title(f"colored by {n}", fontsize=9)
+            ax.tick_params(labelleft=False)
+            ax.sharey(axes[r, 0])
+        if logy:
+            axes[r, 0].set_yscale("log")
+    for ax in axes[-1]:
+        ax.set_xlabel(om_label)
+    fig.suptitle(f"test rows by sample source: true value vs Om  ({src})\n{who}", fontsize=11)
+    fig.tight_layout()
+    out = os.path.join(save_path, f"eval_sampling_{timestamp}.png")
+    fig.savefig(out, dpi=110, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved sampling plot to: {out}")
 
 
 # (dots, lines) per model in a per-input figure: each model's median and p90
