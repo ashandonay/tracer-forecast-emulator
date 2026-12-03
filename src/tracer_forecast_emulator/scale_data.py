@@ -503,12 +503,16 @@ def scale_dataset(data_dir: str, scale_exprs: list[str]) -> str:
         y_scaled = y * factor
 
         out_path = os.path.join(out_dir, fname)
+        # Other arrays (per-row records such as from_cosmo_samples) are copied
+        # unchanged: the rows and their order are the source's.
+        extras = {k: d[k] for k in d.files if k not in ("x", "y", "param_names", "target_names")}
         np.savez(
             out_path,
             x=x,
             y=y_scaled,
             param_names=d["param_names"],
             target_names=d["target_names"],
+            **extras,
         )
         touched = [
             t for j, t in enumerate(target_names) if not np.allclose(factor[:, j], 1.0)

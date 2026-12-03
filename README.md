@@ -188,6 +188,12 @@ defaults to `shapefit`. `--tracer-bin` is required.
   the same figures for two to four runs at once, each in its own color, all
   scored on the first run's test split. They go to
   `plots/<analysis>_eval_compare_<tracer>/`.
+- `eval_sampling_*.png` plots each target's true value against `Om`, colored
+  by where each row's cosmology came from (the cosmology-sample file or the
+  uniform draw over the prior box), with one more panel per other cosmology
+  input colored by that input. It is drawn when the test split records
+  `from_cosmo_samples`, which bao generation does for datasets drawn from a
+  sample file.
 - `--run-id`, `--run-dir` and `--model-path` are checked in that order, and the
   first one given wins.
 
@@ -331,7 +337,8 @@ python -m tracer_forecast_emulator.scale_data <data_dir> 'sigma_*:hrdrag'
 An expression is infix over `+ - * / ^ **`, parentheses, `exp()`, `log()` and
 the dataset's `param_names`. Prefix it with `PATTERN:` (comma-separated fnmatch
 globs over target names) to scale only those targets. Output goes to
-`<data_dir>_<suffix>_scaled` with a `scale_info.json`. `train.py` records the
+`<data_dir>_<suffix>_scaled` with a `scale_info.json`; any other per-row
+arrays in the files (such as `from_cosmo_samples`) are copied unchanged. `train.py` records the
 expressions as `scale_expressions`, and every consumer divides them back out,
 so a model trained on scaled data is still scored and used in physical units.
 The σ floor is applied after unscaling, so it keeps its physical meaning.
