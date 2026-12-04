@@ -1070,8 +1070,8 @@ _WINDOWED_HELP = (
     "fourier only: convolve the analytic series with DESI's survey window -- "
     "thecov kernels for the covariance, pypower wmatrix for the derivatives, "
     "which core.py requires as a pair. ON by default, as the Fourier training "
-    "labels are (generate_covar_data --windowed); --no-windowed draws the "
-    "unwindowed forecast as a diagnostic. With --desi-kcov the default is off "
+    "labels are; --no-windowed draws the unwindowed forecast (theta's "
+    "coordinates) as a diagnostic. With --desi-kcov the default is off "
     "(no kernel exists at kmax=0.20). A missing kernel raises rather than falls "
     "back, so an unwindowed forecast can never be mistaken for a windowed one.")
 

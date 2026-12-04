@@ -12,9 +12,8 @@ mean  : (cosmology θ)            ──► [qiso, qap, f_sigmar, m]
 
 The σ and ρ are those of the quantities the mean labels are in — DESI's
 compressed parameters of θ against the DESI fiducial — as bao's are σ of the
-D/r_d its means predict. `covar` forecasts them in DESI's fiducial coordinates
-(the default); `covar_thetacoords` in θ's (`--coords theta`). See
-"Coordinates and the label convention" below.
+D/r_d its means predict. `covar` forecasts them in DESI's fiducial coordinates.
+See "Coordinates and the label convention" below.
 
 The mean side exists because bedcosmo has no differentiable `f_sigmar`/`m`;
 together the two emulators define a per-tracer Gaussian ShapeFit likelihood.
@@ -55,7 +54,7 @@ Dependency direction: `core.py` → (`bao/core.py`, `util.py`); `fourier_space.p
 
 | choice | value | why |
 |---|---|---|
-| Template | `ShapeFitPowerSpectrumTemplate(apmode="qisoqap", with_now="peakaverage")`, fiducial at the sampled cosmology | `with_now` MUST be explicit — but here the value is `peakaverage`, not BAO's `wallish2018`: REPT overwrites this argument unconditionally, and DESI's full-shape baseline IS REPT, so `peakaverage` is what they ran. `dn` stays fixed — un-fixing it changes the definition of `m`. The template sits at the sampled cosmology, not at DESI's fiducial, in both coordinate systems; `--fixed-template` runs the other convention. |
+| Template | `ShapeFitPowerSpectrumTemplate(apmode="qisoqap", with_now="peakaverage")`, fiducial at the sampled cosmology | `with_now` MUST be explicit — but here the value is `peakaverage`, not BAO's `wallish2018`: REPT overwrites this argument unconditionally, and DESI's full-shape baseline IS REPT, so `peakaverage` is what they ran. `dn` stays fixed — un-fixing it changes the definition of `m`. The template sits at the sampled cosmology, not at DESI's fiducial; `fourier_space.fixed_template_fisher` computes the other convention. |
 | **Theory** | **`REPTVelocileptorsTracerPowerSpectrumMultipoles`** (pluggable `theory_cls`) | **This is DESI's own baseline** — 2024 V Sec. 4.7 item 2, *"We select velocileptors with its EPT option as our baseline choice"*. Kaiser remains available but is a different model, not an approximation: it under-reports σ by 1.6–2.1× and inverts two ρ signs on every tracer. Audited over the full prior box: REPT adds **zero** failures relative to Kaiser. |
 | Nuisances | `prior_basis='physical'` → b1p, b2p, bsp, alpha0p, alpha2p, sn0p, sn2p — all Schur-marginalised | Matches DESI Table 4 **exactly**, including prior widths. `prior_basis='physical'` is what puts SN0 in units of 1/n̄ and SN2 in f_sat σ_v²/n̄, which is DESI's normalisation. Per-tracer preset (fsat, sigv) resolved by `core.default_theory_kwargs` from `tracers.yaml`. |
 | Fit range | ells (0, 2), klim `[0.02, 0.2, 0.005]` | Matches DESI: Sec. 4.7 item 3 drops the hexadecapole deliberately ("it causes stronger prior weight effects"), and item 4 sets 0.02 < k < 0.20. |
@@ -63,12 +62,12 @@ Dependency direction: `core.py` → (`bao/core.py`, `util.py`); `fourier_space.p
 | Recon | none (pre-recon everywhere) | Full shape is a pre-recon analysis: no Σ_post, no smoothing_scale/bias_recon, no shifted-random shot term. |
 | Damping | `theory_fiducial_params` per theory; under REPT only `b1p` is set | The BAO de-wiggling scales must NOT be fed into a full-spectrum Gaussian damping — doing so drove P2 negative above k≈0.155. `float_sigma_damp` is a no-op under REPT, which has no `sigmapar`. |
 | Broadband | none polynomial; the EFT counterterms and stochastic terms above ARE the small-scale freedom | DESI full-shape has no polynomial broadband either. Do not graft the BAO `pcs` basis onto FS, and do not tune nuisance choices to close the ratio to DESI (that only cancels one error against another). |
-| Window | **the DESI survey window, on by default** | The window is part of the measurement, not an option. `--windowed` (default; `--no-windowed` to revert) moves thecov's windowed covariance AND the matching window matrix on the theory together — the production cell, D_J **0.828** against **1.448** for no window at all. ⚠ Setting `windowed_cov` ALONE is the *worst* corner (windowed covariance, unwindowed derivatives, D_J 1.572); the builder refuses it unless asked. |
+| Window | **the DESI survey window, on by default** | The window is part of the measurement, not an option. The generator always uses thecov's windowed covariance AND the matching window matrix on the theory together — the production cell, D_J **0.828** against **1.448** for no window at all. ⚠ Setting `windowed_cov` ALONE is the *worst* corner (windowed covariance, unwindowed derivatives, D_J 1.572); the builder refuses it unless asked. |
 | Cosmology basis | `omega_cdm, omega_b, h, ln10A_s, n_s` (+ `w0`, `wa`) | Full shape constrains the P(k) shape/amplitude — no (Om, hrdrag) compression. No Ω_k models yet. |
 | Domain constraint | derived Ω_m ∈ [0.01, 0.99] (`core._check_omega_m`, fail-fast) | The raw omega box reaches Ω_m ~ 17; ~58% of the raw LHS box is out-of-domain and rejected before any CLASS init (measured acceptance 42.2%). In-domain failure rate is 0 for **both** theories. **The bedcosmo prior must carry the same constraint.** |
 | FS band kernel | `dF/dk ∝ k²` over [0.02, 0.2] | Replaces the BAO Silk kernel in the FKP V_eff → n_eff mapping and the z_eff weight. |
 | Fiducial cosmology | cosmoprimo `("DESI", …)` = AbacusSummit c000 | DESI 2024 V Table 6 row 1; Sec. 4.7 item 10 uses this one cosmology as BOTH grid and template cosmology. Verified: our fiducial distances reproduce their Table 11 to ≤0.13%. |
-| Cov | thecov survey-kernel covariance on the default windowed path (SSC dropped); Gaussian FKP-effective-volume + SSC under `--no-windowed`, which is what `covar/v1`–`v3` hold | Shared `bao/core.py` machinery; recon-shot term dropped (pre-recon). Windowed needs kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid, and raises rather than falling back. |
+| Cov | thecov survey-kernel covariance (SSC dropped). `run_fisher(windowed_cov=False)` gives the unwindowed Gaussian FKP-effective-volume + SSC, which is what `covar/v1`–`v3` hold | Shared `bao/core.py` machinery; recon-shot term dropped (pre-recon). Windowed needs kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid, and raises rather than falling back. |
 
 **Target contract.** `TARGET_NAMES` = 4 `sigma_*` + 6 `rho_*`. The name
 prefixes are load-bearing: `util.transform_emulator_targets_*` and the
@@ -123,7 +122,7 @@ provides both the REPT theory and the 1-loop displacement variances.
 ./generate_training_data.sh --quantity covar --version 1 --tracers LRG3
 ```
 
-- Output: `$SCRATCH/tracer-forecast-emulator/shapefit/training_data/dr1/{cosmo_model}/{covar|covar_thetacoords|mean}/v{N}/{tracer}_{train,test}.npz`.
+- Output: `$SCRATCH/tracer-forecast-emulator/shapefit/training_data/dr1/{cosmo_model}/{covar|mean}/v{N}/{tracer}_{train,test}.npz`.
   Note this is **6 levels deep** — a shallow `find` will miss it.
 - `--n-samples` is *accepted* rows; the generator redraws against the ~42%
   Ω_m acceptance, so it costs attempts, not samples.
@@ -137,17 +136,16 @@ provides both the REPT theory and the 1-loop displacement variances.
 
 ### Coordinates and the label convention
 
-- **Labels are forecast in DESI's fiducial coordinates by default**
-  (`--coords fiducial`, quantity `covar`): the frozen thecov kernels and the
+- **Labels are forecast in DESI's fiducial coordinates** (quantity `covar`):
+  the frozen thecov kernels and the
   window matrix are fiducial geometry, so they are exact there. The template
   stays at θ; θ's field is seen through the AP dilation q' = D_θ/D_fid at
   z_eff (`core.fiducial_dilation`), so the data vector, the covariance's
   theory and the Fisher are all the REPT model at qiso', qap'. REPT applies
   the full AP map, Jacobian included, so that model *is* θ's field in
-  fiducial coordinates. `--coords theta` forecasts at q = 1 in θ's
-  coordinates and writes to `covar_thetacoords/`; `--no-windowed` and
-  `--fixed-template` default to it. The two agree at the fiducial and differ
-  away from it by construction, so never mix them in one dataset. Checked
+  fiducial coordinates. The generator has no other coordinate system; θ's
+  own (q = 1, `coords='theta'` in the library) agrees at the fiducial and
+  mixes the fiducial-geometry kernels with θ's coordinates away from it. Checked
   against an explicit AP remap of θ's spectrum for q' between 0.61 and 1.8
   (≤4e-3 of P0); the `base_w_wa` prior reaches q' ≈ 0.35–2.8.
 - **σ and ρ are of the mean labels' quantities** (`core.mean_convention`,
@@ -159,9 +157,8 @@ provides both the REPT theory and the 1-loop displacement variances.
   fiducial and can be far from it elsewhere (the harness records them as
   `to_mean_*`). `f_sigmar_ref` in
   `run_fisher`'s output is the f_sigmar σ(f_sigmar) is an error on.
-- The regression harness dumps both arms (`covar/` and
-  `covar_thetacoords/`), each with the template-basis 4×4 (`cov_template`)
-  beside the converted `cov_phys`.
+- The regression harness dumps the `covar/` arm with the template-basis 4×4
+  (`cov_template`) beside the converted `cov_phys`.
 - `fid_frame_check.py` scores both coordinate systems against a forecast
   whose kernels and window are rebuilt from randoms placed at θ, over DESI's
   fiducial-unit fit range, with l = 0, 2 and with the hexadecapole added

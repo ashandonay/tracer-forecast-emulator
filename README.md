@@ -10,9 +10,9 @@ make them cheap enough to evaluate inside a likelihood.
 
 | analysis | quantity | targets (per tracer bin) |
 |---|---|---|
-| `bao` | `fourier` (default), `config`, `fourier_thetacoords` | anisotropic bins: `sigma_DH_over_rd`, `sigma_DM_over_rd`, `rho_DH_DM`; isotropic bins (BGS, QSO): `sigma_DV_over_rd` |
+| `bao` | `fourier` (default), `config` | anisotropic bins: `sigma_DH_over_rd`, `sigma_DM_over_rd`, `rho_DH_DM`; isotropic bins (BGS, QSO): `sigma_DV_over_rd` |
 | `bao` | `lya` | the Lya_QSO bin, same anisotropic triplet |
-| `shapefit` | `covar` (default), `covar_thetacoords` | `sigma_qiso`, `sigma_qap`, `sigma_f_sigmar`, `sigma_m` and the six `rho_*` between them, of the quantities `mean` predicts |
+| `shapefit` | `covar` (default) | `sigma_qiso`, `sigma_qap`, `sigma_f_sigmar`, `sigma_m` and the six `rho_*` between them, of the quantities `mean` predicts |
 | `shapefit` | `mean` (emulator only) | `qiso`, `qap`, `f_sigmar`, `m` |
 
 Every target is dimensionless: σ of a distance ratio (D/r_d) or of a ShapeFit
@@ -72,8 +72,8 @@ of that bin returns.
 The first call for a tracer is slower while the pipeline is built; later calls
 reuse it.
 
-**Data it needs.** The windowed Fourier forecasts (bao `fourier`,
-`fourier_thetacoords`; ShapeFit `covar`) read two precomputed inputs per
+**Data it needs.** The windowed Fourier forecasts (bao `fourier`, ShapeFit
+`covar`) read two precomputed inputs per
 tracer from under `$SCRATCH/tracer-forecast-emulator/`: the thecov
 survey-window kernels in `{analysis}/thecov_kernels/`, and the window matrix
 in `shapefit/window_matrices/`, which both analyses use (`python -m
@@ -234,29 +234,32 @@ every target (one network for tracers with different targets) adds a boolean
 carried targets only.
 
 `{quantity}` names the generator that wrote the labels. For bao it is the
-covariance frame, and for Fourier also the coordinates the forecast is made in:
+covariance frame:
 
 | bao quantity | frame | covariance | written by `generate_covar_data.py` |
 |---|---|---|---|
 | `fourier` | P(k) multipoles, DESI's fiducial coordinates | thecov survey kernels, windowed | `--space fourier` |
-| `fourier_thetacoords` | P(k) multipoles, θ's coordinates | thecov survey kernels, windowed | `--space fourier --coords theta` |
 | `config` | ξ(s) multipoles | Grieb 2016 Gaussian ξ-cov | `--space config` |
 | `lya` | Lya_QSO: forest auto + quasar cross | per-mode Gaussian (`bao/lya.py`) | `--space lya` |
 
 They share target names, but they are different forecasts, not a cross-check.
 At the fiducial they differ by tens of percent depending on tracer and
 distance (`bao/comparison_plots.py score --space frames`
-measures it). `--no-windowed` gives the unwindowed Fourier covariance but still
-writes to `fourier_thetacoords/`, whose eval quantity applies the window, so
-keep such runs out of a directory you train from.
+measures it).
+
+The Fourier labels of both analyses are forecast in DESI's fiducial
+coordinates, the frame DESI lays its data out in: θ's spectrum is
+AP-remapped in through q' = D_θ / D_fid, and the frozen thecov kernels and the
+window, which are survey geometry built at the fiducial, are exact there. The
+generators have no other coordinate system, and no unwindowed or
+fixed-template Fourier labels.
 
 > **`covar` means two unrelated things in bao.** As a path segment, it is the
 > legacy `fourier_space.py main()`'s 2×2 covariance contract
 > (`cov_DH_over_rd_DH_over_rd`, …). As an eval quantity in `util.get_pipeline`,
 > it is the σ-triplet from an unwindowed Fourier forecast. Neither is a label
 > set `forecast` produces. In ShapeFit, `covar` is the σ/ρ labels in DESI's
-> fiducial coordinates and `covar_thetacoords` the same in θ's
-> (`shapefit/generate_covar_data.py --coords theta`).
+> fiducial coordinates.
 
 ### DESI inputs
 

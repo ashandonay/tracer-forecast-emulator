@@ -4,10 +4,13 @@ Maps emulator INPUTS  (N_tracers + cosmology θ, omega basis)
   to emulator OUTPUTS (the 10 targets: sigma_qiso, sigma_qap, sigma_f_sigmar,
                        sigma_m + the 6 pairwise rho_*).
 
-Single backend: the Fourier-space pre-recon Fisher (fourier_space.run_fisher),
-by default in the windowed cell and in DESI's fiducial coordinates, written to
-the `covar` quantity; `--coords theta` writes theta-coordinate labels to
-`covar_thetacoords` (util.COORDS_QUANTITY). The sampling
+Single backend: the Fourier-space pre-recon Fisher (fourier_space.run_fisher)
+in the production cell, written to the `covar` quantity (util.COORDS_QUANTITY):
+the thecov windowed covariance (no SSC) AND the matching window matrix on the
+theory, with the template at the sampled cosmology, forecast in DESI's fiducial
+coordinates, where the frozen kernels and the window are exact. Needs thecov
+kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid; it raises if
+they are absent rather than falling back. The sampling
 (constrained Latin-hypercube), spawn worker Pool, progress/ETA loop and the
 train/test .npz writer are shared with the BAO pipeline (bao/core.py
 generate_dataset); only the per-sample compute lives here.
@@ -70,44 +73,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         description="Generate ShapeFit error-emulator training data "
                     "(cosmo + N_tracers -> sigma/rho of qiso, qap, f_sigmar, m)."
     )
-    # Swap the unwindowed Gaussian for the thecov survey-kernel covariance
-    # (and drop SSC). Needs kernels on disk for this tracer at N=1.0 on the
-    # kmin=0.01 grid; raises if absent rather than falling back. Kernels are
-    # frame-fixed at N=1.0, so they are loaded once per worker and cached; the
-    # shot-noise blocks are rescaled to each sample's density.
-    #
-    # This flag moves the WINDOW MATRIX with the covariance. `windowed_cov`
-    # alone is the worst cell -- windowed covariance against unwindowed
-    # derivatives, D_J 1.572 where no window at all is 1.448 and both together
-    # are 0.828.
-    #
-    # ON BY DEFAULT. The survey window is part of the measurement, not an
-    # option: D_J 0.828 windowed against 1.448 without. `--no-windowed` gives
-    # the unwindowed Gaussian + SSC, which is what covar/v1-v3 hold.
-    p.add_argument("--windowed", action=argparse.BooleanOptionalAction,
-                   default=True,
-                   help="thecov windowed covariance AND the matching window "
-                        "matrix on the theory (the production cell, the "
-                        "DEFAULT). Adds ~1 window build per worker process, "
-                        "then nothing per sample. --no-windowed reverts to the "
-                        "unwindowed Gaussian + SSC.")
-    # The fixed-DESI-fiducial-template analysis: fit DESI's own template
-    # to θ's universe instead of letting the template sit at θ. OFF by default,
-    # and deliberately so -- the BAO labels keep template-at-θ too, because a fixed template stops
-    # describing the data once θ is far from the fiducial. Writes the fit's
-    # chi2_min, per-parameter bias and bound flag beside x/y.
-    p.add_argument("--fixed-template", action="store_true",
-                   help="fit the DESI-fiducial ShapeFit template to each "
-                        "sample instead of the label convention "
-                        "(template at the sampled cosmology). Needs --windowed.")
-    p.add_argument(
-        "--coords", choices=list(sf_core.COORDS), default=None,
-        help="Coordinates the data are forecast in (core.COORDS). Default: "
-             "'fiducial' -- DESI's fiducial coordinates, where the frozen thecov "
-             "kernels and the window are exact -- wherever it is built (the "
-             "windowed cell without --fixed-template), written to 'covar/'. "
-             "Elsewhere 'theta', written to 'covar_thetacoords/' "
-             "(util.COORDS_QUANTITY), which train/eval select by --quantity.")
     p.add_argument("--n-samples", type=int, default=5000)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--test-size", type=float, default=0.2)
@@ -178,26 +143,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     return p
 
 
-def _fiducial_coords_supported(args) -> bool:
-    """Whether `core.build_shapefit_likelihood(coords='fiducial')` is built for
-    `args`: the windowed cell, with the template at theta."""
-    return bool(args.windowed) and not args.fixed_template
-
-
-def _resolve_coords(args) -> None:
-    """Fill in `args.coords` when --coords was not given: 'fiducial' wherever
-    `_fiducial_coords_supported`, 'theta' elsewhere. The choice picks the
-    quantity segment the labels are written to (`_quantity`), so the default
-    never mislabels a dataset. Idempotent; `_task_inputs` and `_backend` both
-    call it."""
-    if args.coords is None:
-        args.coords = "fiducial" if _fiducial_coords_supported(args) else "theta"
-
-
 def _quantity(args) -> str:
     """The training-data quantity segment `args` writes to."""
-    _resolve_coords(args)
-    return COORDS_QUANTITY["shapefit"][args.coords]
+    return COORDS_QUANTITY["shapefit"]["fiducial"]
 
 
 def _task_inputs(args):
@@ -207,9 +155,8 @@ def _task_inputs(args):
     exact per-sample payload the labels come from instead of a copy of it --
     the structure bao/generate_covar_data.py uses: two independent
     specifications of the same configuration drift apart silently, because each
-    is individually valid. Also resolves `args.coords` (`_resolve_coords`).
+    is individually valid.
     """
-    _resolve_coords(args)
     cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
     zrange = (tuple(args.zrange) if args.zrange is not None
               else tuple(cfg["zrange"]))
@@ -228,24 +175,11 @@ def _task_inputs(args):
 def _backend(args, zrange, z_eff, param_defaults, area):
     """(worker_fn, make_task): the picklable worker and the per-sample task
     payload. generate_dataset routes every sample through
-    worker_fn(make_task(sample)) in both the serial and parallel paths."""
-    _resolve_coords(args)
-    if args.coords == "fiducial" and not _fiducial_coords_supported(args):
-        raise SystemExit(
-            "--coords fiducial needs the windowed cell without --fixed-template: "
-            "the frozen kernels and the window are what make fiducial "
-            "coordinates exact, and the fixed-template analysis fits DESI's "
-            "own template in theta's coordinates.")
-    if args.fixed_template and not args.windowed:
-        # Fail before any worker spawns: inside the pool every sample would
-        # raise and be counted as a failure while the loop keeps drawing.
-        raise SystemExit(
-            "--fixed-template needs --windowed: the analysis fits DESI's "
-            "template to a windowed data vector with the windowed covariance, "
-            "the only cell these labels have been validated in.")
+    worker_fn(make_task(sample)) in both the serial and parallel paths.
+    (windowed, fixed_template, coords) are the production cell's."""
     make_task = lambda s: (  # noqa: E731
         s, args.tracer_bin, zrange, z_eff, param_defaults, area,
-        args.data_release, args.windowed, args.fixed_template, args.coords,
+        args.data_release, True, False, "fiducial",
     )
     return fourier_space._worker_run_fisher_targets, make_task
 
@@ -308,11 +242,9 @@ def main() -> None:
     print(f"Redshift range: {zrange}, z_eff = "
           f"{'derived per sample' if z_eff is None else f'{z_eff:.3f} (pinned)'}")
     print(f"Area: {area:.3f} deg^2 ({args.data_release} footprint)")
-    # Print the ARM, so a dataset's provenance is recoverable from its run log
-    # -- there is no other record of which of the four window cells a set is.
-    print(f"Covariance: {'thecov WINDOWED + convolved theory (no SSC)' if args.windowed else 'unwindowed Gaussian + SSC'}")
-    print(f"Template: {'DESI FIDUCIAL, fitted per sample' if args.fixed_template else 'at the sampled cosmology (label convention)'}")
-    print(f"Coordinates: {args.coords} (quantity {_quantity(args)!r})")
+    print("Covariance: thecov WINDOWED + convolved theory (no SSC)")
+    print("Template: at the sampled cosmology")
+    print(f"Coordinates: DESI's fiducial (quantity {_quantity(args)!r})")
     print(f"Target: {target_names}")
     print("Writing dataset to:", save_path)
 

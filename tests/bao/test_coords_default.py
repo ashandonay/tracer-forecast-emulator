@@ -1,68 +1,61 @@
-"""`generate_covar_data --coords`: fiducial coordinates by default
-wherever they are built, theta on the paths they are not, and an explicit
-`--coords fiducial` on such a path refused before any worker spawns.
+"""`generate_covar_data --space fourier` writes DESI's fiducial-coordinate labels.
 
-The coordinates choose the quantity segment the labels are written to, so a
-wrong default here would put a dataset in the wrong folder without anything
-raising.
+The Fourier labels have one coordinate system, so the generator has no
+`--coords`, and the forecasts that exist only in theta's coordinates (the
+unwindowed and sliced-n(z) covariances, the fixed-template fit, a Fourier
+Lya_QSO) are not label options: their flags are gone or refused before any
+worker spawns. The quantity names the folder the labels are written to, so a
+wrong one would put a dataset in the wrong place without anything raising.
 """
 import sys
 
 import pytest
 
-# Repo root only, for `import util` (see test_fourier_eval_windowed.py).
-
 from tracer_forecast_emulator.bao import generate_covar_data as g  # noqa: E402
-
-# (extra CLI arguments, resolved coords, quantity). Stated, not derived.
-CASES = [
-    ((), "fiducial", "fourier"),
-    (("--coords", "theta"), "theta", "fourier_thetacoords"),
-    (("--coords", "fiducial"), "fiducial", "fourier"),
-    (("--no-windowed",), "theta", "fourier_thetacoords"),
-    (("--no-windowed", "--nz-slices-path", "slices.npz"), "theta", "fourier_thetacoords"),
-    (("--fixed-template",), "theta", "fourier_thetacoords"),
-    (("--tracer-bin", "Lya_QSO"), "theta", "fourier_thetacoords"),
-    (("--space", "config"), "theta", "config"),
-]
 
 
 def _args(*extra):
     return g._build_arg_parser().parse_args(["--tracer-bin", "LRG2", *extra])
 
 
-@pytest.mark.parametrize("extra, coords, quantity", CASES)
-def test_default_coords_and_quantity(extra, coords, quantity):
-    args = _args(*extra)
-    assert g._quantity(args) == quantity
-    assert args.coords == coords
-
-
-def test_backend_resolves_coords_without_task_inputs():
-    # `_backend` builds the task tuple; a caller that skips `_task_inputs`
-    # must still ship resolved coordinates, not None.
-    args = _args()
-    _, make_task = g._backend(args, (0.6, 0.8), None, {})
-    assert make_task({"N_tracers": 1.0})[11] == "fiducial"
-
-
-@pytest.mark.parametrize("extra", [
-    ("--no-windowed",),
-    ("--fixed-template",),
-    ("--space", "config"),
+@pytest.mark.parametrize("extra, quantity", [
+    ((), "fourier"),
+    (("--space", "config"), "config"),
+    (("--space", "config", "--fixed-template"), "config"),
 ])
-def test_explicit_fiducial_refused_where_not_built(monkeypatch, extra):
-    monkeypatch.setattr(sys, "argv", ["generate_covar_data.py", "--tracer-bin", "LRG2",
-                                      *extra, "--coords", "fiducial"])
-    monkeypatch.setattr(g, "_backend", lambda *a, **k: pytest.fail(
-        "reached the backend: the guard must stop before any worker is built"))
-    with pytest.raises(SystemExit, match="--coords fiducial needs"):
-        g.main()
+def test_quantity(extra, quantity):
+    assert g._quantity(_args(*extra)) == quantity
 
 
-def test_lya_is_refused_before_coordinates_matter(monkeypatch):
-    # Lya_QSO is gated off in tracers.yaml, so the generator stops at start-up
-    # whatever --coords says.
+@pytest.mark.parametrize("flag", [
+    ("--coords", "theta"), ("--coords", "fiducial"), ("--no-windowed",),
+    ("--windowed",), ("--nz-slices-path", "slices.npz"),
+])
+def test_theta_only_flags_are_gone(flag):
+    with pytest.raises(SystemExit):
+        _args(*flag)
+
+
+def test_task_is_the_production_cell():
+    # Windowed, unsliced, template at theta, fiducial coordinates: the fields
+    # `fourier_space.fisher_sigma_task` reads.
+    _, make_task = g._backend(_args(), (0.6, 0.8), None, {})
+    task = make_task({"N_tracers": 1.0})
+    assert (task[6], task[8], task[10], task[11]) == (None, True, False, "fiducial")
+
+
+@pytest.mark.parametrize("extra, match", [
+    (("--fixed-template",), "--fixed-template is --space config only"),
+    (("--tracer-bin", "Lya_QSO"), "--space lya"),
+])
+def test_theta_only_fourier_paths_refused_before_any_worker(extra, match):
+    with pytest.raises(SystemExit, match=match):
+        g._backend(_args(*extra), (0.6, 0.8), None, {})
+
+
+def test_lya_is_refused_at_start_up(monkeypatch):
+    # Lya_QSO is gated off in tracers.yaml for the galaxy path, so the
+    # generator stops at start-up.
     monkeypatch.setattr(sys, "argv", ["generate_covar_data.py", "--tracer-bin", "Lya_QSO"])
     with pytest.raises(ValueError, match="unsupported"):
         g.main()

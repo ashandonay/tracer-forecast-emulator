@@ -113,38 +113,44 @@ def _read_bao_recon(tracer):
 _LABEL_KMAX_COV = core.LABEL_KMAX_COV   # the labels' kmax; one definition, in core
 
 
+# Positions in the Fourier task tuple (`generate_covar_data._backend`,
+# `fourier_space.fisher_sigma_task`) of the windowing flag and the coordinates.
+_TASK_WINDOWED, _TASK_COORDS = 8, 11
+
+
 def _label_task(tracer, space, cosmology=None, windowed=True,
-                kmax_cov=_LABEL_KMAX_COV, coords=None):
+                kmax_cov=_LABEL_KMAX_COV):
     """The generator's task tuple for one sample at DR1's N and `cosmology`.
 
     Built through `generate_covar_data`'s own argument resolution, so any
     default the generator changes (windowing, kmax, z_eff, the fixed cosmology
     params) reaches the closure without anyone editing this. `windowed` and
     `kmax_cov` are overridable for the diagnostic series only; anything but the
-    defaults is no longer the label computation. `coords=None` leaves
-    --coords to the generator's default (`_resolve_coords`).
+    defaults is no longer the label computation. `windowed=False` is the
+    unwindowed forecast, which exists only in theta's coordinates (q = 1).
     """
     from tracer_forecast_emulator.bao import generate_covar_data as gcd
     argv = ["--space", space, "--tracer-bin", tracer, "--data-release", "dr1"]
     if space == "fourier":
-        argv += ["--kmax-cov", repr(float(kmax_cov)),
-                 "--windowed" if windowed else "--no-windowed"]
-        if coords is not None:
-            argv += ["--coords", coords]
+        argv += ["--kmax-cov", repr(float(kmax_cov))]
     args = gcd._build_arg_parser().parse_args(argv)
     zrange, z_eff, param_defaults = gcd._task_inputs(args)
     _, make_task = gcd._backend(args, zrange, z_eff, param_defaults)
     sample = {**core.resolve_cosmology(cosmology),
               "N_tracers": float(_get_ntracers(tracer))}
-    return make_task(sample)
+    task = make_task(sample)
+    if space == "fourier" and not windowed:
+        task = list(task)
+        task[_TASK_WINDOWED], task[_TASK_COORDS] = False, "theta"
+        task = tuple(task)
+    return task
 
 
 def _prod_fourier_targets(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
-                        cosmology=None, coords=None):
+                        cosmology=None):
     """σ(DH/rd), σ(DM/rd), σ(DV/rd), ρ and the fiducial D/rd from the Fourier
-    label generator (`generate_covar_data --space fourier --coords <coords>`)
-    at DR1's N. `coords=None` is the generator's default: fiducial coordinates
-    ('fourier') when windowed, theta ('fourier_thetacoords') when not.
+    label generator (`generate_covar_data --space fourier`) at DR1's N, in
+    DESI's fiducial coordinates.
 
     Windowed by default, as the labels are: thecov kernels for the covariance
     and the pypower wmatrix for the derivatives, at kmax 0.30. `windowed=False`
@@ -167,7 +173,7 @@ def _prod_fourier_targets(tracer, kmax_cov=_LABEL_KMAX_COV, windowed=True,
                 f"(ANALYSIS/KMAX are environment variables, not flags -- extra "
                 f"arguments go straight to sbatch).")
     task = _label_task(tracer, "fourier", cosmology=cosmology,
-                       windowed=windowed, kmax_cov=kmax_cov, coords=coords)
+                       windowed=windowed, kmax_cov=kmax_cov)
     res = fourier_space.fisher_sigma_task(task)
     sig_DH, sig_DM, sig_DV = fourier_space._cov_to_sigma_triplet(res)
     # rho as the label carries it (clipped): the worker's own projection. A qiso

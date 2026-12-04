@@ -9,10 +9,8 @@
 #
 # Options (all have defaults):
 #   --quantity     covar | mean            (default: covar)
-#                    covar -> generate_covar_data.py (errors: sigma/rho); the
-#                             folder is the generator's own quantity: covar/
-#                             (DESI's fiducial coordinates, the default) or
-#                             covar_thetacoords/ under `-- --coords theta`
+#                    covar -> generate_covar_data.py (errors: sigma/rho, in
+#                             DESI's fiducial coordinates)
 #                    mean  -> generate_mean_data.py     (qiso,qap,f_sigmar,m)
 #   --data-release      dr1                      (default: dr1) anchors N_tracers box
 #   --cosmo-model  base | base_w | base_w_wa (default: base)
@@ -76,8 +74,8 @@ esac
 save_args=()
 [[ -n "$SAVE_PATH" ]] && save_args=(--save-path "$SAVE_PATH")
 
-# The covar folder comes from the generator's own argument resolution (--coords
-# and its default included), per tracer, so the version is counted in the
+# The covar folder comes from the generator's own argument resolution, per
+# tracer, so the version is counted in the
 # folder the tracers are actually written to. A batch whose tracers resolve to
 # different folders cannot share one v{N}, so it is refused.
 if [[ "$QUANTITY" == "covar" ]]; then

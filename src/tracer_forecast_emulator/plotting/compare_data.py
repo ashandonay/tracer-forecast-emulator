@@ -3,7 +3,7 @@
 Sibling of ``visualize_training_data.py``: same IQR fencing and axis-scale
 rules, but two series (``tab:blue`` / ``tab:orange``) instead of one. Useful
 for comparing frames or versions that share a target schema — e.g. bao
-``fourier_thetacoords/v2`` vs ``config/v5``.
+``fourier/v4`` vs ``config/v5``.
 
 If either directory carries a ``scale_info.json``, targets are unscaled to
 physical units before plotting so a scaled rewrite is still comparable.
@@ -11,7 +11,7 @@ physical units before plotting so a scaled rewrite is still comparable.
 Usage:
     LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \\
       ~/miniconda3/envs/emulator/bin/python plotting/compare_data.py \\
-      $SCRATCH/tracer-forecast-emulator/bao/training_data/dr1/base/fourier_thetacoords/v2 \\
+      $SCRATCH/tracer-forecast-emulator/bao/training_data/dr1/base/fourier/v4 \\
       $SCRATCH/tracer-forecast-emulator/bao/training_data/dr1/base/config/v5
 """
 from __future__ import annotations

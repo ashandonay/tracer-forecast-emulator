@@ -1,11 +1,9 @@
 """ShapeFit labels in DESI's fiducial coordinates, as bao's are.
 
-`generate_covar_data --coords`: fiducial coordinates by default wherever they
-are built (the windowed cell with the template at theta), theta elsewhere, and
-an explicit `--coords fiducial` on such a path refused before any worker runs.
-The coordinates choose the quantity segment the labels are written to
-(`covar` / `covar_thetacoords`), so a wrong default would put a dataset in the
-wrong folder without anything raising.
+`generate_covar_data` writes the production cell (windowed, template at theta)
+in DESI's fiducial coordinates to the `covar` quantity. It has no `--coords`,
+`--windowed` or `--fixed-template`: the forecasts those selected exist only in
+theta's coordinates and are not label options.
 
 The builder refuses fiducial coordinates without the windowed cell, and at the
 fiducial cosmology the two coordinate systems are the same forecast.
@@ -26,15 +24,6 @@ from tracer_forecast_emulator import util  # noqa: E402
 from tracer_forecast_emulator.shapefit import core as sf_core  # noqa: E402
 from tracer_forecast_emulator.shapefit import generate_covar_data as g  # noqa: E402
 
-# (extra CLI arguments, resolved coords, quantity). Stated, not derived.
-CASES = [
-    ((), "fiducial", "covar"),
-    (("--coords", "theta"), "theta", "covar_thetacoords"),
-    (("--coords", "fiducial"), "fiducial", "covar"),
-    (("--no-windowed",), "theta", "covar_thetacoords"),
-    (("--fixed-template",), "theta", "covar_thetacoords"),
-]
-
 
 def _args(*extra):
     return g._build_arg_parser().parse_args(["--tracer-bin", "LRG2", *extra])
@@ -43,34 +32,26 @@ def _args(*extra):
 def test_quantity_names():
     # Stated, not derived: these are directory names on disk and in bedcosmo's
     # emulators.yaml.
-    assert util.COORDS_QUANTITY["shapefit"] == {"theta": "covar_thetacoords",
-                                               "fiducial": "covar"}
+    assert util.COORDS_QUANTITY["shapefit"] == {"fiducial": "covar"}
     assert util.quantity_coords("shapefit", "covar") == "fiducial"
-    assert util.quantity_coords("shapefit", "covar_thetacoords") == "theta"
     assert util.quantity_coords("shapefit", "mean") is None
-    assert util.FORECAST_QUANTITIES["shapefit"] == ("covar_thetacoords", "covar")
+    assert util.FORECAST_QUANTITIES["shapefit"] == ("covar",)
+    assert g._quantity(_args()) == "covar"
 
 
-@pytest.mark.parametrize("extra, coords, quantity", CASES)
-def test_default_coords_and_quantity(extra, coords, quantity):
-    args = _args(*extra)
-    assert g._quantity(args) == quantity
-    assert args.coords == coords
+@pytest.mark.parametrize("flag", [
+    ("--coords", "theta"), ("--coords", "fiducial"), ("--no-windowed",),
+    ("--windowed",), ("--fixed-template",),
+])
+def test_theta_only_flags_are_gone(flag):
+    with pytest.raises(SystemExit):
+        _args(*flag)
 
 
-def test_backend_resolves_coords_without_task_inputs():
-    # `_backend` builds the task tuple; a caller that skips `_task_inputs`
-    # must still ship resolved coordinates, not None.
-    args = _args()
-    _, make_task = g._backend(args, (0.6, 0.8), None, {}, 5740.0)
-    assert make_task({"N_tracers": 1.0})[9] == "fiducial"
-
-
-@pytest.mark.parametrize("extra", [("--no-windowed",), ("--fixed-template",)])
-def test_explicit_fiducial_refused_where_not_built(extra):
-    args = _args(*extra, "--coords", "fiducial")
-    with pytest.raises(SystemExit, match="--coords fiducial needs"):
-        g._backend(args, (0.6, 0.8), None, {}, 5740.0)
+def test_task_is_the_production_cell():
+    # (windowed, fixed_template, coords): the fields the covar worker reads.
+    _, make_task = g._backend(_args(), (0.6, 0.8), None, {}, 5740.0)
+    assert make_task({"N_tracers": 1.0})[7:10] == (True, False, "fiducial")
 
 
 @pytest.mark.parametrize("kwargs", [

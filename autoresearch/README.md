@@ -81,8 +81,8 @@ analysis, any quantity. Both analyses use the same layout, differing only in
 their quantities:
 
 ```
-bao:      {SCRATCH}/tracer-forecast-emulator/bao/training_data/{release}/{cosmo_model}/{config|fourier|fourier_thetacoords}/{vN}
-shapefit: {SCRATCH}/tracer-forecast-emulator/shapefit/training_data/{release}/{cosmo_model}/{covar|covar_thetacoords|mean}/{vN}
+bao:      {SCRATCH}/tracer-forecast-emulator/bao/training_data/{release}/{cosmo_model}/{config|fourier|lya}/{vN}
+shapefit: {SCRATCH}/tracer-forecast-emulator/shapefit/training_data/{release}/{cosmo_model}/{covar|mean}/{vN}
 ```
 
 Which dataset a search should use is the current production one for that

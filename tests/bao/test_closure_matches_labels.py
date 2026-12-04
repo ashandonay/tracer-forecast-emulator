@@ -39,7 +39,7 @@ def _generator_task(space, tracer, *extra):
     """The task `generate_covar_data --space <space> --tracer-bin <tracer>`
     builds for a base-model sample at DR1's N and the fiducial -- from the
     generator's PURE defaults, so a closure that overrode one would diverge.
-    `extra` is further CLI arguments, e.g. ("--coords", "fiducial")."""
+    `extra` is further CLI arguments."""
     from tracer_forecast_emulator import util
     from tracer_forecast_emulator.bao import core
     from tracer_forecast_emulator.bao import generate_covar_data as gcd
@@ -56,10 +56,8 @@ class _Captured(Exception):
     """Stop at the compute boundary -- the arguments are the whole point."""
 
 
-# None: both sides on their pure defaults, which are fiducial coordinates.
-@pytest.mark.parametrize("coords", [None, "theta", "fiducial"])
 @pytest.mark.parametrize("tracer", TRACERS)
-def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, coords):
+def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer):
     from tracer_forecast_emulator import util
     from tracer_forecast_emulator.bao import desi_reference, fourier_space, windowed_cov
 
@@ -78,9 +76,8 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, c
                         lambda *a, **k: Path(__file__))
 
     with pytest.raises(_Captured):
-        desi_reference._prod_fourier_targets(tracer, coords=coords)
-    extra = () if coords is None else ("--coords", coords)
-    worker, task = _generator_task("fourier", tracer, *extra)
+        desi_reference._prod_fourier_targets(tracer)
+    worker, task = _generator_task("fourier", tracer)
     _, _, tb = worker(task)[:3]
     assert tb is not None and "_Captured" in tb, tb
 
@@ -91,7 +88,7 @@ def test_fourier_closure_calls_run_fisher_like_the_labels(monkeypatch, tracer, c
     assert kw_clo["windowed_cov"] is True and kw_clo["wmatrix"] is sentinel, (
         "the Fourier labels are windowed; so must the closure be")
     assert kw_clo["kmax_cov"] == pytest.approx(EXPECTED_KMAX_COV)
-    assert kw_clo["coords"] == (coords or "fiducial")
+    assert kw_clo["coords"] == "fiducial"
     assert s_clo["N_tracers"] == pytest.approx(util.ntracers(tracer, "dr1"))
 
 
@@ -123,21 +120,17 @@ def test_config_closure_calls_sigma_triplet_like_the_labels(monkeypatch, tracer)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("space", ["fourier", "fourier_theta", "config"])
+@pytest.mark.parametrize("space", ["fourier", "config"])
 @pytest.mark.parametrize("tracer", TRACERS)
 def test_closure_sigma_equals_label_sigma(space, tracer):
-    """Semantics: the closure's numbers ARE the labels' at the fiducial.
-    'fourier' is the generator's default (fiducial coordinates);
-    'fourier_theta' is `--coords theta`."""
+    """Semantics: the closure's numbers ARE the labels' at the fiducial."""
     from tracer_forecast_emulator.bao import core, desi_reference
-    coords = "theta" if space == "fourier_theta" else None
     try:
-        closure = (desi_reference._prod_fourier_targets(tracer, coords=coords)
+        closure = (desi_reference._prod_fourier_targets(tracer)
                    if space != "config" else desi_reference._prod_config_targets(tracer))
     except FileNotFoundError as exc:
         pytest.skip(f"needs the cached thecov kernels / DESI bundles: {exc}")
-    worker, task = (_generator_task("fourier", tracer, "--coords", "theta")
-                    if coords else _generator_task(space, tracer))
+    worker, task = _generator_task(space, tracer)
     _, label, tb = worker(task)[:3]
     assert tb is None, tb
     names = core.emulator_target_names(tracer, "dr1")

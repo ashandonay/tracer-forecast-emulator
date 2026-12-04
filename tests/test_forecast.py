@@ -77,7 +77,7 @@ def test_label_backend_rejects_non_label_quantities():
     # 'covar' is a bao eval quantity (unwindowed Fourier), not a label set.
     with pytest.raises(ValueError, match="training-label quantity"):
         util._label_backend("bao", "covar", "LRG2")
-    with pytest.raises(ValueError, match="'covar_thetacoords' labels"):
+    with pytest.raises(ValueError, match="computes the 'covar' labels"):
         util._label_backend("shapefit", "mean", "LRG2")
 
 
@@ -98,7 +98,6 @@ def test_package_root_is_lazy():
     ("bao", "fourier", "LRG2", {"Om": 0.30, "hrdrag": 100.0}),
     ("bao", "config", "LRG2", {"Om": 0.30, "hrdrag": 100.0}),
     ("shapefit", "covar", "LRG2", {"omega_cdm": 0.115, "h": 0.68}),
-    ("shapefit", "covar_thetacoords", "LRG2", {"omega_cdm": 0.115, "h": 0.68}),
 ])
 def test_forecast_equals_get_pipeline_ground_truth(analysis, quantity, tracer, cosmo):
     N = 1.5e6

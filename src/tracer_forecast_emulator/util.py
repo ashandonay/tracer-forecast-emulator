@@ -946,14 +946,14 @@ def fiducial_sample(analysis: str) -> Dict[str, float]:
     raise ValueError(f"Unknown analysis: {analysis!r}")
 
 
-# The quantity each coordinate system's windowed Fourier labels are stored under
-# (training_data/.../{quantity}/vN) and scored against, per analysis. Same
-# target contract, different numbers, so they are separate quantities, as bao's
-# config and fourier are. Fiducial coordinates are the label default and keep
-# the plain name; theta's carry the suffix.
+# The quantity the windowed Fourier labels are stored under
+# (training_data/.../{quantity}/vN) and scored against, keyed by the coordinate
+# system they are forecast in. The labels are in DESI's fiducial coordinates,
+# the frame DESI lays its data out in and the one where the frozen thecov
+# kernels and the window are exact.
 COORDS_QUANTITY = {
-    "bao": {"theta": "fourier_thetacoords", "fiducial": "fourier"},
-    "shapefit": {"theta": "covar_thetacoords", "fiducial": "covar"},
+    "bao": {"fiducial": "fourier"},
+    "shapefit": {"fiducial": "covar"},
 }
 FOURIER_QUANTITY = COORDS_QUANTITY["bao"]
 
@@ -1026,7 +1026,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         if _sf_coords is None and quantity != "mean":
             raise ValueError(
                 f"Unknown quantity for shapefit: {quantity!r} "
-                "(expected 'covar', 'covar_thetacoords' or 'mean')"
+                "(expected 'covar' or 'mean')"
             )
         if not tracer_bin:
             raise ValueError(
@@ -1046,8 +1046,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             # Match generate_covar_data.py's DEFAULT (--windowed): thecov survey
             # kernel + matching wmatrix together (the production cell), so eval
             # scores windowed-trained models against the windowed generator,
-            # in the coordinates the quantity names ('covar' fiducial,
-            # 'covar_thetacoords' theta).
+            # in DESI's fiducial coordinates.
             # z_eff stays None -> derived per sample inside the likelihood build.
             def ground_truth_fn(_setup, sample, _tracer=tracer_bin, _coords=_sf_coords):
                 from tracer_forecast_emulator.shapefit import window_matrix as _wmx
@@ -1095,7 +1094,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
         if quantity not in ("config", "covar", *FOURIER_QUANTITY.values(), "lya"):
             raise ValueError(
                 f"Unknown quantity for bao: {quantity!r} "
-                "(expected 'config', 'covar', 'fourier', 'fourier_thetacoords' or 'lya')"
+                "(expected 'config', 'covar', 'fourier' or 'lya')"
             )
         if not tracer_bin:
             raise ValueError(
@@ -1138,15 +1137,13 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
                 return {**dict(zip(target_names, vals)), **_bao_fid_extras(s)}
             return priors, target_names, ground_truth_fn, gen
 
-        # Fourier-space Fisher σ, in three flavours that are NOT interchangeable:
+        # Fourier-space Fisher σ, in two flavours that are NOT interchangeable:
         #   'covar'   -- desilike's UNWINDOWED forecast.
         #   'fourier' -- the windowed thecov forecast in DESI's fiducial
         #                coordinates, matching the labels
         #                `generate_covar_data.py --space fourier` writes by
         #                default (and the directory it writes them to,
         #                core.FOURIER_QUANTITY).
-        #   'fourier_thetacoords' -- the same in theta's own coordinates
-        #                (`--coords theta`).
         # Scoring a windowed-trained model under 'covar' compares it to a
         # different observable -- hence a separate quantity. 'covar' used to BE
         # unwindowed by inheriting run_fisher's default; that default is now the
@@ -1226,12 +1223,10 @@ def _label_backend(analysis: str, quantity: str, tracer: str):
                 argv = ["--space", quantity]
             elif quantity == FOURIER_QUANTITY["fiducial"]:
                 argv = ["--space", "fourier"]
-            elif quantity == FOURIER_QUANTITY["theta"]:
-                argv = ["--space", "fourier", "--coords", "theta"]
             else:
                 raise ValueError(
-                    f"bao forecast quantity must be 'fourier', 'fourier_thetacoords', "
-                    f"'config' or 'lya' (a training-label quantity), got {quantity!r}")
+                    f"bao forecast quantity must be 'fourier', 'config' or 'lya' "
+                    f"(a training-label quantity), got {quantity!r}")
             args = gcd._build_arg_parser().parse_args(
                 argv + ["--tracer-bin", tracer, "--data-release", "dr1"])
             if gcd._quantity(args) != quantity:
@@ -1241,16 +1236,13 @@ def _label_backend(analysis: str, quantity: str, tracer: str):
             worker, make_task = gcd._backend(args, *gcd._task_inputs(args))
             target_names = list(bao_core.emulator_target_names(tracer, data_release="dr1"))
         elif analysis == "shapefit":
-            coords = quantity_coords("shapefit", quantity)
-            if coords is None:
+            if quantity_coords("shapefit", quantity) is None:
                 raise ValueError(
-                    f"shapefit forecast computes the 'covar' or 'covar_thetacoords' "
-                    f"labels, got {quantity!r}")
+                    f"shapefit forecast computes the 'covar' labels, got {quantity!r}")
             from tracer_forecast_emulator.shapefit import fourier_space as sf_fs
             from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
-            argv = [] if coords == "fiducial" else ["--coords", coords]
             args = gcd._build_arg_parser().parse_args(
-                argv + ["--tracer-bin", tracer, "--data-release", "dr1"])
+                ["--tracer-bin", tracer, "--data-release", "dr1"])
             if gcd._quantity(args) != quantity:
                 raise ValueError(
                     f"the shapefit generator writes {tracer} under "
@@ -1277,8 +1269,7 @@ def forecast(analysis: str, tracer: str, N_tracers: float, *,
     N_tracers  absolute number of tracers in the bin.
     quantity   the label quantity; default `DEFAULT_FORECAST_QUANTITY` (bao
                'fourier', shapefit 'covar'), and 'lya' for bao's Lya_QSO.
-               bao also takes 'config' and 'fourier_thetacoords', shapefit
-               'covar_thetacoords'.
+               bao also takes 'config'.
     cosmology  keyword overrides of `fiducial_sample(analysis)` (bao: Om,
                hrdrag, Ok, w0, wa; shapefit: omega_cdm, omega_b, h, ln10A_s,
                n_s, w0, wa). Anything not given stays at the DESI fiducial;

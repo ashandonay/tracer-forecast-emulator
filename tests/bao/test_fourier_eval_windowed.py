@@ -1,7 +1,7 @@
 """Regression: the bao 'fourier' eval quantity must score against the WINDOWED
 ground truth the training labels were generated with.
 
-`generate_covar_data.py --space fourier --windowed` writes its labels to the
+`generate_covar_data.py --space fourier` writes its windowed labels to the
 `fourier/` quantity segment, because the generator passes --space straight to
 `get_default_save_path`. Eval resolves its ground-truth generator through
 `util.get_pipeline`. 'covar' there calls `fourier_space.run_fisher()` with
@@ -17,8 +17,8 @@ call that windows the WRONG thing:
 
   1. 'fourier' passes windowing through to run_fisher and 'covar' does not
      (wiring only -- no cosmology, runs anywhere);
-  2. 'fourier_thetacoords' reproduces REAL stored labels (the theta-coordinate
-     v2 set) while 'covar' does not (semantics -- needs the kernels and v2).
+  2. 'fourier' reproduces REAL stored labels (the v3 set) while 'covar' does
+     not (semantics -- needs the kernels and v3).
 """
 import os
 from pathlib import Path
@@ -48,8 +48,8 @@ _FIXED_COSMO = {"Ok": 0.0, "w0": -1.0, "wa": 0.0}
 _SAMPLE = {"N_tracers": 6.0e5, "Om": 0.31, "hrdrag": 101.0, **_FIXED_COSMO}
 
 
-def _v2_dir():
-    """The windowed Fourier v2 training set, or None if it is not on this box.
+def _v3_dir():
+    """The windowed Fourier v3 training set, or None if it is not on this box.
 
     Resolves the root through `util._scratch_root` rather than reading
     os.environ["SCRATCH"] directly. An unset SCRATCH is the local convention
@@ -63,7 +63,7 @@ def _v2_dir():
         root = util.data_root("bao")
     except Exception:                                          # pragma: no cover
         return None
-    p = root / "training_data/dr1/base/fourier_thetacoords/v2"
+    p = root / "training_data/dr1/base/fourier/v3"
     return p if (p / f"{TRACER}_test.npz").exists() else None
 
 
@@ -115,8 +115,7 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
 
     expected_apmode = EXPECTED_APMODE[tracer]
 
-    for quantity, expect_window in (("fourier", True), ("fourier_thetacoords", True),
-                                    ("covar", False)):
+    for quantity, expect_window in (("fourier", True), ("covar", False)):
         wm_calls.clear()          # per-quantity, else 'fourier' leaks into 'covar'
         _, _, ground_truth_fn, _ = util.get_pipeline(
             "bao", quantity, tracer_bin=tracer,
@@ -143,9 +142,8 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
             assert wm_kw.get("kmax") == pytest.approx(EXPECTED_KMAX_COV)
             # Stated, not read from core.FOURIER_QUANTITY: the directory names
             # are on disk and in bedcosmo's emulators.yaml.
-            expect_coords = {"fourier": "fiducial", "fourier_thetacoords": "theta"}
-            assert seen.get("coords") == expect_coords[quantity], (
-                f"'{quantity}' must score in {expect_coords[quantity]} coordinates")
+            assert seen.get("coords") == "fiducial", (
+                "'fourier' must score in DESI's fiducial coordinates")
         else:
             assert not wm_calls, "'covar' must not build a window at all"
             # `is False`, not falsy: run_fisher now DEFAULTS to the windowed
@@ -160,10 +158,10 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
 @pytest.mark.slow
 def test_fourier_reproduces_the_stored_windowed_labels():
     """Semantics: the eval ground truth IS the generator's own computation."""
-    data_dir = _v2_dir()
+    data_dir = _v3_dir()
     if data_dir is None:
-        pytest.skip("needs the windowed theta-coordinate v2 training set "
-                    "(bao/training_data/dr1/base/fourier_thetacoords/v2)")
+        pytest.skip("needs the windowed Fourier v3 training set "
+                    "(bao/training_data/dr1/base/fourier/v3)")
     try:
         from tracer_forecast_emulator import util
     except Exception as exc:                                   # pragma: no cover
@@ -180,7 +178,7 @@ def test_fourier_reproduces_the_stored_windowed_labels():
 
     try:
         _, names, gt_windowed, _ = util.get_pipeline(
-            "bao", "fourier_thetacoords", tracer_bin=TRACER, param_names=param_names)
+            "bao", "fourier", tracer_bin=TRACER, param_names=param_names)
         _, _, gt_unwindowed, _ = util.get_pipeline(
             "bao", "covar", tracer_bin=TRACER, param_names=param_names)
     except ValueError as exc:
@@ -188,7 +186,7 @@ def test_fourier_reproduces_the_stored_windowed_labels():
         # not a recognised quantity" (the regression itself -- must FAIL, or
         # this test silently passes as a skip on exactly the broken code).
         if "Unknown quantity for bao" in str(exc):
-            pytest.fail(f"'fourier_thetacoords' is not a recognised bao eval quantity: {exc}")
+            pytest.fail(f"'fourier' is not a recognised bao eval quantity: {exc}")
         pytest.skip(f"needs the cached thecov BAO kernels: {exc}")
     except Exception as exc:
         pytest.skip(f"needs the cached thecov BAO kernels: {exc}")
@@ -206,9 +204,9 @@ def test_fourier_reproduces_the_stored_windowed_labels():
     # Same computation as the generator, so this is solver reproducibility, not
     # an accuracy budget -- it was measured at 0.000%.
     assert worst_windowed < 1e-3, (
-        f"'fourier_thetacoords' must reproduce the stored windowed labels; worst relative "
+        f"'fourier' must reproduce the stored windowed labels; worst relative "
         f"deviation {worst_windowed:.3%}. The eval ground truth has drifted "
-        f"from generate_covar_data.py --space fourier --coords theta.")
+        f"from generate_covar_data.py --space fourier.")
     # Guards the test itself: if windowing stopped mattering, assertion 1 could
     # pass while scoring against the wrong observable.
     assert worst_unwindowed > 0.05, (

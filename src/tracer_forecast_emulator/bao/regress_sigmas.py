@@ -116,18 +116,18 @@ def _dump_config(out: Dict[str, np.ndarray], tracer: str) -> None:
     record_build_args(out, tracer, "config", _cells)
 
 
-def _dump_fourier(out: Dict[str, np.ndarray], tracer: str, coords: str = "theta") -> None:
+def _dump_fourier(out: Dict[str, np.ndarray], tracer: str) -> None:
     """Fourier-space path -- where the changed desilike types actually live.
 
     Captures the raw ObservablesCovarianceMatrix output (C_gauss) and the
     observable's k-grid, since those are exactly what the lsstypes /
     2-D-bin-edge refactor could perturb, then the marginalized Fisher on top.
 
-    One arm per coordinate system, keyed by its label quantity
-    (core.FOURIER_QUANTITY): `fourier/` in DESI's fiducial coordinates, which
-    also records the AP dilations q' the fiducial-coords Fisher is centred on,
-    and `fourier_thetacoords/` in theta's.
+    Keyed by the label quantity (core.FOURIER_QUANTITY): `fourier/`, in DESI's
+    fiducial coordinates, which also records the AP dilations q' the Fisher
+    is centred on.
     """
+    coords = "fiducial"
     arm = core.FOURIER_QUANTITY[coords]
     _cells = []
     cfg = core.get_tracer_config(tracer, data_release="dr1")
@@ -191,13 +191,12 @@ def cmd_dump(args: argparse.Namespace) -> int:
         print(f"[dump] {tracer} config ...", flush=True)
         _dump_config(out, tracer)
         if not args.config_only:
-            for coords in args.coords or core.COORDS:
-                print(f"[dump] {tracer} {core.FOURIER_QUANTITY[coords]} ...", flush=True)
-                _dump_fourier(out, tracer, coords)
+            print(f"[dump] {tracer} fourier ...", flush=True)
+            _dump_fourier(out, tracer)
     write_dump(out,
-               "fourier / fourier_thetacoords: windowed thecov covariance + convolved "
-               "derivatives (the production cell) in DESI's fiducial and in "
-               "theta's coordinates; config: XiSigmaGenerator bundle window",
+               "fourier: windowed thecov covariance + convolved derivatives (the "
+               "production cell) in DESI's fiducial coordinates; config: "
+               "XiSigmaGenerator bundle window",
                args.out)
     return 0
 
@@ -260,9 +259,6 @@ def cmd_compare_frames(args) -> int:
 
 
 def _add_dump_args(d: argparse.ArgumentParser) -> None:
-    d.add_argument("--coords", nargs="+", choices=core.COORDS, default=None,
-                   help="Fourier arms to dump (default: both). A dump of one arm "
-                        "is for iterating; a baseline holds both.")
     d.add_argument("--config-only", action="store_true",
                    help="skip the Fourier path (much faster smoke run)")
 
