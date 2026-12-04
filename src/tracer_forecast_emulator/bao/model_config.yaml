@@ -130,14 +130,14 @@ dr1_base_omegak_w_wa_config:
   grad_clip: 1.0
 
 # Promoted from autoresearch (branch autoresearch/dr1-base-v6, E3b,
-# 2026-09-16) for the WINDOWED Fourier-space dr1 base dataset (theta coordinates,
-# fourier_thetacoords/v3, 16k train rows, thecov kernels kmax 0.3). The fiducial-
+# 2026-09-16) on a WINDOWED Fourier-space dr1 base dataset (16k train rows, thecov
+# kernels kmax 0.3) whose labels were in theta's own coordinates. The fiducial-
 # coordinates base datasets (fourier/) train with the same entry. Select with:
 #   --analysis bao --data-release dr1 --cosmo-model base --quantity fourier \
 #     --data-dir v3_sigma_hrdrag_scaled --nn-model dr1_base_fourier
 #
 # DECISION: 64/6/4 (198979 params), symlog targets, replacing the 6/4/4 found on
-# fourier_thetacoords/v2 -- which production beats by 6x on every tracer.
+# the earlier theta-coordinate set -- which production beats by 6x on every tracer.
 #
 # Bracketed on both sides at the production schedule (10000 epochs), LRG2, 3 seeds
 # each, sigma_DH band p90: 24 -> 0.321%, 48 -> 0.227%, 64 -> 0.165%, 96 -> 0.210%.

@@ -15,16 +15,15 @@ from tracer_forecast_emulator import util
 def test_quantity_names():
     # Stated, not derived: these are directory names on disk and in bedcosmo's
     # emulators.yaml.
-    assert util.FOURIER_QUANTITY == {"theta": "fourier_thetacoords", "fiducial": "fourier"}
+    assert util.FOURIER_QUANTITY == {"fiducial": "fourier"}
     assert util.fourier_coords("fourier") == "fiducial"
-    assert util.fourier_coords("fourier_thetacoords") == "theta"
+    assert util.fourier_coords("fourier_thetacoords") is None
     assert util.fourier_coords("config") is None
     assert util.fourier_coords("fourier_fidcoords") is None
 
 
 @pytest.mark.parametrize("analysis,quantity,coords", [
-    ("bao", "fourier", "fiducial"), ("bao", "fourier_thetacoords", "theta"),
-    ("shapefit", "covar", "fiducial"), ("shapefit", "covar_thetacoords", "theta")])
+    ("bao", "fourier", "fiducial"), ("shapefit", "covar", "fiducial")])
 def test_matching_coords_pass(analysis, quantity, coords):
     util.check_checkpoint_coords({"analysis": analysis, "coords": coords}, quantity)
 

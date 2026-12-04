@@ -16,7 +16,7 @@ THE ARMS
 Per (tracer, point), at the tracer's z_eff and DR1 N, all through the production
 likelihood (b1, dbeta, Sigmas, pcs broadband varied):
 
-    prod  theta coordinates, fiducial kernels and window      <- `fourier_thetacoords`
+    prod  theta coordinates, fiducial kernels and window      <- the alternative
     fid   coords='fiducial' (core): q' centring, the remapped
           covariance, the smooth part held at q'               <- `fourier` labels
     ref   kernels AND window rebuilt at theta (randoms placed with theta's
@@ -640,11 +640,11 @@ def plot(rows, out):
                 ax.spines[s].set_visible(False)
         row_axes[0].set_ylabel(f"{rlab}\nσ / σ_reference (marginalised)", fontsize=9.5)
     h = [Line2D([], [], ls="", marker="o", ms=8, color=old_c,
-                label="old: θ coordinates, fiducial kernels (fourier_thetacoords)"),
+                label="θ coordinates, fiducial kernels"),
          Line2D([], [], ls="", marker="o", ms=8, color=new_c,
-                label="new: fiducial coordinates (fourier)"),
+                label="fiducial coordinates (fourier labels)"),
          Line2D([], [], ls="", marker="o", ms=8, color="white", markeredgecolor=muted,
-                label="new, k range matched to the reference"),
+                label="fiducial, k range matched to the reference"),
          Line2D([], [], ls="", marker="o", ms=8, color=muted, label="σ_par (or σ_iso)"),
          Line2D([], [], ls="", marker="s", ms=8, color=muted, label="σ_per"),
          Line2D([], [], ls="", marker="^", ms=8, color=muted, label="off scale (value written)")]

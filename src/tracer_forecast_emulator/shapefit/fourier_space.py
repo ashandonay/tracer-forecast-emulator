@@ -434,16 +434,15 @@ def run_fisher(
     theory_kwargs: Dict | None = None,
     windowed_cov: bool = True,
     wmatrix=None,
-    coords: str = "theta",
+    coords: str | None = None,
 ) -> Dict[str, float]:
     """Convert a sample dict (N_tracers + cosmo params) to the 10 emulator
     targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid, and
     f_sigmar_ref, the f_sigmar sigma(f_sigmar) is an error on).
 
-    `coords` defaults to 'theta' here, which every path builds, while the
-    labels' default is fiducial coordinates: the generator resolves that default
-    (`generate_covar_data._resolve_coords`) and passes it in, as
-    `util.get_pipeline` does from the quantity. Same split as bao's `run_fisher`.
+    `coords=None` follows the windowing: DESI's fiducial coordinates, the
+    labels', on the windowed path; theta's own (q = 1) on the unwindowed one,
+    which has no fiducial-coordinates build. Same rule as bao's `run_fisher`.
 
     `windowed_cov` swaps the unwindowed Gaussian for the thecov survey-kernel
     construction and drops the SSC term. The kernels are frame-fixed
@@ -458,6 +457,8 @@ def run_fisher(
     no window at all and 0.828 for both, and the labels are checked in the
     both-on cell. `windowed_cov=False` (and no
     `wmatrix`) gives the unwindowed Gaussian + SSC arm."""
+    if coords is None:
+        coords = "fiducial" if windowed_cov else "theta"
     if param_defaults:
         sample = {**param_defaults, **sample}
 
@@ -556,7 +557,7 @@ def _worker_run_fisher_targets(args_tuple):
             if len(args_tuple) > 9 and args_tuple[9] != "theta":
                 raise NotImplementedError("fixed_template is theta-coords only")
             # The window resolves inside the production build, as it does for
-            # the labels; `--fixed-template` requires `--windowed` (_backend).
+            # the labels.
             targets, diagnostics = fixed_template_fisher(
                 sample, tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff,
                 param_defaults=param_defaults, area=area,

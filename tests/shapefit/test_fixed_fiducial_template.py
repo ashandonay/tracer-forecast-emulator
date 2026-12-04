@@ -202,18 +202,17 @@ def test_ap_remap_matches_the_extractor(mod):
     assert remap["qiso"] / rd_ratio == pytest.approx(truth["qiso"], rel=1e-4)
 
 
-def test_generator_defaults_to_the_label_convention():
-    """The flag is opt-in, and it refuses the unwindowed arm rather than
-    silently producing a cell nothing has been validated in."""
+def test_generator_writes_the_label_convention():
+    """The generator has no fixed-template option: its labels keep the template
+    at the sampled cosmology, in the windowed cell."""
     from tracer_forecast_emulator.shapefit import generate_covar_data as g
 
     args = g._build_arg_parser().parse_args(["--tracer-bin", _TRACER])
-    assert args.fixed_template is False
-    assert args.windowed is True
-
-    args = g._build_arg_parser().parse_args(
-        ["--tracer-bin", _TRACER, "--fixed-template", "--no-windowed"])
-    assert (args.fixed_template, args.windowed) == (True, False)
+    _, make_task = g._backend(args, (0.6, 0.8), None, {}, 5740.0)
+    windowed, fixed_template = make_task({"N_tracers": 1.0})[7:9]
+    assert (windowed, fixed_template) == (True, False)
+    with pytest.raises(SystemExit):
+        g._build_arg_parser().parse_args(["--tracer-bin", _TRACER, "--fixed-template"])
 
 
 def test_worker_tuple_without_the_flag_is_the_label_path(mod):

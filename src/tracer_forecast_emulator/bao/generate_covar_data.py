@@ -5,9 +5,11 @@ Maps emulator INPUTS  (N_tracers + cosmology θ)
 
 Two interchangeable backends, selected with ``--space``:
 
-  fourier : Fourier-space single-bin Fisher with the analytic Gaussian P-space
-            covariance (fourier_space.run_fisher). The 2x2 (DH/rd, DM/rd) covariance
-            is converted to the σ-triplet via fourier_space._cov_to_sigma_triplet.
+  fourier : Fourier-space single-bin Fisher with the windowed thecov P-space
+            covariance and the matching window matrix (fourier_space.run_fisher),
+            forecast in DESI's fiducial coordinates. The 2x2 (DH/rd, DM/rd)
+            covariance is converted to the σ-triplet via
+            fourier_space._cov_to_sigma_triplet.
 
   config  : Config-space (ξ) Fisher with the first-principles Grieb Gaussian
             ξ-covariance (config_space.XiSigmaGenerator), the emulator σ-driver.
@@ -35,8 +37,8 @@ Usage (from bao/, emulator env):
 Notes
 -----
 * ``--space config`` survey geometry (window + footprint area) is frame-fixed by
-  the DESI DR1 bundle, so ``--area`` and ``--nz-slices-path`` apply to the
-  fourier backend only (the config backend uses its own fixed DR1 frame).
+  the DESI DR1 bundle, so ``--area`` applies to the fourier backend only (the
+  config backend uses its own fixed DR1 frame).
 """
 from __future__ import annotations
 
@@ -92,39 +94,13 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "forest's forecast, bao/lya.py; --tracer-bin Lya_QSO).",
     )
     p.add_argument(
-        "--windowed", action=argparse.BooleanOptionalAction, default=True,
-        help="--space fourier only: build the covariance from the cached thecov "
-             "survey kernels instead of desilike's unwindowed one. ON BY "
-             "DEFAULT; pass --no-windowed for the unwindowed forecast. This is "
-             "the arm at 0.88-1.23 of DESI (0.72-0.85 is CONFIG-space Grieb, "
-             "not the unwindowed Fourier arm), and it carries "
-             "N_tracers through the shot-noise block rescale. Needs a BAO-grid kernel per tracer (kmax 0.30) and "
-             "costs ~9 s and 3.3-6.5 GB per sample per worker.\n"
-             "The default is ON because the labels are written to the quantity "
-             "segment of --coords, so BOTH arms land in the same directory -- while "
-             "util.get_pipeline's Fourier eval quantities always apply the "
-             "window. Defaulting off meant the common call produced labels the "
-             "matching eval misread, with nothing raising (#16).")
-    p.add_argument(
         "--kmax-cov", type=float, default=LABEL_KMAX_COV,
         help="Fourier covariance kmax. MUST match the cached kernels' grid "
              "(BAO kernels are kmin0.01_kmax0.3): the staleness guard responds "
              "to a mismatch by RECOMPUTING, which silently burns hours.")
     p.add_argument(
-        "--coords", choices=["theta", "fiducial"], default=None,
-        help="--space fourier: the coordinates the forecast is made in "
-             "(core.COORDS). 'fiducial' forecasts theta in DESI's "
-             "fiducial coordinates, where the frozen thecov kernels are exact, with "
-             "theta's spectrum AP-remapped in; the cosmology still varies. "
-             "Written under the 'fourier' quantity "
-             "(core.FOURIER_QUANTITY), which train/eval select by --quantity. "
-             "DEFAULT: 'fiducial' for the windowed forecast, 'theta' for the paths "
-             "fiducial coordinates do not cover (--no-windowed, --nz-slices-path, "
-             "--fixed-template, Lya_QSO), which write to 'fourier_thetacoords'. "
-             "Pass --coords theta for theta-coordinate windowed labels.")
-    p.add_argument(
         "--fixed-template", action="store_true",
-        help="Label with the measurement DESI's pipeline would make of each sampled "
+        help="--space config only: label with the measurement DESI's pipeline would make of each sampled "
              "universe: DESI's fiducial template fitted to the truth, Table 5's α box. "
              "Off by default: far from the fiducial that analysis fails "
              "to fit or loses the BAO. Also saves fit_chi2_min / fit_alpha_bias_*.")
@@ -239,38 +215,14 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "tracers.yaml (DESI 2024 II Table 2). The old hard-coded 14000.0 "
              "was ~2.4x the LRG footprint and split the two frames by 12-13%%.",
     )
-    p.add_argument(
-        "--nz-slices-path", type=str, default=None,
-        help="Optional parsed *_nz_slices.csv for redshift-sliced Fisher info "
-             "(fourier only).",
-    )
     add_checkpoint_args(p)
     return p
 
 
-def _fiducial_coords_supported(args) -> bool:
-    """Whether `core.build_bao_likelihood(coords='fiducial')` is built for
-    `args`: the windowed, unsliced, free-template Fourier forecast of a
-    galaxy/QSO bin."""
-    return (args.space == "fourier" and bool(args.windowed) and not args.nz_slices_path
-            and not args.fixed_template and args.tracer_bin != "Lya_QSO")
-
-
-def _resolve_coords(args) -> None:
-    """Fill in `args.coords` when --coords was not given: 'fiducial' wherever
-    `_fiducial_coords_supported`, 'theta' elsewhere. The choice picks the
-    quantity segment the labels are written to (`_quantity`), so the default
-    never mislabels a dataset. Idempotent; `_task_inputs` and `_backend` both
-    call it, so a caller of either gets resolved coordinates."""
-    if args.coords is None:
-        args.coords = "fiducial" if _fiducial_coords_supported(args) else "theta"
-
-
 def _quantity(args) -> str:
     """The training-data quantity segment `args` writes to: `config`, `lya`, or
-    the Fourier coordinate system's (core.FOURIER_QUANTITY)."""
-    _resolve_coords(args)
-    return FOURIER_QUANTITY[args.coords] if args.space == "fourier" else args.space
+    the windowed Fourier labels' (core.FOURIER_QUANTITY, fiducial coordinates)."""
+    return FOURIER_QUANTITY["fiducial"] if args.space == "fourier" else args.space
 
 
 def _task_inputs(args):
@@ -278,9 +230,7 @@ def _task_inputs(args):
 
     Split out of `main` together with `_backend` so the closure test can build
     the exact per-sample payload the labels come from, instead of a copy of it.
-    Also resolves `args.coords` (`_resolve_coords`).
     """
-    _resolve_coords(args)
     if args.space == "lya":
         # The forest has no galaxy-path tracer config (tracers.yaml marks it
         # unsupported); its redshifts come from the vendored DR1 tables.
@@ -303,7 +253,6 @@ def _backend(args, zrange, z_eff, param_defaults):
     """(worker_fn, make_task): the picklable worker for `args.space` and the
     per-sample task payload. generate_dataset routes every sample through
     worker_fn(make_task(sample)) in both the serial and parallel paths."""
-    _resolve_coords(args)
     if args.space == "lya":
         if args.tracer_bin != "Lya_QSO" or args.data_release != "dr1":
             raise SystemExit("--space lya is the DR1 Lya_QSO forecast: pass --tracer-bin Lya_QSO "
@@ -313,23 +262,20 @@ def _backend(args, zrange, z_eff, param_defaults):
         return lya._worker_lya_sigma, make_task
     if args.space == "fourier":
         from tracer_forecast_emulator.bao import fourier_space
-        if args.windowed and args.nz_slices_path:
-            # `run_fisher` raises on this pairing, but only once a worker has
-            # already been spawned and a sample dispatched -- fail here instead.
-            # Reachable without --windowed since it became the default, so the
-            # message has to name the opt-out rather than assume it was asked
-            # for: the alternative is resolving it to False on the caller's
-            # behalf, which is the silent-unwindowed-labels bug again.
-            raise SystemExit(
-                "--windowed and --nz-slices-path are mutually exclusive: the "
-                "sliced-n(z) path has no windowing support, and would return "
-                "an UNWINDOWED forecast under a windowed-looking call. "
-                "Windowing is ON by default -- pass --no-windowed to use the "
-                "sliced-n(z) path, and expect unwindowed labels in fourier/.")
+        # Fail before any worker spawns: inside the pool every sample would
+        # raise and be counted as a failure while the loop keeps drawing.
+        if args.tracer_bin == "Lya_QSO":
+            raise SystemExit("Lya_QSO is forecast by --space lya, not --space fourier")
+        if args.fixed_template:
+            raise SystemExit("--fixed-template is --space config only: the Fourier "
+                             "labels are in DESI's fiducial coordinates, which the "
+                             "fixed-template fit is not built for")
+        # The production cell: windowed covariance and window, unsliced n(z),
+        # template at theta, DESI's fiducial coordinates.
         make_task = lambda s: (  # noqa: E731
             s, args.tracer_bin, zrange, z_eff, param_defaults, args.area,
-            args.nz_slices_path, args.data_release, args.windowed,
-            args.kmax_cov, args.fixed_template, args.coords,
+            None, args.data_release, True,
+            args.kmax_cov, False, "fiducial",
         )
         return fourier_space._worker_run_fisher_sigma, make_task
     from tracer_forecast_emulator.bao import config_space
@@ -372,12 +318,6 @@ def main() -> None:
         if all(p in model_params for p in spec["params"])
     }
 
-    if args.coords == "fiducial" and not _fiducial_coords_supported(args):
-        raise SystemExit("--coords fiducial needs --space fourier with windowing, "
-                         "without --nz-slices-path or --fixed-template, and a "
-                         "galaxy/QSO tracer bin (not Lya_QSO)")
-    # Same σ-triplet contract, different numbers: each coordinate system is its
-    # own quantity, so the two never share a version directory.
     quantity = _quantity(args)
     save_path = os.path.abspath(
         args.save_path if args.save_path else
@@ -417,12 +357,8 @@ def main() -> None:
               f"{'derived per sample' if z_eff is None else f'{z_eff:.3f} (pinned)'}")
         print(f"Area: "
           f"{'per-tracer from tracers.yaml' if args.area is None else f'{args.area:.3f} deg^2'}")
-        if args.nz_slices_path:
-            print(f"Using n(z) slices: {args.nz_slices_path}")
-        cov_desc = (f"WINDOWED (thecov kernels, kmax {args.kmax_cov:g})"
-                    if args.windowed else "unwindowed (desilike)")
-        print(f"Covariance: {cov_desc}")
-        print(f"Coordinates: {args.coords}")
+        print(f"Covariance: WINDOWED (thecov kernels, kmax {args.kmax_cov:g})")
+        print("Coordinates: DESI's fiducial")
     elif args.space == "lya":
         print("Lya: bao/lya.py DR1 forecast at z_eff = 2.33, biases at fixed b sigma_8(z)")
     else:
@@ -462,7 +398,6 @@ def main() -> None:
             param_defaults=param_defaults,
             constraints=constraints,
             area=args.area,
-            nz_slices_path=args.nz_slices_path,
             worker_fn=worker_fn,
             make_task=make_task,
             diagnostics=diagnostics,

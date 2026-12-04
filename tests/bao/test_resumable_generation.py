@@ -218,7 +218,7 @@ def test_cli_arguments():
     assert args.resume and args.checkpoint_every == 200
     cfg = run_config_from_args(args)
     assert {"workers", "maxtasksperchild", "resume", "checkpoint_every"}.isdisjoint(cfg)
-    assert {"seed", "n_samples", "windowed", "coords", "version", "cosmo_samples"} <= set(cfg)
+    assert {"seed", "n_samples", "space", "kmax_cov", "version", "cosmo_samples"} <= set(cfg)
     assert partial_path("/x/y", "LRG2") == Path("/x/y/LRG2_partial.npz")
 
 

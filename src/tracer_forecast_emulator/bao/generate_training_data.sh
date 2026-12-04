@@ -3,8 +3,8 @@
 # invocation of generate_covar_data.py, all written into the SAME version
 # folder so they form one coherent dataset. Output tree:
 #   bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz
-# where {quantity} is the generator's: config, or for --space fourier the
-# coordinate system's (fourier by default, fourier_thetacoords with --coords theta).
+# where {quantity} is the generator's: config, fourier (DESI's fiducial
+# coordinates) or lya.
 #
 # Usage (from anywhere):
 #   bao/generate_training_data.sh [options]
@@ -73,8 +73,8 @@ save_args=()
 # Default (empty) = next free v{N} via util._next_version (no overwrite). All
 # tracers share one v{N} dir (distinguished by the {tracer}_ file prefix), so we
 # must NOT let each per-tracer save_dataset() call auto-increment on its own.
-# The quantity segment comes from the generator's own argument resolution
-# (--coords and its default included), per tracer, so the version is counted in
+# The quantity segment comes from the generator's own argument resolution,
+# per tracer, so the version is counted in
 # the folder the tracers are actually written to. The generator is loaded from
 # the file this script runs, not the package name, which the editable install
 # can point at another checkout. A batch whose tracers resolve to different
@@ -87,7 +87,7 @@ got = {t: gcd._quantity(gcd._build_arg_parser().parse_args(
            ["--space", space, "--tracer-bin", t, *extra])) for t in tracers.split()}
 if len(set(got.values())) != 1:
     sys.exit(f"tracers resolve to different quantities {got}; run them as "
-             f"separate batches, or pass --coords theta for all of them")
+             f"separate batches")
 print(next(iter(got.values())))
 PY
 )"

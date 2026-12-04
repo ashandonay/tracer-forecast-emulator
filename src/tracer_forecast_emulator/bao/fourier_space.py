@@ -341,7 +341,7 @@ def run_fisher(
     wmatrix=None,
     windowed_cov: bool = True,
     kernel_kmin: float = 0.01,
-    coords: str = "theta",
+    coords: str | None = None,
 ) -> Dict[str, float]:
     """Convert a sample dict (with N_tracers + cosmo params) to Fisher covariance elements.
 
@@ -352,11 +352,12 @@ def run_fisher(
     quantity `covar`, the legacy 2x2 worker, the sliced-n(z) path -- say so with
     `windowed_cov=False`.
 
-    `coords` is the exception: it defaults to 'theta' here, which every path
-    builds, while the labels' default is fiducial coordinates. The generator
-    resolves that default (`generate_covar_data._resolve_coords`) and passes it
-    in, as `util.get_pipeline` does from the quantity.
+    `coords=None` follows the windowing: DESI's fiducial coordinates, the
+    labels', on the windowed path; theta's own (q = 1) on the unwindowed and
+    sliced-n(z) paths, which have no fiducial-coordinates build.
     """
+    if coords is None:
+        coords = "fiducial" if windowed_cov and nz_slices_path is None else "theta"
     if param_defaults:
         sample = {**param_defaults, **sample}
 

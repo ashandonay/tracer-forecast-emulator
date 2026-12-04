@@ -1,6 +1,7 @@
 """The fixed-DESI-fiducial-template analysis, in both frames.
 
-`--fixed-template` / `fixed_template=True` forecasts the measurement DESI's pipeline
+`--fixed-template` (the config generator) / `fixed_template=True` (either frame's
+worker) forecasts the measurement DESI's pipeline
 makes of universe θ: DESI's fiducial template and frame fitted to θ's data vector,
 σ from the Fisher at that fit with Table 5's α box. It is NOT the label default
 (template at θ stays the default). Pinned here:
@@ -146,12 +147,16 @@ def test_fourier_fixed_template_equals_labels_at_fiducial(tracer):
     if not util.thecov_kernel_path(tracer, 1.0, 0.01, "bao", 0.30).exists():
         pytest.skip(f"no BAO thecov kernel for {tracer}")
     sample = {"N_tracers": float(util.ntracers(tracer, "dr1")), "Om": 0.3152, "hrdrag": 99.0}
+    args = g._build_arg_parser().parse_args(
+        ["--space", "fourier", "--tracer-bin", tracer, "--cosmo-model", "base"])
+    worker, make_task = g._backend(args, *g._task_inputs(args))
+    label_task = make_task(sample)
+    # The fixed-template fit is built in theta's coordinates (fixed_template,
+    # coords at positions 10 and 11); at the fiducial q' = 1, so they agree.
+    fixed_task = (*label_task[:10], True, "theta")
     out = []
-    for extra in ([], ["--fixed-template"]):
-        args = g._build_arg_parser().parse_args(
-            ["--space", "fourier", "--tracer-bin", tracer, "--cosmo-model", "base", *extra])
-        worker, make_task = g._backend(args, *g._task_inputs(args))
-        res = worker(make_task(sample))
+    for task in (label_task, fixed_task):
+        res = worker(task)
         assert res[2] is None, res[2]
         out.append(np.asarray(res[1]))
     np.testing.assert_allclose(out[1], out[0], rtol=1e-3, atol=1e-3)

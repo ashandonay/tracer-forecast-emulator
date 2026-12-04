@@ -93,8 +93,8 @@ For a *structural* change (new block type, normalization, etc.), edit `model.py`
    overwrite each other's deployed models.
 7. **Evaluate** with `eval.py` on that checkpoint, against the quantity the data
    was GENERATED with -- for bao that is `config` (config-space ξ), `fourier`
-   (windowed thecov in DESI's fiducial coordinates), `fourier_thetacoords` (the
-   same in θ's coordinates) or `covar` (desilike's UNWINDOWED Fourier). Picking the
+   (windowed thecov in DESI's fiducial coordinates) or `covar` (desilike's
+   UNWINDOWED Fourier). Picking the
    wrong one does not raise; it scores against a different observable. `eval.py`
    resolves it from the checkpoint, which `train.py` records from `--quantity`.
 8. **Promote only**: land the `<analysis>/model_config.yaml` entry on `main`. Do

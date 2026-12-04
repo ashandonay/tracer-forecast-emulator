@@ -11,10 +11,9 @@ generated afterwards).
 
 The covar arms run the PRODUCTION cell (windowed covariance + convolved
 derivatives), so they need this tracer's thecov kernels and window matrix
-on disk. There is one arm per coordinate system, named by its quantity
-(util.COORDS_QUANTITY): `covar/` in DESI's fiducial coordinates, with the AP
-dilations q' the Fisher is centred on, and `covar_thetacoords/` in theta's.
-Each records the template-basis 4x4 (`cov_template`) beside the converted
+on disk. The arm is named by its quantity (util.COORDS_QUANTITY): `covar/`,
+in DESI's fiducial coordinates, with the AP dilations q' the Fisher is centred
+on. It records the template-basis 4x4 (`cov_template`) beside the converted
 `cov_phys` and the map between them (`to_mean_*`). `compare` refuses a baseline in the unwindowed cell or one that
 records no `build_args`, rather than reporting a thousand differing arrays.
 
@@ -88,11 +87,12 @@ def _sample_for(row) -> Dict[str, float]:
 # ---------------------------------------------------------------------------
 # Dump
 # ---------------------------------------------------------------------------
-def _dump_covar(out: Dict[str, np.ndarray], tracer: str, coords: str = "fiducial") -> None:
+def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
     """Error-pipeline path: build the likelihood, capture the raw desilike
     surfaces (C_gauss / C_SSC / C_total, observable k-grid and data vector)
     and the marginalized physical 4x4 + the 10 emulator targets on top, in
-    `coords` (the arm `COORDS_QUANTITY["shapefit"][coords]`)."""
+    DESI's fiducial coordinates (the arm `COORDS_QUANTITY["shapefit"]["fiducial"]`)."""
+    coords = "fiducial"
     arm = COORDS_QUANTITY["shapefit"][coords]
     _cells = []
     N_fid = float(ntracers(tracer, "dr1"))
@@ -203,14 +203,12 @@ def cmd_dump(args: argparse.Namespace) -> int:
         print(f"[dump] {tracer} mean ...", flush=True)
         _dump_mean(out, tracer)
         if not args.mean_only:
-            for coords in args.coords or sf_core.COORDS:
-                print(f"[dump] {tracer} {COORDS_QUANTITY['shapefit'][coords]} ...",
-                      flush=True)
-                _dump_covar(out, tracer, coords)
+            print(f"[dump] {tracer} covar ...", flush=True)
+            _dump_covar(out, tracer)
     write_dump(out,
-               "covar / covar_thetacoords: windowed thecov covariance + convolved "
-               "derivatives (the production cell) in DESI's fiducial / theta's "
-               "coordinates; mean: ShapeFitPowerSpectrumExtractor",
+               "covar: windowed thecov covariance + convolved derivatives (the "
+               "production cell) in DESI's fiducial coordinates; mean: "
+               "ShapeFitPowerSpectrumExtractor",
                args.out)
     return 0
 
@@ -218,8 +216,6 @@ def cmd_dump(args: argparse.Namespace) -> int:
 def _add_dump_args(d: argparse.ArgumentParser) -> None:
     d.add_argument("--mean-only", action="store_true",
                    help="skip the covar path (much faster smoke run)")
-    d.add_argument("--coords", nargs="+", choices=sf_core.COORDS, default=None,
-                   help="covar arms to dump (default both)")
 
 
 def main() -> int:

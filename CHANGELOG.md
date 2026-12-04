@@ -14,6 +14,48 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.4.0] - 2026-12-03
+
+### Removed
+
+- The theta-coordinate label quantities: bao `fourier_thetacoords` and
+  ShapeFit `covar_thetacoords`. `forecast`, `get_pipeline`, `train.py`,
+  `eval.py` and the plotting CLIs no longer accept them, and a checkpoint
+  trained on one no longer has a quantity to be scored against. The Fourier
+  labels of both analyses are in DESI's fiducial coordinates only (bao
+  `fourier`, ShapeFit `covar`).
+- `--coords` from both `generate_covar_data.py` CLIs and from both
+  `regress_sigmas.py dump` commands, which now dump the fiducial-coordinates
+  arm only.
+- The Fourier generator paths that exist only in theta's coordinates:
+  `--windowed`/`--no-windowed` and `--nz-slices-path` from the bao generator,
+  `--windowed`/`--no-windowed` and `--fixed-template` from the ShapeFit
+  generator. bao `--fixed-template` is `--space config` only, and
+  `--space fourier --tracer-bin Lya_QSO` is refused (use `--space lya`).
+  The library functions (`run_fisher`, `fixed_template_fisher`) still compute
+  these forecasts.
+- `desi_reference._prod_fourier_targets` and `_label_task` take no `coords`;
+  ShapeFit's `_prod_covar_targets` and `_label_task` take neither `coords` nor
+  `windowed`.
+
+### Changed
+
+- `run_fisher` in both analyses defaults `coords` to the windowing: DESI's
+  fiducial coordinates on the windowed path (its default), theta's on the
+  unwindowed and sliced-n(z) paths. It used to default to theta's on every
+  path, so a default call was not the labels' cell. Diagnostics that call it
+  without `coords` (`bao/axis_scan.py`, `shapefit/validate_forecast.py`,
+  `shapefit/plot_ntracers_dependence.py`) now forecast in fiducial
+  coordinates; they agree with before at the fiducial cosmology and differ
+  away from it.
+- `plotting/compare_emulators.py`, `plotting/compare_data.py` and
+  `bao/axis_scan.py` default to `fourier` datasets.
+
+**Labels:** unchanged. The `fourier` and `covar` labels are computed as
+before; the regression harness matches main bit for bit on every array both
+dumps share. Existing `fourier_thetacoords` data and models stay on disk but
+nothing reads them.
+
 ## [0.3.7] - 2026-12-02
 
 ### Added

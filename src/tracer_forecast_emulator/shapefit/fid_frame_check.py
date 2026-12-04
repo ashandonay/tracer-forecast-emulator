@@ -26,7 +26,7 @@ THE ARMS
 Per (tracer, point), at the tracer's z_eff and DR1 N, all through
 `fourier_space.build_prod_likelihood`:
 
-    prod  theta coordinates, fiducial kernels and window   <- `covar_thetacoords`
+    prod  theta coordinates, fiducial kernels and window   <- the alternative
     fid   coords='fiducial', fiducial kernels and window    <- `covar` labels
     ref   theta coordinates, kernels AND window rebuilt at
           theta (randoms placed with theta's distances)     <- reference
@@ -481,11 +481,11 @@ def plot(rows, out):
                 ax.spines[s].set_visible(False)
         row_axes[0].set_ylabel(f"{rlab}\nσ / σ_reference (marginalized)", fontsize=9.5)
     h = [Line2D([], [], ls="", marker="o", ms=8, color=old_c,
-                label="old: θ coordinates, fiducial kernels (covar_thetacoords)"),
+                label="θ coordinates, fiducial kernels"),
          Line2D([], [], ls="", marker="o", ms=8, color=new_c,
-                label="new: fiducial coordinates (covar)"),
+                label="fiducial coordinates (covar labels)"),
          Line2D([], [], ls="", marker="o", ms=8, color="white", markeredgecolor=muted,
-                label="new, k range matched to the reference"),
+                label="fiducial, k range matched to the reference"),
          *[Line2D([], [], ls="", marker=m, ms=7, color=muted, label=f"σ({n[6:]})")
            for m, n in zip(marks, _SIG)],
          Line2D([], [], ls="", marker="^", ms=7, color=muted, label="off scale (value written)")]

@@ -81,7 +81,7 @@ runners sit on top. `core` is a library (no CLI).
 | | **Fourier** (`fourier_space.py`) | **config** (`config_space.py`) |
 |---|---|---|
 | Observable | P(k) multipoles | ξ(s) multipoles |
-| Covariance | thecov survey-kernel Gaussian, windowed (default); desilike FKP + SSC + recon-shot with `--no-windowed` | first-principles Grieb 2016 Gaussian ξ-cov, windowed by the bundle's W |
+| Covariance | thecov survey-kernel Gaussian, windowed | first-principles Grieb 2016 Gaussian ξ-cov, windowed by the bundle's W |
 | Fisher | desilike likelihood → q-Fisher → σ | native-ξ Jacobian + Schur-marg → σ |
 | Cosmology-varying cov | yes | yes |
 | DESI-data dependence | none | none (bundle window/grid only as a fixed frame) |
@@ -165,8 +165,7 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
 ```
 
 - Output: `$SCRATCH/tracer-forecast-emulator/bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz`,
-  where `{quantity}` is `config`, `lya`, or for `--space fourier` the coordinate
-  system's label quantity (`fourier` or `fourier_thetacoords`, below),
+  where `{quantity}` is `config`, `lya` or, for `--space fourier`, `fourier`,
   with `target_names = [sigma_DH_over_rd, sigma_DM_over_rd, sigma_DV_over_rd]`
   and the cosmo + `N_tracers` inputs in `x`.
 - `--data-release` ∈ {`dr1`, `dr2`} picks the DESI release whose design budget sets
@@ -174,7 +173,7 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
   the `{data_release}` path segment. Train with the matching `train.py --data-release`.
 - `--cosmo-model` ∈ {`base`, `base_w`, `base_w_wa`, `base_omegak`, `base_omegak_w_wa`}
   selects which cosmology parameters vary.
-- **`--space config` ignores `--area`/`--zrange`/`--nz-slices-path`** — its
+- **`--space config` ignores `--area`/`--zrange`** — its
   survey frame (window + footprint) is fixed by the DESI DR1 bundle. Those flags
   only affect `--space fourier`.
 - **z_eff is derived per sample in both spaces** from the n(z) slices at the
@@ -182,33 +181,18 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
   fiducial frame (`util.effective_redshift`). It moves
   with `N_tracers` and not with cosmology. `--z-eff` pins it, in either space.
   The `tracers.yaml` value is DESI's published reference, not an input.
-- **`--windowed` is the default for `--space fourier`**; `--no-windowed` gives
-  desilike's unwindowed covariance. The windowed arm builds the covariance from
-  the cached thecov survey kernels (`windowed_cov.py`), needs a BAO-grid kernel
-  per tracer at `--kmax-cov 0.30`, and costs ~9 s and 3.3–6.5 GB per sample per
-  worker. It is the default because the windowed and unwindowed arms share a
-  quantity segment (`fourier_thetacoords/` under `--coords theta`) — while
-  `util.get_pipeline`'s Fourier eval quantities always apply the window, so
-  unwindowed labels would be misread by the matching eval with nothing raised
-  (~18–22% on LRG2, pure convention). This arm sits at 0.88–1.23 of DESI, four
-  of six tracers within ~10%. (The 0.72–0.85 sometimes quoted beside it is
-  **config-space Grieb**, not the unwindowed Fourier arm.)
-  `--no-windowed` output lands in `fourier_thetacoords/`, beside the
-  windowed theta-coordinate labels, so keep it out of a directory an emulator
-  will be trained from, or expect the same mismatch.
-- **`--windowed` and `--nz-slices-path` are mutually exclusive** — the
-  sliced-n(z) path has no windowing support. Since windowing is now on by
-  default, using slices means passing `--no-windowed` explicitly.
-- **Fourier labels are forecast in DESI's fiducial coordinates by default**
-  (`--coords fiducial`): the frozen thecov kernels are exact there and θ
-  enters through the AP dilation q' = D_θ/D_fid, so the labels stay
-  consistent away from the fiducial, w0/wa/Ω_k included. They are written to
-  `fourier/` (`core.FOURIER_QUANTITY`), and train/eval select them with
-  `--quantity fourier`. `--coords theta` forecasts in θ's coordinates instead
-  and writes to `fourier_thetacoords/`, a quantity of its own; the paths
-  fiducial coordinates do not cover (`--no-windowed`, `--nz-slices-path`,
-  `--fixed-template`, Lya_QSO) default to it. The two agree at the fiducial
-  and differ away from it by construction, so never mix them in one dataset.
+- **`--space fourier` labels are the windowed forecast in DESI's fiducial
+  coordinates**, and nothing else. The covariance is built from the cached
+  thecov survey kernels (`windowed_cov.py`) with the matching window matrix on
+  the theory; it needs a BAO-grid kernel per tracer at `--kmax-cov 0.30` and
+  costs ~9 s and 3.3–6.5 GB per sample per worker. The frozen kernels and the
+  window are survey geometry built at the fiducial, so they are exact in
+  DESI's coordinates, and θ enters through the AP dilation q' = D_θ/D_fid: the
+  labels stay consistent away from the fiducial, w0/wa/Ω_k included. They are
+  written to `fourier/` (`core.FOURIER_QUANTITY`), and train/eval select them
+  with `--quantity fourier`. The forecasts that exist only in θ's own
+  coordinates (unwindowed, sliced n(z), the fixed-template fit) are not label
+  options; `--fixed-template` is `--space config` only.
 
 - **Generation is resumable**. Finished rows go to
   `{save_path}/{tracer}_partial.npz`, beside the `v{N}` directories, every
@@ -302,8 +286,8 @@ python comparison_plots.py theory                # → theory_comparison_dr1.png
   generators themselves at DR1's N — `desi_reference._prod_config_targets` /
   `_prod_fourier_targets`, which build `generate_covar_data`'s own task and call
   the worker body (`config_space.xi_sigma_task`, `fourier_space.fisher_sigma_task`)
-  — so z_eff is derived per sample and Fourier is windowed at kmax 0.30, in the
-  generator's default (fiducial) coordinates, exactly as in the labels. `tests/bao/test_closure_matches_labels.py` holds it
+  — so z_eff is derived per sample and Fourier is windowed at kmax 0.30, in
+  DESI's fiducial coordinates, exactly as in the labels. `tests/bao/test_closure_matches_labels.py` holds it
   bit-for-bit. `--no-windowed` draws the unwindowed Fourier forecast instead, as
   a diagnostic.
 

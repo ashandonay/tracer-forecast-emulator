@@ -18,11 +18,11 @@ containment for a defect since fixed; see below.
 wiring:
 
 - `tests/bao/test_fourier_eval_windowed.py::test_fourier_reproduces_the_stored_windowed_labels`
-  recomputes rows from the windowed `fourier_thetacoords/v2` training split and asserts the
-  `fourier_thetacoords` eval quantity reproduces the stored labels (~40 s, needs that dataset);
+  recomputes rows from the windowed `fourier/v3` training split and asserts the
+  `fourier` eval quantity reproduces the stored labels (~40 s, needs that dataset);
 - `tests/bao/test_closure_matches_labels.py::test_closure_sigma_equals_label_sigma`
-  (18 cases) asserts the DR1 closure σ equals the label generator's σ bit-for-bit
-  at the fiducial, for both frames (Fourier in fiducial and θ coordinates) and
+  (12 cases) asserts the DR1 closure σ equals the label generator's σ bit-for-bit
+  at the fiducial, for both frames (config and Fourier) and
   all six tracers (~3–4 min, needs the
   thecov BAO kernels and the DESI bundles).
 

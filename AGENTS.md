@@ -196,15 +196,12 @@ silently. Do not reintroduce it.
   anything else that claims to reproduce
   the labels: it builds through `fourier_space.build_prod_likelihood`. The
   DESI-covariance series beside the closure are diagnostics.
-  Generation windows by default; `--no-windowed` writes to
-  `fourier_thetacoords/`, where eval will read it as windowed.
 - **`covar` is not a third frame.** As a bao path segment it is the legacy
   `fourier_space.py main()`'s older 2×2 covariance contract
   (`cov_DH_over_rd_DH_over_rd`, …); as an eval quantity in `util.get_pipeline`
   it is the σ-triplet from an unwindowed Fourier `run_fisher`. Same name, two
   meanings, and no `covar/` on disk. For ShapeFit, `covar` is the σ/ρ labels
-  in DESI's fiducial coordinates and `covar_thetacoords` the same in θ's, the
-  split bao makes between `fourier` and `fourier_thetacoords`.
+  in DESI's fiducial coordinates, as bao's `fourier` is.
 - **Keep `--maxtasksperchild`.** The covar workers leak; a wide pool has
   OOM-killed the box. Default is 50; do not disable it.
 - **Do not read σ off a saved PNG.** Recompute. Saved figures lag committed

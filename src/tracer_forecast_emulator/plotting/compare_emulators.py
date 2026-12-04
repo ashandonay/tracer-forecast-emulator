@@ -279,7 +279,7 @@ def _score_tracer(
 
 
 def main(argv=None):
-    defaults = _default_dirs("bao", "fourier_thetacoords", "base", "dr1")
+    defaults = _default_dirs("bao", "fourier", "base", "dr1")
     parser = argparse.ArgumentParser(
         description="Overlay unscaled vs scaled emulator error histograms (eval-style)."
     )

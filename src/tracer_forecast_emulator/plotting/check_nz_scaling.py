@@ -8,10 +8,9 @@ drift from what training / eval score against: every point is
 
 Spaces map to the training-data quantity segment:
 
-  bao       config | fourier | fourier_thetacoords | covar
+  bao       config | fourier | covar
             (config = Grieb ξ; fourier = windowed thecov in DESI's fiducial
-             coordinates, the label default; fourier_thetacoords = the same in
-             θ coordinates; covar = unwindowed P(k))
+             coordinates, the label default; covar = unwindowed P(k))
   shapefit  fourier | covar
             (both resolve to quantity ``covar``; the generator's windowed default.
              shapefit has no config-space arm.)
@@ -133,9 +132,9 @@ def resolve_quantity(analysis: str, space: str) -> str:
     """Map CLI ``--space`` onto ``get_pipeline``'s quantity name."""
     space = space.strip().lower()
     if analysis == "bao":
-        if space not in ("config", "fourier", "fourier_thetacoords", "covar"):
+        if space not in ("config", "fourier", "covar"):
             raise ValueError(
-                f"bao --space must be config|fourier|fourier_thetacoords|covar; got {space!r}"
+                f"bao --space must be config|fourier|covar; got {space!r}"
             )
         return space
     if analysis == "shapefit":
@@ -603,7 +602,6 @@ _TALK_SIGMA_TEX = {
 }
 _TALK_TITLE = {
     ("bao", "config"): r"BAO, configuration space ($\xi$)",
-    ("bao", "fourier_thetacoords"): r"BAO, Fourier space ($P(k)$, windowed)",
     ("bao", "fourier"): r"BAO, flat $\Lambda$CDM",
     ("bao", "covar"): r"BAO, Fourier space ($P(k)$, unwindowed)",
     ("shapefit", "covar"): r"ShapeFit, flat $\Lambda$CDM",

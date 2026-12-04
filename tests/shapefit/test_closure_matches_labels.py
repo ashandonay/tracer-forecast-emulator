@@ -52,16 +52,15 @@ EXPECTED_DATA_RELEASE = "dr1"
 EXPECTED_COORDS = "fiducial"       # the `covar` labels: DESI's fiducial coordinates
 
 
-def _generator_task(tracer, coords=None):
+def _generator_task(tracer):
     """The task `generate_covar_data --tracer-bin <tracer>` builds for a sample
-    at DR1's N and the fiducial -- from the generator's PURE defaults (plus
-    `--coords` when named), so a closure that overrode one would diverge."""
+    at DR1's N and the fiducial -- from the generator's PURE defaults, so a
+    closure that overrode one would diverge."""
     from tracer_forecast_emulator.shapefit import core as sf_core
     from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
     from tracer_forecast_emulator.util import ntracers
 
-    args = gcd._build_arg_parser().parse_args(
-        ["--tracer-bin", tracer] + ([] if coords is None else ["--coords", coords]))
+    args = gcd._build_arg_parser().parse_args(["--tracer-bin", tracer])
     zrange, z_eff, param_defaults, area = gcd._task_inputs(args)
     _, make_task = gcd._backend(args, zrange, z_eff, param_defaults, area)
     # Only the VARIED parameters, as the Latin hypercube draws them: w0 and wa
@@ -135,11 +134,9 @@ def test_label_task_cosmology_resolves_like_the_mcmc():
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("coords", [None, "theta"])
 @pytest.mark.parametrize("tracer", ["LRG2", "ELG2"])
-def test_closure_targets_equal_label_targets(tracer, coords):
-    """The numbers: the closure's sigma/rho ARE the label worker's, bit for bit,
-    in the generator's default coordinates and in theta's.
+def test_closure_targets_equal_label_targets(tracer):
+    """The numbers: the closure's sigma/rho ARE the label worker's, bit for bit.
 
     `our_forecast` at the production cell must agree too -- it is what every
     comparison figure draws -- but it agrees only when the caller passes all
@@ -151,9 +148,9 @@ def test_closure_targets_equal_label_targets(tracer, coords):
     from tracer_forecast_emulator.shapefit import desi_reference as dr
     from tracer_forecast_emulator.shapefit import fourier_space, window_matrix
 
-    from_closure = dr._prod_covar_targets(tracer, coords=coords)
+    from_closure = dr._prod_covar_targets(tracer)
     sample, target_vals, tb = fourier_space._worker_run_fisher_targets(
-        _generator_task(tracer, coords))[:3]
+        _generator_task(tracer))[:3]
     assert tb is None, tb
     from_labels = dict(zip(fourier_space.TARGET_NAMES, target_vals))
 

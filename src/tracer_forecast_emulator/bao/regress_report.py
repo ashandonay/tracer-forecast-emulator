@@ -46,9 +46,9 @@ def _fourier_sigmas(a: np.lib.npyio.NpzFile, tracer: str, label: str,
     The Fourier dump records F_q (the dilation-parameter Fisher, marginalized)
     rather than the sigmas, so invert it here and scale by the template's
     fiducial D/rd -- the same conversion `fourier_space` does downstream.
-    `arm` is the dump's Fourier arm: `fourier` (DESI's fiducial coordinates),
+    `arm` is the dump's Fourier arm, `fourier` (DESI's fiducial coordinates),
     whose q's are centred on q' (the stored `coords_*`), so
-    sigma(D)/D = sigma_q / q' there, or `fourier_thetacoords` (theta's).
+    sigma(D)/D = sigma_q / q'. A dump without `coords_*` (q = 1) reads as q' = 1.
     """
     pfx = f"{arm}/{tracer}/{label}"
     if f"{pfx}/F_q" not in a.files:
@@ -189,9 +189,7 @@ def main() -> int:
     w("")
 
     # --- the sigmas themselves ---
-    for space, getter in (("config", _config_sigmas), ("fourier", _fourier_sigmas),
-                          ("fourier_thetacoords",
-                           lambda z, t, c: _fourier_sigmas(z, t, c, "fourier_thetacoords"))):
+    for space, getter in (("config", _config_sigmas), ("fourier", _fourier_sigmas)):
         w(f"## {space}-space sigma(D/rd), old -> new")
         w("")
         w("| tracer | cosmology | quantity | old | new | delta |")
