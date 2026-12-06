@@ -16,6 +16,9 @@ redshifts within one Gaussian likelihood. N_tracers is an emulator input for thi
 reason: the compressed parameters are DEFINED at z_eff, so the predicted mean
 depends on the sample size. --z-eff pins it for sensitivity checks.
 
+--cosmo-samples draws the cosmology from a prior-sample file instead of the
+box, as in generate_covar_data.py (bao/core.InputSampler).
+
 Usage (from shapefit/, emulator env):
     LD_LIBRARY_PATH=~/miniconda3/envs/emulator/lib:$LD_LIBRARY_PATH \
         ~/miniconda3/envs/emulator/bin/python generate_mean_data.py \
@@ -35,6 +38,11 @@ import traceback
 
 from tracer_forecast_emulator.shapefit import fourier_space
 from tracer_forecast_emulator.shapefit.fourier_space import sf_core
+from tracer_forecast_emulator.bao.core import (
+    add_cosmo_samples_args,
+    describe_input_sampler,
+    input_sampler_from_args,
+)
 from tracer_forecast_emulator.util import (
     TRACER_TYPE_CHOICES,
     get_default_save_path,
@@ -113,6 +121,7 @@ def main() -> None:
     p.add_argument("--cosmo-model", type=str, default="base",
                    choices=list(COSMO_MODELS.keys()),
                    help="Cosmology model determining which params are varied.")
+    add_cosmo_samples_args(p)
     args = p.parse_args()
 
     cosmo_model = args.cosmo_model
@@ -171,6 +180,10 @@ def main() -> None:
                               cosmo_model=cosmo_model, data_release=args.data_release)
     )
 
+    # Rows outside the Omega_m domain fail in the worker and are redrawn, in
+    # both modes, as in generate_covar_data.py.
+    sampler = input_sampler_from_args(args, priors, constraints)
+
     worker_fn = fourier_space._worker_run_mean_targets
     make_task = lambda s: (s, args.tracer_bin, z_eff, param_defaults,  # noqa: E731
                            area, args.data_release)
@@ -180,6 +193,8 @@ def main() -> None:
     if param_defaults:
         print(f"Fixed params: {param_defaults}")
     print("Using priors:", priors)
+    if sampler.from_samples:
+        print(describe_input_sampler(sampler))
     print(f"Active constraints: {list(constraints.keys())}")
     if z_eff is not None:
         print(f"z_eff = {z_eff:.4f} (PINNED via --z-eff)")
@@ -189,6 +204,7 @@ def main() -> None:
     print("Writing dataset to:", save_path)
 
     try:
+        diagnostics = {}
         param_names, X, y = sf_core.generate_dataset(
             priors=priors,
             n_samples=args.n_samples,
@@ -201,6 +217,8 @@ def main() -> None:
             worker_fn=worker_fn,
             make_task=make_task,
             maxtasksperchild=args.maxtasksperchild or None,
+            diagnostics=diagnostics,
+            sampler=sampler,
         )
         print(f"Generated dataset with shape X={X.shape}, y={y.shape}")
         save_dataset(
@@ -212,6 +230,10 @@ def main() -> None:
             target_names=sf_core.MEAN_TARGET_NAMES,
             name=args.name if args.name is not None else args.tracer_bin,
             version=args.version,
+            extras=diagnostics,
+            metadata={"ntracers_prior": priors["N_tracers"],
+                      **({"cosmo_samples": sampler.provenance}
+                         if sampler.from_samples else {})},
         )
     except Exception:
         traceback.print_exc()

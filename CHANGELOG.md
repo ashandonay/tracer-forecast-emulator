@@ -14,6 +14,19 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.4.2] - 2026-12-05
+
+### Added
+
+- `shapefit/generate_mean_data.py` takes `--cosmo-samples`,
+  `--cosmo-uniform-fraction`, `--cosmo-uniform-box` and
+  `--cosmo-uniform-quantile`, as the covar generator does, so mean and covar
+  datasets can be drawn from the same prior chain. The source file is
+  recorded in `{tracer}_meta.json` and each row's source in
+  `from_cosmo_samples`.
+
+**Labels:** unchanged.
+
 ## [0.4.1] - 2026-12-05
 
 ### Added
