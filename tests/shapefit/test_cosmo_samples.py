@@ -78,3 +78,40 @@ def test_generator_draws_from_the_samples_file(tmp_path, monkeypatch):
     nt = X[:, names.index("N_tracers")]
     lo, hi = gcd.ntracers_range("LRG2", "dr1")
     assert ((nt >= lo) & (nt <= hi)).all()
+
+
+def _stub_mean_worker(task):
+    sample = task[0]
+    try:
+        sf_core._check_omega_m(sample["omega_cdm"], sample["omega_b"], sample["h"])
+    except ValueError as exc:
+        return None, None, str(exc)
+    return sample, [sample["h"]] * len(sf_core.MEAN_TARGET_NAMES), None
+
+
+def test_mean_generator_draws_from_the_samples_file(tmp_path, monkeypatch):
+    from tracer_forecast_emulator.shapefit import fourier_space
+    from tracer_forecast_emulator.shapefit import generate_mean_data as gmd
+
+    path, s = _samples_file(tmp_path)
+    monkeypatch.setattr(fourier_space, "_worker_run_mean_targets", _stub_mean_worker)
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", [
+        "generate_mean_data.py", "--tracer-bin", "LRG2", "--n-samples", "40",
+        "--save-path", str(out), "--version", "1", "--cosmo-samples", str(path),
+        "--cosmo-uniform-fraction", "0.25", "--seed", "2"])
+    gmd.main()
+
+    vdir = out / "v1"
+    meta = json.loads((vdir / "LRG2_meta.json").read_text())
+    assert meta["cosmo_samples"]["path"] == str(path.resolve())
+    with np.load(vdir / "LRG2_train.npz") as tr, np.load(vdir / "LRG2_test.npz") as te:
+        names = [str(n) for n in tr["param_names"]]
+        X = np.concatenate([tr["x"], te["x"]])
+        flags = np.concatenate([tr["from_cosmo_samples"], te["from_cosmo_samples"]])
+    assert len(X) == 40
+    cols = [names.index(p) for p in BASE]
+    file_rows = {tuple(np.round(r, 12)) for r in s}
+    from_file = [tuple(np.round(X[i, cols], 12)) in file_rows for i in range(len(X))]
+    assert np.array_equal(np.array(from_file), flags == 1.0)
+    assert 0 < (flags == 0.0).sum() < 40
