@@ -532,8 +532,9 @@ def covar_task(args_tuple) -> Dict[str, float]:
     # `n_factor=bao_core._nz_scale_factor(...)` into `windowed_gaussian_cov`,
     # which applies the shot-noise block rescale (terms 9-13 x r, 14 x r^2). The
     # density axis comes with the windowing, not separately. The COSMOLOGY axis
-    # does not: the kernels stay frozen at the fiducial (both cosmology tiers
-    # gated off), which is a known and measured bias in the labels.
+    # enters through theta's spectrum, AP-remapped by q' = D_theta / D_fid: the
+    # kernels are fiducial geometry, exact in fiducial coordinates (the `covar`
+    # labels) and a coordinate mix only for coords='theta' (`bao_core.COORDS`).
     return run_fisher(
         sample, tracer_bin=tracer_bin, zrange=zrange, z_eff=z_eff,
         param_defaults=param_defaults, area=area, data_release=data_release,
