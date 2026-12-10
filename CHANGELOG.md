@@ -14,6 +14,17 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.4.3] - 2026-12-10
+
+### Changed
+
+- Comments and the ShapeFit README no longer name dataset versions that the
+  ShapeFit `base` renumbering replaced: `model_config.yaml` cites the searches
+  on `base covar/v1` and `base mean/v1` (the uniform-prior-box sets), and the
+  unwindowed covariance is no longer said to be what `covar/v1`–`v3` hold.
+
+**Labels:** unchanged.
+
 ## [0.4.2] - 2026-12-05
 
 ### Added
