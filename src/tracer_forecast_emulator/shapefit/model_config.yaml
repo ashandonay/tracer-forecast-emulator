@@ -8,7 +8,7 @@
 # score ratio is within max(2 x seed noise, 5%) of the best. Extended cosmo models
 # want different shapes, so each has its own blocks; name them with --nn-model.
 
-# The base COVAR emulator (searched on LRG1 + LRG2, base covar/v5). Symlog
+# The base COVAR emulator (searched on LRG1 + LRG2, base covar/v1). Symlog
 # targets are required: raw targets win the median but lose QSO's tail 2.6-3.7x.
 # Train for 10k epochs: at 20k this net diverges at a late LR restart and the
 # extra epochs only overfit.
@@ -31,7 +31,7 @@ default:
   grad_clip: 1.0
 
 # The base MEAN emulator (targets qiso, qap, f_sigmar, m -- values, not errors;
-# searched on BGS + LRG2, base mean/v5). Select with `train.py --quantity mean
+# searched on BGS + LRG2, base mean/v1). Select with `train.py --quantity mean
 # --nn-model mean`; without --nn-model a mean run falls back to `default`, the
 # covar block. No log_normalize: it only touches sigma_ columns. Train for 20k
 # epochs.

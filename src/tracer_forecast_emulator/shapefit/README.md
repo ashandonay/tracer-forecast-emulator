@@ -69,7 +69,7 @@ Dependency direction: `core.py` → (`bao/core.py`, `util.py`); `fourier_space.p
 | Domain constraint | derived Ω_m ∈ [0.01, 0.99] (`core._check_omega_m`, fail-fast) | The raw omega box reaches Ω_m ~ 17; ~58% of the raw LHS box is out-of-domain and rejected before any CLASS init (measured acceptance 42.2%). In-domain failure rate is 0 for **both** theories. **The bedcosmo prior must carry the same constraint.** |
 | FS band kernel | `dF/dk ∝ k²` over [0.02, 0.2] | Replaces the BAO Silk kernel in the FKP V_eff → n_eff mapping and the z_eff weight. |
 | Fiducial cosmology | cosmoprimo `("DESI", …)` = AbacusSummit c000 | DESI 2024 V Table 6 row 1; Sec. 4.7 item 10 uses this one cosmology as BOTH grid and template cosmology. Verified: our fiducial distances reproduce their Table 11 to ≤0.13%. |
-| Cov | thecov survey-kernel covariance (SSC dropped). `run_fisher(windowed_cov=False)` gives the unwindowed Gaussian FKP-effective-volume + SSC, which is what `covar/v1`–`v3` hold | Shared `bao/core.py` machinery; recon-shot term dropped (pre-recon). Windowed needs kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid, and raises rather than falling back. |
+| Cov | thecov survey-kernel covariance (SSC dropped). `run_fisher(windowed_cov=False)` gives the unwindowed Gaussian FKP-effective-volume + SSC | Shared `bao/core.py` machinery; recon-shot term dropped (pre-recon). Windowed needs kernels on disk for the tracer at N=1.0 on the kmin=0.01 grid, and raises rather than falling back. |
 
 **Target contract.** `TARGET_NAMES` = 4 `sigma_*` + 6 `rho_*`. The name
 prefixes are load-bearing: `util.transform_emulator_targets_*` and the

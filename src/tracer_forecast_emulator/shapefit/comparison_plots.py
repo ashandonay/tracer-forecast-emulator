@@ -1744,7 +1744,7 @@ def plot_forecast(data, tracers, out_path, theory="rept", desi_cov=False,
     # against 1.448 with no window at all). generate_covar_data.py and
     # run_mcmc_sweep.sh default to the same pair, so the labels, the chains and
     # this figure are one experiment. `--cov-series ours` still draws the
-    # unwindowed Gaussian, which is what covar/v1-v3 hold.
+    # unwindowed Gaussian.
     label, colour = _COV_SERIES["windowed_conv"]
     series = [Series(label, colour,
                      _series_targets("windowed_conv", tracers, theory, None,
