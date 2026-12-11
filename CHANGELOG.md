@@ -14,6 +14,18 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.4.4] - 2026-12-11
+
+### Changed
+
+- The `dr1_base_omegak_w_wa_fourier_fidcoords` entry in `bao/model_config.yaml`
+  no longer describes `base_omegak_w_wa fourier/v1` as tempered-prior data: it
+  says the architecture search ran on a tempered-prior set, that `fourier/v1` is
+  drawn from the prior box alone, and its example selects
+  `v1_sigma_hrdrag_scaled_cap100`.
+
+**Labels:** unchanged.
+
 ## [0.4.3] - 2026-12-10
 
 ### Changed

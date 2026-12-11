@@ -196,12 +196,13 @@ dr1_base_fourier:
   grad_clip: 1.0
 
 # Promoted from autoresearch (branch autoresearch/dr1-base_omegak_w_wa-fourier_fidcoords)
-# for the FIDUCIAL-COORDINATES Fourier dr1 extended-cosmo dataset
-# (bao/training_data/dr1/base_omegak_w_wa/fourier/v1_sigma_hrdrag_scaled, 16k
-# train rows drawn 80/20 from the tempered DR1 prior chain and its 0.1-99.9% box).
-# Select with:
+# for the FIDUCIAL-COORDINATES Fourier dr1 extended-cosmo datasets. The search ran
+# on a tempered-prior dataset (16k train rows drawn 80/20 from the tempered DR1 prior
+# chain and its 0.1-99.9% box), so the "tempered chain" and "uniform-box rows" below
+# refer to it. fourier/v1 is drawn from the prior box alone (N log-uniform over
+# util.ntracers_range) and trains with the same entry. Select with:
 #   --analysis bao --data-release dr1 --cosmo-model base_omegak_w_wa \
-#     --quantity fourier --data-dir v1_sigma_hrdrag_scaled \
+#     --quantity fourier --data-dir v1_sigma_hrdrag_scaled_cap100 \
 #     --nn-model dr1_base_omegak_w_wa_fourier_fidcoords
 #
 # DECISION: 96/6/4 (446211 params), symlog targets, at 10000 epochs.
