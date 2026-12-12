@@ -14,6 +14,30 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.4.5] - 2026-12-11
+
+### Added
+
+- `scale_data.py --sigma-cap CAP` (with `--data-release`): caps the `sigma_*`
+  labels of rows where the forecast carries almost no information. Per row the
+  largest `sigma * sqrt(N_tracers / N_ref)` is brought down to CAP (every
+  `sigma_*` target scaled by the same factor, ρ untouched), `N_ref` being the
+  tracer's release count. It is applied in physical units before the scale
+  expressions and recorded in `scale_info.json` as `sigma_cap`; the output
+  directory gains `_cap{CAP}`. `util.load_sigma_cap` reads it back.
+- `train.py` records the cap in the checkpoint as `sigma_cap` (value,
+  definition, release and this tracer's `n_ref`; `None` when uncapped) and logs
+  it as an MLflow param.
+
+### Changed
+
+- `scale_data.py` takes its arguments through argparse; the positional
+  `<data_dir> <expr> ...` form is unchanged.
+
+**Labels:** unchanged. `--sigma-cap 100` reproduces the existing
+`base_omegak_w_wa fourier/v1_sigma_hrdrag_scaled_cap100` labels to float
+precision.
+
 ## [0.4.4] - 2026-12-11
 
 ### Changed

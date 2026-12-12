@@ -348,3 +348,24 @@ inject the whole hrdrag range into the easiest target. It would also make ρ
 unrepresentable, since the decode puts `rho_*` through `tanh`.
 `tests/bao/test_target_scaling_roundtrip.py` covers the expression language and
 the round trip.
+
+**`--sigma-cap CAP` caps the labels of near-non-detection rows.** Per row, the
+largest `sigma * sqrt(N_tracers / N_ref)` over the `sigma_*` targets is brought
+down to CAP, every `sigma_*` target of the row scaled by the same factor (ρ
+untouched). `N_ref` is the tracer's `--data-release` count (`util.ntracers`).
+The cap is applied in physical units before the expressions:
+
+```bash
+python -m tracer_forecast_emulator.scale_data <data_dir> 'sigma_*:hrdrag' --sigma-cap 100
+# -> <data_dir>_sigma_hrdrag_scaled_cap100
+```
+
+Near a non-detection σ climbs from O(0.01) to O(1e7) across small steps in
+cosmology; fitting that costs accuracy everywhere, and a network that misses it
+predicts a small σ, claiming information the design does not have. At CAP = 100
+a capped row holds less than ~1e-4 of a typical row's information, so a σ at the
+cap reads as "effectively unconstrained". `scale_info.json` records the cap
+(`sigma_cap`: value, definition, release, per-tracer `n_ref`, rows capped per
+file), `train.py` copies it into the checkpoint as `sigma_cap` with that
+tracer's `n_ref`, and the raw data stays uncapped. `tests/test_sigma_cap.py`
+covers it.

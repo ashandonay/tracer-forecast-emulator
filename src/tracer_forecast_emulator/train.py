@@ -20,6 +20,7 @@ from tracer_forecast_emulator.util import (
     decode_emulator_outputs,
     decode_and_unscale,
     load_scale_expressions,
+    load_sigma_cap,
     unscale_targets,
     transform_emulator_targets_forward,
     transform_emulator_inputs,
@@ -669,6 +670,16 @@ def main() -> None:
     if scale_expressions:
         print(f"Training data is scaled: y *= {' * '.join(scale_expressions)} "
               f"(divided back out for physical metrics)")
+    # scale_data.py --sigma-cap: the sigma_* labels of near-non-detection rows were
+    # brought down to a cap. Carried in the checkpoint (this tracer's reference
+    # count only) so a consumer knows any sigma at the cap means "unconstrained".
+    sigma_cap = load_sigma_cap(data_path)
+    if sigma_cap is not None:
+        n_ref = sigma_cap.get("n_ref", {})
+        sigma_cap = {k: v for k, v in sigma_cap.items() if k != "n_ref"}
+        sigma_cap["n_ref"] = n_ref.get(args.tracer_bin) if args.tracer_bin else None
+        print(f"Training labels are sigma-capped at {sigma_cap['value']:g} "
+              f"(sigma * sqrt(N / {sigma_cap['n_ref']}))")
     # log_normalize already resolved (CLI flag OR per-config YAML default) and stored
     # back into args before MLflow logging above. Configs whose raw targets span many
     # decades (e.g. dr1_base_omegak_w_wa_config) set `log_normalize: true` in the YAML
@@ -956,6 +967,9 @@ def main() -> None:
             # The scale_data.py recipe this dataset was rewritten with, so eval.py
             # can invert it and score the model in physical units. Empty = unscaled.
             "scale_expressions": list(scale_expressions),
+            # scale_data.py --sigma-cap applied to the labels, or None: a sigma at
+            # the cap means the forecast is effectively unconstrained there.
+            "sigma_cap": sigma_cap,
             # Records WHICH dataset this was trained on, so eval.py can find the
             # matching held-out test split without being told. Without these it has
             # to regenerate ground truth live (minutes) to score a model whose own
@@ -1168,6 +1182,7 @@ def main() -> None:
     mlflow.log_param("param_names", ", ".join(data["param_names"].tolist()))
     mlflow.log_param("target_names", ", ".join(target_names))
     mlflow.log_param("scale_expressions", ", ".join(scale_expressions) or "none")
+    mlflow.log_param("sigma_cap", sigma_cap["value"] if sigma_cap else "none")
 
     train_params_path = os.path.join(artifacts_dir, "train_params.yaml")
     with open(train_params_path, "w") as f:
