@@ -38,6 +38,13 @@ the code as it is, and PR descriptions hold the reasons for each change.
 
 - The windowed covariance is always built on the k ≤ 0.2 kernel grid and
   sliced to the fit bins, so any fit k_max ≤ 0.2 uses the existing kernels.
+- The ShapeFit README no longer says the prior box has no in-domain forecast
+  failures, or that REPT adds none over Kaiser. Both held for the unwindowed
+  covariance; with the windowed one, REPT's one-loop terms made 11–16% of the
+  in-domain uniform box fail. It also lists every module, describes bedcosmo's
+  existing eigenvalue floor instead of calling it a follow-up, and drops the
+  claim that `bao/core.py` is frozen. AGENTS.md and the README give the Ω_m
+  acceptance under the current priors (about 38%).
 - A covar sample whose full-range covariance is not positive definite is no
   longer a generator failure when its loop-validity k_max is below the
   failure: it is labeled at that k_max. This fills the high-σ8 hole in the
