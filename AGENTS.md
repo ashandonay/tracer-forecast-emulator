@@ -207,6 +207,8 @@ silently. Do not reintroduce it.
 - **Do not read σ off a saved PNG.** Recompute. Saved figures lag committed
   pipeline changes, and some checked-in plots are known stale.
 - **Wide priors reach unphysical cosmologies.** ~4% of the BAO Ω_m prior implies
-  `ω_cdm < 0`; ~58% of the shapefit raw omega box falls outside
-  Ω_m ∈ [0.01, 0.99] and is rejected before CLASS init. Failures there are the
-  prior's, not the pipeline's — say which.
+  `ω_cdm < 0`; ~62% of shapefit's raw omega draws fall outside
+  Ω_m ∈ [0.01, 0.99] and are rejected before CLASS init. Failures there are the
+  prior's, not the pipeline's — say which. A generator's failure count mixes
+  them with forecasts that fail inside the domain, which leave a hole in the
+  training data: compare its acceptance with the domain fraction.
