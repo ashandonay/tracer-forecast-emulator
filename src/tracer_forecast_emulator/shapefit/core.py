@@ -513,6 +513,89 @@ def theory_fiducial_params(theory_cls, *, b1, sigma_fog, sigma8_z):
 
 
 # ===========================================================================
+# Loop-validity k_max.
+#
+# The fit range ends where one-loop perturbation theory stops being a
+# correction. The breakdown is physical, not numerical: at high power (sigma8
+# well above 1) and near-unity bias the REPT one-loop terms exceed the tree
+# level, the monopole turns negative inside k < 0.2, and the windowed Gaussian
+# covariance built from it is not positive definite -- so the labels had a
+# hole there, and the theory was already unreliable well before the hole.
+# Shortening k_max is what an analyst fitting such a universe would do; DESI's
+# k_max = 0.2 is the value for sigma8 ~ 0.8.
+#
+# LOOP_TAU bounds |P0_1loop / P0_tree| on the fit bins. At the Planck
+# fiducial the ratio peaks at 0.11-0.41 below k = 0.2 across the six tracers
+# and the design N box, so the fiducial and almost all of the tempered priors
+# keep k_max = 0.2 exactly.
+# ===========================================================================
+LOOP_TAU = 0.5
+# Below three bins per multipole the Fisher has nothing to constrain; a
+# sample whose crossing falls lower is built at the floor, where its errors
+# are already effectively unconstrained (the sigma cap's regime).
+KMAX_FLOOR = 0.035
+
+
+def one_loop_over_tree(theory, eps: float = 1e-4) -> np.ndarray:
+    """(P0 - P0_tree) / P0_tree on `theory.k`, for an evaluated REPT theory.
+
+    The tree level is the same model at first order in the linear power: REPT
+    run on eps * P_lin and divided by eps (the one-loop terms are quadratic in
+    P_lin). The bias stays fixed because the physical-basis conversion reads
+    sigma8 from the template, not from the scaled spectrum. velocileptors'
+    own `one_loop=False` path does not run, which is why the scaling is used.
+
+    Everything the evaluation touches is restored, including `theory.power`,
+    so a caller that reads the theory afterwards sees the one-loop result.
+    """
+    params = dict(theory.runtime_info.input_values)
+    P = np.array(theory.power, copy=True)
+    pt = theory.pt
+    tp = pt.template
+    saved = {n: getattr(pt, n) for n in ("pt", "pktable", "sigma8", "fsigma8")
+             if hasattr(pt, n)}
+    pd0, pn0 = tp.pk_dd, tp.pknow_dd
+    try:
+        tp.pk_dd, tp.pknow_dd = pd0 * eps, pn0 * eps
+        pt.calculate()
+        theory.calculate(**params)
+        T = np.array(theory.power, copy=True) / eps
+    finally:
+        tp.pk_dd, tp.pknow_dd = pd0, pn0
+        for n, v in saved.items():
+            setattr(pt, n, v)
+        theory.power = P
+    return (P[0] - T[0]) / T[0]
+
+
+def loop_valid_kmax(k: np.ndarray, ratio: np.ndarray, tau: float = LOOP_TAU,
+                    fit_kmin: float = _KLIM[0], kmax: float = _KLIM[1],
+                    dk: float = _KLIM[2], floor: float = KMAX_FLOOR) -> float:
+    """Continuous fit k_max: where |ratio| first exceeds `tau`.
+
+    `k` are bin centers. The crossing k* is interpolated linearly between the
+    last bin under `tau` and the first over it, and k_max = k* + dk/2, so k_max
+    runs from the upper edge of the last good bin (crossing just past its
+    center) to the upper edge of the first bad one. That makes the label a
+    continuous function of the cosmology once it is interpolated between the
+    two integer-bin builds (`fourier_space.run_fisher`). `kmax` when no fit bin
+    crosses, `floor` when the first fit bin already does.
+    """
+    k = np.asarray(k, dtype=float)
+    a = np.abs(np.asarray(ratio, dtype=float))
+    fit = np.where((k >= fit_kmin - 1e-12) & (k <= kmax + 1e-12))[0]
+    bad = fit[a[fit] > tau]
+    if bad.size == 0:
+        return float(kmax)
+    b = int(bad[0])
+    if b == int(fit[0]):
+        return float(floor)
+    g = b - 1
+    k_star = k[g] + (tau - a[g]) / (a[b] - a[g]) * (k[b] - k[g])
+    return float(min(max(k_star + dk / 2.0, floor), kmax))
+
+
+# ===========================================================================
 # Full-shape Fisher band kernel.
 #
 # The BAO pipeline weights the FKP V_eff band integral with the BAO Fisher
@@ -1167,10 +1250,18 @@ def build_shapefit_likelihood(
     # because the observable is defined on the fit grid and must stay there --
     # it is DESI's data vector. The extra evaluation is cheap next to the
     # covariance assembly, which is itself 0.14 s once the geometry is cached.
+    loop_over_tree = None
     if windowed_cov:
         from tracer_forecast_emulator.bao import windowed_cov as _wc
         _dk = float(klim_spec[2])
-        _k_ext = np.arange(kernel_kmin + _dk / 2.0, float(klim_spec[1]), _dk)
+        # The frozen kernels exist on the production grid only (kmax = _KLIM[1]).
+        # A shorter fit range -- the loop-validity k_max, see
+        # `loop_valid_kmax` -- is built on that grid and sliced to its bins.
+        # The slice is exact: each covariance element depends on the theory at
+        # its own two bins only, so the theory above the fit range never
+        # reaches the kept block.
+        _kern_kmax = max(float(klim_spec[1]), float(_KLIM[1]))
+        _k_ext = np.arange(kernel_kmin + _dk / 2.0, _kern_kmax, _dk)
         # ells=(0,2,4): the Gaussian covariance of P0 and P2 couples to P4, so
         # the MODEL always supplies three multipoles regardless of how many are
         # observed.
@@ -1190,7 +1281,7 @@ def build_shapefit_likelihood(
         # the frozen kernels to this density instead.
         C_gauss_arr = _wc.windowed_gaussian_cov(
             tracer_bin, np.asarray(_theory_ext.power), tuple(int(e) for e in ells),
-            fit_kmin=kmin_eff, kmax=float(klim_spec[1]), dk=_dk,
+            fit_kmin=kmin_eff, kmax=_kern_kmax, dk=_dk,
             kernel_kmin=kernel_kmin,
             n_factor=bao_core._nz_scale_factor(tracer_bin, float(N_tracers),
                                                data_release),
@@ -1214,6 +1305,19 @@ def build_shapefit_likelihood(
             # sqrt(V) rescale on blocks 0-8 captures most of it). Re-enable ONLY together with that, and only after
             # re-measuring against the same true-Omega_m kernels.
             )
+        if float(klim_spec[1]) < _kern_kmax:
+            _n_all = len(np.arange(kmin_eff + _dk / 2.0, _kern_kmax, _dk))
+            _n_fit = len(np.arange(kmin_eff + _dk / 2.0, float(klim_spec[1]), _dk))
+            _idx = np.concatenate([np.arange(_n_fit) + b * _n_all
+                                   for b in range(len(ells))])
+            C_gauss_arr = C_gauss_arr[np.ix_(_idx, _idx)]
+        # The one-loop share of the covariance's monopole, which sets the
+        # loop-validity k_max (`loop_valid_kmax`). Computed after C_gauss so
+        # nothing it touches can reach this build's covariance or likelihood.
+        if "Velocileptors" in theory_cls.__name__:
+            _r0 = one_loop_over_tree(_theory_ext)
+            _fit = _k_ext >= kmin_eff - 1e-12
+            loop_over_tree = (_k_ext[_fit], _r0[_fit])
     else:
         # The unwindowed Gaussian, built only on this branch. Same structure as
         # bao's builder.
@@ -1417,4 +1521,7 @@ def build_shapefit_likelihood(
         "n_eff": (None if nbar_3d_eff is None else float(nbar_3d_eff)),
         "nbar_comoving": float(nbar_comoving),
         "V_survey": v_survey,
+        # (k, (P0 - P0_tree) / P0_tree) of the covariance's theory on the fit
+        # bins up to the kernel grid's kmax; None off the windowed REPT path.
+        "loop_over_tree": loop_over_tree,
     }

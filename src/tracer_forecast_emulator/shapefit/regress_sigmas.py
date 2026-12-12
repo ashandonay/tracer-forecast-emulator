@@ -106,12 +106,9 @@ def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
         # SSC, blind to a change in the windowed covariance, which is most of
         # what the labels are. `build_prod_likelihood` is the same build
         # `run_fisher` uses.
-        info = fourier_space.build_prod_likelihood(
-            {**sample, "N_tracers": N_factor * N_fid},
-            tracer_bin=tracer,
-            area=_area(tracer),
-            coords=coords,
-        )
+        full_sample = {**sample, "N_tracers": N_factor * N_fid}
+        build = dict(tracer_bin=tracer, area=_area(tracer), coords=coords)
+        info = fourier_space.build_prod_likelihood(full_sample, **build)
         _cells.append(info["build_args"])
         pfx = f"{arm}/{tracer}/{label}"
 
@@ -138,8 +135,16 @@ def _dump_covar(out: Dict[str, np.ndarray], tracer: str) -> None:
         record(out, f"{pfx}/cov_template", fourier_space._cov_keep_from_fisher_matrix(
             F_full, names, fourier_space._SF_INTERNAL))
 
+        # The one-loop share of the covariance's monopole, and the fit k_max
+        # it sets (`core.loop_valid_kmax`): `cov_phys` and the targets are
+        # the labels', at that k_max.
+        record(out, f"{pfx}/loop_over_tree", info["loop_over_tree"][1])
+        cov_phys, kmax_eff = fourier_space.loop_valid_cov_phys(
+            info, lambda km: fourier_space.build_prod_likelihood(
+                full_sample, kmax=km, **build))
+        record(out, f"{pfx}/kmax_eff", kmax_eff)
+
         # Marginalized physical 4x4 and the emulator targets.
-        cov_phys = fourier_space._sf_fisher_reduction(info)
         record(out, f"{pfx}/cov_phys", cov_phys)
         targets = fourier_space.fisher_cov_to_emulator_targets(cov_phys)
         for name, val in zip(fourier_space.TARGET_NAMES, targets):

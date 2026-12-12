@@ -108,11 +108,26 @@ def _v4_task(row):
 
 @pytest.mark.slow
 def test_v4_degenerate_row_is_caught_by_the_data_covariance():
-    """The cause test alone catches a degenerate row. Row 89's fit-range
-    covariance has negative eigenvalues, so the
-    refusal comes from the covariance check, before any Cholesky."""
+    """The cause test alone catches a degenerate row. Row 89's covariance on
+    the full k <= 0.2 range has negative eigenvalues, so with the fit range
+    held there the refusal comes from the covariance check, before any
+    Cholesky."""
+    sample, tracer, zrange, z_eff, param_defaults, area, release = _v4_task(89)[:7]
     with pytest.raises(fs.NonPositiveFisher, match="data covariance"):
-        fs.covar_task(_v4_task(89))
+        fs.run_fisher(sample, tracer_bin=tracer, zrange=zrange, z_eff=z_eff,
+                      param_defaults=param_defaults, area=area,
+                      data_release=release, coords="theta", loop_tau=None)
+
+
+@pytest.mark.slow
+def test_v4_degenerate_row_is_labeled_at_the_loop_valid_kmax():
+    """The label path stops row 89's fit range where its one-loop terms pass
+    half the tree level, short of where the covariance fails, and labels it."""
+    out = fs.covar_task(_v4_task(89))
+    assert out["kmax_eff"] < 0.1
+    vals = np.array([out[t] for t in fs.TARGET_NAMES])
+    assert np.all(np.isfinite(vals))
+    assert np.all(vals[:4] > 0) and np.all(np.abs(vals[4:]) < 1)
 
 
 @pytest.mark.slow

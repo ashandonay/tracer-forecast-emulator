@@ -378,7 +378,7 @@ def fixed_template_fisher(
 def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
                            wmatrix=None, zrange=None, z_eff=None, area=None,
                            data_release="dr1", resolution=3,
-                           float_sigma_damp=True, **kwargs):
+                           float_sigma_damp=True, kmax=None, **kwargs):
     """`build_shapefit_likelihood` for one SAMPLE, in the labels' own configuration.
 
     The single build behind every label: `run_fisher` calls it, and so does the
@@ -390,10 +390,17 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
     `windowed_cov=True` with `wmatrix=None` resolves the window here rather than
     raising: that pairing is the ONLY one the labels have been validated in,
     so a caller asking for the label cell should get it.
+
+    `kmax` shortens the fit range (the loop-validity builds of `run_fisher`):
+    the fit grid and the resolved window end there together. None leaves the
+    builder's own k-range, and the call, exactly as they are.
     """
+    if kmax is not None:
+        kwargs["klim_spec"] = (sf_core._KLIM[0], float(kmax), sf_core._KLIM[2])
     if windowed_cov and wmatrix is None:
         from tracer_forecast_emulator.shapefit import window_matrix as _wmx
-        wmatrix = _wmx.fit_wmatrix(tracer_bin)
+        wmatrix = (_wmx.fit_wmatrix(tracer_bin) if kmax is None
+                   else _wmx.fit_wmatrix(tracer_bin, kmax=float(kmax)))
     call = dict(
         N_tracers=float(sample["N_tracers"]),
         theta_cosmo=sf_core._to_shapefit_cosmo_params(sample),
@@ -417,6 +424,49 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
     return info
 
 
+def loop_valid_cov_phys(info, rebuild, loop_tau=sf_core.LOOP_TAU):
+    """The labels' marginalized 4x4 with the loop-validity k_max applied.
+
+    `info` is the full-range build (k_max = 0.2); `rebuild(kmax)` returns the
+    same build with a shorter fit range. Returns (cov_phys, kmax_eff).
+
+    Where the one-loop ratio stays under `loop_tau` on every fit bin -- the
+    fiducial, and nearly all of the tempered priors -- this is
+    `_sf_fisher_reduction(info)` and nothing else is built. Otherwise the
+    continuous k_max (`core.loop_valid_kmax`) falls between two bin edges,
+    and the 4x4 is interpolated linearly between the builds ending at those
+    edges. Interpolating the covariance keeps it positive definite (a convex
+    combination of two) and makes the labels continuous in the cosmology,
+    where a whole-bin k_max would step them by up to ~20%.
+    """
+    # The full-range 4x4 is reduced only when it is used: where the loops
+    # cut the range, the full-range covariance may be the non-positive-definite
+    # one this rule exists to avoid.
+    lot = info.get("loop_over_tree")
+    kfull = float(sf_core._KLIM[1])
+    if loop_tau is None or lot is None:
+        return _sf_fisher_reduction(info), kfull
+    k0, dk = float(sf_core._KLIM[0]), float(sf_core._KLIM[2])
+    km = sf_core.loop_valid_kmax(lot[0], lot[1], tau=float(loop_tau),
+                                 fit_kmin=k0, kmax=kfull, dk=dk)
+    if km >= kfull - 1e-12:
+        return _sf_fisher_reduction(info), kfull
+    if rebuild is None:
+        raise ValueError(
+            "the loop-validity k_max needs rebuilds with the window resolved per "
+            "k_max; pass wmatrix=None (the label cell) or loop_tau=None")
+    n = (km - k0) / dk
+    n_lo = int(np.floor(n + 1e-9))
+    w = n - n_lo
+    k_lo = k0 + n_lo * dk
+    cov_lo = _sf_fisher_reduction(rebuild(k_lo))
+    if w < 1e-9:
+        return cov_lo, km
+    k_hi = k_lo + dk
+    cov_hi = _sf_fisher_reduction(info if k_hi >= kfull - 1e-12 else rebuild(k_hi))
+    return (1.0 - w) * cov_lo + w * cov_hi, km
+
+
 # ===========================================================================
 # Sample -> targets
 # ===========================================================================
@@ -435,6 +485,7 @@ def run_fisher(
     windowed_cov: bool = True,
     wmatrix=None,
     coords: str | None = None,
+    loop_tau: float | None = sf_core.LOOP_TAU,
 ) -> Dict[str, float]:
     """Convert a sample dict (N_tracers + cosmo params) to the 10 emulator
     targets, plus bookkeeping extras (z_eff, f_sigmar_fid, m_fid, and
@@ -456,7 +507,13 @@ def run_fisher(
     or neither -- the covariance-only cell scores D_J 1.572, against 1.448 for
     no window at all and 0.828 for both, and the labels are checked in the
     both-on cell. `windowed_cov=False` (and no
-    `wmatrix`) gives the unwindowed Gaussian + SSC arm."""
+    `wmatrix`) gives the unwindowed Gaussian + SSC arm.
+
+    `loop_tau` sets the fit k_max where one-loop theory stops being a
+    correction (`core.loop_valid_kmax`); the labels use `core.LOOP_TAU`, and
+    None keeps k_max = 0.2 everywhere. It acts on the windowed REPT cell only,
+    the one whose build reports the loop ratio. The extra `kmax_eff` entry
+    records the fit k_max a sample got."""
     if coords is None:
         coords = "fiducial" if windowed_cov else "theta"
     if param_defaults:
@@ -483,17 +540,25 @@ def run_fisher(
             "Pass windowed_cov=True (the default), or drop wmatrix for the "
             "unwindowed arm.")
 
-    info = build_prod_likelihood(
-        sample, tracer_bin=tracer_bin, windowed_cov=windowed_cov,
+    build = dict(
+        tracer_bin=tracer_bin, windowed_cov=windowed_cov,
         wmatrix=wmatrix, zrange=zrange, z_eff=z_eff, area=area,
         data_release=data_release, resolution=resolution,
         float_sigma_damp=float_sigma_damp, coords=coords, **kwargs,
     )
+    info = build_prod_likelihood(sample, **build)
 
-    cov_phys = _sf_fisher_reduction(info)
+    # A caller-supplied window is built on the full fit grid, so a shorter
+    # k_max cannot reuse it; the label cell resolves its window per k_max.
+    rebuild = None
+    if wmatrix is None:
+        def rebuild(km):
+            return build_prod_likelihood(sample, kmax=km, **build)
+    cov_phys, kmax_eff = loop_valid_cov_phys(info, rebuild, loop_tau=loop_tau)
     target_vals = fisher_cov_to_emulator_targets(cov_phys)
 
     out = dict(zip(TARGET_NAMES, target_vals))
+    out["kmax_eff"] = float(kmax_eff)
     out["z_eff"] = float(info["z_eff"])
     out["f_sigmar_fid"] = float(info["f_sigmar_fid"])
     out["m_fid"] = float(info["m_fid"])
@@ -571,7 +636,8 @@ def _worker_run_fisher_targets(args_tuple):
         target_vals = [targets[t] for t in TARGET_NAMES]
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"
-        return args_tuple[0], target_vals, None
+        # The fit k_max each row was built at, saved beside the labels.
+        return args_tuple[0], target_vals, None, {"kmax_eff": targets["kmax_eff"]}
     except Exception:
         return None, None, traceback.format_exc()
 

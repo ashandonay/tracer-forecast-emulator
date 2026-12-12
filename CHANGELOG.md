@@ -14,6 +14,44 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.5.0] - 2026-12-12
+
+### Added
+
+- ShapeFit loop-validity k_max. The covar labels' fit range ends where the
+  one-loop share of the covariance theory's monopole,
+  |P0_1loop − P0_tree| / P0_tree, first exceeds `core.LOOP_TAU` = 0.5
+  (`core.loop_valid_kmax`, floored at 0.035). The crossing is interpolated
+  between bins, and the 4×4 is interpolated between the two whole-bin builds
+  around it (`fourier_space.loop_valid_cov_phys`), so labels are continuous in
+  the cosmology. `core.one_loop_over_tree` measures the ratio (REPT on
+  ε·P_lin for the tree level) and restores the theory it evaluated.
+- `run_fisher(loop_tau=...)`: `core.LOOP_TAU` by default, `None` for the fixed
+  k ≤ 0.2 range. Its output and the covar worker's extras gain `kmax_eff`,
+  saved per row in generated datasets.
+- `build_prod_likelihood(kmax=...)` builds a shorter fit range, with the
+  window resolved on the same grid.
+- The build info carries `loop_over_tree`; the ShapeFit
+  regression dump records `loop_over_tree` and `kmax_eff`.
+
+### Changed
+
+- The windowed covariance is always built on the k ≤ 0.2 kernel grid and
+  sliced to the fit bins, so any fit k_max ≤ 0.2 uses the existing kernels.
+- A covar sample whose full-range covariance is not positive definite is no
+  longer a generator failure when its loop-validity k_max is below the
+  failure: it is labeled at that k_max. This fills the high-σ8 hole in the
+  uniform prior box (non-PD rows had median k_max ≈ 0.06).
+
+**Labels:** ShapeFit `covar` changes where the loop-validity k_max falls below
+0.2, and nowhere else. On the regression grid 41 of 48 cells are bit-identical,
+including every fiducial cell. The 7 high-power cells (BGS highOc/highH/highA,
+LRG1 highH/highA, LRG2 and LRG3 highA, k_max 0.114–0.199) move only in their
+4×4 and targets, by up to +65% in σ (BGS highOc). Among draws from the
+tempered priors, about 4.9% (base) and 0.6% (base_w_wa) are cut; about a third
+of the uniform prior box is. Regenerate the ShapeFit `covar` datasets and
+retrain their emulators. ShapeFit `mean` and every BAO label are unchanged.
+
 ## [0.4.5] - 2026-12-11
 
 ### Added
