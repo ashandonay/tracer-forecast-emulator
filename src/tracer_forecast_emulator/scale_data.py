@@ -39,6 +39,15 @@ _{expr1}_{expr2}_scaled, the scope folded in when present. e.g.:
 ``scale_info.json`` in the output directory records the expressions verbatim.
 ``train.py`` copies them into the checkpoint and ``eval.py`` divides them back
 out, so a model trained on scaled data is still scored in physical units.
+
+``--sigma-cap CAP`` also caps the sigma_* labels of rows where the forecast
+carries almost no information (``cap_sigma_labels``: the row's largest
+``sigma * sqrt(N_tracers / N_ref)`` is brought down to CAP, N_ref being the
+tracer's ``--data-release`` count). The cap is applied in physical units before
+the expressions, recorded in ``scale_info.json`` as ``sigma_cap`` and carried
+into the checkpoint by ``train.py``; the output directory gains ``_cap{CAP}``:
+    python scale_data.py /path/to/v1 'sigma_*:hrdrag' --sigma-cap 100
+    /path/to/v1 -> /path/to/v1_sigma_hrdrag_scaled_cap100
 """
 
 from __future__ import annotations
@@ -468,13 +477,75 @@ def scale_expression_latex(expr: str, param_latex: dict[str, str]) -> str:
     return f"${body}$"
 
 
+# --- sigma cap: labels where the forecast carries almost no information ---
+
+SIGMA_CAP_DEFINITION = (
+    "per row, s = max_j sigma_j * sqrt(N_tracers / N_ref) over the sigma_* targets, "
+    "in physical units, with N_ref = util.ntracers(tracer, data_release); rows with "
+    "s > cap have every sigma_* target multiplied by cap / s (other targets unchanged)"
+)
+
+
+def cap_sigma_labels(y, x, param_names, target_names, cap: float, n_ref: float):
+    """Cap the sigma_* labels of rows whose forecast carries almost no information.
+
+    Returns ``(y_capped, capped)``: a copy of *y* and the boolean mask of capped
+    rows. Per row, ``s = max_j sigma_j * sqrt(N / n_ref)``; where ``s > cap``
+    every sigma_* target is multiplied by ``cap / s``, so the row's largest sigma
+    lands exactly on the cap and the sigma_* ratios within the row are kept.
+    Non-sigma targets (rho) are untouched.
+
+    Near a non-detection the forecast sigma climbs from O(0.01) to O(1e7) across
+    small steps in cosmology. Fitting that cliff costs the network accuracy
+    everywhere else, and a network that misses it predicts a small sigma, which
+    claims information the design does not have. Capped, those rows teach the
+    network "effectively unconstrained": at cap = 100 a row holds < ~1e-4 of the
+    information of a typical row.
+
+    *y* must be in physical units (apply the cap before any scale expression).
+    """
+    param_names = [str(p) for p in param_names]
+    target_names = [str(t) for t in target_names]
+    if "N_tracers" not in param_names:
+        raise KeyError(f"the sigma cap needs N_tracers, not in {param_names}")
+    sig = [j for j, t in enumerate(target_names) if t.startswith("sigma_")]
+    if not sig:
+        raise ValueError(f"the sigma cap needs sigma_* targets, got {target_names}")
+    y = np.array(y, dtype=np.float64, copy=True)
+    n = np.asarray(x, dtype=np.float64)[:, param_names.index("N_tracers")]
+    s = y[:, sig].max(axis=1) * np.sqrt(n / float(n_ref))
+    capped = s > cap
+    y[np.ix_(capped, sig)] *= (cap / s[capped])[:, None]
+    return y, capped
+
+
+def _tracer_of(fname: str) -> str:
+    """Tracer bin of a ``{tracer}_{split}.npz`` file (the bin may contain '_')."""
+    return fname[: -len(".npz")].rsplit("_", 1)[0]
+
+
 # --- batch scaling of .npz training data ---
 
 
-def scale_dataset(data_dir: str, scale_exprs: list[str]) -> str:
+def scale_dataset(data_dir: str, scale_exprs: list[str], sigma_cap: float | None = None,
+                  data_release: str = "dr1") -> str:
+    """Write ``data_dir``'s .npz files with y scaled (and optionally sigma-capped).
+
+    With *sigma_cap*, ``cap_sigma_labels`` is applied first, in physical units,
+    and the cap is recorded in ``scale_info.json`` under ``sigma_cap``. The
+    output directory then ends in ``_cap{value}``.
+    """
     data_dir = data_dir.rstrip("/")
-    suffix = "_".join(scale_spec_suffix(e) for e in scale_exprs) + "_scaled"
-    out_dir = f"{data_dir}_{suffix}"
+    if not scale_exprs and sigma_cap is None:
+        raise ValueError("give at least one scale expression or a sigma cap")
+    parts = []
+    if scale_exprs:
+        parts.append("_".join(scale_spec_suffix(e) for e in scale_exprs) + "_scaled")
+    if sigma_cap is not None:
+        if not sigma_cap > 0:
+            raise ValueError(f"sigma cap must be positive, got {sigma_cap}")
+        parts.append(f"cap{sigma_cap:g}")
+    out_dir = f"{data_dir}_{'_'.join(parts)}"
     os.makedirs(out_dir, exist_ok=True)
 
     npz_files = sorted(f for f in os.listdir(data_dir) if f.endswith(".npz"))
@@ -485,14 +556,33 @@ def scale_dataset(data_dir: str, scale_exprs: list[str]) -> str:
     print(f"Input:  {data_dir}")
     print(f"Output: {out_dir}")
     print(f"Scale expressions: {scale_exprs}")
+    if sigma_cap is not None:
+        print(f"Sigma cap: {sigma_cap:g} on sigma * sqrt(N / N_{data_release})")
     print(f"Files: {len(npz_files)}")
 
+    n_ref, capped_rows = {}, {}
     for fname in npz_files:
         d = np.load(os.path.join(data_dir, fname))
         x = d["x"]
         y = d["y"]
         param_names = [str(p) for p in d["param_names"]]
         target_names = [str(t) for t in d["target_names"]]
+
+        if sigma_cap is not None:
+            from tracer_forecast_emulator.util import ntracers
+
+            tracer = _tracer_of(fname)
+            n_ref[tracer] = float(ntracers(tracer, data_release))
+            y_capped, capped = cap_sigma_labels(y, x, param_names, target_names,
+                                                sigma_cap, n_ref[tracer])
+            y = y_capped.astype(y.dtype)
+            capped_rows[fname[: -len(".npz")]] = int(capped.sum())
+            print(f"  {fname}: {int(capped.sum())} of {len(y)} rows capped")
+        if not scale_exprs:
+            out_path = os.path.join(out_dir, fname)
+            extras = {k: d[k] for k in d.files if k not in ("x", "y")}
+            np.savez(out_path, x=x, y=y, **extras)
+            continue
 
         try:
             factor = scale_factor_matrix(scale_exprs, x, param_names, target_names)
@@ -524,6 +614,14 @@ def scale_dataset(data_dir: str, scale_exprs: list[str]) -> str:
 
     # Save scale info for downstream inversion (eval, etc.)
     scale_info = {"scale_expressions": scale_exprs, "source_dir": data_dir}
+    if sigma_cap is not None:
+        scale_info["sigma_cap"] = {
+            "value": float(sigma_cap),
+            "definition": SIGMA_CAP_DEFINITION,
+            "data_release": data_release,
+            "n_ref": n_ref,
+            "capped_rows": capped_rows,
+        }
     info_path = os.path.join(out_dir, "scale_info.json")
     with open(info_path, "w") as f:
         json.dump(scale_info, f, indent=2)
@@ -534,19 +632,30 @@ def scale_dataset(data_dir: str, scale_exprs: list[str]) -> str:
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 3:
-        print(f"Usage: {sys.argv[0]} <data_dir> <expr1> [expr2 ...]")
-        print(
-            "Expressions: infix with + - * / ^ ** ( ) exp() log() and variables. "
-            "Quote tokens in the shell if needed (e.g. 'hrdrag/log(hrdrag)')."
-        )
+    import argparse
+
+    ap = argparse.ArgumentParser(
+        description="Write a copy of a training-data directory with y multiplied by "
+                    "scale expressions and, optionally, the sigma_* labels capped.")
+    ap.add_argument("data_dir")
+    ap.add_argument("exprs", nargs="*", metavar="expr",
+                    help="Infix with + - * / ^ ** ( ) exp() log() and variables, "
+                         "optionally scoped as 'PATTERN:expr'. Quote tokens in the "
+                         "shell if needed (e.g. 'hrdrag/log(hrdrag)').")
+    ap.add_argument("--sigma-cap", type=float, default=None, metavar="CAP",
+                    help="Cap the sigma_* labels where sigma * sqrt(N_tracers / N_ref) "
+                         "exceeds CAP, N_ref being the tracer's --data-release count "
+                         "(util.ntracers). Applied in physical units before the "
+                         "expressions; recorded in scale_info.json.")
+    ap.add_argument("--data-release", default="dr1", choices=["dr1", "dr2"],
+                    help="Release whose tracer counts are N_ref for --sigma-cap.")
+    args = ap.parse_args()
+
+    if not os.path.isdir(args.data_dir):
+        print(f"Error: {args.data_dir} is not a directory")
         sys.exit(1)
+    if not args.exprs and args.sigma_cap is None:
+        ap.error("give at least one expression or --sigma-cap")
 
-    data_dir = sys.argv[1]
-    scale_exprs = sys.argv[2:]
-
-    if not os.path.isdir(data_dir):
-        print(f"Error: {data_dir} is not a directory")
-        sys.exit(1)
-
-    scale_dataset(data_dir, scale_exprs)
+    scale_dataset(args.data_dir, args.exprs, sigma_cap=args.sigma_cap,
+                  data_release=args.data_release)

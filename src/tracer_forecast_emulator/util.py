@@ -2614,6 +2614,25 @@ def load_scale_expressions(data_path: str | None) -> List[str]:
     return [str(e) for e in info.get("scale_expressions", [])]
 
 
+def load_sigma_cap(data_path: str | None) -> Optional[dict]:
+    """The sigma cap ``scale_data.py --sigma-cap`` applied to a dataset, or None.
+
+    A dict with ``value``, ``definition``, ``data_release`` and ``n_ref`` (the
+    per-tracer reference counts), as recorded in ``scale_info.json``.
+    """
+    if not data_path:
+        return None
+    info_path = os.path.join(data_path, SCALE_INFO_FILENAME)
+    if not os.path.exists(info_path):
+        return None
+    with open(info_path) as f:
+        info = json.load(f)
+    cap = info.get("sigma_cap")
+    if cap is None:
+        return None
+    return {k: cap[k] for k in ("value", "definition", "data_release", "n_ref") if k in cap}
+
+
 def scale_factors_for(
     scale_expressions,
     x_raw,
