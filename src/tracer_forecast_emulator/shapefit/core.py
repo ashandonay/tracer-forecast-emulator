@@ -602,7 +602,7 @@ def loop_valid_kmax(k: np.ndarray, ratio: np.ndarray, tau: float = LOOP_TAU,
     k_max = k* + dk/2, clamped to [floor, kmax], and `kmax` when the budget
     lasts past the last center. k_max is continuous in the ratio, so the
     labels, interpolated between the two whole-bin builds around it
-    (`fourier_space.run_fisher`), are continuous in the cosmology.
+    (`fourier_space.loop_valid_cov_phys`), are continuous in the cosmology.
     """
     k = np.asarray(k, dtype=float)
     a = np.abs(np.asarray(ratio, dtype=float))

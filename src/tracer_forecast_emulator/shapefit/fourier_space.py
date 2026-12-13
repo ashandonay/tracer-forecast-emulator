@@ -433,9 +433,8 @@ def loop_valid_cov_phys(info, rebuild, loop_tau=sf_core.LOOP_TAU):
     Where the loop budget lasts to k = 0.2 -- the fiducial, and nearly all of
     the tempered priors -- this is `_sf_fisher_reduction(info)` and nothing
     else is built. Otherwise the continuous k_max (`core.loop_valid_kmax`)
-    falls between two bin edges,
-    and the 4x4 is interpolated linearly between the builds ending at those
-    edges. Interpolating the covariance keeps it positive definite (a convex
+    falls between two bin edges, and the 4x4 is interpolated linearly between
+    the builds ending at those edges. Interpolating the covariance keeps it positive definite (a convex
     combination of two) and makes the labels continuous in the cosmology,
     where a whole-bin k_max would step them by up to ~20%.
     """
