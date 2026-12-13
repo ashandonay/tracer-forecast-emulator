@@ -52,7 +52,7 @@ the code as it is, and PR descriptions hold the reasons for each change.
 - A covar sample whose full-range covariance is not positive definite is no
   longer a generator failure when its loop-validity k_max is below the
   failure: it is labeled at that k_max. This fills the high-σ8 hole in the
-  uniform prior box (non-PD rows had median k_max ≈ 0.06).
+  uniform prior box (all 144 previously non-PD points tested are labeled, median k_max 0.067).
 
 **Labels:** ShapeFit `covar` changes where the loop-validity k_max falls below
 0.2, and nowhere else. On the regression grid 40 of 48 cells are bit-identical,
