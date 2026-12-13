@@ -121,8 +121,8 @@ def test_v4_degenerate_row_is_caught_by_the_data_covariance():
 
 @pytest.mark.slow
 def test_v4_degenerate_row_is_labeled_at_the_loop_valid_kmax():
-    """The label path stops row 89's fit range where its one-loop terms pass
-    half the tree level, short of where the covariance fails, and labels it."""
+    """The label path ends row 89's fit range where its loop budget runs out,
+    short of where the covariance fails, and labels it."""
     out = fs.covar_task(_v4_task(89))
     assert out["kmax_eff"] < 0.1
     vals = np.array([out[t] for t in fs.TARGET_NAMES])
