@@ -20,11 +20,15 @@ the code as it is, and PR descriptions hold the reasons for each change.
 
 - ShapeFit loop-validity k_max. The covar labels' fit range ends where the
   one-loop share of the covariance theory's monopole,
-  |P0_1loop − P0_tree| / P0_tree, first exceeds `core.LOOP_TAU` = 0.5
-  (`core.loop_valid_kmax`, floored at 0.035). The crossing is interpolated
-  between bins, and the 4×4 is interpolated between the two whole-bin builds
-  around it (`fourier_space.loop_valid_cov_phys`), so labels are continuous in
-  the cosmology. `core.one_loop_over_tree` measures the ratio (REPT on
+  r = |P0_1loop − P0_tree| / P0_tree, has spent a budget:
+  ∫ [(r / `LOOP_TAU`)^`LOOP_POWER` + ε] dk = `LOOP_BUDGET`, with τ = 0.5,
+  power 8, budget 0.02 and ε taking half the budget over the full range
+  (`core.loop_valid_kmax`, floored at 0.035). A steadily rising r is cut just
+  past r = 0.5. Unlike a cut at the first k where r reaches 0.5, the budget
+  moves continuously, and at a bounded rate, when r is a bowl whose peak
+  passes 0.5. The 4×4 is interpolated between the two whole-bin builds around
+  k_max (`fourier_space.loop_valid_cov_phys`), so labels are continuous in the
+  cosmology. `core.one_loop_over_tree` measures the ratio (REPT on
   ε·P_lin for the tree level) and restores the theory it evaluated.
 - `run_fisher(loop_tau=...)`: `core.LOOP_TAU` by default, `None` for the fixed
   k ≤ 0.2 range. Its output and the covar worker's extras gain `kmax_eff`,
@@ -51,13 +55,14 @@ the code as it is, and PR descriptions hold the reasons for each change.
   uniform prior box (non-PD rows had median k_max ≈ 0.06).
 
 **Labels:** ShapeFit `covar` changes where the loop-validity k_max falls below
-0.2, and nowhere else. On the regression grid 41 of 48 cells are bit-identical,
-including every fiducial cell. The 7 high-power cells (BGS highOc/highH/highA,
-LRG1 highH/highA, LRG2 and LRG3 highA, k_max 0.114–0.199) move only in their
-4×4 and targets, by up to +65% in σ (BGS highOc). Among draws from the
-tempered priors, about 4.9% (base) and 0.6% (base_w_wa) are cut; about a third
-of the uniform prior box is. Regenerate the ShapeFit `covar` datasets and
-retrain their emulators. ShapeFit `mean` and every BAO label are unchanged.
+0.2, and nowhere else. On the regression grid 40 of 48 cells are bit-identical,
+including every fiducial cell. The 8 high-power cells (BGS highA/highH/highOc,
+LRG1 highA/highH/highOc, LRG2 and LRG3 highA, k_max 0.117–0.197) move only in
+their 4×4 and targets: by 0.4–12% in σ, except BGS highOc (k_max 0.117), where
+σ grows ×1.5–2.5. Among draws from the tempered priors, about 6.4% (base) and
+1.1% (base_w_wa) are cut; about a third of the uniform prior box is.
+Regenerate the ShapeFit `covar` datasets and retrain their emulators. ShapeFit
+`mean` and every BAO label are unchanged.
 
 ## [0.4.5] - 2026-12-11
 

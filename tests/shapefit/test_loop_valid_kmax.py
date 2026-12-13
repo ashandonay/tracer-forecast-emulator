@@ -1,7 +1,7 @@
 """The fit k_max ends where one-loop theory stops being a correction.
 
 `core.loop_valid_kmax` turns the covariance theory's one-loop share into a
-continuous k_max, and `fourier_space.loop_valid_cov_phys` interpolates the
+k_max that moves continuously, and at a bounded rate, with the cosmology, and `fourier_space.loop_valid_cov_phys` interpolates the
 labels' 4x4 between the two whole-bin builds around it. The fast tests pin the
 rule and the interpolation on synthetic inputs; the slow one checks, on the
 production build, that measuring the one-loop share leaves the theory as it
@@ -26,19 +26,33 @@ from tracer_forecast_emulator.shapefit import fourier_space as fs  # noqa: E402
 K = np.arange(0.0125, 0.2, 0.005)          # the kernel grid's bin centers
 
 
-def test_no_crossing_keeps_the_full_range():
-    assert core.loop_valid_kmax(K, 0.4 * np.ones_like(K)) == pytest.approx(0.2)
+BOUND = core.LOOP_POWER * (0.2 - 0.0225) / core.LOOP_LINEAR_SHARE   # |dk_max/dlnA|
 
 
-def test_crossing_is_interpolated_and_offset_by_half_a_bin():
-    r = np.where(K < 0.1, 0.3, 0.7)        # last good center 0.0975, first bad 0.1025
-    # |r| rises 0.3 -> 0.7 across one bin, so it crosses 0.5 halfway: k* = 0.1
-    assert core.loop_valid_kmax(K, r) == pytest.approx(0.1 + 0.0025)
+def bowl(peak, k_peak=0.15, width=0.04):
+    """A ratio shaped like the loops' suppression of P0: |r| rises to `peak`
+    at `k_peak` and falls back."""
+    return -peak * np.exp(-0.5 * ((K - k_peak) / width) ** 2)
+
+
+def test_small_loops_keep_the_full_range():
+    assert core.loop_valid_kmax(K, 0.2 * np.ones_like(K)) == pytest.approx(0.2)
+
+
+def test_fiducial_sized_bowl_keeps_the_full_range():
+    # The fiducial's ratio peaks at 0.11-0.41 below k = 0.2.
+    assert core.loop_valid_kmax(K, bowl(0.41)) == pytest.approx(0.2)
+
+
+def test_a_steady_rise_is_cut_just_past_the_crossing():
+    r = np.where(K < 0.1, 0.3, 0.7)        # crosses 0.5 at k* = 0.1
+    km = core.loop_valid_kmax(K, r)
+    assert 0.1 < km < 0.115
 
 
 def test_sign_does_not_matter():
-    r = np.where(K < 0.1, -0.3, -0.7)
-    assert core.loop_valid_kmax(K, r) == pytest.approx(0.1025)
+    r = np.where(K < 0.1, 0.3, 0.7)
+    assert core.loop_valid_kmax(K, -r) == core.loop_valid_kmax(K, r)
 
 
 def test_bins_below_the_fit_range_are_ignored():
@@ -46,21 +60,26 @@ def test_bins_below_the_fit_range_are_ignored():
     assert core.loop_valid_kmax(K, r) == pytest.approx(0.2)
 
 
-def test_floor_when_the_first_fit_bin_already_crosses():
-    assert core.loop_valid_kmax(K, np.ones_like(K)) == pytest.approx(core.KMAX_FLOOR)
+def test_floor_when_the_first_fit_bins_are_far_over():
+    assert core.loop_valid_kmax(K, 5.0 * np.ones_like(K)) == pytest.approx(core.KMAX_FLOOR)
 
 
-def test_kmax_follows_the_crossing_through_every_bin():
-    # A ratio linear in k crosses tau at k* = 0.02 + tau / x, and the linear
-    # interpolation recovers it exactly: k_max = k* + dk/2, with no step as
-    # k* passes a bin center, clamped to [floor, 0.2] at the ends.
-    for x in np.linspace(2.0, 60.0, 2001):
-        k_star = 0.02 + core.LOOP_TAU / x
-        want = min(max(k_star + 0.0025, core.KMAX_FLOOR), 0.2)
-        if k_star > K[K < 0.2][-1]:      # past the last bin center: no crossing
-            want = 0.2
-        got = core.loop_valid_kmax(K, np.abs(K - 0.02) * x)
-        assert got == pytest.approx(want, abs=1e-12), x
+def test_no_jump_as_a_bowl_peak_passes_tau():
+    # A first-crossing rule jumps from ~0.13 to 0.2 as the peak drops under
+    # tau. The budget moves k_max no faster than BOUND per unit ln(amplitude).
+    lnA = np.linspace(np.log(0.6), np.log(1.6), 4001)
+    for k_peak, width in [(0.15, 0.04), (0.14, 0.02), (0.17, 0.005)]:
+        r = bowl(core.LOOP_TAU, k_peak, width)
+        km = np.array([core.loop_valid_kmax(K, r * np.exp(t)) for t in lnA])
+        assert km.max() == pytest.approx(0.2) and km.min() < 0.17
+        assert np.max(np.abs(np.diff(km))) <= BOUND * (lnA[1] - lnA[0]) * (1 + 1e-6)
+
+
+def test_kmax_falls_monotonically_as_the_loops_grow():
+    r = np.abs(K - 0.02) * 10.0            # crosses tau at k = 0.07
+    km = [core.loop_valid_kmax(K, r * x) for x in np.linspace(0.1, 20.0, 400)]
+    assert np.all(np.diff(km) <= 1e-12)
+    assert km[0] == pytest.approx(0.2) and km[-1] == pytest.approx(core.KMAX_FLOOR)
 
 
 def _info(ratio):
@@ -87,11 +106,13 @@ def test_cov_phys_interpolates_between_the_bracketing_builds(monkeypatch):
     def rebuild(km):
         calls.append(round(km, 6))
         return {"kmax": km}
-    r = np.where(K < 0.1, 0.3, 0.7)        # k_max = 0.1025: halfway from 0.100 to 0.105
+    r = np.where(K < 0.1, 0.3, 0.7)
+    want = core.loop_valid_kmax(K, r)
+    lo = 0.02 + np.floor((want - 0.02) / 0.005) * 0.005
     cov, km = fs.loop_valid_cov_phys(_info(r), rebuild)
-    assert km == pytest.approx(0.1025)
-    assert calls == [0.1, 0.105]
-    np.testing.assert_allclose(cov, np.eye(4) * 0.1025)
+    assert km == pytest.approx(want)
+    assert calls == [round(lo, 6), round(lo + 0.005, 6)]
+    np.testing.assert_allclose(cov, np.eye(4) * want)
 
 
 def test_full_range_covariance_is_not_reduced_when_the_range_is_cut(monkeypatch):

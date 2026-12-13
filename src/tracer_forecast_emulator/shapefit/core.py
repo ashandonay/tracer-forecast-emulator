@@ -524,14 +524,33 @@ def theory_fiducial_params(theory_cls, *, b1, sigma_fog, sigma8_z):
 # Shortening k_max is what an analyst fitting such a universe would do; DESI's
 # k_max = 0.2 is the value for sigma8 ~ 0.8.
 #
-# LOOP_TAU bounds |P0_1loop / P0_tree| on the fit bins. At the Planck
-# fiducial the ratio peaks at 0.11-0.41 below k = 0.2 across the six tracers
-# and the design N box, so the fiducial and almost all of the tempered priors
-# keep k_max = 0.2 exactly.
+# LOOP_TAU is the |P0_1loop / P0_tree| at which the loops stop being a
+# correction. At the Planck fiducial the ratio peaks at 0.11-0.41 below
+# k = 0.2 across the six tracers and the design N box, so the fiducial and
+# almost all of the tempered priors keep k_max = 0.2 exactly.
+#
+# The fit does not simply stop where the ratio first reaches LOOP_TAU. Where
+# the loops suppress P0, |ratio| is often a bowl that peaks near k ~ 0.15 and
+# falls back; a first-crossing rule then jumps between the peak and 0.2 as the
+# peak passes LOOP_TAU, stepping the labels by up to ~80% between neighboring
+# cosmologies. Instead the fit range spends a budget (`loop_valid_kmax`):
+#
+#     int_{k_0}^{k*} [ (|ratio| / LOOP_TAU)**LOOP_POWER + eps ] dk = LOOP_BUDGET,
+#     eps = LOOP_LINEAR_SHARE * LOOP_BUDGET / (0.2 - k_0).
+#
+# The integrand is positive, so k* moves continuously with the cosmology, and
+# eps bounds how fast: |dk*/dln(loop amplitude)| <= LOOP_POWER * (0.2 - k_0) /
+# LOOP_LINEAR_SHARE. LOOP_POWER makes bins under LOOP_TAU nearly free and bins
+# over it expensive, so a ratio rising steadily through LOOP_TAU is cut just
+# past its crossing; LOOP_BUDGET (four bins at |ratio| = LOOP_TAU) leaves the
+# fiducial's peak of 0.41 untouched.
 # ===========================================================================
 LOOP_TAU = 0.5
+LOOP_POWER = 8
+LOOP_BUDGET = 0.02
+LOOP_LINEAR_SHARE = 0.5
 # Below three bins per multipole the Fisher has nothing to constrain; a
-# sample whose crossing falls lower is built at the floor, where its errors
+# sample whose budget runs out lower is built at the floor, where its errors
 # are already effectively unconstrained (the sigma cap's regime).
 KMAX_FLOOR = 0.035
 
@@ -570,28 +589,33 @@ def one_loop_over_tree(theory, eps: float = 1e-4) -> np.ndarray:
 
 def loop_valid_kmax(k: np.ndarray, ratio: np.ndarray, tau: float = LOOP_TAU,
                     fit_kmin: float = _KLIM[0], kmax: float = _KLIM[1],
-                    dk: float = _KLIM[2], floor: float = KMAX_FLOOR) -> float:
-    """Continuous fit k_max: where |ratio| first exceeds `tau`.
+                    dk: float = _KLIM[2], floor: float = KMAX_FLOOR,
+                    power: float = LOOP_POWER, budget: float = LOOP_BUDGET,
+                    linear_share: float = LOOP_LINEAR_SHARE,
+                    nsub: int = 64) -> float:
+    """Continuous fit k_max: where the loop budget runs out (see LOOP_TAU).
 
-    `k` are bin centers. The crossing k* is interpolated linearly between the
-    last bin under `tau` and the first over it, and k_max = k* + dk/2, so k_max
-    runs from the upper edge of the last good bin (crossing just past its
-    center) to the upper edge of the first bad one. That makes the label a
-    continuous function of the cosmology once it is interpolated between the
-    two integer-bin builds (`fourier_space.run_fisher`). `kmax` when no fit bin
-    crosses, `floor` when the first fit bin already does.
+    `k` are bin centers. |ratio| is interpolated linearly between the fit-bin
+    centers, and k* solves int_{k_0}^{k*} [(|ratio|/tau)**power + eps] dk =
+    budget, with k_0 the first fit center and eps = linear_share * budget /
+    (kmax - k_0); the integral is a trapezoid sum on `nsub` points per bin.
+    k_max = k* + dk/2, clamped to [floor, kmax], and `kmax` when the budget
+    lasts past the last center. k_max is continuous in the ratio, so the
+    labels, interpolated between the two whole-bin builds around it
+    (`fourier_space.run_fisher`), are continuous in the cosmology.
     """
     k = np.asarray(k, dtype=float)
     a = np.abs(np.asarray(ratio, dtype=float))
-    fit = np.where((k >= fit_kmin - 1e-12) & (k <= kmax + 1e-12))[0]
-    bad = fit[a[fit] > tau]
-    if bad.size == 0:
+    fit = (k >= fit_kmin - 1e-12) & (k <= kmax + 1e-12)
+    kc, ac = k[fit], a[fit]
+    eps = linear_share * budget / (kmax - kc[0])
+    kk = np.linspace(kc[0], kc[-1], (kc.size - 1) * nsub + 1)
+    y = (np.interp(kk, kc, ac) / tau) ** power + eps
+    G = np.concatenate([[0.0], np.cumsum(0.5 * (y[1:] + y[:-1]) * np.diff(kk))])
+    if G[-1] < budget:
         return float(kmax)
-    b = int(bad[0])
-    if b == int(fit[0]):
-        return float(floor)
-    g = b - 1
-    k_star = k[g] + (tau - a[g]) / (a[b] - a[g]) * (k[b] - k[g])
+    i = int(np.searchsorted(G, budget))
+    k_star = kk[i - 1] + (budget - G[i - 1]) / (G[i] - G[i - 1]) * (kk[i] - kk[i - 1])
     return float(min(max(k_star + dk / 2.0, floor), kmax))
 
 
