@@ -735,23 +735,24 @@ def windowed_gaussian_cov(
     # bins on this grid (BGS worst, ELG2 least), and 7.5% for LRG2 on
     # shapefit's. Symmetrising is standard, and is done here.
     #
-    # It is NOT what makes the covariance positive definite. Measured per
-    # tracer at fiducial N and Omega_m,
-    # LRG1's RAW matrix carries 3 negative eigenvalues (min -2.93e4) and
-    # symmetrising leaves 3 (min -3.32e4, marginally worse); the other five have
-    # none to begin with. What clears them is the FIT-GRID SLICE below -- all six
-    # are PD once the padding bins are gone, and that holds across 54 points
-    # spanning every tracer's N box and Omega_m 0.20-0.50.
+    # It is NOT what makes the covariance positive definite. thecov's full
+    # matrix, ells (0, 2, 4) on the padded kernel grid, has 3 negative
+    # eigenvalues for LRG1 at fiducial N and Omega_m, and symmetrizing leaves
+    # all 3; the other five tracers have none. What clears them is leaving out
+    # the HEXADECAPOLE: `ells` (0, 2) is positive definite with or without the
+    # padding bins, while (0, 2, 4) keeps all 3 negative eigenvalues once the
+    # padding is gone. So adding ell = 4 to the fit would carry them into the
+    # Fisher, and neither symmetrizing nor the fit-grid slice would save it.
+    # With ells (0, 2), all six tracers are PD across 54 points spanning every
+    # tracer's N box and Omega_m 0.20-0.50.
     #
-    # thecov miscounts modes in the first bin of its own
-    # enumeration, which is why kernel_kmin sits a bin below fit_kmin. So the
-    # padding is load-bearing for POSITIVE-DEFINITENESS too, not only for the
-    # miscounted bin. Lowering fit_kmin toward kernel_kmin would carry those
-    # negative eigenvalues into the Fisher, and symmetrising would not save it.
+    # The fit-grid slice below is there for a different reason: thecov miscounts
+    # modes in the first bin of its own enumeration, which is why kernel_kmin
+    # sits below fit_kmin.
     #
-    # thecov's own health check runs before both steps, on the full kernel grid,
-    # so the "not positive definite" warning it prints for LRG1 is expected and
-    # does not describe what reaches the likelihood.
+    # thecov's own health check runs on that full matrix, so the "not positive
+    # definite" warning it prints for LRG1 is expected and does not describe
+    # what reaches the likelihood.
     C = 0.5 * (C + C.T)
 
     n_ext = pk_ext.shape[1]
