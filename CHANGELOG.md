@@ -14,6 +14,27 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.6.0] - 2026-12-15
+
+### Changed
+
+- The BAO forecast gives every sampled cosmology the fiducial σ8 (total matter,
+  z = 0) and derives A_s, instead of fixing A_s and letting σ8 follow Ω_m, Ω_k,
+  w0 and wa. With A_s fixed, σ8 collapses where growth is suppressed (low Ω_m,
+  w0 + wa near 0), the halo model cannot reach the tracer's density, and σ
+  diverges. ShapeFit's generators, which sample `ln10A_s`, are unaffected.
+- The BAO fiducial amplitude is DESI's, ln(10¹⁰A_s) = 3.036394 (σ8 = 0.8076),
+  instead of 3.044 (σ8 = 0.8107), and `assert_desi_fiducial` checks it.
+  `util.fiducial_sample("shapefit")`, the default cosmology of a ShapeFit
+  `forecast`, takes the same value, which ShapeFit's own fiducial already had.
+
+**Labels:** every BAO quantity (`fourier`, `config`, `lya`) moves away from the
+fiducial cosmology, up to several-fold at high Ω_m; at the fiducial they move by
+less than 0.5%, from the amplitude. Regenerate the BAO datasets and retrain
+their emulators. `eval.py`'s live forecasts no longer match BAO checkpoints
+trained on earlier labels, and nothing raises: score those against their own
+stored test set. ShapeFit labels are unchanged.
+
 ## [0.5.0] - 2026-12-12
 
 ### Added

@@ -135,9 +135,10 @@ def test_config_worker_returns_a_failed_sample(config_space, monkeypatch):
 
 def test_config_worker_refuses_the_near_edge_sample_from_config_v6(config_space):
     """A real case: LRG2 v6 train row with rho = +0.999999. At
-    Omega_m 0.0525, just above omega_cdm = 0, sigma8 is 0.063, b1 is 666 and
-    the Grieb cov's eigenvalues span > 1/eps, so roundoff leaves ~20 of them
-    negative. Unrefused, it gives NaN sigmas, or rho clipped at +-0.999999."""
+    Omega_m 0.0525, just above omega_cdm = 0, the linear P(k) has near-zeros, so
+    no no-wiggle spectrum exists and the template built on one gives a Grieb cov
+    with negative eigenvalues. Unrefused, it gives NaN sigmas, or rho clipped at
+    +-0.999999."""
     cs = config_space
     sample = {"N_tracers": 954070.55, "Om": 0.0525133, "hrdrag": 212.34218}
     out = cs._worker_xi_sigma((sample, "LRG2", "dr1"))

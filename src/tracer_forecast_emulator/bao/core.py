@@ -121,12 +121,17 @@ def assert_desi_fiducial(fid=None, rtol=1e-3):
 
     `hrdrag` is r_drag in Mpc/h (== h * r_drag in Mpc); cosmoprimo returns
     `rs_drag` in Mpc/h for the DESI fiducial, so they compare directly.
+
+    The pinned ln10A_s is checked too: it defines the sigma8 every sampled
+    cosmology is given (`_sigma8_fid`).
     """
     from cosmoprimo.fiducial import DESI
     fid = FID_COSMOLOGY if fid is None else fid
     c = DESI()
     for key, ours, theirs in (("Om", fid["Om"], float(c.Omega0_m)),
-                              ("hrdrag", fid["hrdrag"], float(c.rs_drag))):
+                              ("hrdrag", fid["hrdrag"], float(c.rs_drag)),
+                              ("ln10A_s", _LN10A_S_FID,
+                               float(np.log(1e10 * c["A_s"])))):
         if abs(ours - theirs) > rtol * abs(theirs):
             raise ValueError(
                 f"fiducial drift: {key} = {ours!r} but cosmoprimo's DESI() "
@@ -255,13 +260,14 @@ def resolve_cosmology(spec):
                          f"choose from {sorted(COSMOLOGIES)} or pass a dict")
 
 
-# DESI fiducial values for parameters that set the power spectrum shape
-# but are not varied in the BAO prior.
+# DESI fiducial values for parameters that set the power spectrum's shape and
+# amplitude but are not varied in the BAO prior. A sampled cosmology keeps the
+# fiducial sigma8 (`_sigma8_fid`), not this ln10A_s, which only defines it.
 _OMEGA_B_FID = 0.02237
 _MNU_FID = 0.06  # sum of neutrino masses in eV (1 massive neutrino)
 _OMEGA_NU_FID = _MNU_FID / 93.14  # neutrino density parameter
 _N_S_FID = 0.9649
-_LN10A_S_FID = 3.044
+_LN10A_S_FID = 3.036394  # A_s = 2.083e-9 (AbacusSummit c000)
 _H_FID = 0.6736
 
 # Legacy σ-triplet target (superseded by per-tracer emulator_target_names).
@@ -1143,12 +1149,36 @@ def _load_nz_slices(nz_slices_path: str | Path) -> pd.DataFrame:
     return df
 
 
+@_lru_cache(maxsize=1)
+def _sigma8_fid() -> float:
+    """sigma8 of total matter at z = 0 in DESI's fiducial cosmology, the one
+    amplitude every sampled BAO cosmology has. One CLASS run per process."""
+    return float(get_cosmo(("DESI", {
+        "Omega_m": FID_COSMOLOGY["Om"],
+        "Omega_k": PARAM_DEFAULTS["Ok"],
+        "w0_fld": PARAM_DEFAULTS["w0"],
+        "wa_fld": PARAM_DEFAULTS["wa"],
+        "h": _H_FID,
+        "omega_b": _OMEGA_B_FID,
+        "n_s": _N_S_FID,
+        "logA": _LN10A_S_FID,
+    })).sigma8_m)
+
+
 def _to_bao_cosmo_params(sample: Dict[str, float]) -> Tuple[Dict[str, float], float]:
     """
     Convert BAO prior parameters to desilike cosmology parameters.
 
     Fixes h to the DESI fiducial value, matching the DESI BAO parameterization
     where h is fixed and hrdrag is a free parameter entering through rd = hrdrag / h.
+
+    The amplitude is fixed through sigma8, with A_s derived. BAO does not
+    constrain it, but the forecast needs one: the damping and the halo model
+    that sets b1 depend on the clustering at the tracer's redshift. A fixed A_s
+    would let sigma8 follow the growth of each cosmology. Near w0 + wa = 0 and
+    at low Omega_m it collapses, no halo occupation reaches the tracer's
+    density, and sigma diverges. Holding sigma8 does not make the linear P(k)
+    below Omega_m ~ 0.072 separable into wiggles and a smooth part.
     """
     Om = float(sample["Om"])
     omega_cdm = Om * _H_FID**2 - _OMEGA_NU_FID - _OMEGA_B_FID
@@ -1166,7 +1196,7 @@ def _to_bao_cosmo_params(sample: Dict[str, float]) -> Tuple[Dict[str, float], fl
         "h": _H_FID,
         "omega_b": _OMEGA_B_FID,
         "n_s": _N_S_FID,
-        "logA": _LN10A_S_FID,
+        "sigma8": _sigma8_fid(),
     }
     return theta_cosmo, float(sample["hrdrag"])
 
