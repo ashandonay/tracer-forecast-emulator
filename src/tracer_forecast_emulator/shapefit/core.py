@@ -990,7 +990,7 @@ def build_shapefit_likelihood(
         sv2_1loop_ddot=sv2_1loop_ddot,
     )
 
-    b1, _log_M_cut, sigma_v_sq_eff, _f_sat = bao_core._hod_halo_props(
+    b1, log_M_cut, sigma_v_sq_eff, _f_sat = bao_core._hod_halo_props(
         nbar_comoving=nbar_comoving,
         z=z,
         cosmo=cosmo,
@@ -1548,4 +1548,7 @@ def build_shapefit_likelihood(
         # (k, (P0 - P0_tree) / P0_tree) of the covariance's theory on the fit
         # bins up to the kernel grid's kmax; None off the windowed REPT path.
         "loop_over_tree": loop_over_tree,
+        # True where no halo mass cut on the grid reaches the sample's density,
+        # so b1 is that of the grid's lower edge (`bao_core.mass_cut_at_floor`).
+        "mass_cut_at_floor": bao_core.mass_cut_at_floor(log_M_cut),
     }
