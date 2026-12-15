@@ -338,6 +338,10 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
 
 - **Fiducial cosmology:** `Ω_m = 0.3152`, `h·r_drag = 99.08` (`core.PARAM_DEFAULTS`
   + the frame `_FID`). `h` is fixed; `r_drag` enters via `r_d = h·r_drag / h_fid`.
+- **Amplitude:** every sampled cosmology has the fiducial σ8 (total matter,
+  z = 0), and A_s is derived (`core._to_bao_cosmo_params`). BAO constrains
+  neither; σ8 is the one held because the damping and the halo model depend on
+  late-time clustering. ShapeFit samples `ln10A_s` instead.
 - **σ(D_V/r_d)** from the Fourier 2×2 cov uses the AP combination
   `D_V/r_d = (z · (D_M/r_d)² · (D_H/r_d))^(1/3)`
   (`fourier_space._cov_to_sigma_triplet`); the config frame produces it natively.
