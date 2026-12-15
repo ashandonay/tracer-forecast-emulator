@@ -14,6 +14,22 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.6.1] - 2026-12-15
+
+### Added
+
+- ShapeFit `covar` datasets save a per-row `mass_cut_at_floor`: 1 where the
+  HOD finds no halo mass cut that reaches the sample's tracer density and uses
+  the lower edge of its mass grid (10^10 M_sun/h), 0 otherwise. This happens
+  only at very low σ8, and the galaxy bias of those rows is too high for the
+  sample. `run_fisher` and the build info carry the same flag, and
+  `bao.core.mass_cut_at_floor` computes it. Flagged rows are kept as they are,
+  and the generator prints a warning with the inputs of each one.
+  Finish an interrupted `covar` run with the version that started it: rows in
+  an older partial file have no flag, so the resumed dataset cannot be saved.
+
+**Labels:** unchanged. Existing datasets stay valid; they lack the new array.
+
 ## [0.6.0] - 2026-12-15
 
 ### Changed

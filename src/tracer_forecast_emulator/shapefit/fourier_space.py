@@ -512,7 +512,9 @@ def run_fisher(
     correction (`core.loop_valid_kmax`); the labels use `core.LOOP_TAU`, and
     None keeps k_max = 0.2 everywhere. It acts on the windowed REPT cell only,
     the one whose build reports the loop ratio. The extra `kmax_eff` entry
-    records the fit k_max a sample got."""
+    records the fit k_max a sample got, and `mass_cut_at_floor` is 1 where the
+    HOD has no halo mass cut that reaches the sample's density
+    (`bao_core.mass_cut_at_floor`), else 0. The flag changes no target."""
     if coords is None:
         coords = "fiducial" if windowed_cov else "theta"
     if param_defaults:
@@ -558,6 +560,7 @@ def run_fisher(
 
     out = dict(zip(TARGET_NAMES, target_vals))
     out["kmax_eff"] = float(kmax_eff)
+    out["mass_cut_at_floor"] = float(info["mass_cut_at_floor"])
     out["z_eff"] = float(info["z_eff"])
     out["f_sigmar_fid"] = float(info["f_sigmar_fid"])
     out["m_fid"] = float(info["m_fid"])
@@ -635,8 +638,17 @@ def _worker_run_fisher_targets(args_tuple):
         target_vals = [targets[t] for t in TARGET_NAMES]
         if not all(np.isfinite(v) for v in target_vals):
             return None, None, "non-finite target values"
-        # The fit k_max each row was built at, saved beside the labels.
-        return args_tuple[0], target_vals, None, {"kmax_eff": targets["kmax_eff"]}
+        if targets["mass_cut_at_floor"]:
+            # stdout: the pool workers' stderr is discarded. The newline keeps
+            # it off the generator's progress line.
+            sample = args_tuple[0]
+            point = ", ".join(f"{k}={float(v):.4g}" for k, v in sample.items())
+            print(f"\nWARNING {args_tuple[1]}: halo mass cut at the 10^10 M_sun/h "
+                  f"floor, b1 too high for this density ({point})", flush=True)
+        # The fit k_max each row was built at, and whether its halo mass cut
+        # sits at the grid floor, saved beside the labels.
+        return args_tuple[0], target_vals, None, {
+            k: targets[k] for k in ("kmax_eff", "mass_cut_at_floor")}
     except Exception:
         return None, None, traceback.format_exc()
 

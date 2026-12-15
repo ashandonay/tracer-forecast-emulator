@@ -1449,8 +1449,19 @@ def _tinker08_f_sigma(sigma: np.ndarray, z: float, delta: float = 200.0) -> np.n
 
 
 # Mass grid for HMF / abundance matching. 10^10 -- 10^16 M_sun/h is wide enough
-# to bracket all DESI tracers (BGS galaxies ~10^12 to LRG/QSO hosts ~10^14).
+# to bracket all DESI tracers (BGS galaxies ~10^12 to LRG/QSO hosts ~10^14) near
+# the fiducial cosmology. Where sigma8 is very low (below ~0.3) the halos above
+# 10^10 cannot supply the requested density, and `_hod_halo_props` returns the
+# lower edge as M_cut; `mass_cut_at_floor` identifies those solutions.
 _LOG_M_GRID_AM = np.linspace(10.0, 16.0, 256)
+
+
+def mass_cut_at_floor(log_M_cut: float) -> bool:
+    """Whether a `_hod_halo_props` M_cut on the default mass grid is the grid's
+    lower edge rather than a solution: the halos above it hold fewer galaxies
+    than the density asked for, so the returned b1 describes a sparser sample
+    than the one forecast. A solved M_cut is always strictly above the edge."""
+    return float(log_M_cut) <= float(_LOG_M_GRID_AM[0])
 
 
 # ---------------------------------------------------------------------------
