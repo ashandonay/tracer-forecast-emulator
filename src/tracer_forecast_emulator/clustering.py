@@ -16,9 +16,9 @@ The height is the linear-theory monopole, Kaiser terms included, averaged over
     P0(k) = int_0^1 dmu (b1 + f mu'^2)^2 P_lin(k') / (q'_par q'_per^2)
 
 with (k', mu') the sampled field's wavevector behind the fiducial (k, mu). One
-number cannot match the shape of P(k) as well, which moves with the cosmology;
-the band is where the BAO information is. The reference is constant in redshift
-across a bin, so b1 follows growth there.
+number cannot match the shape of P(k) as well, which moves with the cosmology, so
+away from the fiducial b1 depends on the band chosen. The reference is constant
+in redshift across a bin, so b1 follows growth there.
 """
 from __future__ import annotations
 
@@ -27,9 +27,10 @@ from typing import Dict, Tuple
 
 import numpy as np
 
-# h/Mpc in the fiducial frame, uniform in ln k. Covers the first three BAO
-# wiggles, which carry most of sigma's information, and ends where the
-# measurement's fit range does.
+# h/Mpc in the fiducial frame, uniform in ln k. A choice, not a derived range: it
+# covers the first three BAO wiggles and ends where the measurement's fit range
+# does. BAO and ShapeFit share it, so a bin has one bias in both. At the fiducial
+# cosmology b1 does not depend on it.
 K_BAND = np.geomspace(0.06, 0.20, 48)
 
 _x, _w = np.polynomial.legendre.leggauss(24)
