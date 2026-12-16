@@ -11,6 +11,7 @@ vendored rather than regenerated on the fly, is in `data/dr1/PROVENANCE.md`.
 | `make_desi_nx.py` | `data/dr1/nz_slices/{tracer}_desi_nx.csv` — NX, S1, FKP pivot per slice | `*_clustering.ran.fits` (randoms) |
 | `nersc_make_desi_nx.py` | same table, built on NERSC; no repo imports, bit-identical to `make_desi_nx.py` | randoms on CFS |
 | `make_fkp_moments.py` | `data/dr1/fkp_moments/{tracer}_fkp_moments.npz` — NX histograms for the FKP integrals | randoms |
+| `make_clustering_amplitude.py` | `data/dr1/clustering_amplitude.csv` — galaxy bias per bin from the DR1 power spectrum | DR1 full-shape likelihood files; for LRG3_ELG1 the catalogs and randoms (`--spectrum` first) |
 | `make_lya_noise.py` | `data/dr1/lya/Lya_QSO_forest_noise{,_regionB}.npz` — Lya forest pixel-noise histograms per absorber redshift, regions A and B (`--region`) | DR1 VAC lya-deltas (`~/data/desi/lya_dr1/delta-ly{a,b}-0-0`) |
 | `make_lya_qso_nz.py` | `data/dr1/lya/dr1_lya_qso_tracer_counts.csv` — Lya x QSO tracer counts per redshift bin | DR1 VAC zlya quasar catalog (`~/data/desi/lya_dr1/zlya_v1.0`) |
 | `make_lya_p1d.py` | `data/dr1/lya/dr1_p1d_smooth.csv`, `dr1_lya_flux_params.csv` — DR1 P_1D, beta_F(z), Arinyo parameters | DR1 P1D Zenodo release (`~/data/desi/lya_dr1/p1d_karacayli2025`) |

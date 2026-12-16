@@ -139,8 +139,9 @@ silently. Do not reintroduce it.
 
 - **No fudge factors.** Nothing tuned to reproduce DESI's answer — no
   `covariance_scale`, no `α_stoch`, no free η. Survey *design* inputs (randoms-
-  derived window kernels, measured n(z), the DESI systematic table) are inputs;
-  DESI's *results* are not. Physics correctness beats reference-matching.
+  derived window kernels, measured n(z), the DESI systematic table) and measured
+  properties of the tracers (the clustering amplitude, the Lyα nuisance fits) are
+  inputs; DESI's *results* (its BAO and ShapeFit errors) are not. Physics correctness beats reference-matching.
 - **Never hardcode `N_tracers`.** The box comes from `util.ntracers_range`:
   the range of N each bin takes over the release's design budget
   (`design_budget.yaml`), in absolute tracer counts. Talk about it as counts or

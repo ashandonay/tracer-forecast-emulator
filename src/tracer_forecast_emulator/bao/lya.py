@@ -67,11 +67,13 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, lru_cache
 from pathlib import Path
 from typing import Dict, Optional
 
 import numpy as np
+
+from tracer_forecast_emulator.clustering import monopole_moments, solve_bias
 
 _HERE = Path(__file__).resolve().parent
 
@@ -432,15 +434,20 @@ _FID_REF: Dict[str, np.ndarray] = {}
 
 
 def _fiducial_reference() -> Dict[str, np.ndarray]:
-    """sigma_8(z) and dr/dv(z) at DESI's fiducial cosmology, once per process."""
+    """dr/dv(z) at DESI's fiducial cosmology, once per process."""
     if not _FID_REF:
         from tracer_forecast_emulator.bao import core
         c = core._fiducial_cosmo()
-        fo = c.get_fourier()
         z = np.linspace(1.5, 4.5, 121)
-        _FID_REF.update(z=z, sigma8=np.asarray(fo.sigma8_z(z, of="delta_cb"), float),
+        _FID_REF.update(z=z,
                         drdv=np.array([(1 + x) / (100 * float(c.efunc(x))) for x in z]))
     return _FID_REF
+
+
+@lru_cache(maxsize=None)
+def _fiducial_moments(z: float) -> np.ndarray:
+    from tracer_forecast_emulator.bao import core
+    return monopole_moments(core._fiducial_cosmo(), z)
 
 
 def _worker_lya_sigma(task):
@@ -571,13 +578,20 @@ class LyaForecast:
         self.b_Q = B_Q_ZEFF * ((1 + self.z) / (1 + zref)) ** B_Q_GAMMA
         if self.amplitude == "observed" and not self._cosmo_was_default:
             # The biases are DESI's fits at its fiducial, and what DR1 measures is the
-            # clustering amplitude b sigma_8(z). Hold that fixed: at another cosmology
-            # every bias (b_F, and through it b_HCD; b_Q) scales by
-            # sigma_8,fid(z) / sigma_8(z). beta_F is measured directly and stays.
-            fid = _fiducial_reference()
-            ratio = np.interp(self.z, fid["z"], fid["sigma8"]) / s8_z
-            self.b_F = self.b_F * ratio
-            self.b_Q = self.b_Q * ratio
+            # height of each field's power at BAO scales. Hold that fixed, as the
+            # galaxy forecasts do (clustering.py): per z bin, b_F (and through it
+            # b_HCD) and b_Q are those at which the sampled field, seen in fiducial
+            # coordinates, has the fiducial band power. beta_F is measured directly
+            # and stays; the quasars' f is the cosmology's.
+            for i, z in enumerate(self.z):
+                m, m_fid = monopole_moments(c, z), _fiducial_moments(float(z))
+                beta = self.beta_F[i]
+                rsd = np.array([1.0, 2.0 * beta, beta ** 2])
+                self.b_F[i] /= np.sqrt(np.mean((rsd @ m) / (rsd @ m_fid)))
+                f_fid = float(core._fiducial_cosmo().growth_rate(z))
+                b = self.b_Q[i]
+                self.b_Q[i] = solve_bias(
+                    m, self.f[i], np.array([b * b, 2.0 * b * f_fid, f_fid ** 2]) @ m_fid)
         self.beta_Q = self.f / self.b_Q
 
         # Velocity <-> comoving conversions: dr/dv = (1+z) / (100 E) [h^-1 Mpc per km/s].

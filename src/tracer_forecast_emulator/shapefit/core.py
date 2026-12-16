@@ -35,7 +35,7 @@ Design decisions (see shapefit/README.md):
 - All 6 tracers are fit anisotropically with ells (0, 2) over
   klim [0.02, 0.2, 0.005] (DESI KP4.5 reference config). There is no
   iso/aniso split — that is a BAO-recon convention, not a full-shape one.
-- Survey physics (HOD b1 + assembly bias + interlopers, n(z) slices, FKP
+- Survey physics (measured-clustering b1, HOD FoG, n(z) slices, FKP
   V_eff -> n_eff mapping, SSC) is imported from ``bao/core.py`` unchanged;
   only the k-band Fisher kernel is full-shape specific (dF/dk ~ k^2 over the
   fit band instead of the Silk-damped BAO kernel).
@@ -125,7 +125,9 @@ from desilike.theories.galaxy_clustering import (
 )
 from desilike.theories.primordial_cosmology import get_cosmo
 
-from tracer_forecast_emulator.util import effective_redshift, get_tracer_config, tracer_area
+from tracer_forecast_emulator.clustering import galaxy_bias
+from tracer_forecast_emulator.util import (
+    available_ntracers, effective_redshift, get_tracer_config, tracer_area)
 
 # Shared survey-physics + sampling machinery from the production BAO pipeline.
 from tracer_forecast_emulator.bao import core as bao_core
@@ -355,10 +357,8 @@ _KLIM = (0.02, 0.2, 0.005)
 #
 # A per-release constant is an easy error to make: 14000, the DR2 footprint,
 # in a DR1 pipeline runs DR1 galaxy counts over roughly twice the sky. That
-# inflates V, depresses nbar = N/V and pushes the HOD to a higher b1 for the
-# same sample. Measured on LRG2 at the fiducial: b1 2.171 -> 2.418 and
-# P0/DESI_measured 1.032 -> 1.250, i.e. it opens a theory amplitude
-# discrepancy against DESI's own spectra. A uniform 7500 is the same error,
+# inflates V, so the covariance counts modes that were not observed and takes
+# the sample for half as dense as it is. A uniform 7500 is the same error,
 # smaller.
 
 # ShapeFit template pivot/slope conventions (desilike defaults; DESI/Brieden+21).
@@ -761,7 +761,7 @@ def build_shapefit_likelihood(
     """Build the pre-recon full-shape Gaussian likelihood for one tracer bin.
 
     Mirrors bao_core.build_bao_likelihood minus every reconstruction step;
-    the survey physics (HOD b1, n(z)-driven z_eff and FKP V_eff -> n_eff,
+    the survey physics (measured-clustering b1, n(z)-driven z_eff, FKP V_eff -> n_eff,
     SSC) is shared with the BAO pipeline, evaluated with the FS band kernel.
 
     Returns a dict with:
@@ -864,9 +864,9 @@ def build_shapefit_likelihood(
 
     # ------------------------------------------------------------------
     # FKP effective volume -> effective density (FS band kernel).
-    # Per-slice nbar (cosmology-dependent via V_bin) drives per-slice HOD
-    # b1(z_i); FKP^2 is band-averaged with the FS kernel; the Brent
-    # root-find maps V_eff/V_shell back onto a single n_eff at z_eff.
+    # Per-slice nbar (cosmology-dependent via V_bin) enters the weights, and
+    # b1(z_i) holds the measured clustering constant; FKP^2 is band-averaged
+    # with the FS kernel; the Brent root-find maps V_eff/V_shell back onto a single n_eff at z_eff.
     # Verbatim pattern from bao/core.py (V_eff block), FS kernel swapped in.
     # ------------------------------------------------------------------
     nbar_3d_eff: Optional[float] = None
@@ -900,10 +900,7 @@ def build_shapefit_likelihood(
             if ni <= 0:
                 fkp_wsq_list.append(0.0)
                 continue
-            b1_i, _logMcut_i, _sv2_i, _fsat_i = bao_core._hod_halo_props(
-                nbar_comoving=float(ni), z=float(zi), cosmo=cosmo, fo=fo,
-                tracer_type=tracer_type,
-            )
+            b1_i = galaxy_bias(tracer_bin, cosmo, float(zi), data_release)
             s8_d = max(float(fo.sigma8_z(zi, of="delta_cb")), 1.0e-30)
             f_z = float(fo.sigma8_z(zi, of="theta_cb")) / s8_d
             beta = f_z / max(b1_i, 1.0e-30)
@@ -923,15 +920,8 @@ def build_shapefit_likelihood(
         if fkp_w2_avg > 0:
             idx_eff = int(np.argmin(np.abs(np.asarray(z_mid_slice) - z)))
             n_at_zeff = float(nbar_slice[idx_eff])
-            if n_at_zeff > 0:
-                b1_eff_z, _, _, _ = bao_core._hod_halo_props(
-                    nbar_comoving=n_at_zeff,
-                    z=float(z_mid_slice[idx_eff]),
-                    cosmo=cosmo, fo=fo,
-                    tracer_type=tracer_type,
-                )
-            else:
-                b1_eff_z = 1.0
+            b1_eff_z = galaxy_bias(
+                tracer_bin, cosmo, float(z_mid_slice[idx_eff]), data_release)
             s8d_eff = max(float(fo.sigma8_z(z, of="delta_cb")), 1.0e-30)
             f_eff = float(fo.sigma8_z(z, of="theta_cb")) / s8d_eff
             beta_eff = f_eff / max(b1_eff_z, 1.0e-30)
@@ -978,7 +968,7 @@ def build_shapefit_likelihood(
     nbar_comoving = float(N_tracers) / v_survey
 
     # ------------------------------------------------------------------
-    # Pre-recon damping fiducials + HOD nuisances.
+    # Pre-recon damping fiducials, b1 and the HOD FoG.
     # ------------------------------------------------------------------
     pk_lin_1d = bao_core._linear_pk_1d(fo, z=z)
     sv2_1loop, sv2_1loop_dot, sv2_1loop_ddot = bao_core._sigma_v_sq_1loop_rsd(pk_lin_1d)
@@ -990,20 +980,17 @@ def build_shapefit_likelihood(
         sv2_1loop_ddot=sv2_1loop_ddot,
     )
 
-    b1, log_M_cut, sigma_v_sq_eff, _f_sat = bao_core._hod_halo_props(
-        nbar_comoving=nbar_comoving,
+    b1 = galaxy_bias(tracer_bin, cosmo, z, data_release)
+
+    # The halo model sets only the FoG, at the density a complete fiber
+    # assignment would observe (see `bao_core._hod_halo_props`' section).
+    _log_M_cut, sigma_v_sq_eff, _f_sat = bao_core._hod_halo_props(
+        nbar_comoving=available_ntracers(tracer_bin, data_release) / v_survey,
         z=z,
         cosmo=cosmo,
         fo=fo,
         tracer_type=tracer_type,
     )
-
-    # Interloper contamination: b1_obs = (1 - f_int) * b1_true (see
-    # bao_core._get_standard_tracer_bao_params for provenance).
-    f_int = float(cfg.get("f_interloper", 0.0))
-    if not 0.0 <= f_int < 1.0:
-        raise ValueError(f"f_interloper must be in [0, 1), got {f_int}")
-    b1 = b1 * (1.0 - f_int)
 
     # Redshift-measurement error adds to the satellite-virial dispersion in
     # quadrature (no f_sat prefactor — every galaxy carries it).
@@ -1548,7 +1535,4 @@ def build_shapefit_likelihood(
         # (k, (P0 - P0_tree) / P0_tree) of the covariance's theory on the fit
         # bins up to the kernel grid's kmax; None off the windowed REPT path.
         "loop_over_tree": loop_over_tree,
-        # True where no halo mass cut on the grid reaches the sample's density,
-        # so b1 is that of the grid's lower edge (`bao_core.mass_cut_at_floor`).
-        "mass_cut_at_floor": bao_core.mass_cut_at_floor(log_M_cut),
     }

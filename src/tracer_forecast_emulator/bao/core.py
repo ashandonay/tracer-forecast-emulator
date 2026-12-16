@@ -49,12 +49,14 @@ from desilike.theories.primordial_cosmology import get_cosmo
 from tracer_forecast_emulator.util import (
     HOD_CONFIGS,
     TRACER_CONFIGS,
+    available_ntracers,
     get_tracer_config,
     latin_hypercube_samples,
     ntracers,
     nz_slices_path,
     effective_redshift,
 )
+from tracer_forecast_emulator.clustering import galaxy_bias, reference_bias
 
 warnings.filterwarnings("default")
 warnings.filterwarnings("ignore", message=".*EisensteinHu.*")
@@ -182,13 +184,10 @@ def assert_desi_fiducial(fid=None, rtol=1e-3):
 # A FRAME argument was also offered and does NOT survive: that residual is
 # +0.4% (config) and -0.6% (fourier), opposite in sign.
 #
-# The fid->MAP shift in sigma is -16.6%. Only -4.1% is the derivative/template
-# effect; -13.0% is our own HOD and damping prescriptions being RE-DERIVED at
-# the new cosmology, since `build_bao_likelihood` computes b1, Sigma_par/perp
-# and sigma_s from it. That is a modelling choice, not BAO signal-to-noise.
-# Matched against shapefit (whose
-# --fisher-cosmo moves only the evaluation point) the numbers are -4.1% vs
-# 0.1%, not a disagreement about physics.
+# Moving to the MAP changes sigma in two ways: through the derivatives and the
+# template, and through b1 and the damping scales, which `build_bao_likelihood`
+# re-derives at the new cosmology. The second is a modeling choice, not BAO
+# signal-to-noise.
 #
 # `hrdrag` moves sigma by exactly 0.00%, cancelling in sigma_q and again in the
 # ratio to DESI; the fiducial distances move 0.3%.
@@ -399,7 +398,7 @@ def _load_nz_slice_fractions(tracer_bin: str, *, data_release: str
 #
 # Used in exactly ONE place: the z_eff derivation below. The V_eff -> n_eff
 # mapping does NOT use this pivot -- it band-averages the FKP weight over the
-# BAO kernel with the galaxy power P_g(k) computed from the HOD bias
+# BAO kernel with the galaxy power P_g(k) computed from the measured-clustering bias
 # (_fkp_band_weight_sq), so nothing about the forecast's effective density
 # depends on P_0.
 # Which z_eff definition the pipeline reports. See _compute_z_eff_from_nz.
@@ -1173,12 +1172,12 @@ def _to_bao_cosmo_params(sample: Dict[str, float]) -> Tuple[Dict[str, float], fl
     where h is fixed and hrdrag is a free parameter entering through rd = hrdrag / h.
 
     The amplitude is fixed through sigma8, with A_s derived. BAO does not
-    constrain it, but the forecast needs one: the damping and the halo model
-    that sets b1 depend on the clustering at the tracer's redshift. A fixed A_s
-    would let sigma8 follow the growth of each cosmology. Near w0 + wa = 0 and
-    at low Omega_m it collapses, no halo occupation reaches the tracer's
-    density, and sigma diverges. Holding sigma8 does not make the linear P(k)
-    below Omega_m ~ 0.072 separable into wiggles and a smooth part.
+    constrain it, but the forecast needs one: the BAO damping depends on the
+    matter clustering at the tracer's redshift. The galaxy power does not, since
+    `clustering.galaxy_bias` holds its height at the measured one. A fixed A_s
+    would let sigma8, and the damping with it, follow the growth of each
+    cosmology. Holding sigma8 does not make the linear P(k) below
+    Omega_m ~ 0.072 separable into wiggles and a smooth part.
     """
     Om = float(sample["Om"])
     omega_cdm = Om * _H_FID**2 - _OMEGA_NU_FID - _OMEGA_B_FID
@@ -1407,27 +1406,6 @@ def _sigma_nl_post_from_recon(
     return sigma_perp_post, sigma_par_post
 
 
-def _tinker10_b1(nu: np.ndarray, delta_vir: float = 200.0) -> np.ndarray:
-    """Peak-background-split halo bias, Tinker et al. 2010 (arXiv:1001.3162) Eq. (6).
-
-        b_h(nu) = 1 - A nu^a / (nu^a + delta_c^a) + B nu^b + C nu^c
-
-    with nu = delta_c / sigma(M, z), delta_c = 1.686, and the coefficients'
-    Delta-dependence through y = log10(Delta) (Delta = 200, mean density, by
-    default). This is the `b_h(M)` the HOD integral in `_hod_halo_props`
-    weights.
-    """
-    delta_c = 1.686
-    y = np.log10(delta_vir)
-    A = 1.0 + 0.24 * y * np.exp(-((4.0 / y) ** 4))
-    a = 0.44 * y - 0.88
-    B = 0.183
-    b = 1.5
-    C = 0.019 + 0.107 * y + 0.19 * np.exp(-((4.0 / y) ** 4))
-    c = 2.4
-    return 1.0 - A * nu**a / (nu**a + delta_c**a) + B * nu**b + C * nu**c
-
-
 def _tinker08_f_sigma(sigma: np.ndarray, z: float, delta: float = 200.0) -> np.ndarray:
     """Tinker+2008 halo multiplicity function f(sigma) (arXiv:0803.2706, Eq. 3).
 
@@ -1450,33 +1428,25 @@ def _tinker08_f_sigma(sigma: np.ndarray, z: float, delta: float = 200.0) -> np.n
 
 # Mass grid for HMF / abundance matching. 10^10 -- 10^16 M_sun/h is wide enough
 # to bracket all DESI tracers (BGS galaxies ~10^12 to LRG/QSO hosts ~10^14) near
-# the fiducial cosmology. Where sigma8 is very low (below ~0.3) the halos above
-# 10^10 cannot supply the requested density, and `_hod_halo_props` returns the
-# lower edge as M_cut; `mass_cut_at_floor` identifies those solutions.
+# the fiducial cosmology. Where sigma8 is very low the halos above 10^10 cannot
+# supply the requested density, and `_hod_halo_props` returns the lower edge as
+# M_cut: the FoG is then that of the smallest halos on the grid.
 _LOG_M_GRID_AM = np.linspace(10.0, 16.0, 256)
 
 
-def mass_cut_at_floor(log_M_cut: float) -> bool:
-    """Whether a `_hod_halo_props` M_cut on the default mass grid is the grid's
-    lower edge rather than a solution: the halos above it hold fewer galaxies
-    than the density asked for, so the returned b1 describes a sparser sample
-    than the one forecast. A solved M_cut is always strictly above the edge."""
-    return float(log_M_cut) <= float(_LOG_M_GRID_AM[0])
-
-
 # ---------------------------------------------------------------------------
-# Central/satellite HOD on a Tinker mass function and bias.
+# Central/satellite HOD on a Tinker mass function, for the satellite velocity
+# dispersion that sets the FoG. b1 is not taken from it: see `clustering.py`.
 #
-# The forecast cannot take b1 from a table: the BAO signal goes as b1^2 P_lin,
-# and b1 itself moves with cosmology (20-27% across Omega_m 0.25-0.40). The HOD
-# supplies b1, and the satellite velocity dispersion for the FoG, at every
-# design point from the cosmology and the tracer's density alone.
+# The occupation is that of the survey's targets, so the density it is matched
+# to is the one a complete fiber assignment would observe
+# (`util.available_ntracers`), never the sampled N_tracers: observing fewer of
+# the same galaxies does not move them to other halos.
 #
 # Shape parameters are tracer-type properties of galaxy formation -- they are
 # cosmology-independent by construction and set once from the HOD literature
-# (hod.yaml, with per-tracer justification). Cosmology enters via the HMF +
-# Tinker+2010 b1 + the M_cut root-find that keeps the predicted n̄ matched to
-# the data n̄. No DESI clustering result is used.
+# (hod.yaml, with per-tracer justification). Cosmology enters via the HMF and
+# the M_cut root-find.
 #
 # Refs:
 #   Zheng+07  (2007ApJ...667..760Z)       -- 5-par HOD form (LRG-ish).
@@ -1493,18 +1463,17 @@ _HOD_SHAPE_PARAMS: Dict[str, Dict[str, float]] = HOD_CONFIGS  # see hod.yaml
 
 def _hmf_arrays(z: float, cosmo, fo, delta_vir: float,
                 log_M_grid: np.ndarray) -> Tuple[np.ndarray, np.ndarray,
-                                                 np.ndarray, np.ndarray, np.ndarray]:
-    """Per-grid-point HMF, b1_T10, and virial sigma_v^2(M,z).
+                                                 np.ndarray, np.ndarray]:
+    """Per-grid-point HMF and virial sigma_v^2(M,z).
 
         dn/dlnM  = f(sigma) rho_m / M |d ln sigma^-1 / d ln M|   (Tinker+08)
-        b1_T10   = _tinker10_b1(delta_c / sigma)
         sigma_v^2 = G M / (2 R_vir),  R_vir the physical radius at Delta
 
     sigma(M, z) is the CDM+baryon variance (`of="delta_cb"`): neutrinos do not
     cluster into halos, so they are kept out of the halo-formation source term
     (Castorina+14).
 
-    Returns (M, dn_dlogM [(Mpc/h)^-3 per dex], b1_T10, sigma_v_sq_kms2, sigma).
+    Returns (M, dn_dlogM [(Mpc/h)^-3 per dex], sigma_v_sq_kms2, sigma).
     """
     log_M = log_M_grid
     M = 10.0 ** log_M
@@ -1520,16 +1489,12 @@ def _hmf_arrays(z: float, cosmo, fo, delta_vir: float,
     dn_dlnM = np.clip(dn_dlnM, 0.0, None)
     dn_dlogM = dn_dlnM * np.log(10.0)
 
-    delta_c = 1.686
-    nu = delta_c / sigma
-    b1_T10 = _tinker10_b1(nu, delta_vir=delta_vir)
-
     R_vir_com = (3.0 * M / (4.0 * np.pi * delta_vir * rho_m_com)) ** (1.0 / 3.0)
     R_vir_phys = R_vir_com / (1.0 + z)
     G_Mpc_Msun = 4.30091e-9
     sigma_v_sq = G_Mpc_Msun * M / (2.0 * R_vir_phys)
 
-    return M, dn_dlogM, b1_T10, sigma_v_sq, sigma
+    return M, dn_dlogM, sigma_v_sq, sigma
 
 
 def _hod_halo_props(
@@ -1540,7 +1505,7 @@ def _hod_halo_props(
     tracer_type: str,
     delta_vir: float = 200.0,
     log_M_grid: np.ndarray = _LOG_M_GRID_AM,
-) -> Tuple[float, float, float, float]:
+) -> Tuple[float, float, float]:
     """HOD-weighted halo properties for a tracer of given type.
 
     Occupation, with the shape parameters from hod.yaml (per tracer type):
@@ -1561,18 +1526,10 @@ def _hod_halo_props(
     only cosmology-dependent HOD quantity: it is bisected on `log_M_grid` until
     int dn/dM N_tot = `nbar_comoving` (abundance matching; n̄_pred decreases
     monotonically in M_cut). A density outside what the grid can reach pins
-    M_cut to the grid edge. As the mass function moves with cosmology, M_cut
-    and so b1 move with it.
+    M_cut to the grid edge.
 
-    b1 is then multiplied by the tracer's `assembly_bias_factor` (decorated
-    HOD, Hearin & Watson 2013): galaxies that prefer low-bias halos at fixed
-    mass, as star-forming ELGs do, have a lower bias than the mass-only HOD
-    gives. The factor is held constant across cosmology; hod.yaml carries the
-    per-tracer value and its literature anchor.
+    Returns (log_M_cut, sigma_v_sq_eff_km2_s2, f_sat).
 
-    Returns (b1, log_M_cut, sigma_v_sq_eff_km2_s2, f_sat).
-
-    b1 -- HOD-weighted Tinker+2010 bias = <N_tot b1>/<N_tot>.
     log_M_cut -- cosmology-dependent central cutoff mass [M_sun/h, log10].
     sigma_v_sq_eff -- f_sat * <sigma_v^2>_sat. Centrals don't contribute to FoG
         (they sit at the potential minimum); only satellites pair-up with the
@@ -1601,7 +1558,7 @@ def _hod_halo_props(
         raise ValueError(f"central_form must be 'erf' or 'gaussian', got {central_form!r}")
 
     log_M = log_M_grid
-    M, dn_dlogM, b1_T10, sigma_v_sq, _ = _hmf_arrays(
+    M, dn_dlogM, sigma_v_sq, _ = _hmf_arrays(
         z=z, cosmo=cosmo, fo=fo, delta_vir=delta_vir, log_M_grid=log_M)
     dlogM = log_M[1] - log_M[0]
 
@@ -1663,25 +1620,12 @@ def _hod_halo_props(
     if n_tot <= 0.0:
         n_tot = max(nbar_comoving, 1.0e-30)
 
-    b1 = float(np.sum(dn_dlogM * N_tot * b1_T10) * dlogM / n_tot)
-
-    # Optional assembly-bias decoration. Standard HOD treats galaxies as
-    # tracers of halo mass alone; decorated HOD (Hearin & Watson 2013) allows
-    # a secondary halo property (concentration, formation time, environment)
-    # to modulate galaxy occupation. For star-formers (ELGs), the literature
-    # consistently finds galaxies prefer LOW-bias halos at fixed mass
-    # (Hadzhiyska+22 2022MNRAS.509..501H; Yuan+22; Lin+23), giving a net
-    # downward correction to the HOD-mass-only bias by ~10-25%.
-    # The factor is set per tracer type in hod.yaml; defaults to 1.0 (no AB).
-    assembly_bias_factor = float(params.get("assembly_bias_factor", 1.0))
-    b1 *= assembly_bias_factor
-
     n_sat = float(np.sum(dn_dlogM * N_sat) * dlogM)
     f_sat = n_sat / n_tot
     # f_sat * <sigma_v^2>_sat collapses to <N_sat sigma_v^2>/<N_tot>.
     sigma_v_sq_eff = float(np.sum(dn_dlogM * N_sat * sigma_v_sq) * dlogM / n_tot)
 
-    return b1, log_Mcut, sigma_v_sq_eff, f_sat
+    return log_Mcut, sigma_v_sq_eff, f_sat
 
 
 def _sigma_fog_from_sigma_v_sq(
@@ -1858,6 +1802,9 @@ def _get_standard_tracer_bao_params(
     fo,
     f: float,
     pk_lin_1d,
+    b1: float,
+    b1_fid: float,
+    nbar_available: float,
     nbar_comoving: float,
     nbar_ang: float,
     cosmo,
@@ -1870,37 +1817,26 @@ def _get_standard_tracer_bao_params(
     ) -> Dict[str, float]:
     """Return standard galaxy-tracer BAO nuisance parameters for Fisher forecasts.
 
-    b1 is computed via a Zheng+07-style central/satellite HOD with tracer-type
-    shape parameters (see _HOD_SHAPE_PARAMS). M_cut is solved to reproduce the
-    cosmology-dependent n̄, and b1 = <N_tot b1_T10> / <N_tot>. No DESI-derived
-    bias values are used. The HOD satellite branch sets the FoG via a
-    satellite-weighted virial velocity dispersion.
+    `b1` is the measured-clustering bias at the sampled cosmology and `b1_fid`
+    the one at the fiducial (`clustering.py`). The FoG comes from a Zheng+07-style
+    central/satellite HOD with tracer-type shape parameters (see
+    _HOD_SHAPE_PARAMS), matched to `nbar_available`, the comoving density of the
+    tracers a complete fiber assignment would observe: its satellite-weighted
+    virial velocity dispersion. `nbar_comoving`, the sampled density, sets the
+    shot noise of reconstruction.
     """
     tracer_type = str(cfg.get("tracer_type", "")).strip()
     if not tracer_type:
         raise ValueError(
             "tracer_type is required in tracers.yaml for HOD-driven forecasts."
         )
-    b1, log_M_cut, sigma_v_sq_eff, _f_sat = _hod_halo_props(
-        nbar_comoving=float(nbar_comoving),
+    _log_M_cut, sigma_v_sq_eff, _f_sat = _hod_halo_props(
+        nbar_comoving=float(nbar_available),
         z=float(z),
         cosmo=cosmo,
         fo=fo,
         tracer_type=tracer_type,
     )
-
-    # Interloper / catastrophic-redshift contamination: a fraction f_int of
-    # catalog objects are misidentified (line confusion for ELG/QSO,
-    # essentially zero for LRG/BGS). They contribute to the catalog number
-    # density but carry no BAO signal at the assigned z, so the observed
-    # effective bias is b1_obs = (1 - f_int) * b1_true. The Kaiser correction
-    # at order f_int * f² is sub-percent and ignored. Source: Adame+24
-    # Table 2 / Massara+24 / Yuan+24. f_int comes from spectroscopic
-    # completeness analysis, not from σ-fitting to DESI -- policy-clean.
-    f_int = float(cfg.get("f_interloper", 0.0))
-    if not 0.0 <= f_int < 1.0:
-        raise ValueError(f"f_interloper must be in [0, 1), got {f_int}")
-    b1 = b1 * (1.0 - f_int)
 
     # Redshift-measurement error (instrumental). Applies to every galaxy
     # equally (no f_sat prefactor — both centrals and satellites carry
@@ -1915,15 +1851,13 @@ def _get_standard_tracer_bao_params(
     else:
         sigma_fog = 0.0
 
-    # The reconstruction Wiener filter and shot-displacement term use the
-    # b1 value DESI committed to at the analysis stage (cfg["bias_recon"]),
-    # not the HOD-derived intrinsic bias. These can differ — the HOD b1
-    # reflects the underlying tracer-halo relation, while bias_recon is
-    # an analysis-pipeline choice (typically a round number matched to
-    # the EZmocks). For Σ_post we want the value that drove DESI's actual
-    # recon, since Σ_post characterizes the residual damping from that
-    # specific Wiener filter.
-    b1_recon = float(cfg.get("bias_recon", b1))
+    # The reconstruction Wiener filter and shot-displacement term use the b1
+    # DESI committed to at the analysis stage (cfg["bias_recon"], typically a
+    # round number matched to the EZmocks), since Sigma_post characterizes the
+    # residual damping from that specific filter. It is a fiducial-cosmology
+    # value. The filter sees the galaxy field, whose height is fixed, so at
+    # another cosmology it moves with b1.
+    b1_recon = float(cfg.get("bias_recon", b1_fid)) * float(b1) / float(b1_fid)
     sigma_perp_post, sigma_par_post = _sigma_nl_post_from_recon(
         pk_lin_1d=pk_lin_1d,
         b1=b1_recon,
@@ -2253,15 +2187,14 @@ def build_bao_likelihood(
 
     # Apply FKP V_eff rescaling using the signal-relevant galaxy power
     # P_g(k_BAO, z) = b1(z)^2 * Kaiser(z) * P_lin(k_BAO, z), evaluated per
-    # redshift slice. Per-slice nbar_3d (cosmology-dependent via V_bin) drives
-    # per-slice abundance matching for b1(z_i); growth suppression enters via
-    # P_lin(k_BAO, z). No DESI-derived bias values used.
+    # redshift slice. b1(z_i) holds the measured clustering amplitude constant
+    # across the bin (`clustering.galaxy_bias`).
     nbar_3d_eff: Optional[float] = None
     v_shell_for_footprint: Optional[float] = None
     # Its only output is the n_eff injected into the footprint, which only
     # desilike's UNWINDOWED covariance reads. The windowed Fourier path (thecov
-    # kernels) and the lean config path never do, yet both ran it -- per-slice HOD
-    # solves and a Brent root-find, every sample.
+    # kernels) and the lean config path never do, and it costs a bias per slice and
+    # a Brent root-find.
     _need_footprint_density = not (lean or windowed_cov)
     if _need_footprint_density:
         try:
@@ -2290,11 +2223,6 @@ def build_bao_likelihood(
                 print(f"WARNING {tracer_bin}: covariance density fell back to "
                       f"'{_nbar_src}' instead of DESI NX -- this sigma is NOT "
                       "the production density.", file=sys.stderr, flush=True)
-            tracer_type_slice = str(cfg.get("tracer_type", "")).strip()
-            if not tracer_type_slice:
-                raise ValueError(
-                    f"tracer_type missing from tracers.yaml entry for {tracer_bin!r}."
-                )
             fkp_wsq_list = []
             slice_b1_list = []
             P_g_per_slice: List[np.ndarray] = []
@@ -2304,10 +2232,7 @@ def build_bao_likelihood(
                     slice_b1_list.append(0.0)
                     P_g_per_slice.append(np.zeros_like(_BAO_K_GRID))
                     continue
-                b1_i, _logMcut_i, _sv2_i, _fsat_i = _hod_halo_props(
-                    nbar_comoving=float(ni), z=float(zi), cosmo=cosmo, fo=fo,
-                    tracer_type=tracer_type_slice,
-                )
+                b1_i = galaxy_bias(tracer_bin, cosmo, float(zi), data_release)
                 s8_d = max(float(fo.sigma8_z(zi, of="delta_cb")), 1.0e-30)
                 f_z = float(fo.sigma8_z(zi, of="theta_cb")) / s8_d
                 beta = f_z / max(b1_i, 1.0e-30)
@@ -2357,15 +2282,8 @@ def build_bao_likelihood(
             if fkp_w2_avg > 0:
                 idx_eff = int(np.argmin(np.abs(np.asarray(z_mid_slice) - z_eff)))
                 n_at_zeff = float(nbar_slice[idx_eff])
-                if n_at_zeff > 0:
-                    b1_eff_z, _, _, _ = _hod_halo_props(
-                        nbar_comoving=n_at_zeff,
-                        z=float(z_mid_slice[idx_eff]),
-                        cosmo=cosmo, fo=fo,
-                        tracer_type=tracer_type_slice,
-                    )
-                else:
-                    b1_eff_z = 1.0
+                b1_eff_z = galaxy_bias(
+                    tracer_bin, cosmo, float(z_mid_slice[idx_eff]), data_release)
                 s8d_eff = max(float(fo.sigma8_z(z_eff, of="delta_cb")), 1.0e-30)
                 f_eff = float(fo.sigma8_z(z_eff, of="theta_cb")) / s8d_eff
                 beta_eff = f_eff / max(b1_eff_z, 1.0e-30)
@@ -2518,6 +2436,9 @@ def build_bao_likelihood(
         fo=fo,
         f=f,
         pk_lin_1d=pk_lin_1d,
+        b1=galaxy_bias(tracer_bin, cosmo, z, data_release),
+        b1_fid=reference_bias(tracer_bin, data_release)[0],
+        nbar_available=available_ntracers(tracer_bin, data_release) / v_survey,
         nbar_comoving=nbar_comoving,
         nbar_ang=nbar_ang,
         cosmo=cosmo,

@@ -119,11 +119,6 @@ _REQUIRED_HOD_KEYS = {
     "log_M1_over_Mcut",
     "alpha_sat",
 }
-# Optional HOD keys with their defaults. Float-coerced and passed through to
-# `_hod_halo_props` in prep_covar.py.
-_OPTIONAL_HOD_FLOAT_KEYS = {
-    "assembly_bias_factor": 1.0,  # decorated-HOD multiplier on b1 (Hadzhiyska+22)
-}
 # Optional HOD keys that are strings (left as-is by the loader).
 _OPTIONAL_HOD_STR_KEYS = {
     "central_form",               # "erf" (default in _hod_halo_props) or "gaussian"
@@ -134,8 +129,8 @@ def _load_hod_configs(path: Path) -> Dict[str, Dict[str, object]]:
     """Load and validate ``hod.yaml``.
 
     Returns a dict keyed by tracer_type ("BGS", "LRG", "ELG", "MIX", "QSO")
-    with float-coerced shape parameters plus any optional fields
-    (``central_form``, ``assembly_bias_factor``). Cosmology-independent by
+    with float-coerced shape parameters plus the optional
+    ``central_form``. Cosmology-independent by
     construction; M_cut is solved per cosmology inside `_hod_halo_props`.
     """
     if not path.exists():
@@ -155,8 +150,6 @@ def _load_hod_configs(path: Path) -> Dict[str, Dict[str, object]]:
         if missing:
             raise ValueError(f"HOD config for {key!r} missing keys: {sorted(missing)}")
         entry: Dict[str, object] = {k: float(cfg[k]) for k in _REQUIRED_HOD_KEYS}
-        for k, default in _OPTIONAL_HOD_FLOAT_KEYS.items():
-            entry[k] = float(cfg.get(k, default))
         for k in _OPTIONAL_HOD_STR_KEYS:
             if k in cfg:
                 entry[k] = str(cfg[k])
@@ -237,6 +230,7 @@ def get_tracer_config(tracer_bin: str, analysis: str | None = None,
 
 _CSV_NAME_MAP = {"LRG3_ELG1": "LRG3+ELG1", "Lya_QSO": "Lya QSO"}
 _NTRACERS_CACHE: Dict[str, Dict[str, float]] = {}  # data_release -> {csv_label: passed}
+_AVAILABLE_CACHE: Dict[str, Dict[str, float]] = {}   # data_release -> {component: passed/comp}
 _COMPONENTS_CACHE: Dict[str, Dict[str, float]] = {}  # data_release -> {component: passed}
 
 _DATASET_AREA_FALLBACK = {"dr1": 7500.0, "dr2": 14000.0}
@@ -344,11 +338,9 @@ def ntracers(tracer_bin: str, data_release: str = "dr1") -> float:
     """Return the DESI 'passed' N_tracers for ``tracer_bin`` from
     ``data/{data_release}/desi_data.csv`` in the repo (data_release in {dr1, dr2}).
 
-    The HOD M_cut root-find depends on nbar = N_tracers / V_eff, so any
-    pipeline configuration that compares predictions against bundle data must
-    use the actual sample size for that tracer/release — not a generic default.
-    Using a mismatched N silently shifts the HOD-weighted b1 and invalidates
-    downstream b1/f_AB calibration.
+    Shot noise and the FKP weights depend on it, so any pipeline configuration
+    that compares predictions against bundle data must use the actual sample
+    size for that tracer/release — not a generic default.
     """
     # Bins declaring `components` are not in desi_data.csv, which only carries
     # the BAO combinations (there is no LRG3 row, only LRG3+ELG1). Sum the
@@ -381,6 +373,25 @@ def ntracers(tracer_bin: str, data_release: str = "dr1") -> float:
         raise KeyError(f"No {data_release} N_tracers for {tracer_bin!r} (looked up as {key!r}). "
                        f"Available: {sorted(cache)}")
     return cache[key]
+
+
+def available_ntracers(tracer_bin: str, data_release: str = "dr1") -> float:
+    """Tracers in ``tracer_bin`` that a complete fiber assignment of the release's
+    footprint would observe: passed / comp, summed over the bin's rows of
+    ``desi_tracers.csv``. It describes the galaxies on the sky, so it does not
+    depend on the design variable N_tracers."""
+    import pandas as pd
+    if data_release not in _AVAILABLE_CACHE:
+        tdf = pd.read_csv(reference_table_path(data_release, "desi_tracers.csv"))
+        _AVAILABLE_CACHE[data_release] = {
+            str(r["tracer"]): float(r["targets"]) * float(r["efficiency"])
+            for _, r in tdf.iterrows()}
+    cache = _AVAILABLE_CACHE[data_release]
+    missing = [c for c in _bin_components(tracer_bin) if c not in cache]
+    if missing:
+        raise KeyError(f"desi_tracers.csv ({data_release}) has no rows {missing} for "
+                       f"{tracer_bin!r}; available: {sorted(cache)}")
+    return float(sum(cache[c] for c in _bin_components(tracer_bin)))
 
 
 def dr1_ntracers(tracer_bin: str) -> float:
