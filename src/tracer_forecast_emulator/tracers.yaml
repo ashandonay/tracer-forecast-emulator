@@ -7,9 +7,9 @@
 #   zrange           [z_min, z_max] redshift slice covered by the sample
 #                    (survey-design quantity; cosmology-independent).
 #   bias_recon       Linear bias used at reconstruction time. Fixed by the
-#                    DESI BAO analysis (Adame+24 DR1 BAO paper); not a
-#                    cosmology-dependent fit value. Used in the Wiener
-#                    filter inside `_sigma_nl_post_from_recon`.
+#                    DESI BAO analysis (Adame+24 DR1 BAO paper) at the
+#                    fiducial cosmology; at another it moves with b1. Used in
+#                    the Wiener filter inside `_sigma_nl_post_from_recon`.
 #   smoothing_scale  Reconstruction smoothing R [Mpc/h]. DESI uses 15 for
 #                    galaxy tracers and 30 for QSO (sparser sample needs
 #                    larger smoothing).
@@ -17,15 +17,6 @@
 #                    Currently set only for QSO (broad-emission-line
 #                    redshifts ~600 km/s). Other tracers use narrow
 #                    forbidden lines (~50 km/s), contribution negligible.
-#   f_interloper     (optional) Fraction of catalog objects misidentified
-#                    (line confusion / catastrophic redshifts). Effect:
-#                    multiplies the observed bias by (1 − f_int), since
-#                    interlopers are uncorrelated with LSS at the assigned
-#                    z and only the (1−f) true fraction carries the signal.
-#                    Values: BGS ~0, LRG ~0.002, ELG ~0.07, QSO ~0.02
-#                    (Adame+24 Table 2 / DESI SV completeness; Massara+24,
-#                    Yuan+24 for ELG modeling). Physics-derivable, no σ
-#                    calibration to DESI involved.
 #   z_eff            DESI's published DR1 value, kept as a REFERENCE and
 #                    fallback -- no production generator reads it.
 #                    Every generator derives z_eff per sample from the n(z)
@@ -89,7 +80,10 @@
 #                    ~/data/desi/nz_slices/<tracer>_nz_slices.csv).
 #   - Σ_perp, Σ_par  Post-reconstruction BAO damping
 #                    (`_sigma_nl_post_from_recon`).
-#   - b1, M_cut      HOD-weighted Tinker bias and central mass
+#   - b1             From the measured clustering strength (`clustering.py`,
+#                    data/{release}/clustering_amplitude.csv). The measurement
+#                    is of the catalog, so it includes misidentified redshifts.
+#   - M_cut, FoG     HOD central mass and satellite velocity dispersion
 #                    (`_hod_halo_props`).
 
 BGS:
@@ -97,7 +91,6 @@ BGS:
   zrange: [0.1, 0.4]
   bias_recon: 1.5
   smoothing_scale: 15.0
-  f_interloper: 0.0              # bright low-z sample, essentially no line confusion
   data_release:
     dr1:
       area_deg2: 7473  # DESI 2024 II Table 2, after priority+imaging vetoes
@@ -108,7 +101,6 @@ LRG1:
   zrange: [0.4, 0.6]
   bias_recon: 2.0
   smoothing_scale: 15.0
-  f_interloper: 0.002            # Adame+24 Table 2; LRGs essentially clean
   data_release:
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
@@ -119,7 +111,6 @@ LRG2:
   zrange: [0.6, 0.8]
   bias_recon: 2.0
   smoothing_scale: 15.0
-  f_interloper: 0.002            # Adame+24 Table 2
   data_release:
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
@@ -136,7 +127,6 @@ LRG3_ELG1:
   zrange: [0.8, 1.1]
   bias_recon: 1.6
   smoothing_scale: 15.0
-  f_interloper: 0.03             # bias-weighted blend of LRG3 (~0.002) and ELG1 (~0.05)
   data_release:
     dr1:
       area_deg2: 5740                # DESI 2024 II Table 2, LRG-dominated combined bin
@@ -154,7 +144,6 @@ LRG3:
   zrange: [0.8, 1.1]
   bias_recon: 2.0                # LRG value, as LRG1/LRG2 - not the MIX blend
   smoothing_scale: 15.0          # unused pre-recon; kept for schema symmetry
-  f_interloper: 0.002            # LRG value (Adame+24 Table 2), not the blend
   components: [LRG3]             # N from desi_tracers.csv, not desi_data.csv
   nz_slices: LRG3                # LRG-only slices, not the LRG+ELG1 combination
   data_release:
@@ -167,7 +156,6 @@ ELG2:
   zrange: [1.1, 1.6]
   bias_recon: 1.2
   smoothing_scale: 15.0
-  f_interloper: 0.07             # Adame+24 / Yang+24: [OII] vs OIII/Hβ confusion ~5-10%
   data_release:
     dr1:
       area_deg2: 5924  # DESI 2024 II Table 2, after priority+imaging vetoes
@@ -178,7 +166,6 @@ QSO:
   zrange: [0.8, 2.1]
   bias_recon: 2.1
   smoothing_scale: 30.0
-  f_interloper: 0.02             # Adame+24 Table 2; broad-line catastrophic z
   # QSO redshifts are from broad emission lines (Mg II, C IV) with
   # intrinsic precision ~600 km/s. This contributes LOS smearing
   # comparable to or larger than satellite virial motion and is the

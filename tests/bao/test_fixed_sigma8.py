@@ -1,8 +1,7 @@
 """Every sampled BAO cosmology has the fiducial sigma8, with A_s derived.
 
-With A_s fixed, sigma8 follows the growth of each cosmology. Near w0 + wa = 0 it
-collapses, the HOD's mass cut runs into the bottom of the halo-mass grid, and b1
-(so sigma) means nothing.
+With A_s fixed, sigma8 follows the growth of each cosmology and collapses near
+w0 + wa = 0, taking the BAO damping with it.
 """
 import math
 
@@ -10,7 +9,7 @@ import pytest
 
 from tracer_forecast_emulator.bao import core
 
-# The last two are where a fixed A_s leaves sigma8 too small to host LRG2.
+# The last two are where a fixed A_s leaves sigma8 far below the fiducial.
 SAMPLES = [
     {"Om": 0.15},
     {"Om": 0.9},
@@ -57,7 +56,6 @@ def test_sampled_cosmologies_have_the_fiducial_sigma8(sample):
 @pytest.mark.parametrize("sample", SAMPLES)
 def test_the_halo_model_hosts_the_sample(sample):
     cosmo = _cosmo(sample)
-    b1, logMcut = core._hod_halo_props(
-        4e-4, 0.7, cosmo, cosmo.get_fourier(), "LRG")[:2]
+    logMcut = core._hod_halo_props(
+        4e-4, 0.7, cosmo, cosmo.get_fourier(), "LRG")[0]
     assert logMcut > core._LOG_M_GRID_AM[0] + 1.0
-    assert 1.0 < b1 < 5.0

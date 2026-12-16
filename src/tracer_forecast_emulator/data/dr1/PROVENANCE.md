@@ -17,10 +17,23 @@ nothing here is hand-edited.
 | \`{tracer}_desi_nx.csv\` | \`nbar_desi_nx\` = selection-weighted <NX>, \`S1_weight\` = sum WEIGHT, per slice (2411.12020 Eqs. 8.1-8.3) | reduced from DESI v1.5 **randoms** |
 | \`desi_data.csv\` | per-tracer \`passed\` counts + published BAO sigma | DESI 2024 III/V tables |
 | \`desi_tracers.csv\` | per-component targets/comp/efficiency, for bins declaring \`components\` | DESI 2024 V Table 1 |
+| `clustering_amplitude.csv` | linear b1 (and its 1σ error) at DESI's fiducial cosmology and `z_ref`: the measured height of each bin's galaxy power spectrum | `survey/make_clustering_amplitude.py` from DESI's DR1 full-shape likelihood files; LRG3_ELG1 from the v1.5 catalogs + randoms |
 | `lya/dr1_lya_qso_tracer_counts.csv` | Lya x QSO tracer counts per Delta z = 0.05 (z > 1.77; 709,565, DESI 2024 IV Table 1) | `survey/make_lya_qso_nz.py` from the DR1 VAC **zlya v1.0** quasar catalog |
 | `lya/Lya_QSO_forest_noise_regionB.npz` | the same for region B (rest frame 920-1020 A), with P_N = 1/w - 7.5 var_lss_B + var_lss_B - var_lss_A so Lyb absorption counts as noise | `survey/make_lya_noise.py --region B` from **lya-deltas v1.0** (`delta-lyb-0-0`, 1.3 GB) |
 | `lya/Lya_QSO_forest_noise.npz` | Lya forest pixel-noise power P_N per sightline segment, histogrammed in log10(P_N/Å) per absorber-redshift bin (coverage-weighted), plus footprint area and picca's eta/var_lss | `survey/make_lya_noise.py` from the DR1 VAC **lya-deltas v1.0** (`delta-lya-0-0`, 5.5 GB) |
 | `lya/dr1_p1d_smooth.csv`, `lya/dr1_lya_flux_params.csv` | DR1 Lya P_1D (smoothed, blinded; z, k [s/km], P [km/s]) and beta_F(z) + Arinyo-i-Prats parameters | `survey/make_lya_p1d.py` from Karacayli+2025 (arXiv:2505.07974), doi:10.5281/zenodo.16943723 (CC-BY-4.0) |
+
+## The clustering amplitude table
+
+b1 is read off the fit at the fiducial cosmology because b1² times the matter
+power is what the spectrum measures; `clustering.py` uses only that product. The
+`spectrum` column says whose power spectrum the fit used. DESI publishes none for
+the combined 0.8 < z < 1.1 LRG + ELG sample it uses for BAO, so that one is
+measured here with pypower. The same code run on LRG3 alone
+(`--spectrum LRG3`, then `--fit LRG3 --own`) reproduces DESI's published LRG3
+spectrum well within its errors, and its b1. `b1_err` is recorded for reference;
+the forecast does not use it. The measurement is of the catalog, so a bin's b1
+includes the dilution by misidentified redshifts.
 
 ## The Lya forest noise table
 
@@ -118,6 +131,7 @@ expected and neither a defect:
 ## Checksums
 
 ```
+c6edba474ef5902ff2309248a711c0297defef85dd067ae83a1e0084970fc0e4  clustering_amplitude.csv
 ebde2d1d8edcf822bac4148610b5ae367f441da0e6ed7a0aaef0fc6dbdeba210  desi_data.csv
 4ea277c800b428fdf0f91feb888641fab23d71a3e8a649c59bfcb783e976300b  desi_tracers.csv
 52b677d47c0684cbf4bd223e77fc9a42330576e3283d41a1c71dcb7b7211cac4  BGS_desi_nx.csv

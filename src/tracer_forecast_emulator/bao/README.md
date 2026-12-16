@@ -340,8 +340,8 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
   + the frame `_FID`). `h` is fixed; `r_drag` enters via `r_d = h·r_drag / h_fid`.
 - **Amplitude:** every sampled cosmology has the fiducial σ8 (total matter,
   z = 0), and A_s is derived (`core._to_bao_cosmo_params`). BAO constrains
-  neither; σ8 is the one held because the damping and the halo model depend on
-  late-time clustering. ShapeFit samples `ln10A_s` instead.
+  neither; σ8 is the one held because the BAO damping depends on late-time matter
+  clustering. The height of the galaxy power spectrum is fixed separately (below). ShapeFit samples `ln10A_s` instead.
 - **σ(D_V/r_d)** from the Fourier 2×2 cov uses the AP combination
   `D_V/r_d = (z · (D_M/r_d)² · (D_H/r_d))^(1/3)`
   (`fourier_space._cov_to_sigma_triplet`); the config frame produces it natively.
@@ -354,14 +354,19 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
   Σ∥ ~ N(fid, 2), σ_s ~ N(fid, 2), centred on our physics fiducials; `dbeta` fixed
   in monopole-only (qiso) fits. Config derivatives are 5-point finite differences;
   Fourier's desilike Fisher is exact.
-- **Galaxy bias is derived, not tabulated.** The BAO signal goes as b1² P_lin and
-  b1 moves with cosmology, so every design point computes it from a
-  central/satellite HOD on a Tinker+08 mass function and Tinker+10 halo bias
-  (`core._hod_halo_props`). The HOD's central mass M_cut is solved so the HOD
-  reproduces the tracer's density at that cosmology; the other shape parameters
-  and a per-type assembly-bias factor are fixed from pre-DESI literature in
-  `hod.yaml`, which cites each value. The same HOD's satellites set the FoG
-  velocity dispersion. No DESI clustering measurement sets b1.
+- **Galaxy bias holds the measured clustering fixed.** The signal and the cosmic
+  variance depend on the height of the galaxy power spectrum, which is observed.
+  `clustering.galaxy_bias` returns the b1 that gives the sampled matter field the
+  height DR1 measured for the bin (`data/dr1/clustering_amplitude.csv`, built by
+  `survey/make_clustering_amplitude.py`), in fiducial coordinates and averaged
+  over the BAO scales. It depends on the cosmology and not on `N_tracers`, which
+  counts the fibers spent on a fixed set of targets: N enters the shot noise, the
+  FKP weights and reconstruction. The Lyα forest's b_F and the quasars' b_Q are
+  held the same way. DESI's BAO errors are not an input.
+- **The halo model sets only the Finger-of-God damping**: the velocity dispersion
+  of the satellites of a central/satellite HOD on a Tinker+08 mass function
+  (`core._hod_halo_props`, shapes from the literature in `hod.yaml`). Its mass cut
+  is solved at the density of the survey's targets, `util.available_ntracers`.
 
 ---
 

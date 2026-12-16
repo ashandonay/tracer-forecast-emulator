@@ -14,6 +14,48 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.7.0] - 2026-12-15
+
+### Added
+
+- `clustering.galaxy_bias`: the b1 at which a cosmology's galaxy power spectrum
+  has the height DR1 measured for the bin, seen in fiducial coordinates and
+  averaged over 0.06 < k < 0.20 h/Mpc.
+- `data/dr1/clustering_amplitude.csv`, the measured height of every galaxy and
+  quasar bin, and `survey/make_clustering_amplitude.py`, which builds it. DESI
+  publishes no power spectrum for LRG3_ELG1, so the script measures that one from
+  the catalogs.
+- `util.available_ntracers`: the tracers of a bin that a complete fiber
+  assignment would observe.
+
+### Changed
+
+- BAO and ShapeFit forecasts take b1 from the measured clustering instead of
+  matching a halo model to the sampled density. `N_tracers` no longer moves b1:
+  it enters through the shot noise, the FKP weights and reconstruction. Before,
+  fewer observed tracers meant a higher bias and so a σ that rose too slowly.
+- The bias reconstruction uses (`bias_recon`) is the fiducial one and follows b1
+  to other cosmologies.
+- The halo model sets only the Finger-of-God damping, at the density of the
+  survey's targets. `_hod_halo_props` no longer returns a bias.
+- The Lyα forest and quasar biases hold the measured power at BAO scales instead
+  of b σ8(z).
+
+### Removed
+
+- The per-row `mass_cut_at_floor` of ShapeFit `covar` datasets, its warning, and
+  `bao.core.mass_cut_at_floor`: no ShapeFit label uses the halo model.
+- `f_interloper` in `tracers.yaml` and `assembly_bias_factor` in `hod.yaml`. The
+  measured bias includes both effects.
+
+**Labels:** every BAO quantity (`fourier`, `config`, `lya`) and ShapeFit `covar`
+move. At the fiducial cosmology and DR1's counts the galaxy and quasar σ move by
+-13% to +10%, and Lyα does not move. Away from DR1's counts and the fiducial the
+change is larger: σ rises up to several-fold at low `N_tracers`. Regenerate these
+datasets and retrain their emulators. ShapeFit `mean` labels are unchanged.
+`eval.py`'s live forecasts no longer match checkpoints trained on earlier labels,
+and nothing raises: score those against their own stored test set.
+
 ## [0.6.1] - 2026-12-15
 
 ### Added
