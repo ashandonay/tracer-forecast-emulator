@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Write the Lya_QSO table bedcosmo loads into its emulator slot.
 
-    python make_lya_table.py --out $SCRATCH/tracer-forecast-emulator/bao/models/dr1/base/lya/v3_absolute/Lya_QSO.npz
+    python make_lya_table.py --out $SCRATCH/tracer-forecast-emulator/bao/models/dr1/base/lya/v4_absolute/Lya_QSO.npz
 
 By default (--output absolute) the table is the forecast's own sigma(D_H/r_d),
 sigma(D_M/r_d) and their correlation at z_eff = 2.33, as the other tracers'
