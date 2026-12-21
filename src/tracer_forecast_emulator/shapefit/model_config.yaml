@@ -8,7 +8,8 @@
 # score ratio is within max(2 x seed noise, 5%) of the best. Extended cosmo models
 # want different shapes, so each has its own blocks; name them with --nn-model.
 
-# The base COVAR emulator (searched on LRG1 + LRG2, base covar/v1). Symlog
+# The base COVAR emulator (searched on LRG1 + LRG2 of a prior-box base covar
+# set; covar/v1 trains with it). Symlog
 # targets are required: raw targets win the median but lose QSO's tail 2.6-3.7x.
 # Train for 10k epochs: at 20k this net diverges at a late LR restart and the
 # extra epochs only overfit.
@@ -52,7 +53,8 @@ mean:
   lr_gamma: 0.5
   grad_clip: 1.0
 
-# The base_w_wa COVAR emulator (searched on LRG1 + LRG2, base_w_wa covar/v1).
+# The base_w_wa COVAR emulator (searched on LRG1 + LRG2 of a prior-box base_w_wa
+# covar set; covar/v1 trains with it).
 # Every width from 64 to 160 at 13 blocks scored within 5%, so the smallest won.
 # Train for 10k epochs.
 base_w_wa_covar:
