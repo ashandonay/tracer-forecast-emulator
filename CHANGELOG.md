@@ -14,6 +14,26 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.7.1] - 2026-12-20
+
+### Changed
+
+- The 20,000-row datasets generated with 0.7.0 are now `v1` of each set they
+  belong to: bao `base` and `base_omegak_w_wa` `fourier/v1` and `lya/v1` (each
+  with its `_sigma_hrdrag_scaled` copy) and shapefit `base` and `base_w_wa`
+  `covar/v1`. Their emulators are deployed under the same names
+  (`fourier/v1_sigma_hrdrag_scaled`, `lya/v1_sigma_hrdrag_scaled`,
+  `covar/v1`); the omegak `fourier` nets carry no sigma cap, so the
+  `_cap100` suffix is gone. Earlier versions of these sets are no longer under
+  `data_root()`.
+- The `model_config.yaml` usage examples name these data directories, and the
+  stored-label test in `tests/bao/test_fourier_eval_windowed.py` reads
+  `fourier/v1`.
+
+### Labels
+
+Unchanged: this renames datasets and emulators; the labels are 0.7.0's.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

@@ -17,8 +17,8 @@ call that windows the WRONG thing:
 
   1. 'fourier' passes windowing through to run_fisher and 'covar' does not
      (wiring only -- no cosmology, runs anywhere);
-  2. 'fourier' reproduces REAL stored labels (the v3 set) while 'covar' does
-     not (semantics -- needs the kernels and v3).
+  2. 'fourier' reproduces REAL stored labels (the v1 set) while 'covar' does
+     not (semantics -- needs the kernels and v1).
 """
 import os
 from pathlib import Path
@@ -48,8 +48,8 @@ _FIXED_COSMO = {"Ok": 0.0, "w0": -1.0, "wa": 0.0}
 _SAMPLE = {"N_tracers": 6.0e5, "Om": 0.31, "hrdrag": 101.0, **_FIXED_COSMO}
 
 
-def _v3_dir():
-    """The windowed Fourier v3 training set, or None if it is not on this box.
+def _stored_dir():
+    """The windowed Fourier v1 training set, or None if it is not on this box.
 
     Resolves the root through `util._scratch_root` rather than reading
     os.environ["SCRATCH"] directly. An unset SCRATCH is the local convention
@@ -63,7 +63,7 @@ def _v3_dir():
         root = util.data_root("bao")
     except Exception:                                          # pragma: no cover
         return None
-    p = root / "training_data/dr1/base/fourier/v3"
+    p = root / "training_data/dr1/base/fourier/v1"
     return p if (p / f"{TRACER}_test.npz").exists() else None
 
 
@@ -158,10 +158,10 @@ def test_fourier_wires_windowing_through_and_covar_does_not(monkeypatch, tracer)
 @pytest.mark.slow
 def test_fourier_reproduces_the_stored_windowed_labels():
     """Semantics: the eval ground truth IS the generator's own computation."""
-    data_dir = _v3_dir()
+    data_dir = _stored_dir()
     if data_dir is None:
-        pytest.skip("needs the windowed Fourier v3 training set "
-                    "(bao/training_data/dr1/base/fourier/v3)")
+        pytest.skip("needs the windowed Fourier v1 training set "
+                    "(bao/training_data/dr1/base/fourier/v1)")
     try:
         from tracer_forecast_emulator import util
     except Exception as exc:                                   # pragma: no cover

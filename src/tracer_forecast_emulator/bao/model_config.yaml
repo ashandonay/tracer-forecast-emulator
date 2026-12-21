@@ -134,7 +134,7 @@ dr1_base_omegak_w_wa_config:
 # kernels kmax 0.3) whose labels were in theta's own coordinates. The fiducial-
 # coordinates base datasets (fourier/) train with the same entry. Select with:
 #   --analysis bao --data-release dr1 --cosmo-model base --quantity fourier \
-#     --data-dir v3_sigma_hrdrag_scaled --nn-model dr1_base_fourier
+#     --data-dir v1_sigma_hrdrag_scaled --nn-model dr1_base_fourier
 #
 # DECISION: 64/6/4 (198979 params), symlog targets, replacing the 6/4/4 found on
 # the earlier theta-coordinate set -- which production beats by 6x on every tracer.
@@ -202,7 +202,7 @@ dr1_base_fourier:
 # refer to it. fourier/v1 is drawn from the prior box alone (N log-uniform over
 # util.ntracers_range) and trains with the same entry. Select with:
 #   --analysis bao --data-release dr1 --cosmo-model base_omegak_w_wa \
-#     --quantity fourier --data-dir v1_sigma_hrdrag_scaled_cap100 \
+#     --quantity fourier --data-dir v1_sigma_hrdrag_scaled \
 #     --nn-model dr1_base_omegak_w_wa_fourier_fidcoords
 #
 # DECISION: 96/6/4 (446211 params), symlog targets, at 10000 epochs.
