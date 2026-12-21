@@ -29,6 +29,9 @@ the code as it is, and PR descriptions hold the reasons for each change.
 - The `model_config.yaml` usage examples name these data directories, and the
   stored-label test in `tests/bao/test_fourier_eval_windowed.py` reads
   `fourier/v1`.
+- The Lya_QSO fiducial table that `bao/make_lya_table.py` writes is rebuilt from
+  the current forecast as `models/dr1/base/lya/v1_absolute`; the earlier tables
+  are no longer under `data_root()`.
 
 ### Labels
 
