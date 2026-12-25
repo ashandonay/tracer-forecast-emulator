@@ -389,16 +389,14 @@ def check_mean_ap(tracers) -> None:
 # 1e-4 in z), so it bites long before a disagreement could change even which
 # cached extractor gets built, let alone a label.
 _ZEFF_CONSISTENCY_TOL = 1e-9
-# A z_eff that ignored its inputs would pass the rows above vacuously -- which
-# is EXACTLY what a mean path that froze z_eff at the fiducial cosmology and
-# ignored N would do, and it would sail through a
-# covar-vs-mean-agree test. So also require z_eff to actually move across the
-# grid. Measured spread (max-min)/min per tracer: LRG3 1.23e-2, ELG2 6.78e-3,
-# BGS 3.59e-3, QSO 1.81e-3, LRG1 4.14e-4, LRG2 2.43e-4. LRG1/LRG2 are the
-# tight ones (n̄P ~ 5 throughout, so N nearly cancels) and their spread
-# is carried by the cosmology rows, not the N rows. 1e-4 sits 2.4x under the
-# tightest tracer, which is enough margin for CLASS jitter and still catches a
-# frozen or constant z_eff.
+# A z_eff that ignored N_tracers would pass the rows above vacuously, so also
+# require z_eff to actually move across the grid. All of the spread comes from
+# the N rows: z_eff does not depend on the cosmology
+# (`util.effective_redshift`), so the cosmology rows repeat the N x 1.00 value.
+# Measured spread (max-min)/min per tracer: LRG3 2.10e-2, ELG2 9.87e-3,
+# BGS 5.57e-3, QSO 1.03e-3, LRG2 3.20e-4, LRG1 3.19e-4. LRG1/LRG2 are the
+# tight ones (n̄P ~ 5 throughout, so N nearly cancels). 1e-4 sits 3x under
+# them and still catches a frozen or constant z_eff.
 _ZEFF_SPREAD_MIN = 1e-4
 
 
@@ -410,7 +408,7 @@ def check_zeff_consistency(tracers) -> None:
     their z_eff together: deriving it from the sampled cosmology on one side
     while freezing it at the fiducial on the other puts them up to 1.1% apart
     on QSO, and neither need take
-    N_tracers into account (up to 1.22% across the box on LRG3). Both derive
+    N_tracers into account (several percent across the box on LRG3). Both derive
     it through one function; this asserts the two stay in agreement.
 
     Nothing else in the suite can see a re-divergence. `check_mean_ap` only

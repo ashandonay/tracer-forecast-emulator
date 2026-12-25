@@ -646,7 +646,7 @@ def _worker_run_mean_targets(args_tuple):
 
     z_eff is derived PER SAMPLE from the sample's N_tracers, not frozen at
     DR1's density: the FKP weight is not linear in n̄
-    (`util.effective_redshift`), up to 1.22% across the emulator box on LRG3.
+    (`util.effective_redshift`), by several percent across the emulator box on LRG3.
     It does NOT depend on the sampled cosmology -- DESI Eq. 2.1 is a
     fiducial-frame catalogue quantity.
 

@@ -14,6 +14,19 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.7.2] - 2026-12-24
+
+### Fixed
+
+- ShapeFit comments on the effective redshift: it moves by several percent
+  across the N_tracers box on LRG3, not "up to 1.22%", and the spread that
+  `validate_forecast.py --check zeff-consistency` requires comes from N_tracers
+  alone, not from the cosmology.
+
+### Labels
+
+Unchanged: only comments and docstrings changed.
+
 ## [0.7.1] - 2026-12-20
 
 ### Changed
