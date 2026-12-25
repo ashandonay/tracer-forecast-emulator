@@ -851,7 +851,7 @@ def build_shapefit_likelihood(
                 b1=float(cfg.get("bias_recon", 2.0)),
                 # z_eff moves with the sample size -- the FKP weight is not
                 # linear in n̄, so alpha does not cancel (bao_core
-                # util.effective_redshift), up to 1.22% across the emulator box
+                # util.effective_redshift), by several percent across the emulator box
                 # on LRG3. Must match what the BAO pipeline does, or the two
                 # derive different z_eff for the same tracer and N.
                 n_tracers=float(N_tracers),
