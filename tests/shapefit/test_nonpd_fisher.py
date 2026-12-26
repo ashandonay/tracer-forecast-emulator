@@ -5,7 +5,8 @@ sigma ~ 1e4 with every rho at +-1. The test sits on the cause, the data
 covariance, in the guard shared with bao
 (`tracer_forecast_emulator.fisher_guard`). The fast tests pin the refusal and that the
 covar worker turns it into a failed sample (which the generator replaces); the
-slow one rebuilds v4 rows and checks the covariance test still catches them.
+slow ones rebuild a degenerate v4 row, and check that a healthy covar/v1 row
+still gets its stored label.
 """
 from __future__ import annotations
 
@@ -77,42 +78,42 @@ def test_the_covar_worker_turns_it_into_a_failed_sample(monkeypatch):
     assert "NonPositiveFisher" in tb
 
 
-# covar/old_v4 LRG2_train rows (dr1/base, windowed), as stored: x in the
-# dataset's param_names order, and the first four targets (sigma_qiso, sigma_qap,
-# sigma_f_sigmar, sigma_m). Row 89 is a degenerate row; row 37 is a healthy
-# row at similar Omega_m.
-_V4_PARAMS = ["N_tracers", "omega_cdm", "omega_b", "h", "ln10A_s", "n_s"]
-_V4_ROWS = {
-    37: ([572374.9382054249, 0.7106770541679793, 0.02297092815789497,
-          0.9264337541988545, 2.4941631504179687, 0.9316643228727086],
-         [0.165417806706214, 0.11189058358232923, 0.15558111484416523,
-          0.17025294839285482]),
-    89: ([971828.3625557488, 0.7714624707676923, 0.02292147702632664,
-          0.9659888720873471, 2.9638839854829673, 0.9620861938439114],
-         [30467.029470227775, 42237.88254772431, 50478.839584123416,
-          34310.397833746545]),
-}
+_PARAMS = ["N_tracers", "omega_cdm", "omega_b", "h", "ln10A_s", "n_s"]
+
+# A degenerate LRG2 draw, from covar/old_v4 (dr1/base), whose stored sigmas were
+# ~1e4: inputs in _PARAMS order.
+_DEGENERATE_X = [971828.3625557488, 0.7714624707676923, 0.02292147702632664,
+                 0.9659888720873471, 2.9638839854829673, 0.9620861938439114]
+
+# Row 23 of covar/v1 LRG2_train (dr1/base), as stored: a healthy row at similar
+# Omega_m. Inputs in _PARAMS order, targets in fs.TARGET_NAMES order.
+_HEALTHY_X = [250561.20475543503, 0.39797878030957173, 0.02307466399570218,
+              0.6906520320902201, 2.398135031864376, 1.016188344283439]
+_HEALTHY_Y = [0.162039541185989, 0.1206139600325463, 0.30714711277531936,
+              0.16512918861710452, -0.40408562245284846, 0.598595943176557,
+              -0.8268537696912807, -0.10832321258370645, 0.26031087462098623,
+              -0.3705092706663461]
 
 
-def _v4_task(row):
+def _label_task(x):
+    """The task `generate_covar_data` builds for the inputs `x`."""
     import argparse
     from tracer_forecast_emulator.shapefit import generate_covar_data as gcd
 
     ns = argparse.Namespace(tracer_bin="LRG2", data_release="dr1", zrange=None,
-                            z_eff=None, cosmo_model="base", area=None,
-                            windowed=True, fixed_template=False, coords="theta")
+                            z_eff=None, cosmo_model="base", area=None)
     zrange, z_eff, param_defaults, area = gcd._task_inputs(ns)
     _, make_task = gcd._backend(ns, zrange, z_eff, param_defaults, area)
-    return make_task(dict(zip(_V4_PARAMS, _V4_ROWS[row][0])))
+    return make_task(dict(zip(_PARAMS, x)))
 
 
 @pytest.mark.slow
-def test_v4_degenerate_row_is_caught_by_the_data_covariance():
-    """The cause test alone catches a degenerate row. Row 89's covariance on
+def test_degenerate_row_is_caught_by_the_data_covariance():
+    """The cause test alone catches a degenerate row. Its covariance on
     the full k <= 0.2 range has negative eigenvalues, so with the fit range
     held there the refusal comes from the covariance check, before any
     Cholesky."""
-    sample, tracer, zrange, z_eff, param_defaults, area, release = _v4_task(89)[:7]
+    sample, tracer, zrange, z_eff, param_defaults, area, release = _label_task(_DEGENERATE_X)[:7]
     with pytest.raises(fs.NonPositiveFisher, match="data covariance"):
         fs.run_fisher(sample, tracer_bin=tracer, zrange=zrange, z_eff=z_eff,
                       param_defaults=param_defaults, area=area,
@@ -120,10 +121,10 @@ def test_v4_degenerate_row_is_caught_by_the_data_covariance():
 
 
 @pytest.mark.slow
-def test_v4_degenerate_row_is_labeled_at_the_loop_valid_kmax():
-    """The label path ends row 89's fit range where its loop budget runs out,
+def test_degenerate_row_is_labeled_at_the_loop_valid_kmax():
+    """The label path ends the row's fit range where its loop budget runs out,
     short of where the covariance fails, and labels it."""
-    out = fs.covar_task(_v4_task(89))
+    out = fs.covar_task(_label_task(_DEGENERATE_X))
     assert out["kmax_eff"] < 0.1
     vals = np.array([out[t] for t in fs.TARGET_NAMES])
     assert np.all(np.isfinite(vals))
@@ -131,16 +132,8 @@ def test_v4_degenerate_row_is_labeled_at_the_loop_valid_kmax():
 
 
 @pytest.mark.slow
-def test_v4_healthy_row_still_reproduces_its_label():
-    """Row 37 passes. v4 stored sigma in the template's own convention (theta
-    coordinates, f_sigmar relative to the template's f_sigmar_fid), so the
-    check reduces the same build with the template's map: the Fisher moved by
-    at most 2e-4 since v4, so this is a tolerance check; the bit-exact check is
-    the regression harness."""
-    sample, tracer, zrange, z_eff, param_defaults, area, release = _v4_task(37)[:7]
-    info = fs.build_prod_likelihood({**param_defaults, **sample}, tracer_bin=tracer,
-                                    zrange=zrange, z_eff=z_eff, area=area,
-                                    data_release=release, coords="theta")
-    info.pop("to_mean")              # the template's own map (`_mean_map`)
-    got = np.sqrt(np.diag(fs._sf_fisher_reduction(info)))
-    np.testing.assert_allclose(got, _V4_ROWS[37][1], rtol=1e-3)
+def test_healthy_row_still_reproduces_its_label():
+    """The generator's own task gives a healthy row the label stored in
+    covar/v1. A tolerance check; the bit-exact check is the regression harness."""
+    out = fs.covar_task(_label_task(_HEALTHY_X))
+    np.testing.assert_allclose([out[t] for t in fs.TARGET_NAMES], _HEALTHY_Y, rtol=1e-3)

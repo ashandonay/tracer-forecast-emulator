@@ -14,6 +14,18 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.7.3] - 2026-12-25
+
+### Fixed
+
+- The stored-label test in `tests/shapefit/test_nonpd_fisher.py` checks a row of
+  `covar/v1`, all ten targets, through the generator's own task. It compared
+  against a label from before 0.7.0's measured-clustering bias, and failed.
+
+### Labels
+
+Unchanged: only a test changed.
+
 ## [0.7.2] - 2026-12-24
 
 ### Fixed
