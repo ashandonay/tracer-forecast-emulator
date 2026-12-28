@@ -14,6 +14,34 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.8.0] - 2026-12-28
+
+### Fixed
+
+- The shot noise in the windowed covariance is now the one DESI's power spectrum
+  estimator has (DESI 2024 II Eqs. 10.5-10.6). It reproduces the shot noise DESI
+  publishes with its DR1 full-shape spectra to 0.1% on all six bins; before, it was
+  1-9% too high. Three things were off: the numerator squared the randoms' weights
+  instead of the galaxies', the random term was that of two random files per cap
+  instead of DESI's 18, and the normalization painted the 10 Mpc/h cells with
+  nearest-grid-point instead of cloud-in-cell. The error depended on density, so
+  the change is larger away from DR1's own count.
+
+### Added
+
+- `data/dr1/shot_noise/`: the shot noise per bin against density, built by
+  `survey/make_shot_noise.py` from the v1.5 catalogs. `windowed_cov.desi_shot_noise`
+  reads it.
+- `shapefit/benchmark_desi.py` compares the shot noise with DESI's.
+
+### Labels
+
+Changed: bao `fourier` (sigma and rho, every galaxy and quasar bin) and shapefit
+`covar` (all ten targets, every bin). At DR1's counts sigma falls by 0.1-5%; at the
+bottom of the N_tracers range by 6% (QSO) to 23% (LRG3_ELG1), and for ELG2 it rises by
+up to 6% at the top. Existing `fourier` and `covar` datasets and their emulators need
+regenerating. `config`, `lya` and shapefit `mean` are unchanged.
+
 ## [0.7.3] - 2026-12-25
 
 ### Fixed
