@@ -17,6 +17,7 @@ nothing here is hand-edited.
 | \`{tracer}_desi_nx.csv\` | \`nbar_desi_nx\` = selection-weighted <NX>, \`S1_weight\` = sum WEIGHT, per slice (2411.12020 Eqs. 8.1-8.3) | reduced from DESI v1.5 **randoms** |
 | \`desi_data.csv\` | per-tracer \`passed\` counts + published BAO sigma | DESI 2024 III/V tables |
 | \`desi_tracers.csv\` | per-component targets/comp/efficiency, for bins declaring \`components\` | DESI 2024 V Table 1 |
+| `shot_noise/{tracer}_shot_noise.csv` | shot noise N/A of DESI's power spectrum estimator (2411.12020 Eqs. 10.5-10.6), with w_FKP recomputed at `n_factor` times DR1's density | `survey/make_shot_noise.py` from the v1.5 galaxy catalogs + randoms |
 | `clustering_amplitude.csv` | linear b1 (and its 1σ error) at DESI's fiducial cosmology and `z_ref`: the measured height of each bin's galaxy power spectrum | `survey/make_clustering_amplitude.py` from DESI's DR1 full-shape likelihood files; LRG3_ELG1 from the v1.5 catalogs + randoms |
 | `lya/dr1_lya_qso_tracer_counts.csv` | Lya x QSO tracer counts per Delta z = 0.05 (z > 1.77; 709,565, DESI 2024 IV Table 1) | `survey/make_lya_qso_nz.py` from the DR1 VAC **zlya v1.0** quasar catalog |
 | `lya/Lya_QSO_forest_noise_regionB.npz` | the same for region B (rest frame 920-1020 A), with P_N = 1/w - 7.5 var_lss_B + var_lss_B - var_lss_A so Lyb absorption counts as noise | `survey/make_lya_noise.py --region B` from **lya-deltas v1.0** (`delta-lyb-0-0`, 1.3 GB) |
@@ -34,6 +35,15 @@ measured here with pypower. The same code run on LRG3 alone
 spectrum well within its errors, and its b1. `b1_err` is recorded for reference;
 the forecast does not use it. The measurement is of the catalog, so a bin's b1
 includes the dilution by misidentified redshifts.
+
+## The shot-noise tables
+
+At `n_factor` 1 they reproduce the `num_shotnoise / norm` DESI publishes with its DR1
+full-shape power spectra, on every bin that has one, because they are the same sums over
+the same catalogs. The numerator needs the galaxies' own weights: the randoms' `WEIGHT`
+carries another factor of the completeness, so its square does not follow theirs. DESI
+used 18 random files per cap, which the published numerators confirm. No published shot
+noise is read; the comparison is a test (`tests/bao/test_shot_noise.py`).
 
 ## The Lya forest noise table
 

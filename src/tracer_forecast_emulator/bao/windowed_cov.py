@@ -44,10 +44,10 @@ Normalisation. thecov cannot know what normalisation the supplied `P` is
 on: it normalises the covariance by its own `I('22')`, a PARTICLE sum over the
 randoms, while DESI's estimator normalises by the MESH quantity of 2024 II
 Eq. (10.5). The package exposes `pk_renorm` for exactly this and sets it itself
-only via `load_pypower`; we set theory multipoles directly, so it sat at its
-default 1 and the covariance carried a shot noise 0.57-0.79x of DESI's -- worth
-0.5 in mean Jeffreys divergence. `_desi_shot_renorm` computes the correction
-from the random catalogues alone (norm to 1.5-3.1%, the product to 1.2-9.0%).
+only via `load_pypower`; we set theory multipoles directly, so at its default 1
+the covariance would carry a shot noise 0.57-0.79x of DESI's. `_desi_shot_renorm`
+sets it so that the shot noise is that of DESI's own estimator, tabulated from the
+galaxy and random catalogs (`data/{release}/shot_noise/`).
 The cosmic-variance term is untouched by it, which is why the effective volume
 was never the problem: ours/DESI is 0.92-1.14, mean 1.02.
 
@@ -373,6 +373,33 @@ def _nxz_hist(g, tracer_bin: str, geom_n_factor: float = 1.0):
     return g._nxz_hist_cache
 
 
+def _nx_hist(g, tracer_bin: str, geom_n_factor: float = 1.0):
+    """(NX, summed WEIGHT, P0) of the randoms, compressed to a histogram in NX.
+
+    Valid for any sum over randoms that depends on them only through NX, as I12 and
+    I22 do. `geom_n_factor` is what `g`'s NZ column is already scaled by.
+    """
+    if getattr(g, "_nx_hist_gnf", None) not in (None, float(geom_n_factor)):
+        raise RuntimeError(
+            f"_nx_hist cached at geom_n_factor={g._nx_hist_gnf} but asked for "
+            f"{float(geom_n_factor)}; a geometry cache key must have collided.")
+    if not hasattr(g, "_nx_hist"):
+        from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
+        nx = (np.asarray(g._randoms["NZ"], dtype=np.float64)
+              / float(geom_n_factor))
+        wt = np.asarray(g._randoms["WEIGHT"], dtype=np.float64)
+        nb = _NX_HIST_BINS
+        edges = np.linspace(nx.min(), nx.max(), nb + 1)
+        idx = np.clip(np.searchsorted(edges, nx, side="right") - 1, 0, nb - 1)
+        w_sum = np.bincount(idx, weights=wt, minlength=nb)
+        nxw_sum = np.bincount(idx, weights=wt * nx, minlength=nb)
+        keep = w_sum > 0
+        g._nx_hist = (nxw_sum[keep] / w_sum[keep], w_sum[keep],
+                      float(fac.fkp_p0_for(tracer_bin)))
+        g._nx_hist_gnf = float(geom_n_factor)
+    return g._nx_hist
+
+
 def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
                      n_ref: float = 1.0, geom_n_factor: float = 1.0) -> float:
     """FKP shot-noise ratio r = [I12/I22](n_factor) / [I12/I22](n_ref).
@@ -407,25 +434,7 @@ def _shotnoise_ratio(g, tracer_bin: str, n_factor: float, cosmo=None,
     """
     n_factor = float(n_factor)
     n_ref = float(n_ref)
-    if getattr(g, "_nx_hist_gnf", None) not in (None, float(geom_n_factor)):
-        raise RuntimeError(
-            f"_nx_hist cached at geom_n_factor={g._nx_hist_gnf} but asked for "
-            f"{float(geom_n_factor)}; a geometry cache key must have collided.")
-    if not hasattr(g, "_nx_hist"):
-        from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
-        nx = (np.asarray(g._randoms["NZ"], dtype=np.float64)
-              / float(geom_n_factor))
-        wt = np.asarray(g._randoms["WEIGHT"], dtype=np.float64)
-        nb = _NX_HIST_BINS
-        edges = np.linspace(nx.min(), nx.max(), nb + 1)
-        idx = np.clip(np.searchsorted(edges, nx, side="right") - 1, 0, nb - 1)
-        w_sum = np.bincount(idx, weights=wt, minlength=nb)
-        nxw_sum = np.bincount(idx, weights=wt * nx, minlength=nb)
-        keep = w_sum > 0
-        g._nx_hist = (nxw_sum[keep] / w_sum[keep], w_sum[keep],
-                      float(fac.fkp_p0_for(tracer_bin)))
-        g._nx_hist_gnf = float(geom_n_factor)
-    nx, w, p0 = g._nx_hist
+    nx, w, p0 = _nx_hist(g, tracer_bin, geom_n_factor)
 
     if cosmo is None:
         return _i22_over_i12(nx, w, p0, n_ref) / _i22_over_i12(nx, w, p0, n_factor)
@@ -461,86 +470,64 @@ def _i22_over_i12(nx, w, p0: float, n_factor: float, jz=1.0) -> float:
     return n_factor * float((nx * jz * t).sum()) / float(t.sum())
 
 
-_NORM_CELL = 10.0   # Mpc/h, FIXED by DESI 2024 II Eq. (10.5)
+_SHOT_NOISE_CACHE: Dict[Tuple[str, str], object] = {}
+
+
+def desi_shot_noise(tracer_bin: str, n_factor: float = 1.0,
+                    data_release: str = "dr1") -> float:
+    """Shot noise of DESI's P(k) estimator for the bin, in Mpc^3/h^3.
+
+    It is N / A with DESI 2024 II's Eq. (10.6) for N, on the galaxies' own weights,
+    and Eq. (10.5) for A. `survey/make_shot_noise.py` tabulates it from the catalogs.
+    At `n_factor` 1 it is what DESI publishes with its power spectra.
+
+    `n_factor` enters through w_FKP alone. A sample `n_factor` times denser also has
+    1/n_factor of the shot noise; `_shotnoise_ratio` applies that to the kernels.
+
+    The pattern of the galaxies' completeness weights is the catalog's at every
+    density. More fibers on a class would make its weights more even.
+    """
+    key = (tracer_bin, str(data_release))
+    if key not in _SHOT_NOISE_CACHE:
+        from scipy.interpolate import CubicSpline
+        from tracer_forecast_emulator.bao.fkp_analytic_cov import fkp_p0_for
+        from tracer_forecast_emulator.util import reference_table_path
+        path = reference_table_path(data_release, "shot_noise",
+                                    f"{tracer_bin}_shot_noise.csv")
+        d = np.genfromtxt(path, delimiter=",", names=True)
+        p0 = fkp_p0_for(tracer_bin, data_release)
+        if not np.allclose(d["fkp_p0"], p0, rtol=1e-3):
+            raise ValueError(f"{path} was made with P0={d['fkp_p0'][0]:g}, but the "
+                             f"forecast weights {tracer_bin} with {p0:g}")
+        nf = d["n_factor"]
+        _SHOT_NOISE_CACHE[key] = (nf[0], nf[-1],
+                                  CubicSpline(np.log(nf), np.log(d["shot_noise"])))
+    lo, hi, spline = _SHOT_NOISE_CACHE[key]
+    if not lo <= float(n_factor) <= hi:
+        raise ValueError(f"{tracer_bin}: shot noise is tabulated for N in [{lo:g}, {hi:g}] "
+                         f"times {data_release}'s, not {float(n_factor):g}")
+    return float(np.exp(spline(np.log(float(n_factor)))))
 
 
 def _desi_shot_renorm(g, tracer_bin: str, n_factor: float,
                       geom_n_factor: float = 1.0) -> float:
-    """s such that thecov's FKP shot noise lands on DESI's normalisation.
+    """`pk_renorm` that puts thecov's shot noise on `desi_shot_noise`, with alpha = 0.
 
-    thecov cannot know what normalisation the supplied `P` is on, so it exposes
-    `pk_renorm` for exactly this and sets it automatically only when the
-    spectrum is loaded through `load_pypower` (`I('22')/pypower.wnorm`). We set
-    theory multipoles directly, so it stayed at its default 1 and the covariance
-    carried a shot noise 0.57-0.79x of DESI's. In thecov's own decomposition
+    In thecov's own decomposition
 
         C(s) = CV + s*MIX + s^2*SHOT
 
-    -- the cosmic-variance term is untouched because `P` is already physical --
-    so this is a shot-noise correction, not a covariance rescaling.
-
-    Two independent pieces, both pure random-catalogue geometry:
-
-      NORM       gamma = I22 / A_mesh.  thecov's I('22') is a PARTICLE sum, i.e.
-                 a naive particle normalisation; DESI normalises by the MESH quantity of
-                 Eq. (10.5). Reproduced here from the randoms alone as
-
-                     A = (alpha^2/dV) [ sum_cells (sum_R w)^2 - sum_j w_j^2 ]
-
-                 with dV^(1/3) = 10 Mpc/h and w = WEIGHT * WEIGHT_FKP. The
-                 self-pair subtraction is what makes it NRAN-independent.
-
-      NUMERATOR  thecov's (1+alpha) I12 carries ONE power of the completeness
-                 weight; DESI's Eq. (10.6) numerator carries TWO. With
-                 sum_D f = alpha sum_R f the gap is the w_comp dispersion,
-                 sum_R w^2 w_fkp^2 / sum_R w w_fkp^2.
-
-    Measured against the published bundles: A to 1.5-3.1%, the product
-    to 1.2-9.0% (BGS worst). No DESI product is read.
-
-    w_fkp is RECOMPUTED at the design density, so both pieces keep their
-    N-dependence; frozen at DR1 they would hold the normalisation at DR1's
-    density across the design box.
+    the cosmic-variance term is untouched, because `P` is already physical, so this is
+    a shot-noise correction and not a covariance rescaling. thecov's shot noise is
+    s (1 + alpha) I12/I22. The kernels carry I12/I22 at the design density, so s is
+    DESI's shot noise times I22/I12, both without the explicit power of the density
+    that `_shotnoise_ratio` applies. DESI's shot noise includes the randoms' part, so
+    the caller sets thecov's alpha to 0.
     """
-    from tracer_forecast_emulator.bao import fkp_analytic_cov as fac
-    r = g._randoms
-    nx = np.asarray(r["NZ"], dtype=np.float64) / float(geom_n_factor)
-    w = np.asarray(r["WEIGHT"], dtype=np.float64)
-    p0 = float(fac.fkp_p0_for(tracer_bin))
-    wf = 1.0 / (1.0 + nx * float(n_factor) * p0)
-    wt = w * wf
-
-    # Cell assignment is density-independent, so it is built once and reused
-    # across every design point -- only the weights change with N. Stored
-    # compressed (occupied cells only) rather than as a dense grid: BGS's box
-    # is ~1.4e8 cells against 37M randoms.
-    if not hasattr(g, "_norm_cells"):
-        pos = np.asarray(r["POSITION"], dtype=np.float64)
-        idx = np.floor((pos - (pos.min(axis=0) - _NORM_CELL)) / _NORM_CELL
-                       ).astype(np.int64)
-        n = idx.max(axis=0) + 1
-        flat = (idx[:, 0] * n[1] + idx[:, 1]) * n[2] + idx[:, 2]
-        _, inv = np.unique(flat, return_inverse=True)
-        g._norm_cells = inv.astype(np.int32)
-    inv = g._norm_cells
-
-    cell = np.bincount(inv, weights=wt)
-    # Neither term carries an explicit factor of `n_factor`, and they must not:
-    # I22 = alpha sum_R NZ w_fkp^2 w has ONE explicit power of the scaled
-    # density, and Eq. (10.5)'s A = (alpha/dV) sum_cells n_D n_R has one too,
-    # through n_D. Putting it in I22 alone -- as the first cut of this did --
-    # makes s exactly proportional to N, turning a normalisation CONVENTION
-    # into a density rescale and double-counting the block rescale that already
-    # carries the density. Dropped from both, so what is left is the patchiness
-    # ratio, N-dependent only through w_fkp: measured -0.1% to -2.4% over
-    # N in [0.5, 1.5] on five tracers and -10.7% on ELG2, whose n(z) is the
-    # steepest -- the same ordering as the kernel-rescale residual.
-    A_mesh = (g.alpha ** 2 / _NORM_CELL ** 3) * (float((cell ** 2).sum())
-                                                 - float((wt * wt).sum()))
-    I22 = g.alpha * float((nx * wf * wf * w).sum())
-    wf2 = wf * wf
-    numerator = float((w * w * wf2).sum() / (w * wf2).sum())
-    return float(I22 / A_mesh * numerator)
+    nx, w, p0 = _nx_hist(g, tracer_bin, geom_n_factor)
+    n_factor = float(n_factor)
+    return (desi_shot_noise(tracer_bin, n_factor)
+            * _i22_over_i12(nx, w, p0, n_factor) / n_factor)
 
 
 def windowed_gaussian_cov(
@@ -596,9 +583,9 @@ def windowed_gaussian_cov(
         needs kernels rebuilt at the new cosmology (`thecov_kernels --omega-m`,
         with `--w0 --wa` for flat w0waCDM; hours per tracer, so a validation
         reference rather than a per-sample option).
-      * `_desi_shot_renorm`'s A_mesh is a mesh normalisation over the randoms'
-        FIDUCIAL positions. Applying the Jacobian to its I22 but not to A_mesh
-        would be a half-fix, so it is deliberately left alone.
+      * `desi_shot_noise` is measured on the FIDUCIAL positions, in A's fixed
+        10 Mpc/h cells. Its density follows `cosmo` through the same rescale as the
+        kernels'; the patchiness A sees within a cell does not.
 
     `true_omega_m` loads kernels BUILT at that cosmology instead -- flat LCDM,
     flat w0waCDM with `true_w0`/`true_wa`, or curved with `true_omega_k` and
@@ -609,9 +596,7 @@ def windowed_gaussian_cov(
 
     `desi_shot_norm` puts thecov's FKP shot noise on DESI's normalisation via
     `pk_renorm`. Leave it on: with it off the covariance carries a shot
-    noise 0.57-0.79x of DESI's, which is worth 0.5 in mean Jeffreys divergence
-    against DESI's published constraints. It exists only so that A/B is still
-    measurable.
+    noise 0.57-0.79x of DESI's. It exists only so that A/B is still measurable.
     """
     import thecov.covariance as tc
 
@@ -712,6 +697,7 @@ def windowed_gaussian_cov(
     # BEFORE set_galaxy_pk_multipole: `pk_renorm` is what tells thecov which
     # normalisation the supplied P is on, and get_pk divides by it.
     if desi_shot_norm:
+        c.alpha = 0.0           # DESI's shot noise already holds the randoms' part
         c.pk_renorm = _desi_shot_renorm(
             g, tracer_bin, n_factor,
             # The geometry carries n_factor exactly when it was LOADED at it,

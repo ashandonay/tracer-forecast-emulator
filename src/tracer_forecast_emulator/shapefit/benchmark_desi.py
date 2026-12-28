@@ -33,6 +33,7 @@ import numpy as np
 warnings.filterwarnings("ignore")
 
 from tracer_forecast_emulator.bao import core as bao_core  # noqa: E402  (bao/core.py)
+from tracer_forecast_emulator.bao.windowed_cov import desi_shot_noise  # noqa: E402
 from tracer_forecast_emulator.util import effective_redshift, ntracers, tracer_area  # noqa: E402
 
 TRACERS = ("BGS", "LRG1", "LRG2", "LRG3", "ELG2", "QSO")
@@ -80,6 +81,8 @@ def collect():
             "area_err_pct": _pct(area, AREA_PUB[t]),
             "pivot": bao_core._fkp_p0_for_tracer(t),
             "pivot_pub": PIVOT_PUB[t],
+            "p_shot": desi_shot_noise(t),
+            "p_shot_pub": P_SHOT_PUB[t],
         }
     return rows
 
@@ -129,10 +132,16 @@ def report(rows, fh=sys.stdout):
         ok = "OK" if abs(r["pivot"] - r["pivot_pub"]) < 1e-6 else "MISMATCH"
         w(f"   {t:6s} {r['pivot']:9.0f} {r['pivot_pub']:9.0f} {ok:>7s}")
 
+    w("\n4. Shot noise [Mpc^3/h^3] vs the DR1 full-shape bundles")
+    w(f"   {'bin':6s} {'P_shot':>9s} {'pub':>9s} {'err %':>8s}")
+    for t in TRACERS:
+        r = rows[t]
+        w(f"   {t:6s} {r['p_shot']:9.1f} {r['p_shot_pub']:9.1f} "
+          f"{_pct(r['p_shot'], r['p_shot_pub']):+8.3f}")
+
     w("\nNot covered here (needs a fit or NERSC): sigma vs DESI's published")
-    w("compressed constraints (compare_to_desi.py --check compressed), the")
-    w("covariance level (unverified), and P_shot (see windowed_cov's")
-    w("pk_renorm for the covariance path).")
+    w("compressed constraints (compare_to_desi.py --check compressed) and")
+    w("the covariance level.")
     w("=" * 74)
 
 
