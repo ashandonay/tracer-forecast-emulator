@@ -4,7 +4,7 @@
     python make_shot_noise.py --lss-dir ~/data/desi/lss_dr1            # every DR1 bin
     python make_shot_noise.py --lss-dir ~/data/desi/lss_dr1 --bins LRG2
     python make_shot_noise.py --lss-dir <dir> --bins BGS:BGS_BRIGHT-21.35:0.1:0.4:7000 \\
-        --out-dir <dir>                                                # another catalog
+        --out-dir <dir> --n-range 0.004 32                             # another catalog
 
 The value is N / A of DESI 2024 II, summed over the two caps, with w = WEIGHT * w_FKP:
 
@@ -94,8 +94,11 @@ def main() -> int:
     ap.add_argument("--points", type=int, default=19,
                     help="densities to tabulate, log-spaced, besides 1 (default 19; 10 "
                          "keep the spline through them within about 0.02%% of that)")
+    ap.add_argument("--n-range", type=float, nargs=2, default=N_RANGE, metavar=("LOW", "HIGH"),
+                    help="densities to cover, relative to the catalog's; has to contain "
+                         "the release's training box (default %(default)s)")
     args = ap.parse_args()
-    factors = np.sort(np.append(np.geomspace(*N_RANGE, args.points), 1.0))
+    factors = np.sort(np.append(np.geomspace(*args.n_range, args.points), 1.0))
 
     from cosmoprimo.fiducial import DESI
     zz = np.linspace(0.0, 4.0, 40001)

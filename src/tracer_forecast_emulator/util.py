@@ -1131,7 +1131,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             from tracer_forecast_emulator.bao import lya as _lya
             _defaults = dict(bao_core.PARAM_DEFAULTS)
             def ground_truth_fn(_setup, sample, _d=_defaults):
-                _s, vals, err, _diag = _lya._worker_lya_sigma((sample, _d))
+                _s, vals, err, _diag = _lya._worker_lya_sigma((sample, _d, "dr1"))
                 if vals is None:
                     raise RuntimeError(f"Lya forecast failed:\n{err}")
                 return dict(zip(target_names, vals))
@@ -1751,8 +1751,12 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
                        w0: float | None = None,
                        wa: float | None = None,
                        omega_k: float | None = None,
-                       placement: str | None = None) -> Path:
+                       placement: str | None = None,
+                       data_release: str = "dr1") -> Path:
     """Path of one cached kernel set.
+
+    DR1's kernels sit at the top of the folder, any other release's in a subfolder of
+    its own: the filename does not carry the release.
 
     The kernel-grid kmin is IN THE FILENAME and is correctness-critical, not
     decoration. thecov miscounts the first bin of its own k enumeration, so
@@ -1779,6 +1783,8 @@ def thecov_kernel_path(tracer_bin: str, n_factor: float = 1.0,
     on the geometry itself rather than trusting the filename.
     """
     d = thecov_kernels_dir(analysis)
+    if data_release != "dr1":
+        d = d / data_release
     # ROUND before formatting. `n_factor` usually arrives as N_tracers / N_dr1,
     # and that division does not round-trip in binary: BGS's design low of 0.45
     # comes back as 0.44999999999999996, whose `!s` is that whole string, so the

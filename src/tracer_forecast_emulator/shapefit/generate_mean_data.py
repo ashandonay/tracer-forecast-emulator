@@ -114,8 +114,8 @@ def main() -> None:
     p.add_argument("--version", type=int, default=None,
                    help="Explicit version for the training_data/v{N} dir. "
                         "If omitted, auto-increments.")
-    p.add_argument("--data-release", type=str, default="dr1", choices=["dr1"],
-                   help="Dataset path segment (dr1 only for now).")
+    p.add_argument("--data-release", type=str, default="dr1", choices=["dr1", "dr2"],
+                   help="DESI release anchoring the N_tracers box; also a path segment.")
     p.add_argument("--priors-json", type=str, default="",
                    help="JSON dict of priors overriding the cosmo-model set.")
     p.add_argument("--cosmo-model", type=str, default="base",

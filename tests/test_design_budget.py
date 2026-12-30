@@ -13,9 +13,9 @@ BINS = ["BGS", "LRG1", "LRG2", "LRG3_ELG1", "ELG2", "QSO", "LRG3"]
 CLASSES = ["BGS", "LRG", "ELG", "QSO"]
 
 
-def _nominal_fractions():
-    cfg = util.design_budget("dr1")
-    budget, _, _, _, class_observed = util._budget_counts("dr1", cfg)
+def _nominal_fractions(data_release="dr1"):
+    cfg = util.design_budget(data_release)
+    budget, _, _, _, class_observed = util._budget_counts(data_release, cfg)
     return {c: class_observed[c] / budget for c in CLASSES}
 
 
@@ -61,5 +61,21 @@ def test_lya_forest_count_matches_the_vendored_catalog():
 
 
 def test_missing_release_raises():
-    with pytest.raises(ValueError, match="no 'dr2' block"):
-        util.ntracers_range("BGS", "dr2")
+    with pytest.raises(ValueError, match="no 'dr9' block"):
+        util.ntracers_range("BGS", "dr9")
+
+
+def test_dr2_uses_dr1_floors():
+    one, two = util.design_budget("dr1"), util.design_budget("dr2")
+    for key in ("floor", "margin", "lya_accounting"):
+        assert two[key] == one[key]
+
+
+@pytest.mark.parametrize("tracer", BINS)
+def test_dr2_box_contains_the_observed_count(tracer):
+    if not (util.PACKAGE_DATA_DIR / "dr2" / "desi_tracers.csv").exists():
+        pytest.skip("DR2 tables are not shipped (set DESI_REF_DATA_DIR)")
+    n = util.design_ntracers(tracer, _nominal_fractions("dr2"), "dr2")
+    assert n == pytest.approx(util.ntracers(tracer, "dr2"), rel=1e-9)
+    lo, hi = util.ntracers_range(tracer, "dr2")
+    assert lo < n < hi

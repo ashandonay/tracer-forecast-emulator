@@ -21,7 +21,7 @@ core.py                  shared base: BAO likelihood + cosmology + sampling engi
 ├─ config_space.py       config-space backend          (ξ(s) Grieb Gaussian cov) + MCMC engine
 fkp_analytic_cov.py      FKP / Grieb cov building blocks (used by config_space)
 
-lya.py                   the Lya forest's own Fisher (auto + cross, DR1 noise, P_1D,
+lya.py                   the Lya forest's own Fisher (auto + cross, the release's noise, P_1D,
                          HCDs, continuum projection); Lya_QSO does not go through core
 make_lya_table.py        Lya_QSO table at the fiducial (absolute or ratio_to_nominal)
 lya_sky_check.py         Lya diagnostics: sky coverage, continuum cut, exact projection
@@ -165,6 +165,9 @@ python generate_covar_data.py --space lya --tracer-bin Lya_QSO --cosmo-model bas
     --n-samples 20000 --workers 24 --ntracers-dist loguniform
 ```
 
+- Lya_QSO takes its forest noise, footprint and quasar counts from the release and its
+  biases, P_1D and redshift errors from DR1. DR2's survey tables are not shipped:
+  `survey/make_lya_dr2_tables.py` estimates them from public data.
 - Output: `$SCRATCH/tracer-forecast-emulator/bao/training_data/{data_release}/{cosmo_model}/{quantity}/v{N}/{tracer}_{train,test}.npz`,
   where `{quantity}` is `config`, `lya` or, for `--space fourier`, `fourier`,
   with `target_names = [sigma_DH_over_rd, sigma_DM_over_rd, sigma_DV_over_rd]`

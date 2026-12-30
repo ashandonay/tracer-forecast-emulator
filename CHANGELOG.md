@@ -14,6 +14,63 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.8.2] - 2026-12-29
+
+### Added
+
+- `survey/nersc_make_tables.py` builds a release's n(z), density and FKP-moment
+  tables, and the kernel job lists, straight from its LSS catalogs. It needs only
+  numpy and fitsio, takes the catalog folder and the BGS sample as arguments, and
+  measures the footprint area from the randoms. On the DR1 catalogs it reproduces
+  the vendored tables.
+- `survey/nersc_make_window_ffts.py` reduces the randoms to the window FFTs the thecov
+  kernels are computed from, in minutes, and `bao/thecov_kernels.py --ffts` builds
+  kernels from them. The hours-long part no longer needs the catalogs or NERSC.
+- `survey/nersc_make_survey_integrals.py` makes the rest of what a windowed forecast
+  reads from the randoms: the FKP integrals, the density histograms
+  and the window matrix. With the table of `survey/make_shot_noise.py`, a machine
+  without the catalogs can then run the forecast.
+- `bao/thecov_kernels.py cut` writes ShapeFit's kernels (kmax 0.2) from finished BAO
+  ones (kmax 0.3), for the bins the two analyses share.
+- The windowed covariance and the window matrices take a `data_release`. DR1 reads what
+  it always has; another release reads its own kernels, window matrices, survey
+  integrals and shot-noise table, each from a folder named after it, and a missing file
+  raises.
+- ShapeFit's generators accept `--data-release dr2`.
+- `tracers.yaml` has DR2's published areas and effective redshifts, and
+  `design_budget.yaml` its design budget, with DR1's class floors. The survey tables a DR2
+  forecast needs are not shipped (set `DESI_REF_DATA_DIR`).
+- `.gitignore` blocks every folder named `dr2`, and a test checks that none is tracked:
+  DR2's tables come from catalogs DESI has not released.
+- The Lya forecast (`bao/lya.py`, `--space lya`, `make_lya_table.py`) takes a
+  `data_release`. The forest noise, footprint and quasar counts are the release's;
+  the biases, P_1D and redshift errors are DR1's measurements for every release. The
+  table it writes records its `data_release`.
+- `survey/make_lya_dr2_tables.py` estimates DR2's Lya survey tables from public data:
+  DR1's forests reweighted to DR2's number of observations per quasar, DR2's published
+  quasar counts, and the sky its quasars cover. They are not shipped.
+
+### Changed
+
+- `bao/thecov_kernels.py` computes each kernel row in cache-sized blocks of the mesh.
+  The kernels are the same to rounding, and the largest bin (QSO) builds about 2.6
+  times faster on a 32-core machine.
+
+### Fixed
+
+- The Lya forecast ignored the release level of `DESI_REF_DATA_DIR`: it looked for
+  `lya/` directly in that folder instead of in `dr1/`, so setting the variable for the
+  other bins broke it.
+- `--data-release` reached neither the windowed covariance nor the window matrix, nor
+  ShapeFit's nuisance settings, so a forecast for another release would have used DR1's
+  survey with nothing raised. A window and a covariance of different releases are now
+  refused.
+
+### Labels
+
+Unchanged for DR1, the only release with labels: BAO and ShapeFit regression dumps are
+bit-identical to 0.8.1.
+
 ## [0.8.1] - 2026-12-29
 
 ### Added

@@ -182,11 +182,13 @@ def _projection_transfer(lam, w, r):
 
 
 def _one_file(args):
-    path, own, lya, var_mod, ll_tab, r_tab = args
+    path, own, lya, var_mod, ll_tab, r_tab, forest_weight = args
     with fits.open(path) as h:
         lam = np.asarray(h["LAMBDA"].data, float)
         meta = h["METADATA"].data
         w = np.asarray(h["WEIGHT"].data, float)
+    fw = (np.ones(w.shape[0]) if forest_weight is None
+          else forest_weight(np.asarray(meta["TARGETID"], np.int64)))
     dlam = float(np.median(np.diff(lam)))
     var_lss = _noise_offset(lam, own, lya, var_mod)
     z_pix = lam / _LYA_REST - 1.0
@@ -219,23 +221,24 @@ def _one_file(args):
         p_n = dlam * cnt[has] / sum_inv[has]
         cov = cnt[has] / n_grid[has]
         j = np.clip(np.digitize(np.log10(p_n), _LOGPN_EDGES) - 1, 0, len(_LOGPN_EDGES) - 2)
-        np.add.at(hist, (np.nonzero(has)[0], j), cov)
+        np.add.at(hist, (np.nonzero(has)[0], j), fw[i] * cov)
         # The continuum is fitted over the whole forest: its ln(lambda) extent.
         idx = np.nonzero(w[i] > 0)[0]
         dlnlam = np.log(lam[idx[-1]] / lam[idx[0]])
         jl = min(max(int(np.digitize(dlnlam, _DLNLAM_EDGES)) - 1, 0), len(_DLNLAM_EDGES) - 2)
-        hist_len[np.nonzero(has)[0], jl] += cov
+        hist_len[np.nonzero(has)[0], jl] += fw[i] * cov
         if idx.size >= 3:
             t, wz = _projection_transfer(lam[idx], w[i, idx], r_pix[idx])
             zi = zbin[idx]
             okz = (zi >= 0) & (zi < nz)
-            wb = np.bincount(zi[okz], weights=wz[okz], minlength=nz)
+            wb = fw[i] * np.bincount(zi[okz], weights=wz[okz], minlength=nz)
             t_sum += wb[:, None] * t[None, :]
             t_w += wb
-        n_seg[has] += 1
+        n_seg[has] += fw[i]
     return dict(hist=hist, hist_len=hist_len, t_sum=t_sum, t_w=t_w, n_seg=n_seg, n_forest=int(w.shape[0]), n_valid_pix=n_valid_pix,
                 n_nonpos=n_nonpos, ra=np.asarray(meta["RA"], float), dec=np.asarray(meta["DEC"], float),
-                zq=np.asarray(meta["Z"], float), meansnr=np.asarray(meta["MEANSNR"], float), dlam=dlam)
+                zq=np.asarray(meta["Z"], float), meansnr=np.asarray(meta["MEANSNR"], float), dlam=dlam,
+                fw=fw)
 
 
 def _area_deg2(ra_rad, dec_rad, cell_deg2):
@@ -257,7 +260,10 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def build(src: Path, workers: int, region: str = "A", src_a: Path = _SRC["A"]):
+def build(src: Path, workers: int, region: str = "A", src_a: Path = _SRC["A"],
+          forest_weight=None, area_deg2: float = _AREA_DESI_DR1_DEG2):
+    """The table's arrays. `forest_weight`, a picklable TARGETID array -> weight array,
+    counts each forest that many times (make_lya_dr2_tables.py); None counts each once."""
     loglam_nodes, eta_nodes, var_lss_nodes = _var_func(src)
     from tracer_forecast_emulator.bao import core
     cosmo = core._fiducial_cosmo()
@@ -280,9 +286,9 @@ def build(src: Path, workers: int, region: str = "A", src_a: Path = _SRC["A"]):
     t_w = np.zeros(nz)
     n_seg = np.zeros(nz)
     tot = dict(n_forest=0, n_valid_pix=0, n_nonpos=0)
-    ra, dec, zq, snr, dlams = [], [], [], [], set()
+    ra, dec, zq, snr, fw, dlams = [], [], [], [], [], set()
     with Pool(workers, maxtasksperchild=50) as pool:
-        for r in pool.imap(_one_file, [(f, own, lya, var_mod, ll_tab, r_tab) for f in files],
+        for r in pool.imap(_one_file, [(f, own, lya, var_mod, ll_tab, r_tab, forest_weight) for f in files],
                            chunksize=4):
             hist += r["hist"]
             hist_len += r["hist_len"]
@@ -292,19 +298,22 @@ def build(src: Path, workers: int, region: str = "A", src_a: Path = _SRC["A"]):
             for k in tot:
                 tot[k] += r[k]
             ra.append(r["ra"]); dec.append(r["dec"]); zq.append(r["zq"]); snr.append(r["meansnr"])
+            fw.append(r["fw"])
             dlams.add(round(r["dlam"], 6))
     if len(dlams) != 1:
         raise ValueError(f"delta files disagree on the pixel width: {sorted(dlams)}")
     ra, dec, zq, snr = (np.concatenate(a) for a in (ra, dec, zq, snr))
+    zq_weight = None if forest_weight is None else np.concatenate(fw)
     cell_areas = np.array([_area_deg2(ra, dec, c) for c in _AREA_CELLS_DEG2])
     out = dict(
         z_edges=_Z_EDGES, logpn_edges=_LOGPN_EDGES, coverage_hist=hist, n_segments=n_seg,
         n_forests=np.int64(tot["n_forest"]), n_valid_pixels=np.int64(tot["n_valid_pix"]),
         n_nonpositive_noise_pixels=np.int64(tot["n_nonpos"]), dlambda_A=np.float64(dlams.pop()),
-        area_deg2=np.float64(_AREA_DESI_DR1_DEG2),
+        area_deg2=np.float64(area_deg2),
         area_check_cells_deg2=np.array(_AREA_CELLS_DEG2), area_check_occupied_deg2=cell_areas,
         zq_edges=np.round(np.arange(2.0, 4.6 + 1e-9, 0.1), 2),
-        zq_counts=np.histogram(zq, bins=np.round(np.arange(2.0, 4.6 + 1e-9, 0.1), 2))[0],
+        zq_counts=np.histogram(zq, bins=np.round(np.arange(2.0, 4.6 + 1e-9, 0.1), 2),
+                               weights=zq_weight)[0],
         meansnr_percentiles=np.percentile(snr, [10, 25, 50, 75, 90]),
         var_func_loglam=loglam_nodes, var_func_eta=eta_nodes, var_func_var_lss=var_lss_nodes,
         var_lss_mod=np.float64(var_mod),

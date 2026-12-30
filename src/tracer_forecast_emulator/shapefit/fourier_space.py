@@ -399,8 +399,9 @@ def build_prod_likelihood(sample, tracer_bin="LRG2", windowed_cov=True,
         kwargs["klim_spec"] = (sf_core._KLIM[0], float(kmax), sf_core._KLIM[2])
     if windowed_cov and wmatrix is None:
         from tracer_forecast_emulator.shapefit import window_matrix as _wmx
-        wmatrix = (_wmx.fit_wmatrix(tracer_bin) if kmax is None
-                   else _wmx.fit_wmatrix(tracer_bin, kmax=float(kmax)))
+        wmatrix = (_wmx.fit_wmatrix(tracer_bin, data_release=data_release) if kmax is None
+                   else _wmx.fit_wmatrix(tracer_bin, kmax=float(kmax),
+                                         data_release=data_release))
     call = dict(
         N_tracers=float(sample["N_tracers"]),
         theta_cosmo=sf_core._to_shapefit_cosmo_params(sample),

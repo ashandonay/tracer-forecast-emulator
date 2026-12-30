@@ -35,7 +35,7 @@ generate_covar_data.py   covar training-data CLI (per tracer)
 generate_mean_data.py    mean training-data CLI (per tracer)
 generate_training_data.sh  all-tracer driver, --quantity covar|mean,
                            one shared auto-versioned v{N} folder
-window_matrix.py         DR1 survey window matrices on the fit grid (fit_wmatrix)
+window_matrix.py         survey window matrices on the fit grid (fit_wmatrix)
 theory_error.py          theoretical-error covariance (off in the labels)
 regress_sigmas.py        bit-exact dump/compare regression harness
 validate_forecast.py     fiducial σ table, σ(N) scaling, damping, kmax

@@ -2656,6 +2656,8 @@ def build_bao_likelihood(
             "and biases sigma in a known direction (see the note above).")
     obs_kwargs = dict(data=params, klim=klim, theory=theory)
     if wmatrix is not None:
+        from tracer_forecast_emulator.shapefit.window_matrix import check_window_release
+        check_window_release(wmatrix, data_release)
         obs_kwargs["wmatrix"] = wmatrix
     observable = TracerPowerSpectrumMultipolesObservable(**obs_kwargs)
 
@@ -2705,15 +2707,15 @@ def build_bao_likelihood(
         _pk_cov = np.asarray(_theory_ext.power)
         if coords == "fiducial":
             _pk_cov = ap_remap_poles(_k_ext, _pk_cov, _qpar_f, _qper_f)
-        # n_factor is this design point's density relative to DR1: the frozen
-        # kernels carry DR1's shot noise otherwise (worth -67% on QSO at its
+        # n_factor is this design point's density relative to the release's: the
+        # frozen kernels carry the release's shot noise otherwise (worth -67% on QSO at its
         # sparse edge).
         C_gauss_arr = np.asarray(_wc.windowed_gaussian_cov(
             tracer_bin, _pk_cov,
             ells=tuple(int(l) for l in observable.ells),
             fit_kmin=kmin_eff, kmax=_kmax, dk=_dk, kernel_kmin=kernel_kmin,
             n_factor=_nz_scale_factor(tracer_bin, N_tracers, data_release),
-            analysis="bao"))
+            analysis="bao", data_release=data_release))
         if coords == "fiducial":
             # The data in fiducial coordinates are jac * (the model at q'), with
             # jac = 1/(qpar qper^2) the AP Jacobian no BAO model applies. Scaling

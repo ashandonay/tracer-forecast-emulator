@@ -7,6 +7,9 @@ plots/
 # no n(z) tables and no N_tracers box at all -- invisible locally, where the
 # files exist as untracked.
 !src/tracer_forecast_emulator/data/**/*.csv
+# ...and except DR2: its tables, kernels and windows are computed from catalogs DESI
+# has not released, so no folder named dr2 is ever committed.
+dr2/
 # but not make_nz_slices.py --install's backups
 src/tracer_forecast_emulator/data/**/*.bak
 __pycache__/

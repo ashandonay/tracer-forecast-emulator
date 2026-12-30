@@ -15,7 +15,7 @@ from tracer_forecast_emulator.bao import lya
 
 def test_noise_table_reproduces_the_dr1_forest_count():
     inp = lya.LyaInputs.load()
-    d = np.load(lya._DATA / "lya" / "Lya_QSO_forest_noise.npz")
+    d = np.load(lya.lya_table_path("Lya_QSO_forest_noise.npz"))
     # DESI 2024 IV Table 1: 428,403 valid region-A forests.
     assert int(d["n_forests"]) == 428_403
     # The noise is 1/w - 7.5 var_lss (picca's var_lss_mod): only the brightest
@@ -24,17 +24,62 @@ def test_noise_table_reproduces_the_dr1_forest_count():
     assert 0 < int(d["n_nonpositive_noise_pixels"]) < 0.005 * int(d["n_valid_pixels"])
     assert inp.area_deg2 == 9500.0
     assert inp.coverage_hist.shape == (len(inp.z_edges) - 1, len(inp.logpn_edges) - 1)
-    dB = np.load(lya._DATA / "lya" / "Lya_QSO_forest_noise_regionB.npz")
+    dB = np.load(lya.lya_table_path("Lya_QSO_forest_noise_regionB.npz"))
     # DESI 2024 IV Table 1: 137,432 valid region-B forests.
     assert int(dB["n_forests"]) == 137_432
     assert float(dB["var_lss_mod"]) == 7.5
     assert 0 < int(dB["n_nonpositive_noise_pixels"]) < 0.005 * int(dB["n_valid_pixels"])
     assert inp.coverage_hist_B.shape == inp.coverage_hist.shape
-    with open(lya._DATA / "lya" / "dr1_lya_qso_tracer_counts.csv") as f:
+    with open(lya.lya_table_path("dr1_lya_qso_tracer_counts.csv")) as f:
         header = f.readline()
     # DESI 2024 IV Table 1: 709,565 Lya x QSO tracers at z > 1.77.
     assert "709565 tracers" in header
     assert inp.qso_counts.sum() <= 709_565 and inp.qso_counts.sum() > 709_000
+
+
+def test_nominal_counts_are_the_design_budgets():
+    """N / N_nominal must mean the same in the forecast and in the N_tracers box."""
+    from tracer_forecast_emulator import util
+    assert util.ntracers("Lya_QSO", "dr1") == lya.N_QSO_TRACERS["dr1"]
+    if (util.PACKAGE_DATA_DIR / "dr2" / "desi_tracers.csv").exists():
+        assert util.ntracers("Lya_QSO", "dr2") == lya.N_QSO_TRACERS["dr2"]
+
+
+def test_a_release_without_tables_raises(tmp_path, monkeypatch):
+    from tracer_forecast_emulator import util
+    monkeypatch.setattr(util, "PACKAGE_DATA_DIR", tmp_path)
+    with pytest.raises(FileNotFoundError, match="dr2"):
+        lya.LyaInputs.load("dr2")
+
+
+@pytest.mark.slow
+def test_a_release_brings_its_survey_and_keeps_dr1s_tracers(forecast, tmp_path, monkeypatch):
+    """Another release's tables change the survey alone. A made-up one with DR1's
+    densities on twice the sky has DR1's Fisher matrix twice over, at its own count."""
+    import shutil
+    from tracer_forecast_emulator import util
+    from tracer_forecast_emulator.bao import core
+    src = lya.lya_table_path("Lya_QSO_forest_noise.npz").parent
+    shutil.copytree(src, tmp_path / "dr1" / "lya")
+    d = tmp_path / "dr2" / "lya"
+    d.mkdir(parents=True)
+    for name in ("Lya_QSO_forest_noise.npz", "Lya_QSO_forest_noise_regionB.npz"):
+        t = dict(np.load(src / name))
+        t["coverage_hist"], t["area_deg2"] = 2 * t["coverage_hist"], 2 * t["area_deg2"]
+        np.savez(d / name, **t)
+    q = np.loadtxt(src / "dr1_lya_qso_tracer_counts.csv", delimiter=",")
+    np.savetxt(d / "dr2_lya_qso_tracer_counts.csv", q * [1, 1, 2], delimiter=",")
+    monkeypatch.setattr(util, "PACKAGE_DATA_DIR", tmp_path)
+    two = lya.LyaForecast(data_release="dr2")
+    np.testing.assert_allclose(two.fisher()["F"], 2 * forecast.fisher()["F"], rtol=1e-12)
+    np.testing.assert_array_equal(two.b_F, forecast.b_F)
+    defaults = dict(core.PARAM_DEFAULTS)
+    _, vals, err, _ = lya._worker_lya_sigma(
+        ({"N_tracers": float(lya.N_QSO_TRACERS["dr2"]), "Om": 0.3, "hrdrag": 100.0}, defaults, "dr2"))
+    _, ref, _, _ = lya._worker_lya_sigma(
+        ({"N_tracers": float(lya.N_QSO_TRACERS["dr1"]), "Om": 0.3, "hrdrag": 100.0}, defaults, "dr1"))
+    assert err is None
+    np.testing.assert_allclose(vals[:2], np.array(ref[:2]) / np.sqrt(2), rtol=1e-10)
 
 
 def test_p1d_and_flux_params_are_well_formed():
@@ -97,7 +142,8 @@ def test_absolute_table_is_self_describing_and_reproduces_the_forecast(forecast,
     t = np.load(path)
     assert str(t["kind"]) == "table" and str(t["output"]) == "absolute"
     assert list(t["target_names"]) == list(lya.ABSOLUTE_TARGETS)
-    assert float(t["n_nominal"]) == 709_565 and float(t["z_eff"]) == lya.Z_EFF_DR1
+    assert float(t["n_nominal"]) == 709_565 and float(t["z_eff"]) == lya.Z_EFF
+    assert str(t["data_release"]) == "dr1"
     assert 98.0 < float(t["hrdrag"]) < 100.5                   # DESI fiducial h r_d [Mpc/h]
     half = forecast.sigmas(0.5)
     np.testing.assert_allclose(
@@ -173,7 +219,7 @@ def test_metal_offsets_make_the_cross_complex(forecast):
 def test_p1d_is_read_at_k_v_equals_k_par_times_dr_dv(forecast):
     """k_v [s/km] = k_par [h/Mpc] * dr/dv, inside the measured range at BAO scales;
     dividing instead put every mode past the table's end, where P_1D is ~15x smaller."""
-    i = int(np.argmin(np.abs(forecast.z - lya.Z_EFF_DR1)))
+    i = int(np.argmin(np.abs(forecast.z - lya.Z_EFF)))
     kpar = np.array([0.05, 0.1, 0.3])
     kv = kpar * forecast.drdv[i]
     inp = forecast.inp
@@ -251,8 +297,8 @@ def test_fiducial_and_theta_coordinates_agree_away_from_the_fiducial():
 def test_label_worker_scales_exactly_with_hrdrag():
     from tracer_forecast_emulator.bao import core
     base = {"N_tracers": 709_565.0, "Om": 0.30}
-    _, a, err_a, _ = lya._worker_lya_sigma(({**base, "hrdrag": 100.0}, dict(core.PARAM_DEFAULTS)))
-    _, b, err_b, _ = lya._worker_lya_sigma(({**base, "hrdrag": 150.0}, dict(core.PARAM_DEFAULTS)))
+    _, a, err_a, _ = lya._worker_lya_sigma(({**base, "hrdrag": 100.0}, dict(core.PARAM_DEFAULTS), "dr1"))
+    _, b, err_b, _ = lya._worker_lya_sigma(({**base, "hrdrag": 150.0}, dict(core.PARAM_DEFAULTS), "dr1"))
     assert err_a is None and err_b is None
     np.testing.assert_allclose(b[:2], np.array(a[:2]) * 100 / 150, rtol=1e-10)
     assert b[2] == pytest.approx(a[2], abs=1e-12)

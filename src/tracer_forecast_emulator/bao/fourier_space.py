@@ -624,14 +624,15 @@ def production_wmatrix(tracer_bin: str, kmax_cov: float, data_release: str = "dr
     """The window matrix the label worker uses, cached per process by
     `bao_fit_wmatrix`.
 
-    It depends only on (tracer, grid, apmode) -- nothing about the design point
-    -- so a spawn worker pays for it once. One definition, so a caller that
+    It depends only on (tracer, release, grid, apmode) -- nothing about the design
+    point -- so a spawn worker pays for it once. One definition, so a caller that
     wants "what the labels use" cannot end up with a different grid or apmode.
     """
     from tracer_forecast_emulator.bao import windowed_cov as _wc
     apmode = ("qiso" if core.is_iso_tracer_bin(tracer_bin, data_release)
               else "qparqper")
-    return _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov), apmode=apmode)
+    return _wc.bao_fit_wmatrix(tracer_bin, kmax=float(kmax_cov), apmode=apmode,
+                               data_release=data_release)
 
 
 def _build_prod_info(N_tracers, theta_cosmo, hrdrag, tracer_bin="LRG2",
