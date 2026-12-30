@@ -7,8 +7,8 @@ By default (--output absolute) the table is the forecast's own sigma(D_H/r_d),
 sigma(D_M/r_d) and their correlation at z_eff = 2.33, as the other tracers'
 emulators give them. --output ratio_to_nominal writes sigma(N)/sigma(N_nominal)
 and rho(N) - rho(N_nominal) instead, for rescaling a reference block. Both come
-from bao/lya.py's DR1 forecast at DESI's fiducial cosmology, on n_ratio =
-N/N_nominal in [1e-3, 1e2]. The keys are documented in lya.write_table. Takes
+from bao/lya.py's forecast at DESI's fiducial cosmology, on n_ratio =
+N/N_nominal in [1e-3, 1e2]. --data-release picks the survey and N_nominal. The keys are documented in lya.write_table. Takes
 ~10 min (one Fisher per grid point).
 """
 import argparse
@@ -25,6 +25,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--output", choices=("absolute", "ratio_to_nominal"), default="absolute")
+    ap.add_argument("--data-release", choices=("dr1", "dr2"), default="dr1")
     a = ap.parse_args()
     repo = Path(__file__).resolve().parent.parent
     commit = subprocess.run(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"],
@@ -32,7 +33,7 @@ def main() -> int:
     dirty = bool(subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=no"],
                                 capture_output=True, text=True).stdout.strip())
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    out = lya.write_table(a.out, output=a.output,
+    out = lya.write_table(a.out, lya.LyaForecast(data_release=a.data_release), output=a.output,
                           provenance=f"tracer-forecast-emulator {commit}{'-dirty' if dirty else ''}, "
                                      "bao/make_lya_table.py")
     v, r = out["values"], out["log_n_ratio"]

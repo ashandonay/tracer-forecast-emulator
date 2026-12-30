@@ -42,6 +42,13 @@ the code as it is, and PR descriptions hold the reasons for each change.
   forecast needs are not shipped (set `DESI_REF_DATA_DIR`).
 - `.gitignore` blocks every folder named `dr2`, and a test checks that none is tracked:
   DR2's tables come from catalogs DESI has not released.
+- The Lya forecast (`bao/lya.py`, `--space lya`, `make_lya_table.py`) takes a
+  `data_release`. The forest noise, footprint and quasar counts are the release's;
+  the biases, P_1D and redshift errors are DR1's measurements for every release. The
+  table it writes records its `data_release`.
+- `survey/make_lya_dr2_tables.py` estimates DR2's Lya survey tables from public data:
+  DR1's forests reweighted to DR2's number of observations per quasar, DR2's published
+  quasar counts, and the sky its quasars cover. They are not shipped.
 
 ### Changed
 
@@ -51,6 +58,9 @@ the code as it is, and PR descriptions hold the reasons for each change.
 
 ### Fixed
 
+- The Lya forecast ignored the release level of `DESI_REF_DATA_DIR`: it looked for
+  `lya/` directly in that folder instead of in `dr1/`, so setting the variable for the
+  other bins broke it.
 - `--data-release` reached neither the windowed covariance nor the window matrix, nor
   ShapeFit's nuisance settings, so a forecast for another release would have used DR1's
   survey with nothing raised. A window and a covariance of different releases are now

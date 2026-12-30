@@ -1131,7 +1131,7 @@ def get_pipeline(analysis: str, quantity: str, tracer_bin: str | None = None, pa
             from tracer_forecast_emulator.bao import lya as _lya
             _defaults = dict(bao_core.PARAM_DEFAULTS)
             def ground_truth_fn(_setup, sample, _d=_defaults):
-                _s, vals, err, _diag = _lya._worker_lya_sigma((sample, _d))
+                _s, vals, err, _diag = _lya._worker_lya_sigma((sample, _d, "dr1"))
                 if vals is None:
                     raise RuntimeError(f"Lya forecast failed:\n{err}")
                 return dict(zip(target_names, vals))

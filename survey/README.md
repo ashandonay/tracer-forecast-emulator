@@ -18,6 +18,7 @@ vendored rather than regenerated on the fly, is in `data/dr1/PROVENANCE.md`.
 | `make_clustering_amplitude.py` | `data/dr1/clustering_amplitude.csv` — galaxy bias per bin from the DR1 power spectrum | DR1 full-shape likelihood files; for LRG3_ELG1 the catalogs and randoms (`--spectrum` first) |
 | `make_lya_noise.py` | `data/dr1/lya/Lya_QSO_forest_noise{,_regionB}.npz` — Lya forest pixel-noise histograms per absorber redshift, regions A and B (`--region`) | DR1 VAC lya-deltas (`~/data/desi/lya_dr1/delta-ly{a,b}-0-0`) |
 | `make_lya_qso_nz.py` | `data/dr1/lya/dr1_lya_qso_tracer_counts.csv` — Lya x QSO tracer counts per redshift bin | DR1 VAC zlya quasar catalog (`~/data/desi/lya_dr1/zlya_v1.0`) |
+| `make_lya_dr2_tables.py` | `{out}/dr2/lya/`: DR2's forest noise, quasar counts and footprint, estimated from DR1's forests and what the DR2 Lya BAO paper publishes about the survey. Not shipped | the three above's DR1 inputs, DR1's public redshift catalog (streamed), the paper's figure data (doi:10.5281/zenodo.15690869) |
 | `make_lya_p1d.py` | `data/dr1/lya/dr1_p1d_smooth.csv`, `dr1_lya_flux_params.csv` — DR1 P_1D, beta_F(z), Arinyo parameters | DR1 P1D Zenodo release (`~/data/desi/lya_dr1/p1d_karacayli2025`) |
 
 Fetch the inputs with `python -m tracer_forecast_emulator.init_desi_data` (`--what randoms` for

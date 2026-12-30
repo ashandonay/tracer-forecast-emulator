@@ -200,7 +200,7 @@ Lya_QSO:
   analyses: [bao]                # Lya is a BAO-only probe (and gated off below)
   # Gated off for the galaxy pipeline (core.build_bao_likelihood, the label
   # generators): the forest's measured beta_F, aliasing noise and auto + cross
-  # measurement are modelled in bao/lya.py instead, from its own DR1 inputs.
+  # measurement are modelled in bao/lya.py instead, from its own inputs.
   supported: false
   zrange: [1.8, 4.2]
   data_release:
@@ -209,3 +209,5 @@ Lya_QSO:
     # is why the loader treats that key as optional per release.
     dr1:
       z_eff: 2.33                  # DESI 2024 IV's Lya z_eff
+    dr2:
+      z_eff: 2.33                  # DESI DR2 I's Lya z_eff

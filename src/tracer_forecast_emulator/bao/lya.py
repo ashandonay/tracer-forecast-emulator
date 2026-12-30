@@ -39,17 +39,20 @@ Eisenstein 2007) and the Gaussian covariance of the measured spectra per mode
     Cov(P_fg, P_hl) = C_fh C_gl + C_fl C_gh,   C_fg = A_f A_g P_lin + delta_fg N_f
     F_ab = sum_z V_z / (4 pi^2) int k^2 dk int_{-1}^{1} dmu  dD_a^T Cov^-1 dD_b
 
-INPUTS (all vendored in data/dr1/lya/ or fixed constants below):
+INPUTS. The survey is the release's own (`data_release`); what the forest and the
+quasars are is measured from DR1 for every release, as the galaxy bins' bias is.
+From data/{release}/lya/:
   * pixel-noise histograms for regions A and B, and the footprint area
-    (survey/make_lya_noise.py, DR1 deltas);
+    (DR1: survey/make_lya_noise.py; DR2: survey/make_lya_dr2_tables.py, not shipped);
+  * the Lya quasar catalog's tracer counts at z > 1.77 per redshift bin (DR1: 709,565,
+    DESI 2024 IV Table 1, survey/make_lya_qso_nz.py; DR2: 1,289,874, arXiv:2503.14739).
+From data/dr1/lya/ or the constants below:
   * DR1 P_1D and beta_F(z) (survey/make_lya_p1d.py, Karacayli+2025);
   * b_F, beta_F, b_Q, sigma_z, b_HCD, beta_HCD, L_HCD at z_eff = 2.33 from DESI 2024 IV
     Table 5 (combined fit),
     b_F's redshift exponent 2.96 from Karacayli+2025 and b_Q's 1.44 from DESI 2024 IV
     Sec. 4.2 -- nuisance parameters, which the
-    no-fudge rule admits; DESI's Lya BAO sigma itself is never an input;
-  * the quasar density: the DR1 Lya quasar catalog's 709,565 tracers at z > 1.77
-    (DESI 2024 IV Table 1; survey/make_lya_qso_nz.py), per redshift bin.
+    no-fudge rule admits; DESI's Lya BAO sigma itself is never an input.
 
 N_TRACERS. A design changes the number of quasars by n_ratio = N / N_nominal. Both
 populations scale with it: the sightline coverage (each sightline keeps its pixel
@@ -60,12 +63,11 @@ the Arinyo-i-Prats D_NL (its DR1 parameters are vendored but their mapping onto
 the k_v/k_p form is unconfirmed), metal contamination in the fiducial covariance
 (`nuisance_fisher` marginalizes metals and the HCD parameters), the mixing of modes
 by continuum fitting (its loss of information is modeled: `continuum_transfer`, the
-mean-and-slope projection per forest, averaged over DR1's forest lengths),
+mean-and-slope projection per forest, averaged over the release's forest lengths),
 and sky inhomogeneity of the sightline density (bao/lya_sky_check.py measures it).
 """
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from functools import cached_property, lru_cache
 from pathlib import Path
@@ -74,15 +76,13 @@ from typing import Dict, Optional
 import numpy as np
 
 from tracer_forecast_emulator.clustering import monopole_moments, solve_bias
+from tracer_forecast_emulator.util import reference_table_path
 
-_HERE = Path(__file__).resolve().parent
-
-_DATA = Path(os.environ.get("DESI_REF_DATA_DIR", _HERE.parent / "data" / "dr1"))
 _C_KMS = 299792.458
 _LYA_REST = 1215.67
 
 # DESI 2024 IV (arXiv:2404.03001) Table 5, combined fit, at z_eff = 2.33.
-Z_EFF_DR1 = 2.33
+Z_EFF = 2.33                # DR2's Lya BAO too (arXiv:2503.14739)
 B_F_ZEFF = -0.1078
 BETA_F_ZEFF = 1.743
 B_Q_ZEFF = 3.408
@@ -91,13 +91,19 @@ SIGMA_Z_QSO = 3.67          # h^-1 Mpc, Lorentzian quasar redshift-error scale
 B_F_GAMMA = 2.96
 # DESI 2024 IV Sec. 4.2: b_Q(z) = b_Q(z_eff) ((1+z)/(1+z_eff))^1.44.
 B_Q_GAMMA = 1.44
-# DESI 2024 IV Table 1: quasar tracers at z > 1.77 (reproduced by the vendored counts).
-N_QSO_TRACERS_DR1 = 709_565
+# Quasar tracers at z > 1.77, the nominal N of each release: DESI 2024 IV Table 1
+# (reproduced by the vendored counts) and DESI DR2 I (arXiv:2503.14739) Sec. II B.
+N_QSO_TRACERS = {"dr1": 709_565, "dr2": 1_289_874}
+
+
+def lya_table_path(name: str, data_release: str = "dr1") -> Path:
+    """A Lya table of `data_release`; a release that is not shipped raises."""
+    return reference_table_path(data_release, "lya", name)
 
 
 @dataclass(frozen=True)
 class LyaInputs:
-    """The vendored DR1 tables, loaded once."""
+    """One release's survey tables and DR1's P_1D and beta_F(z), loaded once."""
 
     z_edges: np.ndarray
     logpn_edges: np.ndarray
@@ -131,21 +137,22 @@ class LyaInputs:
     transfer_B: Optional[np.ndarray] = None
 
     @classmethod
-    def load(cls, data_dir: Path = _DATA) -> "LyaInputs":
-        d = np.load(data_dir / "lya" / "Lya_QSO_forest_noise.npz")
-        dB = np.load(data_dir / "lya" / "Lya_QSO_forest_noise_regionB.npz")
+    def load(cls, data_release: str = "dr1") -> "LyaInputs":
+        d = np.load(lya_table_path("Lya_QSO_forest_noise.npz", data_release))
+        dB = np.load(lya_table_path("Lya_QSO_forest_noise_regionB.npz", data_release))
         for key in ("z_edges", "logpn_edges", "area_deg2"):
             if not np.array_equal(d[key], dB[key]):
                 raise ValueError(f"region A and B noise tables differ in {key}")
-        p = np.loadtxt(data_dir / "lya" / "dr1_p1d_smooth.csv", delimiter=",")
+        p = np.loadtxt(lya_table_path("dr1_p1d_smooth.csv"), delimiter=",")
         zs = np.unique(p[:, 0])
         ks = [p[p[:, 0] == z, 1] for z in zs]
         n = min(len(k) for k in ks)
         if any(not np.allclose(k[:n], ks[0][:n]) for k in ks):
             raise ValueError("dr1_p1d_smooth.csv: k grids differ between redshifts")
         p1d = np.array([p[p[:, 0] == z, 2][:n] for z in zs])
-        fp = np.loadtxt(data_dir / "lya" / "dr1_lya_flux_params.csv", delimiter=",")
-        q = np.loadtxt(data_dir / "lya" / "dr1_lya_qso_tracer_counts.csv", delimiter=",")
+        fp = np.loadtxt(lya_table_path("dr1_lya_flux_params.csv"), delimiter=",")
+        q = np.loadtxt(lya_table_path(f"{data_release}_lya_qso_tracer_counts.csv", data_release),
+                       delimiter=",")
         return cls(z_edges=d["z_edges"], logpn_edges=d["logpn_edges"],
                    coverage_hist=d["coverage_hist"], coverage_hist_B=dB["coverage_hist"],
                    area_deg2=float(d["area_deg2"]),
@@ -453,23 +460,23 @@ def _fiducial_moments(z: float) -> np.ndarray:
 def _worker_lya_sigma(task):
     """Label worker for `generate_covar_data.py --space lya`.
 
-    task = (sample, param_defaults). The sample's cosmology is built as the other
+    task = (sample, param_defaults, data_release). The sample's cosmology is built as the other
     BAO generators build it (`core._to_bao_cosmo_params`: h fixed, h r_d free) and
-    the forecast is run at n_ratio = N_tracers / 709,565. Returns the emulator
+    the forecast is run at n_ratio = N_tracers / the release's nominal count. Returns the emulator
     targets sigma(D_H/r_d), sigma(D_M/r_d), rho_DH_DM at DESI's Lya z_eff = 2.33,
     with D/r_d at the sampled h r_d (exactly 1/hrdrag), in the generator's
     (sample, targets, error, diagnostics) contract.
     """
     import traceback
-    sample, param_defaults = task
+    sample, param_defaults, data_release = task
     try:
         from tracer_forecast_emulator.bao import core
         theta, hrdrag = core._to_bao_cosmo_params({**param_defaults, **sample})
         cosmo = core.get_cosmo(("DESI", dict(theta)))
-        fc = LyaForecast(cosmo=cosmo)
-        s = fc.sigmas(float(sample["N_tracers"]) / N_QSO_TRACERS_DR1)
-        dh = _C_KMS / (100 * float(cosmo.efunc(Z_EFF_DR1))) / hrdrag
-        dm = float(cosmo.comoving_angular_distance(Z_EFF_DR1)) / hrdrag
+        fc = LyaForecast(cosmo=cosmo, data_release=data_release)
+        s = fc.sigmas(float(sample["N_tracers"]) / N_QSO_TRACERS[data_release])
+        dh = _C_KMS / (100 * float(cosmo.efunc(Z_EFF))) / hrdrag
+        dm = float(cosmo.comoving_angular_distance(Z_EFF)) / hrdrag
         vals = [s["sigma_alpha_par"] * dh, s["sigma_alpha_perp"] * dm, s["rho"]]
         if not all(np.isfinite(v) for v in vals):
             return None, None, "non-finite target values"
@@ -486,7 +493,8 @@ class LyaForecast:
                  include_cross: bool = True, include_region_b: bool = True,
                  kpar_min: float = 0.0, hcd_fiducial: bool = True,
                  weighting: str = "optimal", continuum: bool = True,
-                 amplitude: str = "observed", coords: str = "fiducial"):
+                 amplitude: str = "observed", coords: str = "fiducial",
+                 data_release: str = "dr1"):
         if not (include_auto or include_cross):
             raise ValueError("need at least one of include_auto / include_cross")
         self.kpar_min = kpar_min
@@ -506,7 +514,8 @@ class LyaForecast:
         self.core = core
         self.cosmo = core._fiducial_cosmo() if cosmo is None else cosmo
         self._cosmo_was_default = cosmo is None
-        self.inp = LyaInputs.load() if inputs is None else inputs
+        self.data_release = data_release
+        self.inp = LyaInputs.load(data_release) if inputs is None else inputs
         self.include_auto, self.include_cross = include_auto, include_cross
         self.include_region_b = include_region_b
         self.k = np.geomspace(kmin, kmax, nk)
@@ -531,7 +540,7 @@ class LyaForecast:
         geo = core._fiducial_cosmo() if self.coords == "fiducial" else c
         self.geo = geo
         fo = c.get_fourier()
-        zref = Z_EFF_DR1
+        zref = Z_EFF
         pk_ref = fo.pk_interpolator(of="delta_cb").to_1d(z=zref)
         pnw_ref = PowerSpectrumBAOFilter(pk_ref, engine="wallish2018", cosmo=c,
                                          cosmo_fid=c).smooth_pk_interpolator()
@@ -635,7 +644,7 @@ class LyaForecast:
         """The continuum-fitting transfer per z bin on |k_par|.
 
         This is the noise tables' exact weighted transfer of picca's projection over
-        every DR1 forest (`survey/make_lya_noise.py`), interpolated in log k (below
+        every forest of the release (`survey/make_lya_noise.py`), interpolated in log k (below
         its grid it falls as k^4, the mean-and-slope limit). The table is computed at
         DESI's fiducial cosmology. The projection acts on the observed spectrum, so
         the same mode is the same velocity wavenumber k_par dr/dv: at another
@@ -689,8 +698,8 @@ class LyaForecast:
     def _qso_density(self):
         """Quasar tracer density n_Q(z) [(h/Mpc)^3] at the forest redshifts, nominal N.
 
-        The DR1 zlya catalog's z > 1.77 quasars (709,565, the cross-correlation's
-        tracer sample) per redshift bin, over the footprint's comoving volume.
+        The release's z > 1.77 quasars (the cross-correlation's tracer sample) per
+        redshift bin, over the footprint's comoving volume.
         """
         inp = self.inp
         vol = np.array([self.core.comoving_shell_volume(self.geo, (lo, hi), inp.area_deg2)
@@ -885,7 +894,7 @@ class LyaForecast:
                     z_eff=z_eff, DH_over_rd=DH, DM_over_rd=DM,
                     sigma_DH_over_rd=float(s_par) * DH, sigma_DM_over_rd=float(s_per) * DM)
 
-    def effective_nbarP(self, z: float = Z_EFF_DR1, k: float = 0.14, mu: float = 0.6,
+    def effective_nbarP(self, z: float = Z_EFF, k: float = 0.14, mu: float = 0.6,
                         n_ratio: float = 1.0) -> float:
         """Font-Ribera+2014's x: forest signal over noise power, P_FF / N_FF, at one mode."""
         i = int(np.argmin(np.abs(self.z - z)))
@@ -934,8 +943,8 @@ def ratio_table(forecast: Optional[LyaForecast] = None,
     # Absolute sigma(D/r_d) at DESI's Lya z_eff, where the data vector is evaluated.
     c = forecast.cosmo
     rd = float(c.rs_drag)
-    dh = _C_KMS / (100 * float(c.efunc(Z_EFF_DR1))) / rd
-    dm = float(c.comoving_angular_distance(Z_EFF_DR1)) / rd
+    dh = _C_KMS / (100 * float(c.efunc(Z_EFF))) / rd
+    dm = float(c.comoving_angular_distance(Z_EFF)) / rd
     absolute = np.array([[s["sigma_alpha_par"] * dh, s["sigma_alpha_perp"] * dm, s["rho"]] for s in rows])
     return dict(n_ratio=r, values=vals, absolute=absolute, nominal=nom,
                 DH_over_rd=dh, DM_over_rd=dm, hrdrag=rd)
@@ -946,8 +955,8 @@ def write_table(path, forecast: Optional[LyaForecast] = None, n_ratio: Optional[
     """Write the self-describing Lya_QSO table bedcosmo loads in place of a checkpoint.
 
     Keys a consumer must honor: `kind` ("table"), `output`, `param_names`
-    (["N_tracers"]), `n_nominal` (N = n_ratio * n_nominal), `target_names`, and the
-    grid `log_n_ratio`/`values`.
+    (["N_tracers"]), `n_nominal` (N = n_ratio * n_nominal, the release's count),
+    `data_release`, `target_names`, and the grid `log_n_ratio`/`values`.
 
     output "absolute": sigma(D_H/r_d), sigma(D_M/r_d) and their correlation at DESI's
     Lya z_eff = 2.33, the forecast's own errors, as the other tracers' emulators give
@@ -968,9 +977,10 @@ def write_table(path, forecast: Optional[LyaForecast] = None, n_ratio: Optional[
         kind=np.str_(TABLE_KIND), output=np.str_(output), tracer_bin=np.str_("Lya_QSO"),
         param_names=np.array(["N_tracers"]),
         target_names=np.array(ABSOLUTE_TARGETS if absolute else RATIO_TARGETS),
-        n_nominal=np.float64(N_QSO_TRACERS_DR1), log_n_ratio=np.log(t["n_ratio"]),
+        n_nominal=np.float64(N_QSO_TRACERS[forecast.data_release]),
+        data_release=np.str_(forecast.data_release), log_n_ratio=np.log(t["n_ratio"]),
         values=t["absolute"] if absolute else t["values"],
-        z_eff=np.float64(Z_EFF_DR1), hrdrag=np.float64(t["hrdrag"]),
+        z_eff=np.float64(Z_EFF), hrdrag=np.float64(t["hrdrag"]),
         DH_over_rd=np.float64(t["DH_over_rd"]), DM_over_rd=np.float64(t["DM_over_rd"]),
         cosmology=np.str_("DESI fiducial (core._fiducial_cosmo); no theta dependence"),
         spectra=np.str_("LyaA x LyaA, LyaA x LyaB, LyaA x QSO, LyaB x QSO"

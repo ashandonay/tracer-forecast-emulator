@@ -14,8 +14,8 @@ Two interchangeable backends, selected with ``--space``:
   config  : Config-space (ξ) Fisher with the first-principles Grieb Gaussian
             ξ-covariance (config_space.XiSigmaGenerator), the emulator σ-driver.
 
-  lya     : the Lya forest's own forecast (bao/lya.py: auto + cross, DR1 noise,
-            P_1D, HCDs, continuum fitting), for --tracer-bin Lya_QSO only. The
+  lya     : the Lya forest's own forecast (bao/lya.py: auto + cross, the release's
+            noise, P_1D, HCDs, continuum fitting), for --tracer-bin Lya_QSO only. The
             forest is not a galaxy tracer, so it has neither of the above. Labels
             are at DESI's Lya z_eff = 2.33; the biases hold DR1's observed
             clustering amplitude b sigma_8(z) fixed across cosmology.
@@ -208,7 +208,7 @@ def _task_inputs(args):
     """
     if args.space == "lya":
         # The forest has no galaxy-path tracer config (tracers.yaml marks it
-        # unsupported); its redshifts come from the vendored DR1 tables.
+        # unsupported); its redshifts come from its own tables.
         zrange = None
     else:
         tracer_bin_cfg = get_tracer_config(args.tracer_bin, data_release=args.data_release)
@@ -229,11 +229,12 @@ def _backend(args, zrange, z_eff, param_defaults):
     per-sample task payload. generate_dataset routes every sample through
     worker_fn(make_task(sample)) in both the serial and parallel paths."""
     if args.space == "lya":
-        if args.tracer_bin != "Lya_QSO" or args.data_release != "dr1":
-            raise SystemExit("--space lya is the DR1 Lya_QSO forecast: pass --tracer-bin Lya_QSO "
-                             "--data-release dr1")
+        if args.tracer_bin != "Lya_QSO":
+            raise SystemExit("--space lya is the Lya_QSO forecast: pass --tracer-bin Lya_QSO")
         from tracer_forecast_emulator.bao import lya
-        make_task = lambda s: (s, param_defaults)  # noqa: E731
+        # Fail before any worker spawns if the release's tables are missing.
+        lya.LyaInputs.load(args.data_release)
+        make_task = lambda s: (s, param_defaults, args.data_release)  # noqa: E731
         return lya._worker_lya_sigma, make_task
     if args.space == "fourier":
         from tracer_forecast_emulator.bao import fourier_space
@@ -326,7 +327,7 @@ def main() -> None:
         print(f"Covariance: WINDOWED (thecov kernels, kmax {args.kmax_cov:g})")
         print("Coordinates: DESI's fiducial")
     elif args.space == "lya":
-        print("Lya: bao/lya.py DR1 forecast at z_eff = 2.33, biases at fixed b sigma_8(z)")
+        print(f"Lya: bao/lya.py {args.data_release} forecast at z_eff = 2.33, biases at fixed b sigma_8(z)")
     else:
         print("Config space: survey frame (window + area) fixed by the DESI DR1 "
               "bundle; z_eff "
