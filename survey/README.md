@@ -10,6 +10,9 @@ vendored rather than regenerated on the fly, is in `data/dr1/PROVENANCE.md`.
 | `make_nz_slices.py` | `data/dr1/nz_slices/{tracer}_nz_slices.csv` — n(z) shape per slice | `*_clustering.dat.fits` |
 | `make_desi_nx.py` | `data/dr1/nz_slices/{tracer}_desi_nx.csv` — NX, S1, FKP pivot per slice | `*_clustering.ran.fits` (randoms) |
 | `nersc_make_desi_nx.py` | same table, built on NERSC; no repo imports, bit-identical to `make_desi_nx.py` | randoms on CFS |
+| `nersc_make_tables.py` | the n(z), density and FKP-moment tables of any release, under `{out}/{release}/`; `--check` compares with existing ones. No repo imports, for running where the catalogs are | catalogs and randoms of `--cat-dir` |
+| `nersc_make_window_ffts.py` | window FFTs for `bao/thecov_kernels.py --ffts`, one file per bin; `--check` compares with a kernel file. No repo imports | randoms and catalogs of `--lss-dir` |
+| `nersc_make_survey_integrals.py` | `survey_integrals/{bin}_survey_integrals.npz` and `window_matrices/win_{bin}.npy` — the rest of what a windowed forecast needs from the randoms. No repo imports; needs pypower and `nersc_make_window_ffts.py` beside it | randoms and catalogs of `--lss-dir` |
 | `make_fkp_moments.py` | `data/dr1/fkp_moments/{tracer}_fkp_moments.npz` — NX histograms for the FKP integrals | randoms |
 | `make_shot_noise.py` | `data/dr1/shot_noise/{tracer}_shot_noise.csv` — shot noise of DESI's P(k) estimator against density; no repo imports, so it also runs on NERSC | galaxy catalogs and randoms |
 | `make_clustering_amplitude.py` | `data/dr1/clustering_amplitude.csv` — galaxy bias per bin from the DR1 power spectrum | DR1 full-shape likelihood files; for LRG3_ELG1 the catalogs and randoms (`--spectrum` first) |

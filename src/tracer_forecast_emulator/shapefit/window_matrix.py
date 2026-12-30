@@ -1,4 +1,4 @@
-"""DR1 survey window matrices for the ShapeFit forecast.
+"""Survey window matrices for the forecasts, one tree shared by both analyses.
 
 The Fisher is ``F = D^T C^-1 D`` and needs ``D`` and ``C`` to describe the SAME
 observable. thecov gives us ``C`` for the window-CONVOLVED multipoles; with
@@ -41,14 +41,19 @@ _BOXES = (60000.0, 20000.0, 5000.0)
 _NMESH = 256
 
 
-def window_path(tracer_bin: str) -> Path:
-    from tracer_forecast_emulator.util import thecov_kernel_path
-    return (thecov_kernel_path(tracer_bin, 1.0, 0.01, "shapefit").parent.parent
-            / "window_matrices" / f"win_{tracer_bin}.npy")
+def window_path(tracer_bin: str, data_release: str = "dr1") -> Path:
+    """DR1's windows sit at the top of the folder, any other release's in its own."""
+    from tracer_forecast_emulator.util import thecov_kernels_dir
+    d = thecov_kernels_dir("shapefit").parent / "window_matrices"
+    return (d if data_release == "dr1" else d / data_release) / f"win_{tracer_bin}.npy"
 
 
 def build_window(tracer_bin: str, out: Path | None = None) -> Path:
-    """Smooth window from the randoms, stitched over three box sizes."""
+    """DR1 smooth window from the randoms, stitched over three box sizes.
+
+    Another release's is built where its catalogues are, by the same steps
+    (`survey/nersc_make_survey_integrals.py`).
+    """
     import re
     from tracer_forecast_emulator.bao.thecov_kernels import _load_randoms
     from tracer_forecast_emulator.bao.windowed_cov import _LSS_DIR
@@ -92,7 +97,8 @@ def build_window(tracer_bin: str, out: Path | None = None) -> Path:
     return out
 
 
-def load_wmatrix(tracer_bin: str, kout, projsin=(0, 2, 4), projsout=(0, 2)):
+def load_wmatrix(tracer_bin: str, kout, projsin=(0, 2, 4), projsout=(0, 2),
+                 data_release: str = "dr1"):
     """Normalised window matrix on our fit grid, ready for `wmatrix=`.
 
     Two traps, both silent if you miss them:
@@ -111,11 +117,12 @@ def load_wmatrix(tracer_bin: str, kout, projsin=(0, 2, 4), projsout=(0, 2)):
        to 1.
     """
     from pypower import PowerSpectrumSmoothWindow, PowerSpectrumSmoothWindowMatrix
-    path = window_path(tracer_bin)
+    path = window_path(tracer_bin, data_release)
     if not path.exists():
+        how = (f"`python window_matrix.py --tracers {tracer_bin}` (~90 s)"
+               if data_release == "dr1" else "survey/nersc_make_survey_integrals.py")
         raise FileNotFoundError(
-            f"no window matrix for {tracer_bin}: {path}. Build it with "
-            f"`python window_matrix.py --tracers {tracer_bin}` (~90 s).")
+            f"no {data_release} window matrix for {tracer_bin}: {path}. Build it with {how}.")
     win = PowerSpectrumSmoothWindow.load(str(path))
     wm = PowerSpectrumSmoothWindowMatrix(
         np.asarray(kout), projsin=projsin, projsout=projsout, window=win,
@@ -123,7 +130,19 @@ def load_wmatrix(tracer_bin: str, kout, projsin=(0, 2, 4), projsout=(0, 2)):
     V = np.asarray(wm.value)
     nin, nout = V.shape[0] // len(projsin), V.shape[1] // len(projsout)
     wm.value[...] = V / V[:nin, :nout].sum(axis=0).mean()
+    wm.data_release = data_release     # `check_window_release` reads it
     return wm
+
+
+def check_window_release(wmatrix, data_release: str) -> None:
+    """Refuse a window of one release beside a covariance of another.
+
+    Nothing else would notice: the grids agree and the errors come out plausible. DESI's
+    own bundle windows carry no release and pass.
+    """
+    have = getattr(wmatrix, "data_release", data_release)
+    if have != data_release:
+        raise ValueError(f"wmatrix is {have}'s window, but the forecast is for {data_release}")
 
 
 # Cached per PROCESS. The matrix depends only on (tracer, fit grid) -- nothing
@@ -135,7 +154,7 @@ _WM_CACHE: dict = {}
 
 
 def fit_wmatrix(tracer_bin: str, fit_kmin: float = 0.02, kmax: float = 0.2,
-                dk: float = 0.005, projsout=(0, 2)):
+                dk: float = 0.005, projsout=(0, 2), data_release: str = "dr1"):
     """The window matrix on the ShapeFit fit grid, ready for `wmatrix=`.
 
     `load_wmatrix` takes the output k grid, and `build_shapefit_likelihood`
@@ -155,13 +174,13 @@ def fit_wmatrix(tracer_bin: str, fit_kmin: float = 0.02, kmax: float = 0.2,
     survey, not an identity, and the grid check downstream is what enforces it.
     """
     key = (str(tracer_bin), float(fit_kmin), float(kmax), float(dk),
-           tuple(int(p) for p in projsout))
+           tuple(int(p) for p in projsout), str(data_release))
     hit = _WM_CACHE.get(key)
     if hit is not None:
         return hit
     kout = np.arange(fit_kmin + dk / 2.0, kmax, dk)
     wm = load_wmatrix(tracer_bin, kout, projsin=(0, 2, 4),
-                      projsout=tuple(int(p) for p in projsout))
+                      projsout=tuple(int(p) for p in projsout), data_release=data_release)
     _WM_CACHE[key] = wm
     return wm
 

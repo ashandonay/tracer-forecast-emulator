@@ -12,7 +12,7 @@
 #                    covar -> generate_covar_data.py (errors: sigma/rho, in
 #                             DESI's fiducial coordinates)
 #                    mean  -> generate_mean_data.py     (qiso,qap,f_sigmar,m)
-#   --data-release      dr1                      (default: dr1) anchors N_tracers box
+#   --data-release      dr1 | dr2                (default: dr1) anchors N_tracers box
 #   --cosmo-model  base | base_w | base_w_wa (default: base)
 #   --n-samples    LHS draws per tracer     (default: 5000)
 #   --workers      spawn-Pool processes     (default: 32; each pinned to 1 BLAS

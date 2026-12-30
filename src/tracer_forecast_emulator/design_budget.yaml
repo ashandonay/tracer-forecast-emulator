@@ -29,8 +29,10 @@
 #                                       of its passed count) sit in the QSO class.
 #                      Match bedcosmo's lya_accounting for the runs the emulators serve.
 #   lya_forest_tracers Lya QSO tracers beyond the QSO bin (z > 2.1), whose fibers are
-#                      not already counted in it. Read off the vendored catalog
-#                      summary data/{release}/lya/dr1_lya_qso_tracer_counts.csv.
+#                      not already counted in it. DR1's is read off the vendored
+#                      catalog summary data/dr1/lya/dr1_lya_qso_tracer_counts.csv;
+#                      DR2's is the forest sample (z > 2.09) of DESI's DR2 Lya BAO
+#                      paper (arXiv 2503.14739, Sec. 2).
 #   floor              Each class's smallest design fraction, as fractions of this
 #                      accounting's budget (bedcosmo's design-pool floors).
 #   margin             The box is [N_min / margin, N_max * margin].
@@ -38,6 +40,18 @@
 dr1:
   lya_accounting: qso_coupled
   lya_forest_tracers: 448995
+  floor:
+    BGS: 0.000391
+    LRG: 0.002781
+    ELG: 0.004310
+    QSO: 0.002518
+  margin: 1.1
+
+# The same floors as dr1. The tables the budget is read from are not shipped: set
+# DESI_REF_DATA_DIR.
+dr2:
+  lya_accounting: qso_coupled
+  lya_forest_tracers: 824989
   floor:
     BGS: 0.000391
     LRG: 0.002781

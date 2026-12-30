@@ -108,8 +108,11 @@ _BAO_SAMPLE = {
 def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
                    fit_kmin: float, kmax: float, dk: float,
                    analysis: str = "shapefit", omega_m=None, w0=None, wa=None,
-                   omega_k=None, placement=None):
-    """Cached SurveyGeometry with randoms reattached and the grid verified.
+                   omega_k=None, placement=None, data_release: str = "dr1"):
+    """Cached SurveyGeometry with its randoms-derived numbers and the grid verified.
+
+    DR1's come from the randoms themselves. Any other release's come from its survey
+    integrals (`_attach_survey_integrals`), so its catalogues are not needed here.
 
     `omega_m` alone resolves a flat-LCDM kernel; with `w0`/`wa` a flat w0waCDM
     one; with `omega_k` and `placement` a curved one (`util.thecov_kernel_path`
@@ -133,7 +136,7 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
            float(fit_kmin), float(kmax), float(dk),
            None if omega_m is None else float(omega_m),
            None if w0 is None else float(w0), None if wa is None else float(wa),
-           None if omega_k is None else float(omega_k), placement)
+           None if omega_k is None else float(omega_k), placement, str(data_release))
     if key in _GEOM_CACHE:
         return _GEOM_CACHE[key]
 
@@ -141,10 +144,11 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
     from tracer_forecast_emulator.bao.thecov_kernels import _load_randoms, validate_kernel_grid
 
     path = thecov_kernel_path(tracer_bin, n_factor, kernel_kmin, analysis, kmax,
-                              omega_m, w0=w0, wa=wa, omega_k=omega_k, placement=placement)
+                              omega_m, w0=w0, wa=wa, omega_k=omega_k, placement=placement,
+                              data_release=data_release)
     if not path.exists():
         raise FileNotFoundError(
-            f"no window kernels for {tracer_bin} at N={n_factor}"
+            f"no {data_release} window kernels for {tracer_bin} at N={n_factor}"
             f"{'' if omega_m is None else f', Omega_m={float(omega_m):.4f}'}"
             f"{'' if w0 is None else f', w0={float(w0):.4f}, wa={float(wa):.4f}'}"
             f"{'' if omega_k is None else f', Omega_k={float(omega_k):+.4f} ({placement})'} on "
@@ -192,7 +196,11 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
             f"Re-fetch with `rsync -aP` (it resumes) and check md5 against the "
             f"NERSC copy; do not contract this.")
 
-    if not hasattr(g, "_randoms"):
+    if data_release != "dr1":
+        if float(n_factor) != 1.0:
+            raise ValueError(f"{data_release} kernels exist at N=1.0 only, not {n_factor}")
+        _attach_survey_integrals(g, tracer_bin, data_release)
+    elif not hasattr(g, "_randoms"):
         # shapefit's `compare_to_desi` cannot be imported from bao/ (its
         # `fourier_space` resolves to bao's, S-note in shapefit/core.py) and has
         # no LRG3_ELG1 entry -- that bin is BAO-only. Fall back to the BAO
@@ -222,6 +230,40 @@ def _load_geometry(tracer_bin: str, n_factor: float, kernel_kmin: float,
 
     _GEOM_CACHE[key] = g
     return g
+
+
+def _attach_survey_integrals(g, tracer_bin: str, data_release: str, path=None) -> None:
+    """Give `g` the numbers the contraction needs from the randoms, without the randoms.
+
+    They are I_ij and the (NX, WEIGHT) and (NX, z, WEIGHT) histograms.
+    `survey/nersc_make_survey_integrals.py` writes them where the catalogs are. The tests
+    check them against the randoms. The shot noise is separate (`desi_shot_noise`).
+
+    The file has to describe the catalogue the kernels came from. Three things tie them:
+    alpha, the FKP pivot, and I22, which is the kernels' own W22 at k = 0.
+    """
+    from tracer_forecast_emulator.bao.fkp_analytic_cov import fkp_p0_for
+    from tracer_forecast_emulator.util import reference_table_path
+
+    if path is None:
+        path = reference_table_path(data_release, "survey_integrals",
+                                    f"{tracer_bin}_survey_integrals.npz")
+    with np.load(path) as f:
+        d = {k: f[k] for k in f.files}
+    p0, i22 = float(d["fkp_p0"]), float(d["I22"])
+    ties = {"alpha": float(d["alpha"]) / g.alpha,
+            "FKP P0": p0 / fkp_p0_for(tracer_bin, data_release),
+            "I22": i22 / abs(complex(np.asarray(g._W["22"])[0, 0, 0]))}
+    bad = {k: v for k, v in ties.items() if not abs(v - 1.0) < 1e-5}
+    if str(d["label"]) != tracer_bin or bad:
+        raise ValueError(f"{path} ({d['label']}) does not match {data_release}'s {tracer_bin} "
+                         f"kernels; file/kernel ratios off by more than 1e-5: {bad}")
+
+    integrals = {k[1:]: float(d[k]) for k in ("I22", "I44", "I34", "I24")}
+    g.I = lambda W: integrals[W.lower().lstrip("iw")]
+    g._nx_hist = (d["nx"], d["nx_weight"], p0)
+    g._nxz_hist_cache = (d["nxz_nx"], d["nxz_z"], d["nxz_weight"], p0)
+    g._nx_hist_gnf = g._nxz_hist_gnf = 1.0
 
 
 from pathlib import Path as _Path
@@ -509,8 +551,8 @@ def desi_shot_noise(tracer_bin: str, n_factor: float = 1.0,
     return float(np.exp(spline(np.log(float(n_factor)))))
 
 
-def _desi_shot_renorm(g, tracer_bin: str, n_factor: float,
-                      geom_n_factor: float = 1.0) -> float:
+def _desi_shot_renorm(g, tracer_bin: str, n_factor: float, geom_n_factor: float = 1.0,
+                      data_release: str = "dr1") -> float:
     """`pk_renorm` that puts thecov's shot noise on `desi_shot_noise`, with alpha = 0.
 
     In thecov's own decomposition
@@ -526,7 +568,7 @@ def _desi_shot_renorm(g, tracer_bin: str, n_factor: float,
     """
     nx, w, p0 = _nx_hist(g, tracer_bin, geom_n_factor)
     n_factor = float(n_factor)
-    return (desi_shot_noise(tracer_bin, n_factor)
+    return (desi_shot_noise(tracer_bin, n_factor, data_release)
             * _i22_over_i12(nx, w, p0, n_factor) / n_factor)
 
 
@@ -549,6 +591,7 @@ def windowed_gaussian_cov(
     analysis: str = "shapefit",
     desi_shot_norm: bool = True,
     cosmo=None,
+    data_release: str = "dr1",
 ) -> np.ndarray:
     """Windowed Gaussian covariance on the FIT grid.
 
@@ -561,7 +604,9 @@ def windowed_gaussian_cov(
     because the Gaussian covariance of the monopole and quadrupole couples to
     the hexadecapole.
 
-    `n_factor` is the design point's density relative to the DR1 sample. With
+    `data_release` picks the survey: its kernels and its randoms-derived numbers.
+
+    `n_factor` is the design point's density relative to that release's sample. With
     `frame_fixed` (the default) the fiducial N=1.0 kernels are used and their
     shot-noise blocks rescaled to that density -- see the module docstring for
     why, and for the residual. `frame_fixed=False` instead loads kernels built
@@ -627,7 +672,8 @@ def windowed_gaussian_cov(
         # inflates every number by 2-5x.
         g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
                            analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa,
-                           omega_k=true_omega_k, placement=true_placement)
+                           omega_k=true_omega_k, placement=true_placement,
+                           data_release=data_release)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo,
                              n_ref=n_factor, geom_n_factor=n_factor)
         if abs(r - 1.0) < 1e-12:
@@ -656,7 +702,8 @@ def windowed_gaussian_cov(
         # shot-noise dominated) 7x worse.
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
                            analysis, omega_m=true_omega_m, w0=true_w0, wa=true_wa,
-                           omega_k=true_omega_k, placement=true_placement)
+                           omega_k=true_omega_k, placement=true_placement,
+                           data_release=data_release)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
         if abs(r - 1.0) < 1e-12:
             g.WinKernel = g._winkernel_fid
@@ -667,7 +714,7 @@ def windowed_gaussian_cov(
             g.WinKernel = K
     elif frame_fixed:
         g = _load_geometry(tracer_bin, 1.0, kernel_kmin, fit_kmin, kmax, dk,
-                           analysis)
+                           analysis, data_release=data_release)
         r = _shotnoise_ratio(g, tracer_bin, n_factor, cosmo=cosmo)
         # `cosmo` drives BOTH halves of the cosmology correction, and it has
         # to: the shot-noise half ALONE makes the answer worse than neither,
@@ -691,7 +738,7 @@ def windowed_gaussian_cov(
             g.WinKernel = K
     else:
         g = _load_geometry(tracer_bin, n_factor, kernel_kmin, fit_kmin, kmax, dk,
-                           analysis)
+                           analysis, data_release=data_release)
 
     c = tc.GaussianCovariance(g)
     # BEFORE set_galaxy_pk_multipole: `pk_renorm` is what tells thecov which
@@ -704,7 +751,8 @@ def windowed_gaussian_cov(
             # which is `not frame_fixed` -- both the density-truth branch and
             # the joint corner. `true_omega_m` alone does not decide it: the
             # joint corner has it set and is loaded at n_factor.
-            geom_n_factor=1.0 if frame_fixed else n_factor)
+            geom_n_factor=1.0 if frame_fixed else n_factor,
+            data_release=data_release)
     c.set_kbins(kernel_kmin, kmax, dk)
     # has_shotnoise=False: our P0 is the theory multipole WITHOUT the 1/n̄ term,
     # which thecov adds itself from the randoms.
@@ -758,7 +806,8 @@ _WM_CACHE: Dict[tuple, object] = {}
 
 
 def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
-                    fit_kmin: float = 0.02, apmode: str = "qparqper"):
+                    fit_kmin: float = 0.02, apmode: str = "qparqper",
+                    data_release: str = "dr1"):
     """DESI's window matrix on the BAO Fourier fit grid, ready for `wmatrix=`.
 
     `core.build_bao_likelihood` takes a wmatrix object rather than a tracer, so
@@ -776,7 +825,8 @@ def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
     # on every call, which is most of the 25-34 s a cold generator worker spends
     # before its first sample (steady state is ~9 s). One entry is small next to
     # the kernels the same process already holds.
-    key = (tracer_bin, float(kmax), float(dk), float(fit_kmin), str(apmode))
+    key = (tracer_bin, float(kmax), float(dk), float(fit_kmin), str(apmode),
+           str(data_release))
     hit = _WM_CACHE.get(key)
     if hit is not None:
         return hit
@@ -785,6 +835,7 @@ def bao_fit_wmatrix(tracer_bin: str, kmax: float = 0.30, dk: float = 0.005,
 
     kout = np.arange(fit_kmin + dk / 2.0, kmax, dk)
     projsout = (0,) if apmode == "qiso" else (0, 2)
-    wm = load_wmatrix(tracer_bin, kout, projsin=(0, 2, 4), projsout=projsout)
+    wm = load_wmatrix(tracer_bin, kout, projsin=(0, 2, 4), projsout=projsout,
+                      data_release=data_release)
     _WM_CACHE[key] = wm
     return wm

@@ -22,8 +22,8 @@ def test_cli_config_dr2_fails_before_spawning_workers():
     from tracer_forecast_emulator.bao import generate_covar_data as g
     args = g._build_arg_parser().parse_args(
         ["--space", "config", "--tracer-bin", "LRG2", "--data-release", "dr2"])
-    # Not through _task_inputs: tracers.yaml has no dr2 blocks yet, which raises
-    # earlier for its own reason. The config guard must hold on its own.
+    # Not through _task_inputs, whose own release checks could raise first: the
+    # config guard must hold on its own.
     with pytest.raises(NotImplementedError, match="dr1"):
         g._backend(args, (0.6, 0.8), None, {})
 

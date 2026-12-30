@@ -1094,7 +1094,7 @@ def build_shapefit_likelihood(
     # channels" comparison byte-identical.
     theory = theory_cls(template=template,
                         **(theory_kwargs if theory_kwargs is not None
-                           else default_theory_kwargs(theory_cls, tracer_bin)))
+                           else default_theory_kwargs(theory_cls, tracer_bin, data_release)))
 
     if _nuisance_fid:
         _tnames = {str(p) for p in theory.all_params}
@@ -1230,6 +1230,8 @@ def build_shapefit_likelihood(
 
     obs_kwargs = {}
     if wmatrix is not None:
+        from tracer_forecast_emulator.shapefit.window_matrix import check_window_release
+        check_window_release(wmatrix, data_release)
         obs_kwargs["wmatrix"] = str(wmatrix) if isinstance(wmatrix, (str, Path)) else wmatrix
     observable = TracerPowerSpectrumMultipolesObservable(
         data=params,
@@ -1279,7 +1281,7 @@ def build_shapefit_likelihood(
         _theory_ext = theory_cls(
             template=template, k=_k_ext, ells=(0, 2, 4),
             **(theory_kwargs if theory_kwargs is not None
-               else default_theory_kwargs(theory_cls, tracer_bin)))
+               else default_theory_kwargs(theory_cls, tracer_bin, data_release)))
         # `cov_params` folded in HERE, before the likelihood exists: evaluating
         # any calculator of this pipeline afterwards re-roots it.
         _theory_ext(**{k: v for k, v in _cov_params.items()
@@ -1296,6 +1298,7 @@ def build_shapefit_likelihood(
             kernel_kmin=kernel_kmin,
             n_factor=bao_core._nz_scale_factor(tracer_bin, float(N_tracers),
                                                data_release),
+            data_release=data_release,
             # 🔴 GATED OFF. Passing `cosmo=cosmo` here is the density Tier 1:
             # it folds dV_fid/dV_new(z) into the shot-noise block rescale, so the
             # frozen kernels at least carry the right comoving DENSITY at a

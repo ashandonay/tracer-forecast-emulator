@@ -120,8 +120,8 @@ def _build_arg_parser() -> argparse.ArgumentParser:
              "If omitted, auto-increments.",
     )
     p.add_argument(
-        "--data-release", type=str, default="dr1", choices=["dr1"],
-        help="DESI release anchoring the N_tracers box (dr1 only for now).",
+        "--data-release", type=str, default="dr1", choices=["dr1", "dr2"],
+        help="DESI release whose survey is forecast; it also anchors the N_tracers box.",
     )
     p.add_argument(
         "--ntracers-range", type=float, nargs=2, default=None,

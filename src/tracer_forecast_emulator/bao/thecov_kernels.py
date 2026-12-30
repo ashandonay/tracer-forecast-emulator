@@ -25,11 +25,13 @@ Usage:
     python thecov_kernels.py --label LRG2 --parent LRG --zmin 0.6 --zmax 0.8 \
         --fkp-p0 10000 --n-factor 1.0 --lss-dir /path/to/LSScats \
         --out kernels_LRG2_n1.0.npz
+    python thecov_kernels.py cut <bao kernels> <shapefit kernels> --kmax 0.2
 """
 from __future__ import annotations
 
 import argparse
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -252,7 +254,119 @@ def validate_kernel_grid(geom, fit_kmin, kmax, dk, kmodes=None, label="",
             _fail(f"kmodes_sampled={got}, want {kmodes}")
 
 
+def geometry_from_ffts(path, kmodes, nthreads):
+    """A SurveyGeometry ready to compute kernels, from `survey/nersc_make_window_ffts.py`.
+
+    It has no randoms: `compute_window_kernels` reads them only through the window FFTs,
+    which are filled in here. The file holds the 15 quartic fields per family; the others
+    are sums of them, because the line of sight is a unit vector.
+    """
+    import itertools as itt
+    import logging
+
+    import thecov.geometry as tg
+    from tqdm import tqdm
+
+    d = np.load(path)
+    g = tg.SurveyGeometry.__new__(tg.SurveyGeometry)
+    tg.base.FourierBinned.__init__(g)
+    g.logger, g.tqdm, g._resume_file = logging.getLogger("SurveyGeometry"), tqdm, None
+    g.alpha, g.kmodes_sampled, g.nthreads = float(d["alpha"]), kmodes, nthreads or os.cpu_count()
+    g.boxsize, g.nmesh = float(d["boxsize"]), int(d["nmesh"])
+    g.WinKernel = g.WinKernel_error = g._window_power = None
+    g._randoms = g._mesh = None          # thecov drops both by name when it saves
+    g._W, g._I = {}, {}
+    fields = d["fields"]
+    at = {q: i for i, q in enumerate(itt.combinations_with_replacement(range(3), 4))}
+    for f, fam in enumerate(("12", "22")):
+        def quartic(*ax):
+            return fields[f * 15 + at[tuple(sorted(ax))]]
+        second = {(i, j): sum(quartic(i, j, k, k) for k in range(3))
+                  for i, j in itt.combinations_with_replacement(range(3), 2)}
+        g.set_cartesian_fft(fam, sum(second[i, i] for i in range(3)))
+        for (i, j), v in second.items():
+            g.set_cartesian_fft(fam + "xyz"[i] + "xyz"[j], v)
+        for q in at:
+            g.set_cartesian_fft(fam + "".join("xyz"[i] for i in q), quartic(*q))
+    return g, d
+
+
+def cut_kmax(src, kmax: float, out) -> None:
+    """Write the kernels of `src` on the shorter k grid that ends at `kmax`.
+
+    A row is one k1 bin and depends on no other, so cutting is what a build at `kmax`
+    computes, up to the random choice of modes. The columns are k2 bins relative to k1;
+    those past the new end are zero, as thecov leaves them. It gives ShapeFit's kernels
+    (kmax 0.2) from BAO's (0.3) for the bins the two share.
+    """
+    import pickle
+
+    with open(src, "rb") as f:
+        g = pickle.load(f)
+    # thecov drops these by name when it pickles, and a loaded object lacks them.
+    g.logger = g.nthreads = g.tqdm = g._randoms = g._mesh = g._resume_file = None
+    if not kmax < g.kmax:
+        raise ValueError(f"{src} ends at kmax={g.kmax}; cannot cut it to {kmax}")
+    n = int(round((kmax - g.kmin) / g.dk))
+    if abs(g.kmin + n * g.dk - kmax) > 1e-9:
+        raise ValueError(f"kmax={kmax} is not an edge of {src}'s grid")
+    for name in ("WinKernel", "WinKernel_error"):
+        K = np.array(getattr(g, name)[:n])
+        k2 = np.arange(n)[:, None] + np.arange(K.shape[1]) - g.delta_k_max
+        K[k2 >= n] = 0.0
+        setattr(g, name, K)
+    g.set_kbins(g.kmin, kmax, g.dk)
+    if not np.isfinite(g.WinKernel).all():
+        raise ValueError(f"{src} is not a finished build")
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    tmp = f"{out}.tmp"
+    with open(tmp, "wb") as f:
+        pickle.dump(g, f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(tmp, out)
+
+
+_THECOV_ROW = None      # thecov's own row function, while the blocked one stands in for it
+
+
+def compute_row_in_blocks(bin_kmodes, cells=36000):
+    """thecov's `_compute_window_kernel_row`, called on small blocks of the mesh and summed.
+
+    The row function works cell by cell and only adds up at the end, so the split changes
+    nothing but the order of the sum. On the whole mesh its temporary arrays are far larger
+    than the cache, and memory bandwidth stops it speeding up beyond a few workers.
+    """
+    import thecov.geometry as tg
+
+    w, params = tg.shared_w, tg.shared_params
+    x, y, z = params["ikgrid"]
+    total, row = 0.0, _THECOV_ROW or tg.SurveyGeometry._compute_window_kernel_row
+    try:
+        step = max(1, cells // (len(y) * len(z)))
+        for i in range(0, len(x), step):
+            cut = slice(i, i + step)
+            tg.shared_w = {k: v[cut] for k, v in w.items()}
+            tg.shared_params = {**params, "ikgrid": (x[cut], y, z)}
+            total = total + row(bin_kmodes)
+    finally:
+        tg.shared_w, tg.shared_params = w, params
+    return total
+
+
+def _cut_main(argv) -> int:
+    p = argparse.ArgumentParser(prog="thecov_kernels.py cut",
+                                description="ShapeFit's kernels from finished BAO ones.")
+    p.add_argument("src")
+    p.add_argument("out")
+    p.add_argument("--kmax", type=float, default=0.2)
+    a = p.parse_args(argv)
+    cut_kmax(a.src, a.kmax, a.out)
+    print(f"wrote {a.out}", flush=True)
+    return 0
+
+
 def main() -> int:
+    if sys.argv[1:2] == ["cut"]:
+        return _cut_main(sys.argv[2:])
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--label", required=True, help="tracer bin, for logging only")
@@ -293,8 +407,12 @@ def main() -> int:
                    help="With --omega-k: place the randoms at radius chi(z) or "
                         "D_M(z). The box is Euclidean, so each is one side of a "
                         "bracket on the curved geometry (see `_kernel_cosmology`).")
-    p.add_argument("--lss-dir", required=True,
+    p.add_argument("--lss-dir", default=None,
                    help="directory of *_clustering.{ran,dat}.fits")
+    p.add_argument("--ffts", default=None,
+                   help="window FFTs from survey/nersc_make_window_ffts.py, instead of "
+                        "--lss-dir: the catalogues are then not needed. Fiducial "
+                        "cosmology and --n-factor 1 only.")
     p.add_argument("--out", required=True)
     p.add_argument("--kmodes", type=int, default=5000)
     p.add_argument("--kmax-window", type=float, default=0.02)
@@ -354,7 +472,24 @@ def main() -> int:
         raise SystemExit("--omega-k and --placement go together, with --omega-m "
                          "and without --w0/--wa")
 
+    if (args.lss_dir is None) == (args.ffts is None):
+        raise SystemExit("give exactly one of --lss-dir and --ffts")
+    if args.ffts and (args.n_factor != 1.0 or args.kmax_window != 0.02 or any(
+            x is not None for x in (args.omega_m, args.w0, args.omega_k))):
+        raise SystemExit("--ffts files are for the fiducial cosmology, --n-factor 1 "
+                         "and --kmax-window 0.02")
+
     t0 = time.time()
+    if args.ffts:
+        geom, d = geometry_from_ffts(args.ffts, args.kmodes, args.nthreads)
+        have = (str(d["label"]), str(d["parent"]), float(d["zmin"]), float(d["zmax"]))
+        want = (args.label, args.parent, args.zmin, args.zmax)
+        if have != want or abs(float(d["fkp_p0"]) / args.fkp_p0 - 1) > 1e-5:
+            raise SystemExit(f"{args.ffts} is {have}, P0={float(d['fkp_p0']):g}; asked for "
+                             f"{want}, P0={args.fkp_p0:g}")
+        print(f"[{args.label}] window FFTs from {args.ffts}, nmesh {geom.nmesh}", flush=True)
+        return _compute_and_save(geom, args, t0)
+
     print(f"[{args.label} n={args.n_factor}] loading randoms ...", flush=True)
     cat, alpha = _load_randoms(args.lss_dir, args.parent, args.zmin, args.zmax,
                                args.fkp_p0, args.n_factor, alpha_from_data=True,
@@ -369,10 +504,31 @@ def main() -> int:
                              kmax_window=args.kmax_window,
                              kmodes_sampled=args.kmodes,
                              nthreads=args.nthreads)
+    return _compute_and_save(geom, args, t0)
+
+
+def _compute_in_blocks(geom):
+    """`geom.compute_window_kernels()` with `compute_row_in_blocks` as the row function.
+
+    It is swapped on the class, not the instance: thecov pickles the instance's attributes
+    into the kernel file, which would then load only from a process that is this script.
+    """
+    global _THECOV_ROW
+    cls = type(geom)
+    _THECOV_ROW = cls._compute_window_kernel_row
+    cls._compute_window_kernel_row = staticmethod(compute_row_in_blocks)
+    try:
+        geom.compute_window_kernels()
+    finally:
+        cls._compute_window_kernel_row = staticmethod(_THECOV_ROW)
+        _THECOV_ROW = None
+
+
+def _compute_and_save(geom, args, t0) -> int:
     geom.set_kbins(args.kmin, args.kmax, args.dk)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     geom.set_resume_file(args.out)
-    geom.compute_window_kernels()
+    _compute_in_blocks(geom)
     geom.save(args.out)
 
     mb = os.path.getsize(args.out) / 1e6

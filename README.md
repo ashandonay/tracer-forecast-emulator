@@ -78,6 +78,8 @@ tracer from under `$SCRATCH/tracer-forecast-emulator/`: the thecov
 survey-window kernels in `{analysis}/thecov_kernels/`, and the window matrix
 in `shapefit/window_matrices/`, which both analyses use (`python -m
 tracer_forecast_emulator.shapefit.window_matrix --tracers LRG2` builds it).
+Those are DR1's. Another release's sit in a subfolder named after it, in both places, and
+its `survey_integrals/` tables stand in for the randoms (`survey/README.md`).
 If either is missing, the call raises and names the build command (kernels:
 `bao/README.md`, `shapefit/README.md`). bao `config` reads DESI's DR1
 correlation-function bundles instead. `python -m
@@ -284,7 +286,7 @@ consequences.
 | `--analysis` | `bao` or `shapefit`. Defaults to `shapefit` in `train.py` and `eval.py`, and must match the checkpoint at eval. |
 | `--quantity` | The label set (Data on Disk). It selects both the data path and the ground-truth generator. |
 | `--cosmo-model` | `base`, `base_w`, `base_w_wa`, `base_omegak`, `base_omegak_w_wa`: which cosmological parameters vary. |
-| `--data-release` | `dr1` / `dr2`, bao only. Anchors the `N_tracers` box and forms a path segment. |
+| `--data-release` | `dr1` / `dr2`. Anchors the `N_tracers` box and forms a path segment. |
 | `--tracer-bin` | One bin. Scopes the priors, `zrange` and `z_eff`. |
 | `--nn-model` | A block of `{analysis}/model_config.yaml`. bao has no `base` or `default` block, so name one (`dr1_base_config`, `dr1_base_fourier`, …). ShapeFit's `default` (base covar) is the fallback for any `--cosmo-model`; its other blocks are `mean`, `base_w_wa_covar` and `base_w_wa_mean`. |
 | `--data-dir` | `latest` (highest `v{N}`), a folder name, or an absolute path. |

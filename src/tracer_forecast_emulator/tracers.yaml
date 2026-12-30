@@ -33,11 +33,8 @@
 #                    The generators do not pin it: pinning would freeze z_eff
 #                    at DR1's density across the whole N_tracers axis.
 #
-#                    Values here are DR1 (Adame+24 Table 1), matching the DR1
-#                    bundles. DR2 differs for LRG3+ELG1/ELG2/QSO
-#                    (0.934/1.321/1.484) and is not carried here under the
-#                    DR1-first rule; it belongs in a `dr2:` block under
-#                    `data_release:`, beside the DR1 one.
+#                    Values are DESI 2024 II Table 1 for dr1, matching the DR1
+#                    bundles, and DESI DR2 II (arXiv 2503.14738) for dr2.
 #
 # Analysis / data-release scoping:
 #
@@ -95,6 +92,9 @@ BGS:
     dr1:
       area_deg2: 7473  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 0.295                   # DESI DR1 published; reference only (see header)
+    dr2:
+      area_deg2: 12355               # DESI DR2 II Table 2
+      z_eff: 0.295                   # DESI DR2 published; reference only (see header)
 
 LRG1:
   tracer_type: LRG
@@ -105,6 +105,9 @@ LRG1:
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 0.510                   # DESI DR1 published; reference only (see header)
+    dr2:
+      area_deg2: 10031               # DESI DR2 II Table 2
+      z_eff: 0.510                   # DESI DR2 published; reference only (see header)
 
 LRG2:
   tracer_type: LRG
@@ -115,6 +118,9 @@ LRG2:
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 0.706                   # DESI DR1 published; reference only (see header)
+    dr2:
+      area_deg2: 10031               # DESI DR2 II Table 2
+      z_eff: 0.706                   # DESI DR2 published; reference only (see header)
 
 LRG3_ELG1:
   # BAO ONLY. DESI's BAO analysis combines LRG3 + ELG1 in 0.8-1.1; the ELG1
@@ -131,6 +137,9 @@ LRG3_ELG1:
     dr1:
       area_deg2: 5740                # DESI 2024 II Table 2, LRG-dominated combined bin
       z_eff: 0.930                   # DESI DR1 published; reference only (see header)
+    dr2:
+      area_deg2: 10031               # DESI DR2 II Table 2
+      z_eff: 0.934                   # DESI DR2 published; reference only (see header)
 
 LRG3:
   # FULL SHAPE ONLY. DESI 2024 V Sec 2: "for the Full-Shape type of analyses
@@ -150,6 +159,9 @@ LRG3:
     dr1:
       area_deg2: 5740  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 0.919                   # FALLBACK ONLY; DESI 2024 V Table 1 (LRG3)
+    dr2:
+      area_deg2: 10031               # DESI DR2 II Table 2
+      z_eff: 0.922                   # DESI DR2 published; reference only (see header)
 
 ELG2:
   tracer_type: ELG
@@ -160,6 +172,9 @@ ELG2:
     dr1:
       area_deg2: 5924  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 1.317                   # DESI DR1 published; reference only (see header)
+    dr2:
+      area_deg2: 10352               # DESI DR2 II Table 2
+      z_eff: 1.321                   # DESI DR2 published; reference only (see header)
 
 QSO:
   tracer_type: QSO
@@ -177,6 +192,9 @@ QSO:
     dr1:
       area_deg2: 7249  # DESI 2024 II Table 2, after priority+imaging vetoes
       z_eff: 1.491                   # DESI DR1 published; reference only (see header)
+    dr2:
+      area_deg2: 11181               # DESI DR2 II Table 2
+      z_eff: 1.484                   # DESI DR2 published; reference only (see header)
 
 Lya_QSO:
   analyses: [bao]                # Lya is a BAO-only probe (and gated off below)
