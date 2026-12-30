@@ -36,6 +36,7 @@ thecov_kernels.py        build / cache the per-tracer thecov kernels
 desi_reference.py        DESI reference σ (bao-recon) + --regen-syst — frame-agnostic
 desi_syst.py             DESI_SYST_INFLATION table + apply_desi_syst
 comparison_plots.py      comparison plots: [forecast|cov|theory] (default forecast)
+realization_fits.py      diagnostic: BAO fits to noisy data vs the Fisher error (§5)
 
 plot_nz_cov_scaling.py   diagnostic: emulator inputs/outputs vs N_tracers, fiducial cosmo
 ```
@@ -331,6 +332,49 @@ sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dic
   `python desi_reference.py --regen-syst` (flags any drift vs the frozen table).
   The table and `apply_desi_syst` live in `desi_syst.py`; the regeneration CLI
   is on `desi_reference.py`, which reads the `_syst` .h5 files.
+
+---
+
+## 5. Is the Fisher error the scatter of real fits? (`realization_fits.py`)
+
+A Fisher error assumes that the best fit responds linearly to the noise. Where the
+BAO feature is weak, a noise fluctuation can be mistaken for it and the fit lands far
+from the truth. This optional check measures that at one tracer, cosmology and count:
+it draws noisy spectra from the label's own Fourier likelihood, fits each, and
+compares the scatter with the label's Fisher error. It does not change the labels.
+
+```bash
+# 1,000 fits at DR1's count and the fiducial cosmology
+python realization_fits.py run ELG2 --K 1000 --nproc 16
+
+# another cosmology and count
+python realization_fits.py run ELG2 --Om 0.45 --N-tracers 1.4e6 --K 1000 --nproc 16
+
+# table of saved runs, and one tail plot for up to three of them
+python realization_fits.py report A.npz B.npz C.npz
+```
+
+The table gives, per dilation, the standard deviation and the central-68% half width of
+the fits over the Fisher error, the bias, the share of fits beyond 3 Fisher errors, and
+the share on the edge of the fit range. The **outlier rate** is the weight of a flat
+component beside the Fisher Gaussian. The plot shows the share of fits further off than
+x Fisher errors, with the band that the same number of Gaussian fits would fall in.
+
+- **The fit range is ±20% around the truth**, DESI's width. Once the Fisher error nears
+  10%, that range sets the scatter, and neither the ratio nor the outlier rate measures
+  the data. The outlier rate is already uncertain by a few percent at 8%.
+- **Runs share their noise.** `--seed` selects a block of noise realizations, and the
+  same block is used at every cosmology and count of a tracer. Differences between runs
+  are therefore precise, but the runs are not independent tests. Change `--seed` for
+  independent noise.
+- **The noise is Gaussian**, with the covariance at the sampled cosmology.
+  `--fit-cov fiducial` fits with the fiducial-cosmology covariance, as DESI does.
+- Lya_QSO has its own forecast and is not covered.
+
+Output goes to `realization_fits/` under `util.data_root("bao")`, named by the point and
+the commit; an existing file is never overwritten. A worker peaks near 8 GB. On
+16 workers, 1,000 fits of an anisotropic bin take roughly 15 minutes; BGS and QSO
+(isotropic) are several times faster.
 
 ---
 
