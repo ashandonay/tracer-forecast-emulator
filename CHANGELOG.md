@@ -14,6 +14,20 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.8.1] - 2026-12-29
+
+### Added
+
+- `bao/realization_fits.py`: fits BAO to noisy data at one tracer, cosmology and count, and
+  compares the scatter with the Fisher error the labels use. It reports the standard
+  deviation and central 68% over Fisher, the share of fits beyond 3 sigma, an outlier
+  rate and a plot of the tails. An optional diagnostic for the Fourier frame; see
+  `bao/README.md` section 5.
+
+### Labels
+
+Unchanged.
+
 ## [0.8.0] - 2026-12-28
 
 ### Fixed
