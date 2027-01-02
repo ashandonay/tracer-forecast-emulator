@@ -33,8 +33,7 @@ mcmc.py                 unified BAO MCMC                      (--space fourier|c
 windowed_cov.py          thecov survey-kernel covariance (the --windowed default)
 thecov_kernels.py        build / cache the per-tracer thecov kernels
 
-desi_reference.py        DESI reference σ (bao-recon) + --regen-syst — frame-agnostic
-desi_syst.py             DESI_SYST_INFLATION table + apply_desi_syst
+desi_reference.py        DESI reference σ (bao-recon) — frame-agnostic
 comparison_plots.py      comparison plots: [forecast|cov|theory] (default forecast)
 realization_fits.py      diagnostic: BAO fits to noisy data vs the Fisher error (§5)
 
@@ -308,30 +307,23 @@ faithful one (the Fourier M-projection loses information and overshoots).
 
 ---
 
-## 4. DESI systematic-error layer (post-emulator)
+## 4. DESI's systematic errors (post-emulator)
 
-The emulator predicts **statistical** σ (matched to `bao-recon stat-only`). DESI's
-published total adds a small, mock-calibrated systematic budget in quadrature,
-`σ_tot² = σ_stat² + σ_sys²`. That budget is *not* first-principles and cannot be
-emulated across cosmology/N_tracers, so it is applied as a fixed, opt-in scaling
-**after** the emulator — the training data stays clean σ_stat.
+The forecast and its emulators give **statistical** σ (matched to `bao-recon stat-only`).
+DESI adds a systematic error in quadrature. It is not a forecast quantity, so it is an
+opt-in step **after** the emulator and the training data stays statistical:
 
 ```python
-from desi_syst import apply_desi_syst, DESI_SYST_INFLATION
-sigma_tot = apply_desi_syst(sigma_stat_triplet, "LRG2")   # array (...,3) or dict
+from tracer_forecast_emulator.desi_syst import add_desi_syst
+cov_total = add_desi_syst(cov_stat, "bao", "LRG2", [DH_over_rd, DM_over_rd])
 ```
 
-- `DESI_SYST_INFLATION[tracer][q] = σ(bao-recon_syst)/σ(bao-recon_stat-only)` — DESI's
-  *measured* per-tracer, per-distance inflation (not a tuned coefficient). Range
-  ~1.00–1.07; BGS/QSO ≈ +0.6–0.7 %, largest are LRG3+ELG1 q∥ and ELG2 q⊥ (~+6 %).
-- Diagonal scaling on `[DH, DM, DV]` (SIGMA_TARGET_NAMES order); iso tracers (BGS, QSO)
-  carry the single qiso factor on all three. Fixed at the DESI fiducial / DR1 n̄ — the
-  one assumption is that `σ_sys/σ_stat` is roughly cosmology- and n̄-independent (a
-  second-order error since the budget is ≤7 %).
-- Regenerate / verify the table from the `_syst` .h5 files (must be downloaded):
-  `python desi_reference.py --regen-syst` (flags any drift vs the frozen table).
-  The table and `apply_desi_syst` live in `desi_syst.py`; the regeneration CLI
-  is on `desi_reference.py`, which reads the `_syst` .h5 files.
+- `desi_syst.DESI_SYST_COV["bao"][tracer]` is `cov(bao-recon_syst) − cov(bao-recon_stat-only)`
+  in fractional distances: DESI's measured budget, not a tuned coefficient.
+- It is **fixed**: more tracers shrink the statistical error and not this one, so its share
+  of the total grows with N_tracers. ShapeFit uses the same form (`shapefit/README.md` §2).
+- Rebuild or check the table with `survey/make_desi_syst.py --analysis bao` (needs the
+  `_syst` .h5 files).
 
 ---
 

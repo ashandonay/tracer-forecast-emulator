@@ -14,6 +14,26 @@ emulators need regenerating.
 The reasoning behind pipeline choices is not recorded here: comments explain
 the code as it is, and PR descriptions hold the reasons for each change.
 
+## [0.8.2] - 2027-01-02
+
+### Added
+
+- `desi_syst.py`: DESI DR1's systematic errors as one fixed covariance per tracer, for BAO and
+  ShapeFit, to add to a forecast's statistical covariance (`add_desi_syst`). It does not
+  shrink with N_tracers, so its share of the error grows with the count.
+- `survey/make_desi_syst.py` rebuilds the table from DESI's DR1 likelihood files.
+
+### Removed
+
+- `bao/desi_syst.py` (`DESI_SYST_INFLATION`, `apply_desi_syst`), `apply_desi_syst_targets` and
+  `desi_reference.py --regen-syst`. They scaled sigma by a constant ratio, which let the
+  systematic part shrink with more tracers. bedcosmo's `apply_desi_syst` needs the version
+  that reads the new module.
+
+### Labels
+
+Unchanged: the labels stay statistical.
+
 ## [0.8.1] - 2026-12-29
 
 ### Added
