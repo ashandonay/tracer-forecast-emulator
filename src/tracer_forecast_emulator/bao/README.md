@@ -318,12 +318,14 @@ from tracer_forecast_emulator.desi_syst import add_desi_syst
 cov_total = add_desi_syst(cov_stat, "bao", "LRG2", [DH_over_rd, DM_over_rd])
 ```
 
-- `desi_syst.DESI_SYST_COV["bao"][tracer]` is `cov(bao-recon_syst) − cov(bao-recon_stat-only)`
-  in fractional distances: DESI's measured budget, not a tuned coefficient.
+- The budget is the one DESI states for every tracer (DESI 2024 III,
+  arXiv:2404.03000): 0.245% in qiso and 0.3% in qap, uncorrelated.
 - It is **fixed**: more tracers shrink the statistical error and not this one, so its share
-  of the total grows with N_tracers. ShapeFit uses the same form (`shapefit/README.md` §2).
-- Rebuild or check the table with `survey/make_desi_syst.py --analysis bao` (needs the
-  `_syst` .h5 files).
+  of the total grows with N_tracers.
+- Do not take it from the difference of DESI's `bao-recon_syst` and `bao-recon_stat-only`
+  files. That gives the stated budget for BGS, LRG2 and QSO, but 2 to 4 times its qap part
+  for LRG1, LRG3+ELG1 and ELG2, where the two files differ by more than the systematics.
+- ShapeFit's systematics depend on N_tracers (`shapefit/README.md` §2).
 
 ---
 

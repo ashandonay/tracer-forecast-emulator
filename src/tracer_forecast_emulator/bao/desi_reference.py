@@ -60,10 +60,6 @@ _BAO_RECON_FILE = {
     "ELG2":      "likelihood_bao-recon_stat-only_ELG_LOPnotqso_GCcomb_z1.1-1.6.h5",
     "QSO":       "likelihood_bao-recon_stat-only_QSO_GCcomb_z0.8-2.1.h5",
 }
-# Matching stat+systematics files (same reduction, same fiducial). `survey/make_desi_syst.py`
-# takes DESI's systematic covariance (`tracer_forecast_emulator.desi_syst`) from the pair.
-_BAO_RECON_SYST_FILE = {t: f.replace("stat-only", "syst") for t, f in _BAO_RECON_FILE.items()}
-
 _SIGMA_KEYS = ("DH_over_rs", "DM_over_rs", "DV_over_rs")
 
 

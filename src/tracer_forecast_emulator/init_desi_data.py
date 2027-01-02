@@ -55,7 +55,8 @@ WHAT EACH GROUP IS FOR
   fs          likelihood_spectrum-poles-rotated_syst-hod_*_thetacut0.05.h5 --
               the DR1 full-shape bundles. These carry the real `norm` and
               `num_shotnoise`; the covariance files ship 0/1 placeholders,
-              so nothing else answers the norm question.    4 MB
+              so nothing else answers the norm question. Also DESI's
+              systematic covariance for the same spectra.   4 MB
 
   cov         DESI's EZmock and RascalC covariances, for compare_to_desi's
               cov check. NOT used to build anything -- ours is analytic. 13 MB
@@ -95,6 +96,7 @@ LSS_DIR = f"{DESI}/survey/catalogs/dr1/LSS/iron/LSScats/v1.5"
 VAC_LIK = f"{DESI}/vac/dr1/full-shape-bao-clustering/v1.0/data/likelihood"
 
 VAC_COV_EZ = f"{DESI}/vac/dr1/full-shape-bao-clustering/v1.0/data/covariance/EZmock"
+VAC_COV_SYST = f"{DESI}/vac/dr1/full-shape-bao-clustering/v1.0/data/covariance/syst"
 VAC_COV_RC = f"{DESI}/vac/dr1/full-shape-bao-clustering/v1.0/data/covariance/RascalC"
 
 DATA_ROOT = Path.home() / "data" / "desi"
@@ -172,6 +174,10 @@ def manifest(nran: int) -> List[Item]:
         # so this is the only product that answers the norm question.
         n = f"likelihood_spectrum-poles-rotated_syst-hod_{s}_thetacut0.05.h5"
         items.append(Item(_url(VAC_LIK, n), BAO_LOCAL / n, "fs"))
+        # DESI's systematic covariance from the galaxy-halo connection
+        # (survey/make_desi_syst.py).
+        n = f"covariance_hod_spectrum-poles-rotated_{s}_thetacut0.05.h5"
+        items.append(Item(_url(VAC_COV_SYST, n), COV_LOCAL / n, "fs"))
         # DESI's EZmock covariance, both cuts -- compare_to_desi._cov_path
         # wants plain and _thetacut0.05, and the rotated products exist only
         # with the cut.
