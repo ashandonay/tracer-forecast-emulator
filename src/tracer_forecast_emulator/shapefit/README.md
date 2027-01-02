@@ -240,6 +240,25 @@ Both were measured without the window and have not been re-measured on the
 windowed labels, so treat them as hypotheses there and re-measure before
 quoting either the direction or the size.
 
+### DESI's systematic errors
+
+The labels are statistical. DESI also adds systematics to the power spectrum covariance (HOD
+and prior-weight effect, window rotation, imaging) and publishes that matrix. What reaches
+the parameters depends on the fit, so `tracer_forecast_emulator.desi_syst` interpolates a
+table in N_tracers, to add after the emulator:
+
+```python
+from tracer_forecast_emulator.desi_syst import add_desi_syst
+cov_total = add_desi_syst(cov_stat, "shapefit", "QSO", [qiso, qap, f_sigmar, 1.0], N_tracers=n)
+```
+
+`survey/make_desi_syst.py` builds the table: at each count it adds DESI's matrix to the
+forecast's own power spectrum covariance and stores the increase of the parameter covariance.
+The systematic part changes much less with the count than the statistical one. It is for
+DESI's fiducial cosmology only, and it does depend on cosmology, so do not add it to a
+covariance at another one. DESI also multiplies its mock covariance by a constant per tracer;
+that part is statistical, so it is in neither the labels nor this table.
+
 The **mean** pipeline is separately validated and in good shape: it reproduces
 DESI's Table 11 fiducial fσ_s8 to ≤0.4% on four tracers (LRG1 exact to 4
 decimals), with LRG3 and QSO off by 0.7% and 4.4% for known sample and z_eff

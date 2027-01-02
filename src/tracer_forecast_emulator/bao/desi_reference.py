@@ -60,15 +60,7 @@ _BAO_RECON_FILE = {
     "ELG2":      "likelihood_bao-recon_stat-only_ELG_LOPnotqso_GCcomb_z1.1-1.6.h5",
     "QSO":       "likelihood_bao-recon_stat-only_QSO_GCcomb_z0.8-2.1.h5",
 }
-# Matching stat+systematics files (same reduction, same fiducial). The σ ratio
-# syst/stat-only is DESI's measured systematic budget; see DESI_SYST_INFLATION.
-_BAO_RECON_SYST_FILE = {t: f.replace("stat-only", "syst") for t, f in _BAO_RECON_FILE.items()}
-
-# DESI DR1 systematic-error inflation table + the post-emulator scaler now live in
-# the dependency-free `desi_syst` module (importable without desilike), so the
-# bedcosmo runtime can reuse them. Re-exported here so this stays the canonical
-# reference module. Regenerate with `python desi_reference.py --regen-syst`.
-from tracer_forecast_emulator.bao.desi_syst import DESI_SYST_INFLATION, _SIGMA_KEYS, apply_desi_syst  # noqa: E402,F401
+_SIGMA_KEYS = ("DH_over_rs", "DM_over_rs", "DV_over_rs")
 
 
 # ---------------------------------------------------------------------------
@@ -245,75 +237,3 @@ def _recon_rho(tracer):
         return float("nan")
     denom = np.sqrt(cov[0, 0] * cov[1, 1])
     return float(cov[0, 1] / denom) if denom > 0 else float("nan")
-
-
-# ---------------------------------------------------------------------------
-# DESI systematic-error layer (post-emulator)
-# ---------------------------------------------------------------------------
-# `apply_desi_syst` (dict/array scaler) is re-exported from `desi_syst` at the top
-# of this module. The per-target vector form below stays here because it needs
-# `core.emulator_target_names` (desilike).
-
-# Map emulator output names -> DESI_SYST_INFLATION keys. ρ (and anything absent)
-# scales by 1.0: a per-distance σ inflation is diagonal, and ρ is scale-invariant
-# (cov and σ_DH·σ_DM both pick up R_DH·R_DM), so the correlation is unchanged —
-# DESI's budget measures no systematic on the DH–DM correlation itself.
-_TARGET_TO_SYST_KEY = {
-    "sigma_DH_over_rd": "DH_over_rs",
-    "sigma_DM_over_rd": "DM_over_rs",
-    "sigma_DV_over_rd": "DV_over_rs",
-}
-
-
-def apply_desi_syst_targets(targets, tracer_bin, data_release="dr1", ratios=None):
-    """Inflate an emulator output VECTOR from σ_stat → σ_tot (new per-tracer shape).
-
-    `targets` is in :func:`core.emulator_target_names` order for the tracer/data_release:
-    isotropic ``[σ_DV]`` (scaled by R[DV]); anisotropic ``[σ_DH, σ_DM, ρ]`` (σ's
-    scaled by R[DH], R[DM]; ρ passed through untouched). Diagonal, fiducial-
-    calibrated, cosmology-independent — same semantics as :func:`apply_desi_syst`.
-    Returns a new list. Unknown tracers / missing factors scale by 1.0 (no-op).
-    """
-    R = (ratios or DESI_SYST_INFLATION).get(tracer_bin, {})
-    names = core.emulator_target_names(tracer_bin, data_release)
-    return [float(v) * float(R.get(_TARGET_TO_SYST_KEY.get(nm, ""), 1.0))
-            for nm, v in zip(names, targets)]
-
-
-def compute_syst_inflation(tracer):
-    """Recompute R[q] = σ(bao-recon_syst)/σ(bao-recon_stat-only) from the .h5 files
-    (the (D/rd)_fid cancels in the ratio). Clamped to ≥1. Returns None if either
-    file is missing."""
-    unit = {"DH_over_rd_fid": 1.0, "DM_over_rd_fid": 1.0, "DV_over_rd_fid": 1.0}
-    stat = _triplet_from_recon_cov(_LIK_DIR / _BAO_RECON_FILE[tracer], unit)
-    syst = _triplet_from_recon_cov(_LIK_DIR / _BAO_RECON_SYST_FILE[tracer], unit)
-    if any(np.isnan(stat[k]) or np.isnan(syst[k]) for k in _SIGMA_KEYS):
-        return None
-    R = {k: max(syst[k] / stat[k], 1.0) for k in _SIGMA_KEYS}
-    if tracer in ("BGS", "QSO"):  # degenerate: single qiso factor on all three
-        R = {k: R["DV_over_rs"] for k in _SIGMA_KEYS}
-    return R
-
-
-if __name__ == "__main__":
-    import argparse
-    ap = argparse.ArgumentParser(description="DESI reference σ utilities")
-    ap.add_argument("--regen-syst", action="store_true",
-                    help="recompute DESI_SYST_INFLATION from the bao-recon .h5 files and "
-                         "print it as a paste-ready dict (compare against the frozen table)")
-    args = ap.parse_args()
-    if args.regen_syst:
-        print("DESI_SYST_INFLATION = {")
-        for t in _TRACERS:
-            R = compute_syst_inflation(t)
-            if R is None:
-                print(f'    # "{t}": missing _syst or stat-only .h5 — skipped')
-                continue
-            frozen = DESI_SYST_INFLATION.get(t, {})
-            drift = max((abs(R[k] - frozen.get(k, R[k])) for k in _SIGMA_KEYS), default=0.0)
-            flag = "" if drift < 5e-4 else f"   # DRIFT {drift:.4f} vs frozen"
-            cells = ", ".join(f'"{k}": {R[k]:.4f}' for k in _SIGMA_KEYS)
-            print(f'    "{t}": {{{cells}}},{flag}')
-        print("}")
-    else:
-        ap.print_help()
